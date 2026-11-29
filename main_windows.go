@@ -1,5 +1,5 @@
 // Tasso Setup: installatore unico dell'Ecosistema Tasso (Tasso Gaming, Tasso Ufficio,
-// Tasso Zip, Tasso PDF). Lo stesso codice, compilato con -tags disinstallatore,
+// Tasso Zip, Tasso PDF, Tasso Cattura). Lo stesso codice, compilato con -tags disinstallatore,
 // diventa "Disinstalla Tasso.exe".
 package main
 
@@ -396,9 +396,10 @@ func collega(w webview2.WebView) {
 			serve = elenco.Dimensione(append(progs, installa.ProgSetup))
 		}
 		out["percorsi"] = map[string]string{
-			"tasso": installa.CartellaDi(p, installa.ProgTasso),
-			"zip":   installa.CartellaDi(p, installa.ProgZip),
-			"pdf":   installa.CartellaDi(p, installa.ProgPDF),
+			"tasso":   installa.CartellaDi(p, installa.ProgTasso),
+			"zip":     installa.CartellaDi(p, installa.ProgZip),
+			"pdf":     installa.CartellaDi(p, installa.ProgPDF),
+			"cattura": installa.CartellaDi(p, installa.ProgCattura),
 		}
 		out["serve"] = serve
 		out["libero"] = spazioLibero(p)
@@ -542,6 +543,8 @@ func collega(w webview2.WebView) {
 				apri(filepath.Join(installa.CartellaDi(base, installa.ProgZip), "TassoZip.exe"), true)
 			case installa.ProgPDF:
 				apri(filepath.Join(installa.CartellaDi(base, installa.ProgPDF), "TassoPDF.exe"), true)
+			case installa.ProgCattura:
+				apri(filepath.Join(installa.CartellaDi(base, installa.ProgCattura), "TassoCattura.exe"), true)
 			}
 		}
 		return true

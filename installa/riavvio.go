@@ -64,7 +64,7 @@ func cancellazioneDaAnnullare(p, base string, progs []Programma) bool {
 			return false
 		}
 	}
-	// di quale programma è: Tasso Zip e Tasso PDF hanno la loro cartella, il resto è di Tasso,
+	// di quale programma è: Tasso Zip, Tasso PDF e Tasso Cattura hanno la loro cartella, il resto è di Tasso,
 	// tranne il disinstallatore e tasso-setup.json (si riscrivono con qualunque programma)
 	di := ProgTasso
 	switch {
@@ -72,6 +72,8 @@ func cancellazioneDaAnnullare(p, base string, progs []Programma) bool {
 		di = ProgZip
 	case strings.EqualFold(prima, CartellaPDF):
 		di = ProgPDF
+	case strings.EqualFold(prima, CartellaCattura):
+		di = ProgCattura
 	case !strings.Contains(rel, `\`) && (nome == strings.ToLower(NomeDisinstalla) || nome == FileStato):
 		return len(progs) > 0
 	}

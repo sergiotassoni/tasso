@@ -46,7 +46,7 @@ func LeggiElenco(sorgente fs.FS) (*Elenco, error) {
 	visti := map[Programma]bool{}
 	for _, p := range e.Programmi {
 		switch p.ID {
-		case ProgTasso, ProgZip, ProgPDF, ProgSetup:
+		case ProgTasso, ProgZip, ProgPDF, ProgCattura, ProgSetup:
 		default:
 			return nil, fmt.Errorf("programma sconosciuto %q nell'elenco", p.ID)
 		}

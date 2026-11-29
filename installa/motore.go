@@ -179,9 +179,10 @@ func (in *Installatore) avanza(a Avanzamento) {
 // NomiCollegamento: il nome del .lnk di ogni programma.
 // Per Tasso il nome dipende dalle modalità scelte: vedi nomeCollegamento.
 var NomiCollegamento = map[Programma]string{
-	ProgTasso: "Tasso Gaming.lnk",
-	ProgZip:   "Tasso Zip.lnk",
-	ProgPDF:   "Tasso PDF.lnk",
+	ProgTasso:   "Tasso Gaming.lnk",
+	ProgZip:     "Tasso Zip.lnk",
+	ProgPDF:     "Tasso PDF.lnk",
+	ProgCattura: "Tasso Cattura.lnk",
 }
 
 // CollegamentiPer prepara i collegamenti dei programmi installati.
@@ -887,7 +888,7 @@ func (in *Installatore) scriviRegistro(st *Stato, lingua string) error {
 		{"InstallLocation", base},
 		{"UninstallString", `"` + disinst + `"`},
 		{"InstallDate", st.Data},
-		{"Comments", "Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF"},
+		{"Comments", "Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF, Tasso Cattura"},
 	}
 	for _, t := range testi {
 		if err := r.ScriviTesto(HKLM, ChiaveDisinstalla, t[0], t[1]); err != nil {
@@ -927,7 +928,7 @@ func (in *Installatore) registroTracce() Registro {
 // scriviTasso: HKLM\Software\Tasso. Valori:
 //
 //	Cartella    C:\Program Files\Tasso
-//	Componenti  gaming,ufficio,zip,pdf
+//	Componenti  gaming,ufficio,zip,pdf,cattura
 //	Modalita    gioco | ufficio | entrambi   (solo se Tasso è installato)
 //	Versione    versione dell'ecosistema
 func (in *Installatore) scriviTasso(st *Stato) error {

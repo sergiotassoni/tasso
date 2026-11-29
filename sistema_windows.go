@@ -330,6 +330,8 @@ func exeDaControllare(base string, cc []installa.Componente) map[string]string {
 			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoZip.exe"))] = "Tasso Zip"
 		case installa.ProgPDF:
 			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoPDF.exe"))] = "Tasso PDF"
+		case installa.ProgCattura:
+			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoCattura.exe"))] = "Tasso Cattura"
 		}
 	}
 	return out
@@ -347,7 +349,7 @@ func programmiAperti(base string, cc []installa.Componente) []aperto {
 	var out []aperto
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
 		n := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
-		if n != "tasso.exe" && n != "tassozip.exe" && n != "tassopdf.exe" {
+		if n != "tasso.exe" && n != "tassozip.exe" && n != "tassopdf.exe" && n != "tassocattura.exe" {
 			continue
 		}
 		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
@@ -416,7 +418,7 @@ func ancoraAperto(pid uint32) bool {
 
 // chiudiProgrammi: Tasso prima con "Tasso.exe --chiudi" (si chiude bene da solo, e se sta facendo
 // una pulizia o un aggiornamento rifiuta: allora non lo chiudo a forza e restituisco false).
-// Tasso Zip e Tasso PDF: ricevono WM_CLOSE, come se l'utente premesse la X. Così, se c'è lavoro
+// Tasso Zip, Tasso PDF e Tasso Cattura: ricevono WM_CLOSE, come se l'utente premesse la X. Così, se c'è lavoro
 // non salvato, chiedono loro "Chiudere senza salvare?". Aspetto che si chiudano da soli; se
 // l'utente risponde "Annulla" (o non risponde entro 2 minuti) NON li chiudo mai a forza:
 // restituisco false e la pagina dice quale programma chiudere prima di riprovare.
@@ -450,7 +452,10 @@ func chiudiProgrammi(base string, cc []installa.Componente) bool {
 		}
 		lista = append(lista, a)
 	}
-	// Zip e PDF: WM_CLOSE alle loro finestre, poi aspetto (mai TerminateProcess).
+	// Zip, PDF e Cattura: WM_CLOSE alle loro finestre, poi aspetto (mai TerminateProcess). Tasso
+	// Cattura con WM_CLOSE si chiude sempre (non è la X: niente domanda "continuo vicino
+	// all'orologio?") e se stava registrando salva prima il video; se è solo vicino all'orologio
+	// (nessuna finestra visibile) il messaggio arriva a tutte le sue finestre.
 	var gentili, forti []aperto
 	for _, a := range lista {
 		if a.nome == "Tasso" {
@@ -494,7 +499,7 @@ func chiudiProgrammi(base string, cc []installa.Componente) bool {
 		windows.CloseHandle(h)
 	}
 	if !ok {
-		return false // Zip o PDF ancora aperti: la pagina chiede di chiuderli e riprovare
+		return false // Zip, PDF o Cattura ancora aperti: la pagina chiede di chiuderli e riprovare
 	}
 	lista = forti
 	for _, a := range lista {
@@ -1017,7 +1022,7 @@ exit 0`
 
 // utenteSessione: se l'utente collegato a questa sessione (quello di explorer.exe) non è chi fa
 // girare l'installatore (UAC con la password di un altro account), restituisce il registro con il
-// suo HKCU (HKEY_USERS\<SID>) e la sua %LOCALAPPDATA%. Tasso Zip e Tasso PDF girano come lui.
+// suo HKCU (HKEY_USERS\<SID>) e la sua %LOCALAPPDATA%. Tasso Zip, Tasso PDF e Tasso Cattura girano come lui.
 // ok = false se è lo stesso utente (il caso normale) o se non si riesce a saperlo.
 func utenteSessione() (installa.Registro, func() string, bool) {
 	var sessione uint32
@@ -1090,7 +1095,7 @@ func utenteSessione() (installa.Registro, func() string, bool) {
 			imp = 0
 		}
 		tok.Close()
-		installa.Diario("UAC con un altro account: tracce di Zip e PDF nell'utente della sessione %s (%s)", sid, dati)
+		installa.Diario("UAC con un altro account: tracce di Zip, PDF e Cattura nell'utente della sessione %s (%s)", sid, dati)
 		utenteToken, utenteSID = imp, sid
 		return registroWin{hkcu: k}, func() string { return dati }, true
 	}

@@ -14,7 +14,7 @@ import (
 var file embed.FS
 
 // Icone animate (occhi che si muovono) di ogni componente.
-var Icone = []string{"gaming", "ufficio", "zip", "pdf"}
+var Icone = []string{"gaming", "ufficio", "zip", "pdf", "cattura"}
 
 // Pagina restituisce l'HTML completo, con caratteri e icone dentro (niente file esterni).
 func Pagina() string {

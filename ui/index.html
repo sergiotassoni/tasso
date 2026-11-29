@@ -74,6 +74,8 @@ h1:focus{outline:none}
 .lingue button.on{border-color:color-mix(in srgb,var(--a1) 70%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--a1) 9%,var(--panel)),var(--panel) 70%)}
 .lingue button.on span{color:var(--a1)}
 .comp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* 3.3: cinque programmi: l'ultima scheda da sola (Tasso Cattura) prende tutta la riga, così è più bassa */
+.comp>.carta:last-child:nth-child(odd){grid-column:1/-1}
 .carta{display:flex;gap:13px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 13px;cursor:pointer;transition:border-color .15s,opacity .15s,background .15s}
 .carta:hover{background:var(--hover)}
 .carta.si{border-color:color-mix(in srgb,var(--a1) 38%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--a1) 6%,var(--panel)),var(--panel) 60%)}
@@ -204,6 +206,12 @@ ol.passi li i,.ver,.lingue button span{color:#7A808D}
 /* aggiornamento alla misura normale o più piccola: le schede dei programmi già installati senza
    descrizione (c'è la scritta "Installato"), così la pagina ci sta anche in tedesco */
 @media (max-height:620px){#p1:has(#notaAgg:not([hidden])) .carta.inst p{display:none}#p6 .carta p{display:none}}
+/* 3.3: con cinque programmi la pagina "Disinstalla" mostra solo nomi e versioni (anche alla misura
+   normale ci sta tutto, con la nota e la casella dei dati); nella finestra più piccola la pagina dei
+   programmi ha il titolo più piccolo e senza il tasso, come "Disinstalla" */
+#p6 .comp:has(.carta:nth-child(5)) .carta p{display:none}
+@media (max-height:560px){#p1:has(.carta:nth-child(5)) .testa .gmask{display:none}#p1:has(.carta:nth-child(5)) h1{font-size:21px}
+  #p6 .comp:has(.carta:nth-child(5)){gap:6px}#p6 .comp:has(.carta:nth-child(5)) .carta{padding:6px 11px}#p6 .comp:has(.carta:nth-child(5)) .carta .badge{margin-top:3px}}
 /* finestra grande o massimizzata: il contenuto non si allunga oltre una larghezza ragionevole e
    resta al centro, con la casella dei dati e i pulsanti vicini (F17-19) */
 @media (min-width:1180px),(min-height:780px){
@@ -318,7 +326,7 @@ ol.passi li i,.ver,.lingue button span{color:#7A808D}
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const ICONE = {gaming:'{{ICONA:gaming}}', ufficio:'{{ICONA:ufficio}}', zip:'{{ICONA:zip}}', pdf:'{{ICONA:pdf}}'};
+const ICONE = {gaming:'{{ICONA:gaming}}', ufficio:'{{ICONA:ufficio}}', zip:'{{ICONA:zip}}', pdf:'{{ICONA:pdf}}', cattura:'{{ICONA:cattura}}'};
 const call = (n, ...a) => window[n](...a);
 let A = null;          // dati da Go (goAvvio)
 let L = 'it';          // lingua scelta
@@ -510,6 +518,7 @@ async function controllaCartella(){
     if (scelti.gaming || scelti.ufficio) righe.push([scelti.gaming ? 'gaming' : 'ufficio', 'Tasso', r.percorsi.tasso]);
     if (scelti.zip) righe.push(['zip', nomeComp('zip'), r.percorsi.zip]);
     if (scelti.pdf) righe.push(['pdf', nomeComp('pdf'), r.percorsi.pdf]);
+    if (scelti.cattura) righe.push(['cattura', nomeComp('cattura'), r.percorsi.cattura]);
     righe.forEach(x => { const d = document.createElement('div'); d.innerHTML = '<img alt=""><b></b><code><bdi></bdi></code>'; d.querySelector('img').src = ICONE[x[0]]; d.querySelector('b').textContent = x[1]; d.querySelector('bdi').textContent = x[2]; d.title = x[2]; box.appendChild(d); });
   }
   $('#spazio').textContent = r.errore ? '' : T('cart_spazio', dim(r.serve), r.libero > 0 ? dim(r.libero) : '?');

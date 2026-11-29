@@ -4,25 +4,26 @@ Un solo file, dist/TassoSetup.exe, che installa (tutti spuntati di base):
   Tasso Gaming, Tasso Ufficio  -> C:\Program Files\Tasso\Tasso.exe (stesso programma, due modalità)
   Tasso Zip                    -> C:\Program Files\Tasso\Tasso Zip\TassoZip.exe
   Tasso PDF                    -> C:\Program Files\Tasso\Tasso PDF\TassoPDF.exe
+  Tasso Cattura (dalla 3.3)    -> C:\Program Files\Tasso\Tasso Cattura\TassoCattura.exe
 più C:\Program Files\Tasso\Disinstalla Tasso.exe e tasso-setup.json (cosa è installato).
 Niente internet: i programmi sono DENTRO l'exe (go:embed, cartella pacco/file).
 
 PAGINE
   1 Lingua (it, en, es, fr, de, pt, pl; parte con quella di Windows, altrimenti inglese)
   2 Programmi (caselle, tutte spuntate)
-  3 Cartella (Sfoglia, percorsi di Zip e PDF, spazio libero, collegamenti sul Desktop facoltativi)
+  3 Cartella (Sfoglia, percorsi di Zip, PDF e Cattura, spazio libero, collegamenti sul Desktop facoltativi)
   4 Installazione (barra, Annulla) -> Fatto (caselle "Apri ...")
 Grafica di Tasso: nero #07080D, verde menta, caratteri Archivo/Onest/JetBrains Mono
 dentro la pagina, icone definitive con gli occhi animati.
 
 COSA SCRIVE
   File: solo quelli dell'elenco; la cartella "lavoro" di Tasso e gli altri file non si toccano.
-  Collegamenti: menu Start di tutti (Tasso, Tasso Zip, Tasso PDF), Desktop pubblico se scelto.
+  Collegamenti: menu Start di tutti (Tasso, Tasso Zip, Tasso PDF, Tasso Cattura), Desktop pubblico se scelto.
   HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tasso
       DisplayName "Tasso", Publisher "Sergio Tassoni", DisplayVersion, DisplayIcon
       (Tasso.exe, o il disinstallatore se Tasso non c'è), InstallLocation, UninstallString,
       InstallDate, EstimatedSize, NoModify, NoRepair
-  HKLM\Software\Tasso   Cartella, Componenti (es. "gaming,ufficio,zip,pdf"), Versione,
+  HKLM\Software\Tasso   Cartella, Componenti (es. "gaming,ufficio,zip,pdf,cattura"), Versione,
                         Modalita = gioco | ufficio | entrambi   (la legge Tasso: con una sola
                         modalità installata non si passa all'altra)
   HKCU\Software\Tasso   Lingua (la leggono già Tasso Zip e Tasso PDF)
@@ -36,11 +37,12 @@ COME FUNZIONA L'INSTALLAZIONE (atomica)
   4. collegamenti, poi cancella le cartelle temporanee.
   PC spento a metà: alla volta dopo "Ripara" rimette i file vecchi al loro posto.
   Aggiornamento: se Tasso è già installato usa la stessa cartella, aggiorna i programmi
-  spuntati e lascia com'è quello che non spunti. Prima chiede di chiudere Tasso / Zip / PDF
+  spuntati e lascia com'è quello che non spunti. Prima chiede di chiudere Tasso / Zip / PDF / Cattura
   se sono aperti. Tasso lo chiude con "Tasso.exe --chiudi": Tasso salva e si chiude da solo
   (codice 0), oppure rifiuta se sta facendo una pulizia o un aggiornamento (codice 1: allora
-  NON lo chiudo a forza e chiedo di riprovare). Un Tasso vecchio senza --chiudi, Zip e PDF li
-  avvisa come allo spegnimento di Windows (così salvano), poi li chiude.
+  NON lo chiudo a forza e chiedo di riprovare). Un Tasso vecchio senza --chiudi lo
+  avvisa come allo spegnimento di Windows (così salva), poi lo chiude; Zip, PDF e Cattura
+  ricevono WM_CLOSE (come la X) e non si chiudono mai a forza.
 
 AGGIORNAMENTO SILENZIOSO (lo usa Tasso: Impostazioni > Aggiornamenti)
   TassoSetup.exe --aggiorna-silenzioso [--riapri-tasso] [--solo-controlla]
@@ -80,10 +82,13 @@ DISINSTALLAZIONE ("Programmi e funzionalità" > Tasso > Disinstalla)
   vanno via dall'account dell'utente della sessione. Con più account sul PC: in ogni altro
   account spegni i due interruttori di Zip e PDF prima di disinstallare. Le voci di un'altra
   copia di Zip o PDF restano solo se quella copia c'è ancora.
+  Tasso Cattura non scrive niente nel registro: va via la sua cartella dei dati
+  (%LOCALAPPDATA%\Tasso Cattura: impostazioni e webhook di Discord cifrati). Foto e clip in
+  Video\Tasso Cattura (o nella cartella scelta) restano sempre.
 
 AMMINISTRATORE
   TassoSetup.exe e il disinstallatore: requireAdministrator (scrivono in Programmi e HKLM).
-  Tasso Zip e Tasso PDF restano asInvoker e, dalla pagina finale, partono come utente normale.
+  Tasso Zip, Tasso PDF e Tasso Cattura restano asInvoker e, dalla pagina finale, partono come utente normale.
   Tasso.exe dalla 3.1.1 è asInvoker (così Windows non mette lo scudo sull'icona) e si riapre da
   amministratore con l'attività pianificata \Tasso\Apri Tasso <SID> (una per utente, solo per il
   Tasso dentro Programmi), senza chiedere a ogni apertura.

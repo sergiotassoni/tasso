@@ -166,8 +166,8 @@ func eseguiAggiornamento(piano *installa.PianoAggiornamento, riapri bool, avanza
 	if tassoGira(base) {
 		tassoAperto = true
 	}
-	// Tasso Zip e Tasso PDF aperti: potrebbero avere lavoro non salvato (un archivio a metà, un PDF
-	// modificato). Non li chiudo a forza: lo dico, e si riprova quando li hai chiusi.
+	// Tasso Zip, Tasso PDF e Tasso Cattura aperti: potrebbero avere lavoro non salvato (un archivio a
+	// metà, un PDF modificato, una registrazione in corso). Non li chiudo a forza: lo dico, e si riprova quando li hai chiusi.
 	for _, a := range programmiAperti(base, o.Componenti) {
 		if a.nome != "Tasso" {
 			installa.Diario("%s è aperto: non aggiorno", a.nome)

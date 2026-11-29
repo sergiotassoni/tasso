@@ -17,6 +17,7 @@ import (
 //	tasso <versione>
 //	zip <versione>
 //	pdf <versione>
+//	cattura <versione>   (dalla 3.3; un Tasso più vecchio salta le righe che non conosce)
 //
 // La prima riga ha lo stesso formato di Tasso.sha256 (Tasso la legge allo stesso modo); le altre
 // dicono a Tasso quale versione di ogni programma c'è dentro, per mostrarle e per sapere se
@@ -37,7 +38,7 @@ func Manifesto(sha256 string, e *Elenco) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s  %s\n", sha256, NomeSetupPubblicato, e.Versione)
-	for _, id := range []Programma{ProgTasso, ProgZip, ProgPDF} {
+	for _, id := range []Programma{ProgTasso, ProgZip, ProgPDF, ProgCattura} {
 		p := e.Prog(id)
 		if p == nil {
 			continue

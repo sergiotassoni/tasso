@@ -17,20 +17,22 @@ const (
 	Ufficio Componente = "ufficio" // Tasso in modalità Ufficio
 	Zip     Componente = "zip"     // Tasso Zip
 	PDF     Componente = "pdf"     // Tasso PDF
+	Cattura Componente = "cattura" // Tasso Cattura (dalla 3.3)
 )
 
 // TuttiComponenti nell'ordine in cui compaiono (tutti spuntati di base).
-var TuttiComponenti = []Componente{Gaming, Ufficio, Zip, PDF}
+var TuttiComponenti = []Componente{Gaming, Ufficio, Zip, PDF, Cattura}
 
 // Programma è un gruppo di file che si installa in una cartella.
 // Gaming e Ufficio sono due modalità dello stesso Tasso.exe: un solo programma.
 type Programma string
 
 const (
-	ProgTasso Programma = "tasso" // Tasso.exe, in <cartella>
-	ProgZip   Programma = "zip"   // TassoZip.exe, in <cartella>\Tasso Zip
-	ProgPDF   Programma = "pdf"   // TassoPDF.exe, in <cartella>\Tasso PDF
-	ProgSetup Programma = "setup" // il disinstallatore, in <cartella>
+	ProgTasso   Programma = "tasso"   // Tasso.exe, in <cartella>
+	ProgZip     Programma = "zip"     // TassoZip.exe, in <cartella>\Tasso Zip
+	ProgPDF     Programma = "pdf"     // TassoPDF.exe, in <cartella>\Tasso PDF
+	ProgCattura Programma = "cattura" // TassoCattura.exe, in <cartella>\Tasso Cattura
+	ProgSetup   Programma = "setup"   // il disinstallatore, in <cartella>
 )
 
 // ProgrammaDi dice quale programma serve per un componente.
@@ -42,6 +44,8 @@ func ProgrammaDi(c Componente) Programma {
 		return ProgZip
 	case PDF:
 		return ProgPDF
+	case Cattura:
+		return ProgCattura
 	}
 	return ""
 }
@@ -140,7 +144,7 @@ func ModalitaTasso(cc []Componente) string {
 	return ""
 }
 
-// TestoComponenti: "gaming,ufficio,zip,pdf" (valore Componenti nel registro).
+// TestoComponenti: "gaming,ufficio,zip,pdf,cattura" (valore Componenti nel registro).
 func TestoComponenti(cc []Componente) string {
 	s := make([]string, len(cc))
 	for i, c := range cc {

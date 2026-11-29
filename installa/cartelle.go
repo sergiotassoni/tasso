@@ -10,6 +10,7 @@ import (
 const (
 	CartellaZip      = "Tasso Zip"
 	CartellaPDF      = "Tasso PDF"
+	CartellaCattura  = "Tasso Cattura"
 	NomeDisinstalla  = "Disinstalla Tasso.exe"
 	cartellaNuovi    = ".tasso-setup-nuovo"   // file nuovi in arrivo (poi rinominati al loro posto)
 	cartellaScarto   = ".tasso-setup-via"     // .tasso-setup-nuovo rinominata a installazione finita, da cancellare
@@ -23,13 +24,15 @@ func CartellaPredefinita(programFiles string) string {
 }
 
 // CartellaDi dice dove va un programma: Tasso e il disinstallatore nella cartella
-// scelta, Zip e PDF in una loro sottocartella.
+// scelta, Zip, PDF e Cattura in una loro sottocartella.
 func CartellaDi(base string, p Programma) string {
 	switch p {
 	case ProgZip:
 		return filepath.Join(base, CartellaZip)
 	case ProgPDF:
 		return filepath.Join(base, CartellaPDF)
+	case ProgCattura:
+		return filepath.Join(base, CartellaCattura)
 	}
 	return base
 }
@@ -202,7 +205,8 @@ var nomiRestiTasso = func() map[string]bool {
 	m := map[string]bool{cartellaNuovi: true, cartellaVecchi: true, cartellaScarto: true, fileInCorso: true,
 		strings.ToLower(FileStato + ".tmp"): true, "versione": true, "license": true, "licenze.txt": true,
 		"licenses.txt": true, strings.ToLower(NomeDisinstalla): true,
-		strings.ToLower(CartellaZip): true, strings.ToLower(CartellaPDF): true}
+		strings.ToLower(CartellaZip): true, strings.ToLower(CartellaPDF): true,
+		strings.ToLower(CartellaCattura): true}
 	for _, d := range SottocartelleTasso {
 		m[d] = true
 	}

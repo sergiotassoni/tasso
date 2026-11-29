@@ -13,7 +13,8 @@ import (
 // programma in %LOCALAPPDATA% (impostazioni, file temporanei, dati di WebView2).
 //
 // I nomi qui devono restare uguali a quelli di tassozip (menu_windows.go, associa_windows.go)
-// e tassopdf (menu_windows.go).
+// e tassopdf (menu_windows.go). Tasso Cattura (1.0) non scrive niente nel registro: di suo c'è
+// solo la cartella dei dati in %LOCALAPPDATA%.
 
 // gruppoTracce: chiavi scritte insieme dal programma. Prova è una chiave con un comando:
 // se il comando avvia un altro exe (un'altra copia del programma, non quella installata),
@@ -130,6 +131,11 @@ func cartellaDatiProgramma(p Programma) string {
 		// dentro c'è anche la firma salvata con "Ricorda" (firma.dat, cifrata per l'utente): senza
 		// Tasso PDF non serve più a niente e non deve restare sul PC di chi ha tolto il programma
 		return "Tasso PDF"
+	case ProgCattura:
+		// impostazioni, galleria (preferite, miniature) e i webhook di Discord cifrati con DPAPI: senza
+		// Tasso Cattura non servono più. Foto e clip NON sono qui: stanno in Video\Tasso Cattura (o nella
+		// cartella scelta dall'utente) e la disinstallazione non le tocca mai.
+		return "Tasso Cattura"
 	}
 	return ""
 }
