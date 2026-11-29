@@ -25,7 +25,7 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
-const appVersion = "3.2"
+const appVersion = "3.3"
 
 var (
 	wv       webview2.WebView

@@ -1,4 +1,4 @@
-﻿TASSO 3.2 - INDICE DELLE FUNZIONI
+﻿TASSO 3.3 - INDICE DELLE FUNZIONI
 =================================
 
 1. PULIZIA
@@ -203,6 +203,14 @@
      cosa e uno per tutto. Spegnere o riavviare il PC non rimette niente da solo
    - Avvio con Windows
    - Avvisi intelligenti (mentre giochi con il Boost solo temperatura e salute dei dischi)
+
+NOVITÀ DELLA 3.3
+   - Traduttore dei giochi migliorato: comandi e obiettivi più naturali, cartelli su due
+     righe tradotti interi, niente frasi a metà, più frasi pronte, lettura più attenta
+   - Temperatura del processore da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor,
+     senza installare niente, con la fonte scritta in piccolo (Home, Hardware, gioco)
+   - Correzioni dopo la prova su Hytale: giochi partiti da un launcher riconosciuti, mai
+     tradotte le finestre di Tasso o il browser, riquadro pieno con la X
 
 NOVITÀ DELLA 3.2
    - Ottimizza tutto sulla Home, in Gaming e in Ufficio: misura, sistema Windows, mostra la

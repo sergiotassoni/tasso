@@ -1,4 +1,4 @@
-﻿TASSO 3.2 - FEATURE INDEX
+﻿TASSO 3.3 - FEATURE INDEX
 =================================
 
 1. CLEANUP
@@ -207,6 +207,14 @@
      by itself
    - Start with Windows
    - Smart alerts (while you play with the Boost only temperature and disk health)
+
+WHAT'S NEW IN 3.3
+   - Better game translator: more natural commands and objectives, two-line signs
+     translated whole, no half-translated sentences, more ready-made phrases
+   - Processor temperature from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor,
+     without installing anything, with the source in small print (Home, Hardware, game)
+   - Fixes after the Hytale test: games started from a launcher are recognized, Tasso's
+     windows and the browser are never translated, solid box with an X
 
 WHAT'S NEW IN 3.2
    - Optimize everything on the Home page, in Gaming and in Office: measures, sets up

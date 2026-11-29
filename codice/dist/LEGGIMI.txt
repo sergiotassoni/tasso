@@ -1,4 +1,4 @@
-TASSO 3.2
+TASSO 3.3
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
@@ -36,6 +36,26 @@ DOVE SALVA LE SUE COSE
 Il manuale completo, con le spiegazioni passo passo, è nel file Manuale_Tasso.pdf.
 L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.3
+------------------------------------------------------------
+- Traduttore dei giochi migliorato: comandi e obiettivi tradotti in modo
+  più naturale ("Premi", "Raggiungi", "Tieni premuto"), i cartelli scritti su
+  due righe tradotti come una scritta sola, niente più frasi tradotte a metà,
+  più frasi pronte e una lettura più attenta delle scritte sopra gli sfondi
+  che cambiano.
+- Temperatura del processore: Tasso la legge da HWiNFO (con Memoria condivisa
+  attiva), LibreHardwareMonitor o OpenHardwareMonitor, senza installare
+  niente; se non ci sono, mostra una stima di Windows ("zona termica").
+  La vedi sulla Home, in Hardware e nella pagina di ogni gioco, con la fonte
+  scritta in piccolo: verde fino a 80 °C, gialla fino a 90, rossa sopra.
+  L'avviso "Temperatura alta" arriva sopra i 90 °C, mai dalla stima.
+- Correzioni dopo la prova su Hytale: il traduttore riconosce i giochi che
+  partono da un launcher, non traduce mai le finestre di Tasso né le pagine
+  del browser, lascia stare i nomi e le righe lette male; il riquadro è pieno
+  e ben leggibile, con la X per chiuderlo, e F7 lo spegne. In libreria i
+  launcher aggiunti a mano si vedono senza la parola "Launcher".
 
 ------------------------------------------------------------
 NOVITÀ DELLA 3.2

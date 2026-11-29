@@ -1,4 +1,4 @@
-TASSO 3.2
+TASSO 3.3
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
@@ -38,6 +38,26 @@ WHERE IT SAVES ITS STUFF
 The full manual, with step-by-step explanations, is in the file Manual_Tasso_EN.pdf.
 The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.3
+------------------------------------------------------------
+- Better game translator: commands and objectives translated more
+  naturally, signs written on two lines translated as a single sign, no
+  more half-translated sentences, more ready-made phrases and more careful
+  reading of text over changing backgrounds.
+- Processor temperature: Tasso reads it from HWiNFO (with Shared Memory
+  Support turned on), LibreHardwareMonitor or OpenHardwareMonitor, without
+  installing anything; if none of them is open, it shows an estimate from
+  Windows ("thermal zone"). You see it on the Home page, in Hardware and on
+  each game's page, with the source in small print: green up to 80 C,
+  yellow up to 90, red above. The "High temperature" alert comes above
+  90 C, never from the estimate.
+- Fixes after the Hytale test: the translator recognizes games started from
+  a launcher, never translates Tasso's windows or browser pages, leaves
+  names and badly read lines alone; the box is solid and easy to read, with
+  an X to close it, and F7 turns it off. In the library, launchers added by
+  hand show up without the word "Launcher".
 
 ------------------------------------------------------------
 WHAT'S NEW IN 3.2
