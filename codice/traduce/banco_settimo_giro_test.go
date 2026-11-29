@@ -221,20 +221,24 @@ func (m motoreMappa) Traduci(_ context.Context, r RichiestaTraduzione) (string, 
 // traduzione (resta l'inglese) e niente memoria. Il nome di chi parla resta com'è.
 func TestTraduttoreParoleInventate(t *testing.T) {
 	m := motoreMappa{
-		"TURNING POINTS":                "PUNCI DI SVOGLIAMENTO",
-		"Turning points":                "Punti di svolta",
+		"MAJOR TURNING POINTS":          "PUNCI DI SVOGLIAMENTO MAGGIORI",
+		"Major turning points":          "Punti di svolta principali",
 		"Investigate the corner store.": "Inestare il negozio all'angolo.",
-		"Shop Owner":                    "Propriettario di negozi",
-		"Shop owner":                    "Proprietario del negozio",
+		"Shop Owners":                   "Propriettari di negozi",
+		"Shop owners":                   "Proprietari dei negozi",
 		"(screaming)":                   "(urla)",
 	}
 	tr := NuovoTraduttore(filepath.Join(t.TempDir(), "mem.json"), glossarioBase(), m)
 	ctx := context.Background()
-	if r := tr.TraduciScritta(ctx, "TURNING POINTS"); r.Tradotto != "PUNTI DI SVOLTA" {
-		t.Errorf("TURNING POINTS → %+v", r)
+	// (0.17: "TURNING POINTS" e "Shop Owner" ora sono frasi pronte; qui frasi simili fuori catalogo)
+	if r := tr.TraduciScritta(ctx, "MAJOR TURNING POINTS"); r.Tradotto != "PUNTI DI SVOLTA PRINCIPALI" {
+		t.Errorf("MAJOR TURNING POINTS → %+v", r)
 	}
-	if r := tr.TraduciScritta(ctx, "Shop Owner"); r.Tradotto != "Proprietario del negozio" {
-		t.Errorf("Shop Owner → %+v", r)
+	if r := tr.TraduciScritta(ctx, "Shop Owners"); r.Tradotto != "Proprietari dei negozi" {
+		t.Errorf("Shop Owners → %+v", r)
+	}
+	if r := tr.TraduciScritta(ctx, "Shop Owner"); r.Motore != "catalogo" {
+		t.Errorf("Shop Owner fuori dalle frasi pronte: %+v", r)
 	}
 	r := tr.TraduciScritta(ctx, "Investigate the corner store.")
 	if r.Tradotto != "" || !strings.Contains(r.Errore, errParoleInventate) {
@@ -248,8 +252,8 @@ func TestTraduttoreParoleInventate(t *testing.T) {
 	}
 	// una traduzione inventata rimasta in memoria da una versione di prima non si usa più
 	tr2 := NuovoTraduttore(filepath.Join(t.TempDir(), "mem.json"), glossarioBase(), m)
-	tr2.cache["\x00TURNING POINTS"] = "PUNCI DI SVOGLIAMENTO"
-	if r := tr2.TraduciScritta(ctx, "TURNING POINTS"); r.Tradotto != "PUNTI DI SVOLTA" || r.Motore == "memoria" {
+	tr2.cache["\x00MAJOR TURNING POINTS"] = "PUNCI DI SVOGLIAMENTO MAGGIORI"
+	if r := tr2.TraduciScritta(ctx, "MAJOR TURNING POINTS"); r.Tradotto != "PUNTI DI SVOLTA PRINCIPALI" || r.Motore == "memoria" {
 		t.Errorf("memoria con parole inventate usata: %+v", r)
 	}
 	// la correzione dell'OCR non cambia il nome di chi parla ("Raffs" non diventa "Rafts")
