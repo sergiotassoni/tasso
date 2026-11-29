@@ -571,6 +571,20 @@ nav [data-sub="gio"] button{--ic:#FF4D6D}
 .tl i{font-style:normal;flex:none;width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:var(--panel2);font-size:16px}
 .tl>span{flex:1;min-width:0}.tl b{display:block;font-size:14px}.tl small{display:block;color:var(--muted);font-size:12px;line-height:1.4;overflow-wrap:anywhere}
 .tl em{font:700 10px var(--mono,monospace);letter-spacing:.08em;color:var(--muted);font-style:normal;flex:none;margin-top:3px}.tl em.ok{color:var(--a1t)}
+#dockSet{display:flex;flex-direction:column;gap:2px}
+#dockSet .dkriga{display:flex;align-items:center;gap:14px;padding:13px 0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#dockSet .dkriga>.dkt{flex:1 1 220px;min-width:0}#dockSet .dkriga>.dkt b{display:block;font-size:15px}#dockSet .dkriga>.dkt span{font-size:12px;color:var(--muted)}
+#dockSet .dkriga input[type=range]{flex:1 1 180px;accent-color:var(--a1)}
+#dockSet .dkchips{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 100%}
+#dockSet .dktema{display:inline-flex;align-items:center;gap:7px}
+#dockSet .dktema i{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(127,127,127,.4)}
+#dockSet .dkapp i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:-1px}
+#dockSet .chip.off{opacity:.55;text-decoration:line-through}
+#dockSet .dkgruppo{font-size:12px;color:var(--muted);flex:1 1 100%;margin-top:4px}
+#dockTop .dkstato{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:99px;padding:6px 11px}
+#dockTop .dkstato i{width:8px;height:8px;border-radius:50%;background:#22C55E}#dockTop .dkstato.no i{background:var(--muted)}
+.dkkey{font-family:var(--mono,monospace);font-size:12px;border:1px solid var(--line);border-radius:8px;padding:4px 8px;background:var(--panel2)}
+.dkerr{color:var(--red);font-size:12.5px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;flex:none}
 .seg button{border:0;background:transparent;color:var(--text);padding:8px 12px;font:600 13px var(--body,inherit);cursor:pointer;min-height:36px}
 .seg button+button{border-left:1px solid var(--line)}.seg button.on{background:var(--a1);color:var(--ink)}.seg button:focus-visible{outline:2px solid var(--a1);outline-offset:-2px}
@@ -1630,6 +1644,11 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     <button role="switch" aria-checked="false" class="toggle gm" id="tgShowAll"><span><b>Mostra tutte le funzioni</b><span>In Gaming alcune funzioni da esperti restano nascoste. Accendi per vedere anche Prestazioni+ e, in Pulisci, le pulizie una per una (privacy, Download…).</span></span><span class="sw"><i></i></span></button>
     <button role="switch" aria-checked="false" class="toggle gm" id="tgCovers"><span><b>Copertine dei giochi da internet</b><span>Per i giochi che non sono di Steam, Tasso cerca la copertina su Steam usando il nome del gioco (il nome va a Steam). Spento: solo le immagini che ci sono già sul PC.</span></span><span class="sw"><i></i></span></button>
   </div>
+  <!-- 3.3 Tasso Dock: la barra laterale (dock_finestra.go). Il contenuto lo disegna paintDock(). -->
+  <div class="card" id="dockCard" style="display:flex;flex-direction:column;gap:14px">
+    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h2 style="margin:0">Tasso Dock</h2><p class="sub" style="margin:4px 0 0">La barra trasparente sul bordo dello schermo: la apri passando col mouse sul filo o con Ctrl+Alt+B. Gaming e Ufficio hanno ognuna la sua barra.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
+    <div id="dockSet"></div>
+  </div>
   <div class="row wrap" style="align-items:stretch;gap:18px">
     <div class="card" style="flex:1 1 360px;min-width:0;padding:6px 22px">
       <div style="padding:14px 0 4px"><h2 style="margin:0">Avvisi</h2><p class="sub" style="margin:4px 0 0">Scegli di cosa vuoi che Tasso ti avvisi. Spegni quello che non ti interessa: niente più avvisi inutili.</p></div>
@@ -2128,6 +2147,7 @@ function show(v){ prepPages(); const prevView = CURVIEW; CURVIEW=v;
   if (v === 'speed' && !loaded.startup) { loaded.startup = 1; call('goStartupList'); }
   if (v === 'net' && !loaded.net) { loaded.net = 1; call('goNetUsage'); }
   if (v === 'aiuto') aaApriPagina();
+  if (v === 'settings') loadDock(); // 3.3 Tasso Dock
   if (v === 'settings') themeCols(); // la larghezza dei temi si misura solo con la pagina visibile
   if (v === 'fix' && !loaded.drv) { loaded.drv = 1; $('#btnDrvScan').click(); }
   if (v === 'home' || v === 'hw') { LAST_SENS=''; LAST_HW=''; paintLive(); }
@@ -2428,6 +2448,13 @@ function paintRun(){
   });
 }
 window.tasso = {
+  // 3.3 Tasso Dock: le impostazioni sono cambiate (dalla barra o da qui) / la barra apre una pagina di Tasso.
+  onDock(p){ DOCK = p; paintDock(); },
+  async onDockApri(p){
+    if (p.look === 'ufficio' || p.look === 'gioco') await setLook(p.look);
+    if (p.pagina) show(p.pagina);
+    if (p.pagina === 'settings') setTimeout(() => { const c = $('#dockCard'); if (c) c.scrollIntoView({block:'start', behavior:'smooth'}); }, 80);
+  },
   onBg(p){ const f = BG_WAIT[p.id]; if (f) { delete BG_WAIT[p.id]; f(p.r); } },
   onRunStart(p){
     const lv = LEVELS[(p.level || 0) - 1];
@@ -4909,6 +4936,91 @@ function applyLook(preview){
 }
 function repaintLook(){ renderLevels(); paintModes(); paintTools(); paintIndex(); paintThemes(); paintSettings(); paintOffice(); paintDetect(); fixFilter(); paintFixPh(); }
 function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffice() ? _t('Scrivi il problema: stampante, Word, PDF, zip, Wi-Fi, lento…') : _t('Scrivi il problema: Wi-Fi, audio, lento, mouse…'); }
+/* ---------- 3.3 Tasso Dock: la sezione delle Impostazioni (dock_finestra.go, dock/dock.go) ---------- */
+let DOCK = null, DOCK_TAB = null;
+const DOCK_STRUMENTI = {stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
+const DOCK_UFF_IN_GAMING = ['statoUfficio', 'azioniUfficio'];
+async function loadDock(){ const r = await call('goDockInfo'); if (r && typeof r === 'object') { DOCK = r; paintDock(); } }
+function dockSalvaImp(f){
+  if (!DOCK) return;
+  const im = JSON.parse(JSON.stringify(DOCK.imp)); f(im); DOCK.imp = im; paintDock();
+  call('goDockImposta', JSON.stringify(im)).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); });
+}
+function paintDock(){
+  const box = $('#dockSet'), top = $('#dockTop'); if (!box || !DOCK) return;
+  const im = DOCK.imp || {}, uff = (DOCK_TAB || (isOffice() ? 'ufficio' : 'gaming')) === 'ufficio';
+  const b = (uff ? im.ufficio : im.gaming) || {};
+  const sw = (id, on, tit, sub) => '<button role="switch" aria-checked="' + !!on + '" class="toggle' + (on ? ' on' : '') + '" data-dk="' + id + '"><span><b>' + esc(_t(tit)) + '</b><span>' + esc(_t(sub)) + '</span></span><span class="sw"><i></i></span></button>';
+  const seg = (k, val, opz) => '<span class="seg">' + opz.map(o => '<button data-dkseg="' + k + '" data-v="' + o[0] + '" class="' + (String(val) === String(o[0]) ? 'on' : '') + '">' + esc(_t(o[1])) + '</button>').join('') + '</span>';
+  const riga = (tit, sub, dx) => '<div class="dkriga"><div class="dkt"><b>' + esc(_t(tit)) + '</b>' + (sub ? '<span>' + esc(_t(sub)) + '</span>' : '') + '</div>' + dx + '</div>';
+  // In alto: sullo schermo o nascosta, il tasto e gli eventuali problemi.
+  top.innerHTML = '<span class="dkstato' + (im.nascosta ? ' no' : '') + '"><i></i>' + esc(im.nascosta ? _t('Nascosta') : _t('Sullo schermo')) + '</span>' +
+    '<button class="btn ' + (im.nascosta ? 'primary' : 'ghost') + '" data-dkbtn="' + (im.nascosta ? 'mostra' : 'nascondi') + '">' + esc(im.nascosta ? _t('Mostra Tasso Dock') : _t('Nascondi')) + '</button>';
+  let h = '';
+  if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('Tasso Dock non è partita: ')) + esc(_t(DOCK.errore)) + '</div>';
+  h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === false ? '' : 'Funziona anche dentro i giochi.', '<span class="dkkey">Ctrl+Alt+B</span>');
+  if (DOCK.tastoOK === false) h += '<div class="dkerr">' + esc(_t('Ctrl+Alt+B lo usa già un altro programma: la barra la apri dal filo sul bordo o dal menu dell\'icona vicino all\'orologio.')) + '</div>';
+  h += riga('Forma da chiusa', im.stile === 'pallino' ? 'Un pallino bianco con il tasso: lo trascini dove vuoi e si attacca al bordo più vicino.' : 'Una riga sottile sul bordo: ci passi sopra col mouse e la barra si apre.', seg('stile', im.stile || 'filo', [['filo', 'Filo'], ['pallino', 'Pallino']]));
+  h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale barra')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Barra Gaming'], ['ufficio', 'Barra Ufficio']]) + '</div>';
+  const tr = b.trasparenza == null ? (uff ? 20 : 35) : b.trasparenza;
+  h += riga('Trasparenza', uff ? 'Più alta: si vede di più quello che c\'è dietro.' : 'Più alta: si vede di più il gioco dietro la barra.', '<input type="range" min="0" max="80" step="5" value="' + tr + '" id="dkTr" aria-label="' + esc(_t('Trasparenza')) + '"><span class="small muted" id="dkTrV" style="width:38px;text-align:right">' + tr + '%</span>');
+  const ordine = (uff ? OFFICE_THEMES.concat(GAME_THEMES) : GAME_THEMES.concat(OFFICE_THEMES));
+  const temi = ordine.map(id => THEMES.find(t => t.id === id)).filter(Boolean);
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Colore')) + '</b><span>' + esc(_t('"Come Tasso" segue il tema che hai scelto in Aspetto.')) + '</span></div><div class="dkchips">' +
+    '<button class="chip dktema' + (!b.tema ? ' on' : '') + '" data-dktema=""><i style="background:' + (THEMES.find(t => t.id === curThemeOf(uff)) || THEMES[0]).v.a1 + '"></i>' + esc(_t('Come Tasso')) + '</button>' +
+    temi.map(t => '<button class="chip dktema' + (b.tema === t.id ? ' on' : '') + '" data-dktema="' + t.id + '"><i style="background:' + (t.g || t.v.a1) + '"></i>' + esc(t.name) + '</button>').join('') + '</div></div>';
+  h += riga('Lato', '', seg('lato', b.lato === 'sx' ? 'sx' : 'dx', [['dx', 'A destra'], ['sx', 'A sinistra']]));
+  const sc = DOCK.schermi || [];
+  if (sc.length > 1) h += riga('Schermo', 'Su quale schermo sta la barra.', seg('schermo', Math.min(b.schermo || 0, sc.length - 1), sc.map((x, i) => [i, _t('Schermo') + ' ' + (i + 1) + (x.principale ? ' · ' + _t('principale') : '')])));
+  if (!uff) h += sw('soloTasto', b.soloTasto, 'Nei giochi solo il tasto', 'Sopra i giochi niente filo né pallino: la barra si apre solo con Ctrl+Alt+B.');
+  // Strumenti: quelli accesi nell'ordine della barra, poi gli altri. In Gaming anche i pezzi di Tasso Ufficio.
+  const base = uff ? (DOCK.strumentiUfficio || []) : (DOCK.strumentiGaming || []);
+  const tutti = uff ? base.slice() : base.concat(['ventole'].filter(x => base.indexOf(x) < 0));
+  const accesi = (b.strumenti && b.strumenti.length) ? b.strumenti : base;
+  const chip = (id) => '<button class="chip' + (accesi.indexOf(id) >= 0 ? ' on' : '') + '" data-dkst="' + id + '">' + esc(_t(DOCK_STRUMENTI[id] || id)) + '</button>';
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Cosa c\'è nella barra')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. L\'ordine lo cambi dalla barra stessa (Aggiungi o togli strumenti).')) + '</span></div><div class="dkchips">' + tutti.map(chip).join('') +
+    (uff ? '' : '<span class="dkgruppo">' + esc(_t('Pezzi di Tasso Ufficio anche nella barra Gaming:')) + '</span>' + DOCK_UFF_IN_GAMING.map(chip).join('')) +
+    '<span style="flex-basis:100%;height:4px"></span><button class="btn ghost" data-dkbtn="stbase">' + esc(_t('Rimetti quelli di base')) + '</button></div></div>';
+  // Notifiche (uguali per le due barre).
+  const av = DOCK.avvisi || {};
+  const avTxt = im.avvisiNo ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nella barra con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte la barra.';
+  h += sw('avvisi', !im.avvisiNo, 'Notifiche delle app nella barra', 'WhatsApp, Telegram, Discord e le altre: un pallino del colore dell\'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.');
+  h += '<div class="dkriga"><div class="dkt"><span>' + esc(_t(avTxt)) + '</span></div>' + (av.stato === 'negato' || av.stato === 'errore' ? '<button class="btn ghost" data-dkbtn="permesso">' + esc(_t('Permesso di Windows')) + '</button>' : '') + '</div>';
+  if (!im.avvisiNo) {
+    const spente = im.appSpente || [];
+    h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Da quali app')) + '</b><span>' + esc(_t('Tocca un\'app per non vedere più le sue notifiche nella barra.')) + '</span></div><div class="dkchips">' +
+      (DOCK.app || []).map(a => '<button class="chip dkapp' + (spente.indexOf(a.id) >= 0 ? ' off' : '') + '" data-dkapp="' + esc(a.id) + '"><i style="background:' + (a.colori.length > 1 ? 'linear-gradient(135deg,' + a.colori.join(',') + ')' : a.colori[0]) + '"></i>' + esc(a.nome) + '</button>').join('') + '</div></div>';
+    h += sw('concentrazione', im.concentrazione, 'Concentrazione', 'In partita la barra mostra solo le chiamate. Le altre notifiche restano in coda e le vedi dopo.');
+  }
+  box.innerHTML = h;
+  const r = $('#dkTr');
+  if (r) { let t = 0; r.oninput = () => { $('#dkTrV').textContent = r.value + '%'; clearTimeout(t); t = setTimeout(() => dockSalvaImp(im => { (uff ? im.ufficio : im.gaming).trasparenza = Number(r.value); }), 250); }; }
+}
+function curThemeOf(uff){ return uff ? (OFFICE_THEMES.indexOf(S.themeOffice) >= 0 ? S.themeOffice : 'ufficio') : (GAME_THEMES.indexOf(S.theme) >= 0 ? S.theme : 'tasso'); }
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('#dockCard button'); if (!t || !DOCK) return;
+  const d = t.dataset, uff = (DOCK_TAB || (isOffice() ? 'ufficio' : 'gaming')) === 'ufficio';
+  const bar = (im) => uff ? im.ufficio : im.gaming;
+  if (d.dkseg === 'tab') { DOCK_TAB = d.v; paintDock(); return; }
+  if (d.dkseg === 'stile') { dockSalvaImp(im => { im.stile = d.v; }); return; }
+  if (d.dkseg === 'lato') { dockSalvaImp(im => { bar(im).lato = d.v; }); return; }
+  if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
+  if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
+  if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst); if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }
+  if (d.dkapp) { dockSalvaImp(im => { const s = (im.appSpente || []).slice(); const i = s.indexOf(d.dkapp); if (i >= 0) s.splice(i, 1); else s.push(d.dkapp); im.appSpente = s; }); return; }
+  switch (d.dk) {
+    case 'soloTasto': dockSalvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return;
+    case 'avvisi': dockSalvaImp(im => { im.avvisiNo = !im.avvisiNo; }); return;
+    case 'concentrazione': dockSalvaImp(im => { im.concentrazione = !im.concentrazione; }); return;
+  }
+  switch (d.dkbtn) {
+    case 'mostra': call('goDockMostra'); DOCK.imp.nascosta = false; paintDock(); return;
+    case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(_t('Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
+    case 'stbase': dockSalvaImp(im => { bar(im).strumenti = []; }); return;
+    case 'permesso': call('goDockPermesso'); return;
+  }
+});
+
 async function setLook(p){
   if ((isOffice() ? 'ufficio' : 'gioco') === p && S.onboarded) return;
   if (p === 'ufficio') {

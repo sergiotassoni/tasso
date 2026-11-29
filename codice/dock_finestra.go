@@ -1,0 +1,893 @@
+package main
+
+// Tasso Dock (3.3): la barra laterale semitrasparente sul bordo dello schermo.
+//
+// Come è fatta (vedi anche dock/ per la parte senza Windows, con i test):
+//   - una finestra WebView2 sua (ui/dock.html), in un filo suo, con lo stile Barra di
+//     third_party/go-webview2: sempre in primo piano, senza bordi, trasparente, non prende mai il
+//     fuoco (il gioco resta attivo), esclusa da foto dello schermo e registrazioni. Niente iniezione
+//     nei giochi: si vede sopra i giochi in finestra o "finestra senza bordi", non nello schermo
+//     intero esclusivo (limite di Windows, come il pannellino e l'overlay nuovo di Discord);
+//   - due barre separate, Gaming e Ufficio, ognuna con le sue scelte (trasparenza, tema, lato,
+//     schermo, strumenti): si vede quella della modalità in cui è Tasso;
+//   - stati: filo sul bordo (o pallino tondo, a scelta), barra con le icone, pannello aperto.
+//     Il filo si apre passandoci col mouse; Ctrl+Alt+B apre e chiude sempre. Togliendo il mouse
+//     la barra rientra; aperta col tasto resta finché ripremi il tasto o clicchi fuori;
+//   - con un film o un video a schermo intero sparisce del tutto; nei giochi, se scegli "Nei giochi
+//     solo il tasto", resta solo il tasto.
+//
+// La finestra la muove e la misura Go; la pagina dice solo quanto spazio le serve (goDockMisura).
+
+import (
+	"embed"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows"
+
+	"tasso/dock"
+)
+
+//go:embed ui/dock.html
+var dockHTML string
+
+var (
+	dkUser32          = windows.NewLazySystemDLL("user32.dll")
+	dkShcore          = windows.NewLazySystemDLL("shcore.dll")
+	dkShell32         = windows.NewLazySystemDLL("shell32.dll")
+	dkGetCursorPos    = dkUser32.NewProc("GetCursorPos")
+	dkGetAsyncKey     = dkUser32.NewProc("GetAsyncKeyState")
+	dkEnumMonitors    = dkUser32.NewProc("EnumDisplayMonitors")
+	dkGetMonitorInfo  = dkUser32.NewProc("GetMonitorInfoW")
+	dkMonitorFromWnd  = dkUser32.NewProc("MonitorFromWindow")
+	dkMonitorFromPt   = dkUser32.NewProc("MonitorFromPoint")
+	dkGetFg           = dkUser32.NewProc("GetForegroundWindow")
+	dkGetWindowRect   = dkUser32.NewProc("GetWindowRect")
+	dkGetClassName    = dkUser32.NewProc("GetClassNameW")
+	dkGetWindowPid    = dkUser32.NewProc("GetWindowThreadProcessId")
+	dkSetWindowPos    = dkUser32.NewProc("SetWindowPos")
+	dkShowWindow      = dkUser32.NewProc("ShowWindow")
+	dkRegisterHotKey  = dkUser32.NewProc("RegisterHotKey")
+	dkUnregHotKey     = dkUser32.NewProc("UnregisterHotKey")
+	dkGetMessage      = dkUser32.NewProc("GetMessageW")
+	dkPostThreadMsg   = dkUser32.NewProc("PostThreadMessageW")
+	dkKeybdEvent      = dkUser32.NewProc("keybd_event")
+	dkGetDpiForMon    = dkShcore.NewProc("GetDpiForMonitor")
+	dkQueryUserNotifS = dkShell32.NewProc("SHQueryUserNotificationState")
+)
+
+// Stati della finestra del Dock.
+const (
+	dkNascosto = "nascosto" // niente sullo schermo (nascosto da te, film a schermo intero, solo tasto nei giochi)
+	dkFilo     = "filo"     // filo sottile sul bordo
+	dkPallino  = "pallino"  // pallino tondo
+	dkAperto   = "aperto"   // barra con le icone (e il pannello, se la pagina lo apre)
+)
+
+// Misure in pixel CSS (poi moltiplicate per la scala dello schermo).
+const (
+	dkFiloLarg = 10
+	dkFiloAlt  = 132
+	dkPallDim  = 60
+)
+
+type dockStatoT struct {
+	mu        sync.Mutex
+	wv        webview2.WebView
+	hwnd      uintptr
+	stato     string      // uno degli stati qui sopra
+	fisso     bool        // aperto col tasto: resta aperto finché ripremi il tasto o clicchi fuori
+	misW      float64     // spazio chiesto dalla pagina da aperta (pixel CSS)
+	misH      float64     //
+	rett      dock.Rett   // dove è adesso la finestra
+	monitor   uintptr     // lo schermo dove sta
+	motivo    string      // perché è nascosta in automatico ("" = non lo è): per le Impostazioni
+	errore    string      // perché la finestra non è partita ("" = partita)
+	fuoriDa   time.Time   // da quando il mouse è fuori dalla barra aperta
+	trascina  atomic.Bool // il pallino si sta trascinando
+	pronta    bool        // la pagina ha detto "pronta"
+	ufficio   bool        // si vede la barra Ufficio (altrimenti Gaming)
+	giocoDav  bool        // un gioco è davanti, sullo schermo del Dock
+	filmDav   bool        // un video o un programma a schermo intero è davanti
+	tastoOK   bool        // Ctrl+Alt+B registrato
+	tastoFilo uint32      // il filo del tasto (per fermarlo)
+}
+
+var dk = &dockStatoT{stato: dkNascosto}
+
+// dockImp: le impostazioni del Dock, con i valori di base se non ci sono ancora.
+func dockImp() dock.Impostazioni {
+	setMu.Lock()
+	defer setMu.Unlock()
+	if settings.Dock == nil {
+		return dock.Normalizza(dock.Impostazioni{}, true)
+	}
+	return dock.Normalizza(*settings.Dock, false)
+}
+
+// dockSalva cambia le impostazioni del Dock e le salva.
+func dockSalva(f func(im *dock.Impostazioni)) dock.Impostazioni {
+	var out dock.Impostazioni
+	updateSettings(func(s *Settings) {
+		var im dock.Impostazioni
+		if s.Dock == nil {
+			im = dock.Normalizza(dock.Impostazioni{}, true)
+		} else {
+			im = dock.Normalizza(*s.Dock, false)
+		}
+		f(&im)
+		im = dock.Normalizza(im, false)
+		s.Dock = &im
+		out = im
+	})
+	return out
+}
+
+// dockBarra: la barra in uso adesso (quella della modalità di Tasso).
+func dockBarra(im dock.Impostazioni) (dock.Barra, bool) {
+	if officeMode() {
+		return im.Ufficio, true
+	}
+	return im.Gaming, false
+}
+
+// startDock: fa partire Tasso Dock poco dopo la finestra di Tasso (non rallenta l'apertura).
+func startDock() {
+	if scheduledRun.Load() {
+		return // pulizia programmata: niente barra
+	}
+	go func() {
+		defer guard("dock:avvio")
+		time.Sleep(2 * time.Second)
+		go dockTastoLoop()
+		dockFinestraLoop()
+	}()
+	go func() {
+		defer guard("dock:controllo")
+		time.Sleep(3 * time.Second)
+		dockControlloLoop()
+	}()
+}
+
+// dockFinestraLoop: il filo della finestra del Dock (WebView2 vuole un filo suo con i messaggi).
+// Se WebView2 cade la finestra si rifà, al massimo 3 volte.
+func dockFinestraLoop() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	for tentativi := 0; tentativi < 3; tentativi++ {
+		w := webview2.NewWithOptions(webview2.WebViewOptions{
+			DataPath:      filepath.Join(appDir, "WebView2"),
+			AutoFocus:     false,
+			ScadenzaAvvio: 60 * time.Second,
+			WindowOptions: webview2.WindowOptions{Title: "Tasso Dock", Width: dkFiloLarg, Height: dkFiloAlt, Barra: true},
+		})
+		if w == nil {
+			e := webview2.UltimoErrore()
+			scriviAvvio("Tasso Dock non partito: " + e)
+			dk.mu.Lock()
+			dk.errore = "La barra non è partita (" + e + "). Chiudi Tasso e riaprilo."
+			dk.mu.Unlock()
+			time.Sleep(20 * time.Second)
+			continue
+		}
+		h := uintptr(w.Window())
+		dkShowWindow.Call(h, 0) // SW_HIDE: si mostra quando la pagina è pronta
+		dk.mu.Lock()
+		dk.wv, dk.hwnd, dk.errore, dk.pronta, dk.stato = w, h, "", false, dkNascosto
+		dk.mu.Unlock()
+		dockBind(w)
+		webview2.SuProcessoCaduto(w, func(tipo uint32) {
+			scriviAvvio(fmt.Sprintf("Tasso Dock: processo di WebView2 caduto (%d)", tipo))
+			if tipo == 1 || tipo == 2 {
+				w.SetHtml(dockPagina()) // pagina caduta: la ricarico
+				return
+			}
+			w.Destroy()
+		})
+		b, _ := json.Marshal(dockBoot())
+		w.Init("window.__DOCK_BOOT__ = " + string(b) + "; window.__TASSO_I18N__ = " + uiDictJSON() + ";")
+		w.SetHtml(dockPagina())
+		w.Run()
+		dk.mu.Lock()
+		dk.wv, dk.hwnd, dk.pronta, dk.stato = nil, 0, false, dkNascosto
+		chiusura := dockChiusura.Load()
+		dk.mu.Unlock()
+		dockFpsFerma()
+		if chiusura {
+			return
+		}
+		time.Sleep(3 * time.Second)
+	}
+}
+
+// dockChiusura: Tasso si sta chiudendo (la finestra del Dock non si rifà).
+var dockChiusura atomic.Bool
+
+// stopDock chiude il Dock (alla chiusura di Tasso): finestra, tasto, FPS e avvisi.
+func stopDock() {
+	dockChiusura.Store(true)
+	dk.mu.Lock()
+	w, t := dk.wv, dk.tastoFilo
+	dk.mu.Unlock()
+	if w != nil {
+		w.Destroy()
+	}
+	if t != 0 {
+		dkPostThreadMsg.Call(uintptr(t), 0x0012, 0, 0) // WM_QUIT al filo del tasto
+	}
+	dockFpsFerma()
+	dockAvvisiFerma()
+}
+
+// dockBoot: i dati che la pagina del Dock legge all'apertura.
+func dockBoot() map[string]interface{} {
+	im := dockImp()
+	setMu.Lock()
+	tema, temaU := settings.Theme, settings.ThemeOffice
+	setMu.Unlock()
+	return map[string]interface{}{
+		"imp":       im,
+		"ufficio":   officeMode(),
+		"temaTasso": tema, "temaUfficio": temaU,
+		"lang":     curLang(),
+		"app":      dock.Apps,
+		"versione": appVersion,
+		"icone":    dockIcone(),
+	}
+}
+
+//go:embed ui/icone-dock/gaming.svg ui/icone-dock/ufficio.svg ui/icone-dock/zip.svg ui/icone-dock/pdf.svg ui/icone-dock/studio.svg
+var dockIconeFS embed.FS
+
+// dockIcone: le icone delle app di Tasso (Gaming e Ufficio col tema in uso), come disegni SVG.
+func dockIcone() map[string]string {
+	out := map[string]string{}
+	setMu.Lock()
+	t, tu := settings.Theme, settings.ThemeOffice
+	setMu.Unlock()
+	leggi := func(percorsi ...string) string {
+		for _, p := range percorsi {
+			if strings.HasPrefix(p, "assets/") {
+				if b, err := temiFS.ReadFile(p); err == nil {
+					return string(b)
+				}
+			} else if b, err := dockIconeFS.ReadFile(p); err == nil {
+				return string(b)
+			}
+		}
+		return ""
+	}
+	out["gaming"] = leggi("assets/temi/"+t+"/tasso-gaming.svg", "ui/icone-dock/gaming.svg")
+	out["ufficio"] = leggi("assets/temi/"+tu+"/tasso-ufficio.svg", "ui/icone-dock/ufficio.svg")
+	for _, n := range []string{"zip", "pdf", "studio"} {
+		out[n] = leggi("ui/icone-dock/" + n + ".svg")
+	}
+	return out
+}
+
+// dockEval esegue del codice nella pagina del Dock (se c'è).
+func dockEval(js string) {
+	dk.mu.Lock()
+	w, ok := dk.wv, dk.pronta
+	dk.mu.Unlock()
+	if w == nil || !ok {
+		return
+	}
+	w.Dispatch(func() { w.Eval(js) })
+}
+
+// dockManda chiama window.dock.<nome>(dati) nella pagina del Dock.
+func dockManda(nome string, dati interface{}) {
+	b, err := json.Marshal(dati)
+	if err != nil {
+		return
+	}
+	dockEval("window.dock && window.dock." + nome + " && window.dock." + nome + "(" + string(b) + ");")
+}
+
+// ------------------------------------------------------------------ schermi
+
+type dkSchermo struct {
+	h      uintptr
+	tutto  dock.Rett // lo schermo intero
+	lavoro dock.Rett // senza la barra delle applicazioni
+	princ  bool
+	scala  float64
+}
+
+type dkMonInfo struct {
+	cbSize  uint32
+	monitor dock.Rett
+	work    dock.Rett
+	flags   uint32
+}
+
+var (
+	dkEnumMu  sync.Mutex
+	dkEnumOut []dkSchermo
+	dkEnumCb  = windows.NewCallback(func(h, hdc, r, lp uintptr) uintptr {
+		if s, ok := dkInfoSchermo(h); ok {
+			dkEnumOut = append(dkEnumOut, s)
+		}
+		return 1
+	})
+)
+
+func dkInfoSchermo(h uintptr) (dkSchermo, bool) {
+	mi := dkMonInfo{cbSize: uint32(unsafe.Sizeof(dkMonInfo{}))}
+	if r, _, _ := dkGetMonitorInfo.Call(h, uintptr(unsafe.Pointer(&mi))); r == 0 {
+		return dkSchermo{}, false
+	}
+	s := dkSchermo{h: h, tutto: mi.monitor, lavoro: mi.work, princ: mi.flags&1 != 0, scala: 1}
+	var dx, dy uint32
+	if dkGetDpiForMon.Find() == nil {
+		if r, _, _ := dkGetDpiForMon.Call(h, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r == 0 && dx > 0 {
+			s.scala = float64(dx) / 96
+		}
+	}
+	return s, true
+}
+
+// dkSchermi: gli schermi nell'ordine di Windows (il principale per primo).
+func dkSchermi() []dkSchermo {
+	dkEnumMu.Lock()
+	defer dkEnumMu.Unlock()
+	dkEnumOut = nil
+	dkEnumMonitors.Call(0, 0, dkEnumCb, 0)
+	out := dkEnumOut
+	dkEnumOut = nil
+	// il principale per primo, gli altri da sinistra a destra
+	for i := range out {
+		if out[i].princ && i > 0 {
+			out[0], out[i] = out[i], out[0]
+		}
+	}
+	for i := 1; i < len(out); i++ {
+		for j := i + 1; j < len(out); j++ {
+			if out[j].tutto.L < out[i].tutto.L {
+				out[i], out[j] = out[j], out[i]
+			}
+		}
+	}
+	return out
+}
+
+// dkSchermoScelto: lo schermo scelto nelle impostazioni (se non c'è più, il principale).
+func dkSchermoScelto(n int) (dkSchermo, bool) {
+	sc := dkSchermi()
+	if len(sc) == 0 {
+		return dkSchermo{}, false
+	}
+	if n > 0 && n < len(sc) {
+		return sc[n], true
+	}
+	return sc[0], true
+}
+
+// ------------------------------------------------------------------ cosa c'è davanti
+
+func dkClasse(h uintptr) string {
+	var b [64]uint16
+	n, _, _ := dkGetClassName.Call(h, uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+	return windows.UTF16ToString(b[:n])
+}
+
+func dkPid(h uintptr) uint32 {
+	var pid uint32
+	dkGetWindowPid.Call(h, uintptr(unsafe.Pointer(&pid)))
+	return pid
+}
+
+// dkSchermoInteroDavanti: la finestra davanti copre tutto lo schermo s (film, gioco senza bordi,
+// presentazione). Il desktop, la barra delle applicazioni e le finestre di Tasso non contano.
+func dkSchermoInteroDavanti(s dkSchermo) (bool, uintptr) {
+	fg, _, _ := dkGetFg.Call()
+	if fg == 0 {
+		return false, 0
+	}
+	switch dkClasse(fg) {
+	case "Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "webview-tasso-dock":
+		return false, fg
+	}
+	if dkPid(fg) == uint32(os.Getpid()) {
+		return false, fg
+	}
+	var r dock.Rett
+	if ok, _, _ := dkGetWindowRect.Call(fg, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return false, fg
+	}
+	t := s.tutto
+	return r.L <= t.L && r.T <= t.T && r.R >= t.R && r.B >= t.B, fg
+}
+
+// dkStatoNotifiche: SHQueryUserNotificationState (3 = gioco Direct3D a schermo intero esclusivo,
+// 4 = presentazione). 0 se non si sa.
+func dkStatoNotifiche() int {
+	var st int32
+	if dkQueryUserNotifS.Find() != nil {
+		return 0
+	}
+	if r, _, _ := dkQueryUserNotifS.Call(uintptr(unsafe.Pointer(&st))); r != 0 {
+		return 0
+	}
+	return int(st)
+}
+
+// ------------------------------------------------------------------ controllo (mouse, film, giochi)
+
+var (
+	dkGiocoNome   atomic.Value // string: il gioco aperto (per il titolo del pannello)
+	dkGiocoDa     atomic.Int64 // ora unix in cui il Dock ha visto il gioco la prima volta
+	dkUltimoGioco time.Time
+)
+
+// dockControlloLoop: ogni 120 ms guarda il mouse (filo e barra aperta), ogni secondo cosa c'è
+// davanti (film, giochi) e ogni 5 secondi se c'è un gioco aperto. Con la barra chiusa costa
+// pochissimo: GetCursorPos e qualche confronto.
+func dockControlloLoop() {
+	var ultimoDavanti, ultimoDati time.Time
+	for !dockChiusura.Load() {
+		time.Sleep(120 * time.Millisecond)
+		dk.mu.Lock()
+		h, pronta := dk.hwnd, dk.pronta
+		dk.mu.Unlock()
+		if h == 0 || !pronta {
+			continue
+		}
+		ora := time.Now()
+		if ora.Sub(ultimoDavanti) >= time.Second {
+			ultimoDavanti = ora
+			dockGuardaDavanti()
+		}
+		dockGuardaMouse()
+		dk.mu.Lock()
+		aperto := dk.stato == dkAperto
+		dk.mu.Unlock()
+		// dati per la pagina: ogni secondo da aperta, ogni 3 secondi da chiusa (avvisi sul filo e sul pallino)
+		ogni := 3 * time.Second
+		if aperto {
+			ogni = time.Second
+		}
+		if ora.Sub(ultimoDati) >= ogni {
+			ultimoDati = ora
+			go func() {
+				defer guard("dock:dati")
+				dockManda("dati", dockDati(aperto))
+			}()
+		}
+	}
+}
+
+// dockGuardaDavanti: decide se il Dock si vede (film, giochi, nascosto) e su quale schermo.
+func dockGuardaDavanti() {
+	im := dockImp()
+	b, ufficio := dockBarra(im)
+	s, ok := dkSchermoScelto(b.Schermo)
+	if !ok {
+		return
+	}
+	// gioco aperto: lo cerco ogni 5 secondi (runningGame guarda i processi)
+	if time.Since(dkUltimoGioco) >= 5*time.Second {
+		dkUltimoGioco = time.Now()
+		if g := runningGame(); g != "" {
+			if prima, _ := dkGiocoNome.Load().(string); !strings.EqualFold(prima, g) {
+				dkGiocoDa.Store(time.Now().Unix())
+			}
+			dkGiocoNome.Store(g)
+		} else {
+			dkGiocoNome.Store("")
+			gamePid.Store(0)
+		}
+	}
+	intero, fg := dkSchermoInteroDavanti(s)
+	gioco := false
+	if gp := gamePid.Load(); gp != 0 && fg != 0 && dkPid(fg) == gp {
+		m, _, _ := dkMonitorFromWnd.Call(fg, 2) // MONITOR_DEFAULTTONEAREST
+		gioco = m == s.h
+	}
+	quns := dkStatoNotifiche()
+	film := intero && !gioco
+	motivo := ""
+	switch {
+	case im.Nascosta:
+		motivo = "nascosta"
+	case quns == 3:
+		motivo = "esclusivo" // gioco a schermo intero esclusivo: Windows non lascia disegnare sopra
+	case quns == 4:
+		motivo = "presentazione"
+	case film:
+		motivo = "film"
+	case gioco && b.SoloTasto && !ufficio:
+		motivo = "soloTasto"
+	}
+	dk.mu.Lock()
+	cambioBarra := dk.ufficio != ufficio
+	dk.ufficio, dk.giocoDav, dk.filmDav = ufficio, gioco, film
+	prima := dk.motivo
+	dk.motivo = motivo
+	stato, fisso := dk.stato, dk.fisso
+	dk.mu.Unlock()
+	if cambioBarra {
+		dockManda("imp", dockBoot()) // Tasso è passato da Gaming a Ufficio (o il contrario)
+	}
+	switch {
+	case motivo != "" && stato != dkNascosto && !(stato == dkAperto && fisso):
+		// aperta col tasto resta aperta anche sopra un gioco "solo tasto" o un film
+		dockVai(dkNascosto)
+	case motivo == "" && (stato == dkNascosto || prima != ""):
+		if stato != dkAperto {
+			dockVai(dockStatoChiuso(im))
+		}
+	}
+}
+
+// dockStatoChiuso: filo o pallino, come scelto.
+func dockStatoChiuso(im dock.Impostazioni) string {
+	if im.Stile == "pallino" {
+		return dkPallino
+	}
+	return dkFilo
+}
+
+// dockGuardaMouse: apre la barra quando il mouse arriva sul filo, la chiude quando se ne va.
+func dockGuardaMouse() {
+	if dk.trascina.Load() {
+		return
+	}
+	var p struct{ X, Y int32 }
+	if r, _, _ := dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); r == 0 {
+		return
+	}
+	dk.mu.Lock()
+	stato, r, fisso := dk.stato, dk.rett, dk.fisso
+	dk.mu.Unlock()
+	switch stato {
+	case dkFilo:
+		// il mouse sul filo (anche un pixel oltre il bordo dello schermo, dove si ferma)
+		if r.Dentro(p.X, p.Y, 1) {
+			dockApri(false)
+		}
+	case dkAperto:
+		dentro := r.Dentro(p.X, p.Y, 24)
+		premuto := false
+		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 != 0 { // VK_LBUTTON
+			premuto = true
+		}
+		if v, _, _ := dkGetAsyncKey.Call(0x02); v&0x8000 != 0 { // VK_RBUTTON
+			premuto = true
+		}
+		dk.mu.Lock()
+		if dentro {
+			dk.fuoriDa = time.Time{}
+			dk.mu.Unlock()
+			return
+		}
+		if dk.fuoriDa.IsZero() {
+			dk.fuoriDa = time.Now()
+		}
+		fuori := time.Since(dk.fuoriDa)
+		dk.mu.Unlock()
+		// Aperta col mouse: rientra dopo 0,8 secondi fuori. Aperta col tasto: rientra con un clic fuori.
+		if (!fisso && fuori >= 800*time.Millisecond) || (fisso && premuto && !r.Dentro(p.X, p.Y, 0)) {
+			dockChiudi()
+		}
+	}
+}
+
+// ------------------------------------------------------------------ aprire, chiudere, muovere
+
+// dockApri apre la barra (fisso = col tasto: non rientra togliendo il mouse).
+func dockApri(fisso bool) {
+	dk.mu.Lock()
+	dk.fisso, dk.fuoriDa = fisso, time.Time{}
+	dk.mu.Unlock()
+	dockVai(dkAperto)
+}
+
+// dockChiudi fa rientrare la barra nel filo (o nel pallino).
+func dockChiudi() {
+	dk.mu.Lock()
+	motivo := dk.motivo
+	dk.fisso = false
+	dk.mu.Unlock()
+	if motivo != "" {
+		dockVai(dkNascosto)
+		return
+	}
+	dockVai(dockStatoChiuso(dockImp()))
+}
+
+// dockTasto: Ctrl+Alt+B. Apre e chiude; se il Dock era nascosto da te, lo rimette.
+func dockTasto() {
+	dk.mu.Lock()
+	stato, w := dk.stato, dk.wv
+	dk.mu.Unlock()
+	if w == nil {
+		return
+	}
+	if stato == dkAperto {
+		dockChiudi()
+		return
+	}
+	if dockImp().Nascosta {
+		dockSalva(func(im *dock.Impostazioni) { im.Nascosta = false })
+		dockManda("imp", dockBoot())
+		emit("onDock", dockInfo())
+	}
+	dockApri(true)
+}
+
+// dockVai porta la finestra nello stato voluto: misura, posizione e pagina.
+func dockVai(stato string) {
+	dk.mu.Lock()
+	w, h := dk.wv, dk.hwnd
+	prima := dk.stato
+	dk.stato = stato
+	misW, misH := dk.misW, dk.misH
+	fisso := dk.fisso
+	dk.mu.Unlock()
+	if w == nil || h == 0 {
+		return
+	}
+	im := dockImp()
+	b, ufficio := dockBarra(im)
+	s, ok := dkSchermoScelto(b.Schermo)
+	if !ok {
+		return
+	}
+	// Sopra un gioco o un film tutto lo schermo; sul desktop senza la barra delle applicazioni.
+	area := s.lavoro
+	dk.mu.Lock()
+	if dk.giocoDav {
+		area = s.tutto
+	}
+	dk.mu.Unlock()
+	var r dock.Rett
+	switch stato {
+	case dkFilo:
+		r = dock.Posiziona(area, b.Lato, dkFiloLarg, dkFiloAlt, s.scala)
+	case dkPallino:
+		r = dock.PosizionaPallino(area, im.PallinoLato, im.PallinoY, dkPallDim, s.scala)
+	case dkAperto:
+		if misW < 60 || misH < 200 {
+			misW, misH = 84, 640 // la pagina non ha ancora misurato: la barra delle icone
+		}
+		lato := b.Lato
+		if im.Stile == "pallino" {
+			lato = im.PallinoLato
+		}
+		r = dock.Posiziona(area, lato, misW, misH, s.scala)
+	}
+	if stato != dkNascosto {
+		dk.mu.Lock()
+		dk.rett, dk.monitor = r, s.h
+		dk.mu.Unlock()
+	}
+	lato := b.Lato
+	if stato == dkPallino || (stato == dkAperto && im.Stile == "pallino") {
+		lato = im.PallinoLato
+	}
+	info := map[string]interface{}{"stato": stato, "lato": lato, "ufficio": ufficio, "fisso": fisso, "prima": prima}
+	w.Dispatch(func() {
+		if stato == dkNascosto {
+			dkShowWindow.Call(h, 0) // SW_HIDE
+		} else {
+			// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW
+			dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40)
+		}
+		b, _ := json.Marshal(info)
+		w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(b) + ");")
+	})
+	if stato == dkAperto {
+		dockFpsAvvia()
+	} else {
+		dockFpsFerma()
+	}
+}
+
+// dockRiposiziona: la pagina ha cambiato misura (pannello aperto o chiuso) o è cambiata un'impostazione.
+func dockRiposiziona() {
+	dk.mu.Lock()
+	st := dk.stato
+	dk.mu.Unlock()
+	if st != dkNascosto {
+		dockVai(st)
+	}
+}
+
+// dockTrascinaPallino: il pallino segue il mouse finché tieni premuto, poi si attacca al bordo più
+// vicino. Gira fuori dal filo della finestra (la muove con SetWindowPos asincrona).
+func dockTrascinaPallino() {
+	if !dk.trascina.CompareAndSwap(false, true) {
+		return
+	}
+	defer dk.trascina.Store(false)
+	dk.mu.Lock()
+	h, r := dk.hwnd, dk.rett
+	dk.mu.Unlock()
+	if h == 0 {
+		return
+	}
+	var p0 struct{ X, Y int32 }
+	dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p0)))
+	dx, dy := p0.X-r.L, p0.Y-r.T
+	mosso := false
+	for i := 0; i < 600; i++ { // al massimo 60 secondi
+		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 == 0 {
+			break
+		}
+		var p struct{ X, Y int32 }
+		dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+		if !mosso && (abs32(p.X-p0.X) > 4 || abs32(p.Y-p0.Y) > 4) {
+			mosso = true
+		}
+		if mosso {
+			// SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS
+			dkSetWindowPos.Call(h, 0, uintptr(p.X-dx), uintptr(p.Y-dy), 0, 0, 0x1|0x4|0x10|0x4000)
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !mosso {
+		dockApri(false) // un clic sul pallino apre il menu
+		return
+	}
+	var p struct{ X, Y int32 }
+	dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	cx, cy := p.X-dx+r.Larg()/2, p.Y-dy+r.Alt()/2
+	m, _, _ := dkMonitorFromPt.Call(uintptr(uint32(cx))|uintptr(uint32(cy))<<32, 2)
+	area := dock.Rett{}
+	n := 0
+	for i, s := range dkSchermi() {
+		if s.h == m {
+			area, n = s.lavoro, i
+		}
+	}
+	if area.Larg() == 0 {
+		dockVai(dkPallino)
+		return
+	}
+	lato, f := dock.AttaccaPallino(area, cx, cy)
+	dockSalva(func(im *dock.Impostazioni) {
+		im.PallinoLato, im.PallinoY = lato, f
+		if officeMode() {
+			im.Ufficio.Schermo = n
+		} else {
+			im.Gaming.Schermo = n
+		}
+	})
+	dockVai(dkPallino)
+	emit("onDock", dockInfo())
+}
+
+func abs32(v int32) int32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// ------------------------------------------------------------------ tasto rapido
+
+// dockTastoLoop: Ctrl+Alt+B in un filo suo (i messaggi del tasto arrivano al filo, senza finestra).
+func dockTastoLoop() {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	dk.mu.Lock()
+	dk.tastoFilo = windows.GetCurrentThreadId()
+	dk.mu.Unlock()
+	// MOD_ALT|MOD_CONTROL|MOD_NOREPEAT, 'B'
+	r, _, _ := dkRegisterHotKey.Call(0, 0xD0C, 0x1|0x2|0x4000, 'B')
+	dk.mu.Lock()
+	dk.tastoOK = r != 0
+	dk.mu.Unlock()
+	if r == 0 {
+		scriviAvvio("Tasso Dock: Ctrl+Alt+B lo usa già un altro programma")
+		return
+	}
+	defer dkUnregHotKey.Call(0, 0xD0C)
+	var m ovMsg
+	for {
+		g, _, _ := dkGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
+		if int32(g) <= 0 {
+			return
+		}
+		if m.message == 0x0312 && m.wParam == 0xD0C { // WM_HOTKEY
+			go func() {
+				defer guard("dock:tasto")
+				dockTasto()
+			}()
+		}
+	}
+}
+
+// ------------------------------------------------------------------ per le Impostazioni di Tasso
+
+// dockInfo: lo stato del Dock per la scheda "Tasso Dock" delle Impostazioni.
+func dockInfo() map[string]interface{} {
+	im := dockImp()
+	dk.mu.Lock()
+	errore, motivo, tastoOK, stato := dk.errore, dk.motivo, dk.tastoOK, dk.stato
+	dk.mu.Unlock()
+	var schermi []map[string]interface{}
+	for i, s := range dkSchermi() {
+		schermi = append(schermi, map[string]interface{}{"n": i, "principale": s.princ, "larg": s.tutto.Larg(), "alt": s.tutto.Alt()})
+	}
+	return map[string]interface{}{
+		"imp": im, "errore": errore, "motivo": motivo, "tastoOK": tastoOK, "stato": stato,
+		"schermi": schermi, "avvisi": dockAvvisiStato(), "app": dock.Apps,
+		"strumentiGaming": dock.StrumentiGaming, "strumentiUfficio": dock.StrumentiUfficio,
+	}
+}
+
+// dockImposta: cambia le impostazioni del Dock (dalle Impostazioni di Tasso o dal Dock stesso).
+// Le scelte arrivano come JSON delle impostazioni intere; i valori fuori dai limiti si correggono.
+func dockImposta(js string) string {
+	var nuove dock.Impostazioni
+	if err := json.Unmarshal([]byte(js), &nuove); err != nil {
+		return "Impostazioni non valide."
+	}
+	prima := dockImp()
+	im := dockSalva(func(im *dock.Impostazioni) { *im = nuove })
+	dockDopoCambio(prima, im)
+	return "ok"
+}
+
+// dockDopoCambio: aggiorna la finestra e le due pagine dopo un cambio delle impostazioni.
+func dockDopoCambio(prima, im dock.Impostazioni) {
+	dockManda("imp", dockBoot())
+	emit("onDock", dockInfo())
+	if prima.AvvisiNo != im.AvvisiNo {
+		if im.AvvisiNo {
+			dockAvvisiFerma()
+		} else {
+			dockAvvisiAvvia()
+		}
+	}
+	dk.mu.Lock()
+	st := dk.stato
+	dk.mu.Unlock()
+	switch {
+	case im.Nascosta && st != dkNascosto:
+		dockVai(dkNascosto)
+	case !im.Nascosta && st == dkNascosto:
+		dockGuardaDavanti()
+		dk.mu.Lock()
+		motivo := dk.motivo
+		dk.mu.Unlock()
+		if motivo == "" {
+			dockVai(dockStatoChiuso(im))
+		}
+	case st == dkFilo || st == dkPallino:
+		dockVai(dockStatoChiuso(im)) // stile, lato o schermo cambiati
+	default:
+		dockRiposiziona()
+	}
+}
+
+// dockTemaCambiato: Tasso ha cambiato tema o modalità (la barra "come Tasso" cambia insieme).
+func dockTemaCambiato() {
+	dockManda("imp", dockBoot())
+	dockRiposiziona()
+}
+
+// dockPagina: ui/dock.html con i caratteri di Tasso (le @font-face di ui/index.html, già nell'exe):
+// così la barra usa le stesse scritte della finestra senza una seconda copia dei caratteri.
+func dockPagina() string {
+	var f strings.Builder
+	for _, riga := range strings.Split(indexHTML[:min(len(indexHTML), 4<<20)], "\n") {
+		if strings.HasPrefix(riga, "@font-face{font-family:'Tasso") {
+			f.WriteString(riga)
+			f.WriteString("\n")
+		}
+	}
+	return strings.Replace(dockHTML, "/*FONTS*/", f.String(), 1)
+}

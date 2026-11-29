@@ -340,6 +340,7 @@ func main() {
 	startLiveMonitor()
 	startGameWatcher()
 	startOverlay()
+	startDock() // dock_finestra.go: Tasso Dock, la barra laterale (3.3)
 	startDiscordReporter()
 	go refreshScheduledTasks()
 	go cleanOldExe()
@@ -376,6 +377,7 @@ func main() {
 	}
 	apriBentornatoAllAvvio(minimized, autoLevel > 0 || scheduledRun.Load()) // bentornato_apri.go
 	w.Run()
+	stopDock() // dock_finestra.go: la barra si chiude con Tasso
 	// La finestra è chiusa. Le chiusure qui sotto (defer: traduzione, icona, frequenza dello schermo)
 	// rimettono a posto quello che possono; se una resta ferma (un lucchetto preso da un lavoro
 	// bloccato), dopo 20 secondi Tasso esce lo stesso invece di restare acceso senza finestra.
@@ -668,6 +670,7 @@ var (
 
 func bindAll(w webview2.WebView) {
 	bindAiutoAmico(w)
+	bindDockTasso(w) // dock_dati.go: la sezione "Tasso Dock" delle Impostazioni
 	bindOttimizza(w) // ottimizza_win.go: Ottimizza tutto (3.2)
 	_ = w.Bind("goPaginaPronta", func() string { paginaProntaOnce.Do(func() { close(paginaPronta) }); return "ok" })
 	_ = w.Bind("goPuliziaDetta", func() string { updateSettings(func(s *Settings) { s.PuliziaDaDire = false }); return "ok" })
@@ -727,6 +730,7 @@ func bindAll(w webview2.WebView) {
 		r := setTheme(id, look)
 		if r == "ok" {
 			applicaIconeTema() // icone_tema.go
+			dockTemaCambiato() // la barra "Come Tasso" segue il tema
 		}
 		return r
 	})
@@ -1192,4 +1196,5 @@ func lookChanged(office bool) {
 		boostOffForOffice()
 	}
 	ovPost()
+	dockTemaCambiato() // la barra passa a quella di Gaming o di Ufficio
 }

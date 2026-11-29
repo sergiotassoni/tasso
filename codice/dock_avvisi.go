@@ -1,0 +1,385 @@
+package main
+
+// Tasso Dock: gli avvisi delle app (WhatsApp, Telegram, Discord, Twitch, Steam…) letti da Windows.
+//
+// Il modo permesso è l'API di Windows UserNotificationListener: Windows chiede una volta il
+// permesso ("Consenti a … di accedere alle notifiche"), poi Tasso legge titolo e testo degli avvisi
+// che le app mostrano già nell'angolo dello schermo. Nessun accesso a WhatsApp o Discord, nessun
+// token, nessuna lettura dei loro programmi. La lettura la fa un piccolo PowerShell che resta aperto
+// solo mentre il Dock è acceso (un controllo ogni 2 secondi, consuma pochissimo); si chiude con
+// Tasso (Job Object). Gli avvisi restano solo in memoria: niente file.
+//
+// Ogni avviso prende il colore della sua app (dock.Riconosci): il pallino e il puntino si colorano
+// così, senza aprire niente.
+
+import (
+	"bufio"
+	"encoding/json"
+	"os/exec"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"tasso/dock"
+)
+
+type dkAvviso struct {
+	ID       string   `json:"id"`
+	App      string   `json:"app"`     // id dell'app (dock.Apps) o "altro"
+	NomeApp  string   `json:"nomeApp"` // come la chiama Windows
+	Colori   []string `json:"colori"`  // colori dell'app ([] = quello del tema)
+	Anello   []string `json:"anello,omitempty"`
+	Titolo   string   `json:"titolo"`   // di solito chi scrive
+	Testo    string   `json:"testo"`    // il messaggio
+	Ora      int64    `json:"ora"`      // ora unix
+	Chiamata bool     `json:"chiamata"` // sembra una chiamata in arrivo
+	Letto    bool     `json:"letto"`
+	aumid    string
+}
+
+var (
+	dkAvMu     sync.Mutex
+	dkAvLista  []*dkAvviso
+	dkAvStato  = "spento" // spento, avvio, ok, negato, errore
+	dkAvFerma  func()
+	dkAvAvvio  bool
+	dkAvErrore string
+)
+
+const dkAvMax = 40 // avvisi tenuti in memoria (i più vecchi si tolgono)
+
+// dockAvvisiStato: per le Impostazioni e per il Dock ("ok", "negato" = permesso non dato…).
+func dockAvvisiStato() map[string]interface{} {
+	dkAvMu.Lock()
+	defer dkAvMu.Unlock()
+	return map[string]interface{}{"stato": dkAvStato, "errore": dkAvErrore}
+}
+
+// dockAvvisiElenco: gli avvisi per la pagina, dal più nuovo, senza quelli delle app spente.
+func dockAvvisiElenco() map[string]interface{} {
+	spente := map[string]bool{}
+	for _, a := range dockImp().AppSpente {
+		spente[a] = true
+	}
+	dkAvMu.Lock()
+	defer dkAvMu.Unlock()
+	out := make([]dkAvviso, 0, len(dkAvLista))
+	for i := len(dkAvLista) - 1; i >= 0; i-- {
+		if !spente[dkAvLista[i].App] {
+			out = append(out, *dkAvLista[i])
+		}
+	}
+	return map[string]interface{}{"stato": dkAvStato, "lista": out}
+}
+
+// dockAvvisiAvvia fa partire la lettura degli avvisi (se non gira già).
+func dockAvvisiAvvia() {
+	dkAvMu.Lock()
+	if dkAvAvvio || dockChiusura.Load() {
+		dkAvMu.Unlock()
+		return
+	}
+	dkAvAvvio, dkAvStato, dkAvErrore = true, "avvio", ""
+	ferma := make(chan struct{})
+	var una sync.Once
+	dkAvFerma = func() { una.Do(func() { close(ferma) }) }
+	dkAvMu.Unlock()
+	go func() {
+		defer guard("dock:avvisi")
+		defer func() {
+			dkAvMu.Lock()
+			dkAvAvvio, dkAvFerma = false, nil
+			if dkAvStato == "avvio" || dkAvStato == "ok" {
+				dkAvStato = "spento"
+			}
+			dkAvMu.Unlock()
+		}()
+		for tentativi := 0; tentativi < 3; tentativi++ {
+			fine := dockAvvisiGiro(ferma)
+			if fine {
+				return
+			}
+			select {
+			case <-ferma:
+				return
+			case <-time.After(30 * time.Second):
+			}
+		}
+	}()
+}
+
+// dockAvvisiFerma chiude la lettura degli avvisi.
+func dockAvvisiFerma() {
+	dkAvMu.Lock()
+	f := dkAvFerma
+	dkAvMu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
+// dockAvvisiGiro: un PowerShell che legge gli avvisi finché non lo fermo. fine = non riprovare
+// (fermato, permesso negato o API che su questo Windows non c'è).
+func dockAvvisiGiro(ferma chan struct{}) bool {
+	path, err := writeScript(psAvvisi)
+	if err != nil {
+		dockAvvisiMetti("errore", "non riesco a preparare la lettura degli avvisi")
+		return true
+	}
+	defer togliScript(path)
+	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+	cmd.Dir = sistema32()
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return true
+	}
+	if err := cmd.Start(); err != nil {
+		dockAvvisiMetti("errore", "PowerShell non parte")
+		return true
+	}
+	job := jobCheMuore(cmd.Process.Pid)
+	defer job.close()
+	finito := make(chan struct{})
+	go func() {
+		select {
+		case <-ferma:
+			job.kill()
+			_ = cmd.Process.Kill()
+		case <-finito:
+		}
+	}()
+	sc := bufio.NewScanner(out)
+	sc.Buffer(make([]byte, 64*1024), 1<<20)
+	fine := false
+	for sc.Scan() {
+		riga := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "\ufeff")
+		switch {
+		case strings.HasPrefix(riga, "STATO "):
+			switch strings.TrimSpace(strings.TrimPrefix(riga, "STATO ")) {
+			case "Allowed":
+				dockAvvisiMetti("ok", "")
+			case "Denied":
+				dockAvvisiMetti("negato", "")
+				fine = true
+			default:
+				dockAvvisiMetti("negato", strings.TrimPrefix(riga, "STATO "))
+				fine = true
+			}
+		case strings.HasPrefix(riga, "ERRORE "):
+			dockAvvisiMetti("errore", strings.TrimPrefix(riga, "ERRORE "))
+			fine = true
+		case strings.HasPrefix(riga, "AVVISO "):
+			dockAvvisoNuovo(strings.TrimPrefix(riga, "AVVISO "))
+		case strings.HasPrefix(riga, "VIA "):
+			dockAvvisoVia(strings.TrimSpace(strings.TrimPrefix(riga, "VIA ")))
+		}
+	}
+	close(finito)
+	_ = cmd.Wait()
+	select {
+	case <-ferma:
+		return true
+	default:
+	}
+	return fine
+}
+
+func dockAvvisiMetti(stato, errore string) {
+	dkAvMu.Lock()
+	dkAvStato, dkAvErrore = stato, errore
+	dkAvMu.Unlock()
+	if errore != "" {
+		scriviAvvio("Tasso Dock, avvisi: " + stato + " " + errore)
+	}
+	emit("onDock", dockInfo())
+}
+
+// parole che dicono "chiamata in arrivo" nei testi degli avvisi (nelle lingue di Tasso)
+var dkParoleChiamata = []string{"chiamata", "call", "llamada", "appel", "anruf", "ringing", "squilla"}
+
+func dockAvvisoNuovo(js string) {
+	var r struct {
+		ID    json.Number `json:"id"`
+		App   string      `json:"app"`
+		Aumid string      `json:"aumid"`
+		T     int64       `json:"t"`
+		Testi []string    `json:"testi"`
+	}
+	d := json.NewDecoder(strings.NewReader(js))
+	d.UseNumber()
+	if err := d.Decode(&r); err != nil || r.ID.String() == "" {
+		return
+	}
+	titolo, testo := "", ""
+	if len(r.Testi) > 0 {
+		titolo = r.Testi[0]
+	}
+	if len(r.Testi) > 1 {
+		testo = strings.Join(r.Testi[1:], " · ")
+	}
+	app := dock.Riconosci(r.App, r.Aumid, titolo)
+	nome := app.Nome
+	if app.ID == "altro" {
+		nome = r.App
+	}
+	low := strings.ToLower(titolo + " " + testo)
+	chiamata := false
+	if app.Chiamate {
+		for _, p := range dkParoleChiamata {
+			if strings.Contains(low, p) {
+				chiamata = true
+			}
+		}
+	}
+	a := &dkAvviso{
+		ID: r.ID.String(), App: app.ID, NomeApp: nome, Colori: app.Colori, Anello: app.Anello,
+		Titolo: taglia(titolo, 80), Testo: taglia(testo, 240), Ora: r.T, Chiamata: chiamata, aumid: r.Aumid,
+	}
+	if a.Ora == 0 {
+		a.Ora = time.Now().Unix()
+	}
+	dkAvMu.Lock()
+	for _, x := range dkAvLista {
+		if x.ID == a.ID {
+			dkAvMu.Unlock()
+			return
+		}
+	}
+	dkAvLista = append(dkAvLista, a)
+	sort.SliceStable(dkAvLista, func(i, j int) bool { return dkAvLista[i].Ora < dkAvLista[j].Ora })
+	if len(dkAvLista) > dkAvMax {
+		dkAvLista = dkAvLista[len(dkAvLista)-dkAvMax:]
+	}
+	dkAvMu.Unlock()
+	dockManda("avviso", a) // il pallino e il filo si colorano subito
+}
+
+// dockAvvisoVia: l'avviso è stato tolto in Windows (letto sul telefono, chiuso nel centro notifiche).
+func dockAvvisoVia(id string) {
+	dockAvvisoTogli(id)
+}
+
+func dockAvvisoTogli(id string) {
+	dkAvMu.Lock()
+	for i, x := range dkAvLista {
+		if x.ID == id {
+			dkAvLista = append(dkAvLista[:i:i], dkAvLista[i+1:]...)
+			break
+		}
+	}
+	dkAvMu.Unlock()
+}
+
+// dockAvvisiLetti: "Letto" sul pannello degli avvisi (restano nella lista, il pallino torna bianco).
+func dockAvvisiLetti() {
+	dkAvMu.Lock()
+	for _, x := range dkAvLista {
+		x.Letto = true
+	}
+	dkAvMu.Unlock()
+}
+
+// dockAvvisoApri apre l'app dell'avviso (come utente normale, dal suo identificativo di Windows).
+func dockAvvisoApri(id string) string {
+	dkAvMu.Lock()
+	var a *dkAvviso
+	for _, x := range dkAvLista {
+		if x.ID == id {
+			a = x
+			x.Letto = true
+		}
+	}
+	dkAvMu.Unlock()
+	if a == nil {
+		return "Avviso non trovato."
+	}
+	if !aumidSicuro(a.aumid) {
+		return "Non so come aprire questa app: aprila tu."
+	}
+	if !openPath(explorerExe(), `shell:AppsFolder\`+a.aumid) {
+		return "Non riesco ad aprire l'app."
+	}
+	go dockChiudi()
+	return "ok"
+}
+
+// aumidSicuro: un identificativo di app di Windows (lettere, numeri, punti, trattini, _ e un "!"),
+// niente percorsi o comandi.
+func aumidSicuro(s string) bool {
+	if s == "" || len(s) > 200 {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		case c == '.' || c == '-' || c == '_' || c == '!' || c == ' ':
+		default:
+			return false
+		}
+	}
+	return !strings.Contains(s, "..")
+}
+
+func taglia(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > n {
+		return string(r[:n-1]) + "…"
+	}
+	return s
+}
+
+// psAvvisi: lo script che legge gli avvisi. Righe: "STATO <permesso>", "AVVISO {json}",
+// "VIA <id>" (avviso tolto), "ERRORE <motivo>".
+const psAvvisi = `
+$ErrorActionPreference = 'Stop'
+try {
+  Add-Type -AssemblyName System.Runtime.WindowsRuntime
+  $null = [Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
+  $null = [Windows.UI.Notifications.UserNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]
+  $null = [Windows.UI.Notifications.KnownNotificationBindings, Windows.UI.Notifications, ContentType = WindowsRuntime]
+} catch { 'ERRORE api ' + $_.Exception.Message; exit 2 }
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`" + `1' } | Select-Object -First 1
+function Aspetta($op, [Type]$tipo) {
+  $t = $asTask.MakeGenericMethod($tipo).Invoke($null, @($op))
+  $null = $t.Wait(20000)
+  $t.Result
+}
+try {
+  $l = [Windows.UI.Notifications.Management.UserNotificationListener]::Current
+  $acc = $l.GetAccessStatus()
+  if ($acc -ne 'Allowed') { $acc = Aspetta ($l.RequestAccessAsync()) ([Windows.UI.Notifications.Management.UserNotificationListenerAccessStatus]) }
+} catch { 'ERRORE permesso ' + $_.Exception.Message; exit 3 }
+'STATO ' + $acc
+if ($acc -ne 'Allowed') { exit 4 }
+$visti = @{}
+$primo = $true
+$tipoLista = [System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]]
+while ($true) {
+  try { $lista = Aspetta ($l.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) $tipoLista } catch { Start-Sleep -Seconds 5; continue }
+  $ora = @{}
+  foreach ($n in $lista) {
+    $id = [string]$n.Id
+    $ora[$id] = 1
+    if ($visti.ContainsKey($id)) { continue }
+    $visti[$id] = 1
+    # al primo giro solo gli avvisi degli ultimi 30 minuti (non tutta la storia del centro notifiche)
+    if ($primo -and $n.CreationTime -lt [DateTimeOffset]::Now.AddMinutes(-30)) { continue }
+    $app = ''; $aumid = ''; $testi = @()
+    try { $app = $n.AppInfo.DisplayInfo.DisplayName } catch {}
+    try { $aumid = $n.AppInfo.AppUserModelId } catch {}
+    try {
+      $b = $n.Notification.Visual.GetBinding([Windows.UI.Notifications.KnownNotificationBindings]::ToastGeneric)
+      if ($b) { $testi = @($b.GetTextElements() | ForEach-Object { $_.Text }) }
+    } catch {}
+    $o = [ordered]@{ id = $id; app = $app; aumid = $aumid; t = $n.CreationTime.ToUnixTimeSeconds(); testi = $testi }
+    'AVVISO ' + ($o | ConvertTo-Json -Compress -Depth 3)
+  }
+  foreach ($k in @($visti.Keys)) { if (-not $ora.ContainsKey($k)) { $visti.Remove($k); 'VIA ' + $k } }
+  $primo = $false
+  [Console]::Out.Flush()
+  Start-Sleep -Seconds 2
+}
+`

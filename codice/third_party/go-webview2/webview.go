@@ -70,6 +70,7 @@ type webview struct {
 	// Modifica di Tasso: 1 dopo Destroy(), così la chiusura chiesta dal programma non passa da ChiusuraHook.
 	chiusuraVera int32
 	fuori        bool // modifica di Tasso: finestra di lavoro fuori dallo schermo (vedi FuoriSchermo)
+	barra        bool // modifica di Tasso: finestra della barra laterale (vedi Barra)
 	// Modifica di Tasso (blocco al primo avvio): le risposte per la pagina (Dispatch) vanno alla
 	// finestra, non al filo, e un timer le svuota comunque ogni 250 ms (vedi svuotaDispatch).
 	dispatchPronto int32 // 1 = finestra e WebView pronte: Dispatch usa PostMessage alla finestra
@@ -117,6 +118,13 @@ type WindowOptions struct {
 	// se Windows la riporta su uno schermo (monitor aggiunto, risoluzione o DPI cambiati).
 	// Classe di finestra a parte: la X e la chiusura della finestra principale non la riguardano.
 	FuoriSchermo bool
+	// Barra (modifica di Tasso, 3.3, Tasso Dock): finestra della barra laterale. Senza bordi
+	// (WS_POPUP dopo la nascita, così WebView2 parte come nelle finestre normali), sempre in primo
+	// piano (TOPMOST), senza pulsante nella barra e in Alt+Tab (TOOLWINDOW), non prende mai il fuoco
+	// (NOACTIVATE e MA_NOACTIVATE al clic: il gioco resta attivo), esclusa dalle catture e dalle
+	// registrazioni, con lo sfondo trasparente (pagina senza colore di fondo + vetro di DWM su tutta
+	// la finestra): si vede solo quello che la pagina disegna. Classe di finestra a parte.
+	Barra bool
 }
 
 type WebViewOptions struct {
@@ -505,10 +513,17 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 				rimettiFuori(hwnd)
 			}
 			return r
+		case 0x0021: // WM_MOUSEACTIVATE
+			// Modifica di Tasso: un clic sulla barra non la attiva, il gioco o il programma davanti resta attivo.
+			if w.barra {
+				return 3 // MA_NOACTIVATE
+			}
+			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
+			return r
 		case w32.WMClose:
 			// Modifica di Tasso: la X può nascondere la finestra invece di chiuderla (vedi ChiusuraHook).
-			// Solo per la finestra principale, mai per quella di lavoro fuori dallo schermo.
-			if !w.fuori && atomic.LoadInt32(&w.chiusuraVera) == 0 && ChiusuraHook != nil && ChiusuraHook() {
+			// Solo per la finestra principale, mai per quella di lavoro fuori dallo schermo né per la barra.
+			if !w.fuori && !w.barra && atomic.LoadInt32(&w.chiusuraVera) == 0 && ChiusuraHook != nil && ChiusuraHook() {
 				break
 			}
 			_, _, _ = w32.User32DestroyWindow.Call(hwnd)
@@ -571,6 +586,8 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	nomeClasse := "webview"
 	if opts.FuoriSchermo {
 		nomeClasse = "webview-tasso-lavoro" // modifica di Tasso: classe a parte per la finestra di lavoro
+	} else if opts.Barra {
+		nomeClasse = "webview-tasso-dock" // modifica di Tasso: classe a parte per la barra laterale
 	}
 	className, _ := windows.UTF16PtrFromString(nomeClasse)
 	wc := w32.WndClassExW{
@@ -580,6 +597,11 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		HIcon:         windows.Handle(icon),
 		HIconSm:       windows.Handle(icon),
 		LpfnWndProc:   windows.NewCallback(wndproc),
+	}
+	if opts.Barra {
+		// fondo nero: con il vetro di DWM su tutta la finestra il nero diventa trasparente
+		nero, _, _ := gdi32GetStockObject.Call(4) // BLACK_BRUSH
+		wc.HbrBackground = windows.Handle(nero)
 	}
 	_, _, _ = w32.User32RegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
@@ -616,6 +638,12 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		fx, fy := posizioneFuori()
 		posX, posY = uint(uintptr(fx)), uint(uintptr(fy))
 		w.fuori = true
+	} else if opts.Barra {
+		// modifica di Tasso: TOPMOST|TOOLWINDOW|NOACTIVATE; nasce in alto a sinistra dello schermo
+		// principale, piccola, e il programma la mette subito al suo posto.
+		exStyle = 0x8 | 0x80 | 0x08000000
+		posX, posY = 0, 0
+		w.barra = true
 	}
 	w.hwnd, _, _ = w32.User32CreateWindowExW.Call(
 		exStyle,
@@ -639,7 +667,7 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	}
 	setWindowContext(w.hwnd, w)
 
-	if opts.FuoriSchermo {
+	if opts.FuoriSchermo || opts.Barra {
 		_, _, _ = w32.User32SetWindowDisplayAffinity.Call(w.hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
 		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 4)                  // SW_SHOWNOACTIVATE: "visibile" per WebView2, senza fuoco
 	} else {
@@ -650,6 +678,9 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 
 	if !w.browser.Embed(w.hwnd) {
 		return false
+	}
+	if opts.Barra {
+		w.preparaBarra()
 	}
 	w.browser.Resize()
 	// Modifica di Tasso: da qui Dispatch manda le risposte alla finestra e il timer le svuota comunque.
@@ -864,4 +895,33 @@ func (w *webview) Bind(name string, f interface{}) error {
 	})()`)
 
 	return nil
+}
+
+// Funzioni di Windows per la barra laterale (modifica di Tasso, non sono in internal/w32).
+var (
+	gdi32GetStockObject          = windows.NewLazySystemDLL("gdi32.dll").NewProc("GetStockObject")
+	dwmExtendFrameIntoClientArea = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmExtendFrameIntoClientArea")
+	user32SetWindowLongPtrBarra  = user32Coda.NewProc("SetWindowLongPtrW")
+)
+
+// preparaBarra (modifica di Tasso): toglie i bordi (WS_POPUP), mette il vetro di DWM su tutta la
+// finestra e lo sfondo trasparente alla pagina. Se il vetro o lo sfondo trasparente non vanno
+// (Windows molto vecchio), la barra resta comunque usabile, con il fondo scuro.
+func (w *webview) preparaBarra() {
+	const gwlStyle = ^uintptr(15)         // GWL_STYLE = -16
+	const stile = 0x80000000 | 0x10000000 // WS_POPUP | WS_VISIBLE
+	_, _, _ = user32SetWindowLongPtrBarra.Call(w.hwnd, gwlStyle, stile)
+	// SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
+	_, _, _ = w32.User32SetWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, 0x2|0x1|0x4|0x10|0x20)
+	margini := [4]int32{-1, -1, -1, -1}
+	if dwmExtendFrameIntoClientArea.Find() == nil {
+		_, _, _ = dwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&margini)))
+	}
+	if c, ok := w.browser.(*edge.Chromium); ok {
+		if ctl := c.GetController(); ctl != nil {
+			if c2 := ctl.GetICoreWebView2Controller2(); c2 != nil {
+				_ = c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 0, R: 0, G: 0, B: 0})
+			}
+		}
+	}
 }

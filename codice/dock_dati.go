@@ -1,0 +1,663 @@
+package main
+
+// Tasso Dock: i numeri e i pulsanti della barra (vedi dock_finestra.go).
+//   - numeri: processore, memoria, disco, scheda video, temperature, ventole (da HWiNFO), ping,
+//     FPS del gioco davanti (PresentMon, lo stesso della misura FPS, solo con la barra aperta);
+//   - pulsanti: app di Tasso, Boost, traduttore, giochi recenti, musica, Pulisci, Impostazioni.
+
+import (
+	"bufio"
+	"context"
+	"encoding/csv"
+	"io"
+	"net"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unsafe"
+
+	webview2 "github.com/jchv/go-webview2"
+	"golang.org/x/sys/windows"
+
+	"tasso/dock"
+	"tasso/tempcpu"
+	"tasso/traduce"
+)
+
+// dockBind collega i pulsanti della pagina del Dock.
+func dockBind(w webview2.WebView) {
+	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockApri", "goDockChiudi", "goDockTrascina", "goDockDati"} {
+		webview2.Subito[n] = true // veloci: mai in coda dietro un lavoro lento
+	}
+	_ = w.Bind("goDockPronta", func() string {
+		dk.mu.Lock()
+		dk.pronta = true
+		dk.mu.Unlock()
+		go func() {
+			defer guard("dock:pronta")
+			dockGuardaDavanti()
+			dk.mu.Lock()
+			motivo, st := dk.motivo, dk.stato
+			dk.mu.Unlock()
+			if motivo == "" && st == dkNascosto {
+				dockVai(dockStatoChiuso(dockImp()))
+			}
+			if !dockImp().AvvisiNo {
+				dockAvvisiAvvia()
+			}
+		}()
+		return "ok"
+	})
+	// la pagina dice quanto spazio le serve da aperta (pixel CSS)
+	_ = w.Bind("goDockMisura", func(larg, alt float64) string {
+		if larg < 40 || alt < 40 || larg > 1400 || alt > 2400 {
+			return "no"
+		}
+		dk.mu.Lock()
+		cambia := dk.misW != larg || dk.misH != alt
+		dk.misW, dk.misH = larg, alt
+		st := dk.stato
+		dk.mu.Unlock()
+		if cambia && st == dkAperto {
+			go func() {
+				defer guard("dock:misura")
+				dockVai(dkAperto)
+			}()
+		}
+		return "ok"
+	})
+	_ = w.Bind("goDockApri", func() string { go dockApri(false); return "ok" })
+	_ = w.Bind("goDockChiudi", func() string { go dockChiudi(); return "ok" })
+	_ = w.Bind("goDockTrascina", func() string {
+		go func() {
+			defer guard("dock:trascina")
+			dockTrascinaPallino()
+		}()
+		return "ok"
+	})
+	_ = w.Bind("goDockDati", func() map[string]interface{} {
+		dk.mu.Lock()
+		aperto := dk.stato == dkAperto
+		dk.mu.Unlock()
+		return dockDati(aperto)
+	})
+	_ = w.Bind("goDockAzione", func(nome, arg string) string { return dockAzione(nome, arg) })
+	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
+	_ = w.Bind("goDockAvvisoApri", func(id string) string { return dockAvvisoApri(id) })
+	_ = w.Bind("goDockAvvisiLetti", func() string { dockAvvisiLetti(); return "ok" })
+	_ = w.Bind("goDockAvvisoTogli", func(id string) string { dockAvvisoTogli(id); return "ok" })
+}
+
+// bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
+func bindDockTasso(w webview2.WebView) {
+	webview2.Subito["goDockInfo"] = true
+	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
+	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
+	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
+	_ = w.Bind("goDockPermesso", func() string { return dockAzione("permessoAvvisi", "") })
+	_ = w.Bind("goDockMostra", func() string {
+		go dockMostra()
+		return "ok"
+	})
+}
+
+// dockMostra: "Mostra Tasso Dock" (Impostazioni e menu dell'icona): la rimette e la apre.
+func dockMostra() {
+	defer guard("dock:mostra")
+	if dockImp().Nascosta {
+		prima := dockImp()
+		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = false })
+		dockDopoCambio(prima, im)
+	}
+	dockApri(true)
+}
+
+// dockNascondi: "Nascondi Tasso Dock" dal menu dell'icona.
+func dockNascondi() {
+	defer guard("dock:nascondi")
+	prima := dockImp()
+	im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = true })
+	dockDopoCambio(prima, im)
+}
+
+// ------------------------------------------------------------------ numeri
+
+var (
+	dkPingMu  sync.Mutex
+	dkPing    float64 = -1
+	dkPingAt  time.Time
+	dkPingVa  bool
+	dkCpuMu   sync.Mutex
+	dkCpuT    float64 = -1
+	dkVentole []tempcpu.Ventola
+	dkCpuAt   time.Time
+)
+
+// dockDati: i numeri per la pagina. Da chiusa solo gli avvisi (costa niente).
+func dockDati(aperto bool) map[string]interface{} {
+	out := map[string]interface{}{"avvisi": dockAvvisiElenco()}
+	if !aperto {
+		return out
+	}
+	ls := liveStats()
+	out["cpu"] = ls["cpu"]
+	if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
+		used, _ := ls["ramUsed"].(uint64)
+		out["ram"] = float64(used) * 100 / float64(tot)
+	}
+	out["discoLibero"] = ls["diskFree"]
+	out["discoTotale"] = ls["diskTotal"]
+	if g, ok := ls["gpu"].(map[string]interface{}); ok && g != nil {
+		out["gpu"] = g["util"]
+		out["gpuTemp"] = g["temp"]
+	}
+	ct, ven := dockTempCPU()
+	if ct > 0 {
+		out["cpuTemp"] = ct
+	}
+	if len(ven) > 0 {
+		out["ventole"] = ven
+	}
+	out["ping"] = dockPing()
+	gioco, _ := dkGiocoNome.Load().(string)
+	out["gioco"] = gioco
+	if gioco != "" {
+		out["giocoDa"] = dkGiocoDa.Load()
+	}
+	if f := dockFpsOra(); f > 0 {
+		out["fps"] = f
+	}
+	b := boostInfo()
+	out["boost"] = b["on"]
+	out["traduttore"] = traduceAccesa()
+	out["musica"] = dockMusica()
+	out["recenti"] = dockRecenti()
+	out["studio"] = ecoHa("studio")
+	out["zip"] = ecoHa("zip")
+	out["pdf"] = ecoHa("pdf")
+	return out
+}
+
+// ecoHa: il programma dell'ecosistema è installato.
+func ecoHa(id string) bool {
+	_, st := ecoInstallato()
+	return st != nil && st.Ha(id)
+}
+
+// dockGuarda: il Dock è aperto (la scheda video si legge anche per lui, vedi gpuWatched).
+func dockGuarda() bool {
+	dk.mu.Lock()
+	defer dk.mu.Unlock()
+	return dk.stato == dkAperto
+}
+
+// dockTempCPU: temperatura del processore e ventole. HWiNFO (memoria condivisa) ogni 2 secondi,
+// altrimenti l'ultima lettura di Tasso (LibreHardwareMonitor, OpenHardwareMonitor) se recente.
+func dockTempCPU() (float64, []tempcpu.Ventola) {
+	dkCpuMu.Lock()
+	defer dkCpuMu.Unlock()
+	if time.Since(dkCpuAt) >= 2*time.Second {
+		dkCpuAt = time.Now()
+		dkCpuT, dkVentole = -1, nil
+		if b, ok := leggiMemoriaHWiNFO(); ok {
+			if l, err := tempcpu.LeggiHWiNFO(b, time.Now()); err == nil {
+				dkCpuT = l.Gradi
+			}
+			dkVentole = tempcpu.VentoleHWiNFO(b, time.Now())
+		}
+		if dkCpuT <= 0 {
+			ovMu.Lock()
+			t, src, at := hwCPUTemp, hwCPUTempSrc, ovCPUTempAt
+			ovMu.Unlock()
+			if t > 0 && time.Since(at) < 60*time.Second && src != tempcpu.FonteZona {
+				dkCpuT = t
+			}
+		}
+	}
+	return dkCpuT, dkVentole
+}
+
+// dockPing: un ping ogni 3 secondi (in un filo a parte) solo con la barra aperta.
+func dockPing() float64 {
+	dkPingMu.Lock()
+	defer dkPingMu.Unlock()
+	if !dkPingVa && time.Since(dkPingAt) >= 3*time.Second {
+		dkPingVa = true
+		go func() {
+			defer guard("dock:ping")
+			v := icmpEcho(net.IPv4(1, 1, 1, 1), 1500*time.Millisecond)
+			dkPingMu.Lock()
+			dkPing, dkPingAt, dkPingVa = v, time.Now(), false
+			dkPingMu.Unlock()
+		}()
+	}
+	if time.Since(dkPingAt) > 15*time.Second {
+		return -1
+	}
+	return dkPing
+}
+
+// traduceAccesa: la traduzione dei giochi è accesa.
+func traduceAccesa() bool { return traduce.Accesa() }
+
+// dockRecenti: gli ultimi giochi aperti (dalla libreria di Tasso, tutti i negozi), al massimo 6.
+func dockRecenti() []map[string]interface{} {
+	libMu.Lock()
+	var list []gameEntry
+	for _, g := range library {
+		if !g.Hidden && g.Played > 0 {
+			list = append(list, g)
+		}
+	}
+	libMu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i].Played > list[j].Played })
+	if len(list) > 6 {
+		list = list[:6]
+	}
+	out := make([]map[string]interface{}, 0, len(list))
+	for _, g := range list {
+		img := ""
+		if strings.HasPrefix(g.Img, "data:") && len(g.Img) < 120000 {
+			img = g.Img // copertina già sul PC (piccola): niente internet dal Dock
+		}
+		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store, "img": img})
+	}
+	return out
+}
+
+// ------------------------------------------------------------------ musica
+
+var (
+	dkMusMu   sync.Mutex
+	dkMusAt   time.Time
+	dkMusOut  map[string]interface{}
+	dkTitoli  []string
+	dkTitoliB = windows.NewCallback(func(h, lp uintptr) uintptr {
+		if v, _, _ := dkIsVisible.Call(h); v == 0 {
+			return 1
+		}
+		n, _, _ := dkGetWindowTextLen.Call(h)
+		if n == 0 || n > 400 {
+			return 1
+		}
+		b := make([]uint16, n+1)
+		dkGetWindowText.Call(h, uintptr(unsafe.Pointer(&b[0])), n+1)
+		t := windows.UTF16ToString(b)
+		pid := dkPid(h)
+		dkTitoli = append(dkTitoli, strings.ToLower(filepath.Base(processPath(pid)))+"\x00"+t)
+		return 1
+	})
+	dkIsVisible        = dkUser32.NewProc("IsWindowVisible")
+	dkGetWindowTextLen = dkUser32.NewProc("GetWindowTextLengthW")
+	dkGetWindowText    = dkUser32.NewProc("GetWindowTextW")
+	dkEnumWindows      = dkUser32.NewProc("EnumWindows")
+)
+
+// dockMusica: cosa suona (dal titolo della finestra di Spotify o della scheda di YouTube), ogni 3 secondi.
+func dockMusica() map[string]interface{} {
+	dkMusMu.Lock()
+	defer dkMusMu.Unlock()
+	if time.Since(dkMusAt) < 3*time.Second && dkMusOut != nil {
+		return dkMusOut
+	}
+	dkMusAt = time.Now()
+	dkTitoli = nil
+	dkEnumWindows.Call(dkTitoliB, 0)
+	titoli := dkTitoli
+	dkTitoli = nil
+	out := map[string]interface{}{"titolo": "", "artista": "", "da": ""}
+	for _, x := range titoli {
+		exe, t, _ := strings.Cut(x, "\x00")
+		switch {
+		case exe == "spotify.exe" && strings.Contains(t, " - "):
+			a, s, _ := strings.Cut(t, " - ")
+			out["artista"], out["titolo"], out["da"] = a, s, "Spotify"
+		case strings.Contains(t, " - YouTube Music"):
+			out["titolo"], out["da"] = strings.TrimSpace(t[:strings.Index(t, " - YouTube Music")]), "YouTube Music"
+		case strings.Contains(t, " - YouTube") && out["titolo"] == "":
+			out["titolo"], out["da"] = strings.TrimSpace(t[:strings.Index(t, " - YouTube")]), "YouTube"
+		}
+		if out["da"] == "Spotify" {
+			break
+		}
+	}
+	dkMusOut = out
+	return out
+}
+
+// dockTastoMusica: i tasti multimediali di Windows (vanno a Spotify, al browser e agli altri lettori).
+func dockTastoMusica(cosa string) {
+	vk := map[string]uintptr{"play": 0xB3, "avanti": 0xB0, "indietro": 0xB1}[cosa]
+	if vk == 0 {
+		return
+	}
+	dkKeybdEvent.Call(vk, 0, 0x1, 0)     // KEYEVENTF_EXTENDEDKEY
+	dkKeybdEvent.Call(vk, 0, 0x1|0x2, 0) // + KEYEVENTF_KEYUP
+	dkMusMu.Lock()
+	dkMusAt = time.Time{} // il titolo cambia: lo rileggo subito
+	dkMusMu.Unlock()
+}
+
+// ------------------------------------------------------------------ pulsanti
+
+// dockAzione: i pulsanti del Dock. Risposta "ok" o un messaggio da mostrare (in italiano: la
+// pagina lo traduce).
+func dockAzione(nome, arg string) string {
+	switch nome {
+	case "app":
+		switch arg {
+		case "gaming", "ufficio":
+			look := "gioco"
+			if arg == "ufficio" {
+				look = "ufficio"
+			}
+			if !modalitaPermessa(look) {
+				return trGo(msgModalitaFissa)
+			}
+			dockApriTasso(look, "")
+			return "ok"
+		case "zip", "pdf", "studio":
+			if !ecoHa(arg) {
+				if arg == "studio" {
+					return "Foto e clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
+				}
+				return "Questo programma non è installato."
+			}
+			return ecoApri(arg)
+		}
+	case "boost":
+		if officeMode() {
+			return "In modalità Ufficio il Boost è spento."
+		}
+		if on, _ := boostInfo()["on"].(bool); on {
+			return async("boostoff", func() { emit("onBoost", map[string]interface{}{"msgs": boostOff(true), "state": boostInfo()}) })
+		}
+		return async("boostall", func() {
+			msgs, ok := boostOnOK()
+			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+			if ok {
+				fpsAutoFix(false) // la finestra di Tasso di solito non si vede: niente prova dello schermo
+			}
+		})
+	case "traduttore":
+		on := !traduceAccesa()
+		if _, perche := traduce.Accendi(on); perche != "" {
+			return perche
+		}
+		return "ok"
+	case "foto", "clip":
+		if ecoHa("studio") {
+			return ecoApri("studio")
+		}
+		return "Foto e clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
+	case "gioco":
+		return launchGame(arg)
+	case "giochi":
+		dockApriTasso("gioco", "games")
+		return "ok"
+	case "musica":
+		dockTastoMusica(arg)
+		return "ok"
+	case "pulisci":
+		dockApriTasso("", "clean")
+		return "ok"
+	case "impostazioni":
+		dockApriTasso("", "settings")
+		return "ok"
+	case "tasso":
+		dockApriTasso("", "")
+		return "ok"
+	case "nascondi":
+		prima := dockImp()
+		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = true })
+		dockDopoCambio(prima, im)
+		trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+		return "ok"
+	case "stile":
+		if arg != "pallino" && arg != "filo" {
+			return "no"
+		}
+		prima := dockImp()
+		im := dockSalva(func(im *dock.Impostazioni) { im.Stile = arg })
+		dockDopoCambio(prima, im)
+		if arg == "pallino" {
+			go dockChiudi()
+		}
+		return "ok"
+	case "concentrazione":
+		prima := dockImp()
+		im := dockSalva(func(im *dock.Impostazioni) { im.Concentrazione = arg == "on" })
+		dockDopoCambio(prima, im)
+		return "ok"
+	case "trasparenza":
+		v, err := strconv.Atoi(arg)
+		if err != nil {
+			return "no"
+		}
+		dockSalva(func(im *dock.Impostazioni) {
+			if officeMode() {
+				im.Ufficio.Trasparenza = v
+			} else {
+				im.Gaming.Trasparenza = v
+			}
+		})
+		emit("onDock", dockInfo()) // le Impostazioni di Tasso si aggiornano subito
+		return "ok"
+	case "fissa":
+		dk.mu.Lock()
+		dk.fisso = arg == "on"
+		dk.mu.Unlock()
+		return "ok"
+	case "permessoAvvisi":
+		openURL("ms-settings:privacy-notifications")
+		return "ok"
+	}
+	return "no"
+}
+
+// dockApriTasso: porta davanti la finestra di Tasso, nella modalità e nella pagina chieste ("" = come sono).
+func dockApriTasso(look, pagina string) {
+	trayApri()
+	if look != "" || pagina != "" {
+		go func() {
+			defer guard("dock:apriTasso")
+			time.Sleep(300 * time.Millisecond)
+			emit("onDockApri", map[string]interface{}{"look": look, "pagina": pagina})
+		}()
+	}
+	go dockChiudi()
+}
+
+// ------------------------------------------------------------------ FPS dal vivo (PresentMon)
+
+var (
+	dkFpsMu    sync.Mutex
+	dkFpsStop  context.CancelFunc
+	dkFpsPid   uint32
+	dkFpsVal   float64
+	dkFpsAt    time.Time
+	dkFpsAvvio time.Time
+)
+
+// dockFpsOra: gli FPS del gioco davanti nell'ultimo secondo (0 = non si sa).
+func dockFpsOra() float64 {
+	dkFpsMu.Lock()
+	defer dkFpsMu.Unlock()
+	if time.Since(dkFpsAt) > 3*time.Second {
+		return 0
+	}
+	return dkFpsVal
+}
+
+// dockFpsAvvia: con la barra aperta e un gioco aperto, PresentMon legge gli FPS di quel gioco.
+// Si ferma quando la barra si chiude, quando il gioco cambia e alla chiusura di Tasso (Job Object:
+// se Tasso si chiudesse male, Windows chiude anche PresentMon).
+func dockFpsAvvia() {
+	pid := gamePid.Load()
+	if pid == 0 || officeMode() {
+		return
+	}
+	dkFpsMu.Lock()
+	if dkFpsStop != nil && dkFpsPid == pid {
+		dkFpsMu.Unlock()
+		return
+	}
+	if time.Since(dkFpsAvvio) < 5*time.Second {
+		dkFpsMu.Unlock()
+		return // non lo faccio ripartire di continuo se il gioco si chiude e si riapre
+	}
+	if dkFpsStop != nil {
+		dkFpsStop()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	dkFpsStop, dkFpsPid, dkFpsAvvio = cancel, pid, time.Now()
+	dkFpsMu.Unlock()
+	go func() {
+		defer guard("dock:fps")
+		dockFpsLeggi(ctx, pid)
+		dkFpsMu.Lock()
+		if dkFpsPid == pid {
+			dkFpsStop, dkFpsPid = nil, 0
+		}
+		dkFpsMu.Unlock()
+	}()
+}
+
+// dockFpsFerma ferma PresentMon (se gira).
+func dockFpsFerma() {
+	dkFpsMu.Lock()
+	if dkFpsStop != nil {
+		dkFpsStop()
+		dkFpsStop, dkFpsPid = nil, 0
+	}
+	dkFpsMu.Unlock()
+}
+
+func dockFpsLeggi(ctx context.Context, pid uint32) {
+	pm, lock, err := lockedPresentMon()
+	if err != nil {
+		return
+	}
+	cmd := exec.CommandContext(ctx, pm, "--output_stdout", "--process_id", strconv.FormatUint(uint64(pid), 10),
+		"--session_name", "TassoDock", "--stop_existing_session", "--no_console_stats", "--no_track_input")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	cmd.Dir = filepath.Dir(pm)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		windows.CloseHandle(lock)
+		return
+	}
+	err = cmd.Start()
+	windows.CloseHandle(lock)
+	if err != nil {
+		return
+	}
+	job := jobCheMuore(cmd.Process.Pid)
+	defer job.close()
+	defer func() {
+		if ctx.Err() != nil {
+			chiudiSessioneDock()
+		}
+	}()
+	defer func() { _ = cmd.Wait() }()
+	cr := csv.NewReader(bufio.NewReader(out))
+	cr.FieldsPerRecord = -1
+	cr.ReuseRecord = true
+	head, err := cr.Read()
+	if err != nil {
+		return
+	}
+	col := -1
+	for _, n := range []string{"MsBetweenPresents", "msBetweenPresents", "FrameTime", "MsBetweenDisplayChange"} {
+		for i, h := range head {
+			if strings.TrimSpace(strings.TrimPrefix(h, "\ufeff")) == n {
+				col = i
+				break
+			}
+		}
+		if col >= 0 {
+			break
+		}
+	}
+	if col < 0 {
+		_, _ = io.Copy(io.Discard, out)
+		return
+	}
+	var somma float64
+	n := 0
+	inizio := time.Now()
+	for {
+		rec, err := cr.Read()
+		if err != nil {
+			return
+		}
+		if len(rec) <= col {
+			continue
+		}
+		v, err := strconv.ParseFloat(rec[col], 64)
+		if err != nil || v <= 0 || v > 2000 {
+			continue
+		}
+		somma += v
+		n++
+		if d := time.Since(inizio); d >= time.Second {
+			if somma > 0 {
+				dkFpsMu.Lock()
+				dkFpsVal, dkFpsAt = float64(n)*1000/somma, time.Now()
+				dkFpsMu.Unlock()
+			}
+			somma, n, inizio = 0, 0, time.Now()
+		}
+	}
+}
+
+// chiudiSessioneDock ferma la sessione ETW "TassoDock" lasciata aperta da un PresentMon fermato.
+func chiudiSessioneDock() {
+	pm, lock, err := lockedPresentMon()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	c := exec.CommandContext(ctx, pm, "--terminate_existing_session", "--session_name", "TassoDock")
+	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	c.Dir = filepath.Dir(pm)
+	err = c.Start()
+	windows.CloseHandle(lock)
+	if err == nil {
+		_ = c.Wait()
+	}
+}
+
+// jobCheMuore: un Job Object che chiude il processo quando Tasso si chiude (anche male), perché
+// l'ultima maniglia del Job si chiude con Tasso (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE).
+func jobCheMuore(pid int) *killJob {
+	j := &killJob{}
+	h, err := windows.CreateJobObject(nil, nil)
+	if err != nil {
+		return j
+	}
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{}
+	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, err := windows.SetInformationJobObject(h, windows.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		windows.CloseHandle(h)
+		return j
+	}
+	ph, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(pid))
+	if err != nil {
+		windows.CloseHandle(h)
+		return j
+	}
+	defer windows.CloseHandle(ph)
+	if err := windows.AssignProcessToJobObject(h, ph); err != nil {
+		windows.CloseHandle(h)
+		return j
+	}
+	j.h = h
+	return j
+}

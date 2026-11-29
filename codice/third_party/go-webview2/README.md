@@ -29,3 +29,6 @@ sinistra), lo zoom e il gesto Indietro, come già faceva con menu del tasto dest
 Modifica di Tasso (3.1): ChiusuraHook in webview.go. Se impostato e risponde true, WM_CLOSE (la X,
 Alt+F4) non distrugge la finestra: Tasso la nasconde nell'icona vicino all'orologio. Destroy() chiude
 sempre davvero.
+Modifica di Tasso (3.3, Tasso Dock): WindowOptions.Barra in webview.go. Finestra della barra laterale:
+senza bordi, sempre in primo piano, senza pulsante nella barra, non prende il fuoco (MA_NOACTIVATE),
+esclusa dalle catture, con lo sfondo della pagina trasparente e il vetro di DWM su tutta la finestra.

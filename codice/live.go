@@ -327,7 +327,7 @@ func gpuWatched() bool {
 	ovMu.Lock()
 	ov := ovShown
 	ovMu.Unlock()
-	if ov {
+	if ov || dockGuarda() {
 		return true
 	}
 	if wv == nil {

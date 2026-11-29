@@ -1,0 +1,327 @@
+// Package dock: la parte di Tasso Dock (la barra laterale) che non dipende da Windows, con i test
+// che girano anche su Linux: impostazioni con i valori di base e i limiti, colori delle app per gli
+// avvisi, posizione e misura della finestra sul bordo dello schermo.
+package dock
+
+import (
+	"math"
+	"sort"
+	"strings"
+)
+
+// Barra: le scelte di una delle due barre (Gaming e Ufficio sono separate: ognuna ha le sue).
+type Barra struct {
+	// Trasparenza in percento: 0 = pannello pieno, 80 = quasi invisibile (di più non si legge).
+	Trasparenza int `json:"trasparenza"`
+	// Tema: "" = lo stesso tema di Tasso in quella modalità, altrimenti il nome di un tema di Tasso.
+	Tema string `json:"tema,omitempty"`
+	// Lato: "dx" (destra, di base) o "sx" (sinistra).
+	Lato string `json:"lato,omitempty"`
+	// Schermo: 0 = lo schermo principale; 1, 2, 3… = quello schermo nell'ordine di Windows.
+	Schermo int `json:"schermo,omitempty"`
+	// Strumenti: i pezzi del pannello, nell'ordine in cui si vedono (vuoto = quelli di base).
+	Strumenti []string `json:"strumenti,omitempty"`
+	// SoloTasto (solo Gaming): sopra i giochi niente filo sul bordo, la barra si apre solo col tasto.
+	SoloTasto bool `json:"soloTasto,omitempty"`
+}
+
+// Impostazioni: tutto Tasso Dock, salvato dentro le impostazioni di Tasso.
+type Impostazioni struct {
+	// Nascosta: "Nascondi Tasso Dock" (niente filo, niente pallino; si riapre col tasto o dal menu).
+	Nascosta bool `json:"nascosta,omitempty"`
+	// Stile: "filo" (filo sottile sul bordo, di base) o "pallino" (pallino tondo che si sposta).
+	Stile string `json:"stile,omitempty"`
+	// Pallino: lato ("dx"/"sx") e altezza (0 = in alto, 1 = in basso) dove l'hai lasciato.
+	PallinoLato string  `json:"pallinoLato,omitempty"`
+	PallinoY    float64 `json:"pallinoY,omitempty"`
+	Gaming      Barra   `json:"gaming"`
+	Ufficio     Barra   `json:"ufficio"`
+	// AvvisiOn: Tasso legge gli avvisi di Windows (WhatsApp, Discord…). Di base acceso: Windows
+	// chiede comunque il permesso la prima volta.
+	AvvisiNo bool `json:"avvisiNo,omitempty"`
+	// AppSpente: le app di cui non vuoi vedere gli avvisi nel Dock (id di Colori, es. "whatsapp").
+	AppSpente []string `json:"appSpente,omitempty"`
+	// Concentrazione: in partita solo chiamate e preferiti, il resto si vede dopo.
+	Concentrazione bool `json:"concentrazione,omitempty"`
+}
+
+// Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
+// di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
+var (
+	StrumentiGaming  = []string{"stato", "live", "azioni", "giochi", "amici", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "avvisi", "musica", "trasparenza", "app"}
+	// Tutti gli strumenti esistenti (quelli che si possono aggiungere a una barra o all'altra).
+	tuttiStrumenti = map[string]bool{
+		"stato": true, "live": true, "azioni": true, "giochi": true, "amici": true, "ventole": true,
+		"statoUfficio": true, "azioniUfficio": true,
+		"avvisi": true, "musica": true, "trasparenza": true, "app": true,
+	}
+)
+
+// StrumentoValido: il nome è uno strumento di Tasso Dock.
+func StrumentoValido(s string) bool { return tuttiStrumenti[s] }
+
+// Temi che il Dock conosce (gli stessi di Tasso).
+var temi = map[string]bool{
+	"tasso": true, "aurora": true, "lava": true, "neon": true, "neonrgb": true, "oro": true, "argento": true,
+	"carbonio": true, "belva": true, "ghiaccio": true, "sabbia": true, "ufficio": true, "carta": true,
+	"perla": true, "grafite": true, "bosco": true, "prugna": true, "petrolio": true, "tortora": true,
+	"ardesia": true, "notte": true, "salvia": true, "lavanda": true,
+}
+
+// TemaValido: "" (come Tasso) o un tema di Tasso.
+func TemaValido(t string) bool { return t == "" || temi[t] }
+
+// MaxTrasparenza: oltre non si leggono più i numeri.
+const MaxTrasparenza = 80
+
+// Trasparenze di base: Gaming più trasparente (si vede il gioco), Ufficio quasi pieno.
+const (
+	TrasparenzaGaming  = 35
+	TrasparenzaUfficio = 20
+)
+
+func normalizzaBarra(b Barra, ufficio bool) Barra {
+	if b.Trasparenza < 0 {
+		b.Trasparenza = 0
+	}
+	if b.Trasparenza > MaxTrasparenza {
+		b.Trasparenza = MaxTrasparenza
+	}
+	if !TemaValido(b.Tema) {
+		b.Tema = ""
+	}
+	if b.Lato != "sx" {
+		b.Lato = "dx"
+	}
+	if b.Schermo < 0 || b.Schermo > 16 {
+		b.Schermo = 0
+	}
+	visti := map[string]bool{}
+	var st []string
+	for _, s := range b.Strumenti {
+		if StrumentoValido(s) && !visti[s] && len(st) < 20 {
+			visti[s] = true
+			st = append(st, s)
+		}
+	}
+	b.Strumenti = st
+	if ufficio {
+		b.SoloTasto = false // in Ufficio non ci sono giochi
+	}
+	return b
+}
+
+// Normalizza mette i valori di base e corregge quelli fuori dai limiti (file vecchio o rovinato).
+// nuove = true quando le impostazioni del Dock non c'erano ancora: trasparenze di base.
+func Normalizza(im Impostazioni, nuove bool) Impostazioni {
+	if nuove {
+		im.Gaming.Trasparenza = TrasparenzaGaming
+		im.Ufficio.Trasparenza = TrasparenzaUfficio
+	}
+	if im.Stile != "pallino" {
+		im.Stile = "filo"
+	}
+	if im.PallinoLato != "sx" {
+		im.PallinoLato = "dx"
+	}
+	if math.IsNaN(im.PallinoY) || im.PallinoY <= 0 || im.PallinoY > 1 {
+		im.PallinoY = 0.7
+	}
+	im.Gaming = normalizzaBarra(im.Gaming, false)
+	im.Ufficio = normalizzaBarra(im.Ufficio, true)
+	visti := map[string]bool{}
+	var sp []string
+	for _, a := range im.AppSpente {
+		a = strings.ToLower(strings.TrimSpace(a))
+		if _, ok := appPerID[a]; ok && !visti[a] {
+			visti[a] = true
+			sp = append(sp, a)
+		}
+	}
+	sort.Strings(sp)
+	im.AppSpente = sp
+	return im
+}
+
+// StrumentiDi: gli strumenti da mostrare in una barra (quelli scelti, o quelli di base).
+func StrumentiDi(b Barra, ufficio bool) []string {
+	if len(b.Strumenti) > 0 {
+		return b.Strumenti
+	}
+	if ufficio {
+		return append([]string(nil), StrumentiUfficio...)
+	}
+	return append([]string(nil), StrumentiGaming...)
+}
+
+// ------------------------------------------------------------------ colori delle app
+
+// App: un'app che manda avvisi, con i suoi colori. Colori: uno (tinta unita) o più (sfumatura o
+// metà e metà, come League of Legends). Anello: colore del bordo del pallino ("" = nessuno).
+type App struct {
+	ID     string   `json:"id"`
+	Nome   string   `json:"nome"`
+	Colori []string `json:"colori"`
+	Anello []string `json:"anello,omitempty"`
+	// Chiamata: l'app fa anche chiamate (gli avvisi di chiamata passano anche in Concentrazione).
+	Chiamate bool `json:"chiamate,omitempty"`
+	// parole: come si riconosce dal nome dell'app o dal suo identificativo di Windows (minuscolo).
+	parole []string
+}
+
+// Le app conosciute, coi colori delle loro icone. Se un gioco ha un colore suo vince sul
+// launcher (League of Legends prima di Riot). L'ordine conta: la prima che corrisponde vince.
+var Apps = []App{
+	{ID: "whatsapp", Nome: "WhatsApp", Colori: []string{"#25D366"}, Chiamate: true, parole: []string{"whatsapp"}},
+	{ID: "telegram", Nome: "Telegram", Colori: []string{"#2AABEE"}, Chiamate: true, parole: []string{"telegram"}},
+	{ID: "discord", Nome: "Discord", Colori: []string{"#5865F2"}, Chiamate: true, parole: []string{"discord"}},
+	{ID: "twitch", Nome: "Twitch", Colori: []string{"#9146FF"}, parole: []string{"twitch"}},
+	{ID: "lol", Nome: "League of Legends", Colori: []string{"#C8AA6E", "#0A5BA8"}, parole: []string{"league of legends", "leagueclient", "riotgames.league"}},
+	{ID: "valorant", Nome: "VALORANT", Colori: []string{"#FF4655"}, parole: []string{"valorant"}},
+	{ID: "riot", Nome: "Riot Client", Colori: []string{"#EB0029"}, parole: []string{"riot"}},
+	{ID: "steam", Nome: "Steam", Colori: []string{"#1A9FFF"}, parole: []string{"steam", "valve"}},
+	{ID: "xbox", Nome: "Xbox", Colori: []string{"#107C10"}, Chiamate: true, parole: []string{"xbox", "gamingapp", "gamebar"}},
+	{ID: "battlenet", Nome: "Battle.net", Colori: []string{"#148EFF"}, parole: []string{"battle.net", "battlenet", "blizzard"}},
+	{ID: "epic", Nome: "Epic Games", Colori: []string{"#2A2A2A"}, Anello: []string{"#FFFFFF"}, parole: []string{"epic games", "epicgames"}},
+	{ID: "instagram", Nome: "Instagram", Colori: []string{"#FEDA75", "#FA7E1E", "#D62976", "#962FBF", "#4F5BD5"}, parole: []string{"instagram"}},
+	{ID: "tiktok", Nome: "TikTok", Colori: []string{"#010101"}, Anello: []string{"#25F4EE", "#FE2C55"}, parole: []string{"tiktok"}},
+	{ID: "teams", Nome: "Microsoft Teams", Colori: []string{"#5B5FC7"}, Chiamate: true, parole: []string{"teams"}},
+	{ID: "outlook", Nome: "Outlook", Colori: []string{"#0F6CBD"}, parole: []string{"outlook"}},
+	{ID: "messenger", Nome: "Messenger", Colori: []string{"#0084FF", "#A334FA"}, Chiamate: true, parole: []string{"messenger"}},
+	{ID: "signal", Nome: "Signal", Colori: []string{"#3A76F0"}, Chiamate: true, parole: []string{"signal"}},
+	{ID: "skype", Nome: "Skype", Colori: []string{"#00AFF0"}, Chiamate: true, parole: []string{"skype"}},
+	{ID: "spotify", Nome: "Spotify", Colori: []string{"#1DB954"}, parole: []string{"spotify"}},
+	{ID: "youtube", Nome: "YouTube", Colori: []string{"#FF0000"}, parole: []string{"youtube"}},
+	{ID: "gmail", Nome: "Gmail", Colori: []string{"#EA4335"}, parole: []string{"gmail"}},
+}
+
+var appPerID = func() map[string]App {
+	m := map[string]App{}
+	for _, a := range Apps {
+		m[a.ID] = a
+	}
+	return m
+}()
+
+// AppPerID: l'app con quell'id (ok = false se non la conosco).
+func AppPerID(id string) (App, bool) { a, ok := appPerID[id]; return a, ok }
+
+// Riconosci trova l'app dai testi dell'avviso: il nome dell'app che Windows mostra, il suo
+// identificativo (AUMID) e, per gli avvisi dei browser, il titolo (es. "WhatsApp Web" da Chrome).
+// Se non la conosco: App con ID "altro", il nome mostrato e nessun colore (si usa quello del tema).
+func Riconosci(nomeApp, aumid, titolo string) App {
+	testi := []string{strings.ToLower(nomeApp), strings.ToLower(aumid)}
+	browser := isBrowser(testi[0]) || isBrowser(testi[1])
+	if browser {
+		testi = append(testi, strings.ToLower(titolo))
+	}
+	for _, a := range Apps {
+		for _, p := range a.parole {
+			for _, t := range testi {
+				if t != "" && strings.Contains(t, p) {
+					return a
+				}
+			}
+		}
+	}
+	n := strings.TrimSpace(nomeApp)
+	if n == "" {
+		n = "App"
+	}
+	return App{ID: "altro", Nome: n}
+}
+
+func isBrowser(t string) bool {
+	for _, b := range []string{"chrome", "msedge", "edge", "firefox", "opera", "brave", "vivaldi"} {
+		if strings.Contains(t, b) {
+			return true
+		}
+	}
+	return false
+}
+
+// ------------------------------------------------------------------ posizione della finestra
+
+// Rett: un rettangolo in pixel veri dello schermo (sinistra, sopra, destra, sotto).
+type Rett struct{ L, T, R, B int32 }
+
+// Larg e Alt: misure del rettangolo.
+func (r Rett) Larg() int32 { return r.R - r.L }
+func (r Rett) Alt() int32  { return r.B - r.T }
+
+// Dentro: il punto è nel rettangolo, allargato di m pixel per lato.
+func (r Rett) Dentro(x, y, m int32) bool {
+	return x >= r.L-m && x < r.R+m && y >= r.T-m && y < r.B+m
+}
+
+// Posiziona: dove mettere la finestra larga w e alta h (pixel CSS, scala = DPI/96) sul lato
+// scelto dello schermo, centrata in altezza dentro area (lo schermo intero sopra un gioco, l'area
+// di lavoro senza la barra delle applicazioni sul desktop). Mai più alta dell'area.
+func Posiziona(area Rett, lato string, w, h float64, scala float64) Rett {
+	if scala <= 0 || math.IsNaN(scala) {
+		scala = 1
+	}
+	pw := int32(math.Ceil(w * scala))
+	ph := int32(math.Ceil(h * scala))
+	if pw < 1 {
+		pw = 1
+	}
+	if ph < 1 {
+		ph = 1
+	}
+	if pw > area.Larg() {
+		pw = area.Larg()
+	}
+	if ph > area.Alt() {
+		ph = area.Alt()
+	}
+	y := area.T + (area.Alt()-ph)/2
+	x := area.R - pw
+	if lato == "sx" {
+		x = area.L
+	}
+	return Rett{x, y, x + pw, y + ph}
+}
+
+// PosizionaPallino: il pallino (lato in pixel CSS) attaccato al bordo scelto, all'altezza
+// frazione (0 in alto, 1 in basso) dell'area, con un piccolo margine dal bordo.
+func PosizionaPallino(area Rett, lato string, frazione, dim, scala float64) Rett {
+	if scala <= 0 || math.IsNaN(scala) {
+		scala = 1
+	}
+	d := int32(math.Ceil(dim * scala))
+	m := int32(math.Round(6 * scala))
+	if frazione < 0 || math.IsNaN(frazione) {
+		frazione = 0
+	}
+	if frazione > 1 {
+		frazione = 1
+	}
+	y := area.T + m + int32(frazione*float64(area.Alt()-d-2*m))
+	x := area.R - d - m
+	if lato == "sx" {
+		x = area.L + m
+	}
+	return Rett{x, y, x + d, y + d}
+}
+
+// AttaccaPallino: dopo il trascinamento il pallino va al bordo più vicino. Restituisce il lato e
+// l'altezza (frazione) da salvare, dal centro (cx, cy) del pallino.
+func AttaccaPallino(area Rett, cx, cy int32) (string, float64) {
+	lato := "dx"
+	if cx-area.L < area.R-cx {
+		lato = "sx"
+	}
+	f := 0.5
+	if area.Alt() > 0 {
+		f = float64(cy-area.T) / float64(area.Alt())
+	}
+	if f < 0.02 {
+		f = 0.02
+	}
+	if f > 0.98 {
+		f = 0.98
+	}
+	return lato, f
+}

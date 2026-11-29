@@ -1,0 +1,723 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tasso Dock</title>
+<style>
+/*FONTS*/
+/* Tasso Dock (3.3): la barra laterale. La finestra è trasparente: si vede solo quello che è
+   disegnato qui. La misura e la posizione della finestra le decide Go (dock_finestra.go); la
+   pagina dice solo quanto spazio le serve (goDockMisura). */
+:root{
+  --bg:#050506;--panel:#0B0C0F;--line:#1F2128;--text:#F4F5F7;--muted:#8A8F9C;
+  --a1:#2FF3A6;--a2:#A97BFF;--a3:#4DA3FF;--a4:#FFB020;--ink:#04140D;--red:#FF4D6D;
+  --tg:var(--a1);--tgink:var(--ink);
+  --alpha:.65;           /* quanto è pieno il vetro (dalla Trasparenza) */
+  --vetro:rgba(11,12,15,var(--alpha));
+  --tile:rgba(255,255,255,.055);
+  --tileb:rgba(255,255,255,.09);
+  --display:'TassoArchivo','Bahnschrift','Segoe UI Variable Display','Segoe UI',sans-serif;
+  --body:'TassoOnest','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --mono:'TassoMono','Cascadia Mono',Consolas,monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:transparent;color:var(--text);font-family:var(--body);font-size:13px;overflow:hidden;user-select:none;-webkit-user-select:none;height:100%}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
+svg{display:block}
+.hide{display:none!important}
+
+/* ---------- filo ---------- */
+#filo{position:fixed;top:0;bottom:0;width:100%;display:flex;align-items:center}
+#filo i{display:block;width:4px;height:100%;border-radius:4px;background:color-mix(in srgb,var(--a1) 70%,transparent);box-shadow:0 0 10px color-mix(in srgb,var(--a1) 55%,transparent)}
+body.dx #filo{justify-content:flex-end;padding-right:1px}
+body.sx #filo{justify-content:flex-start;padding-left:1px}
+#filo.avviso i{animation:filoPulsa 1.6s ease-in-out infinite;background:var(--cav,var(--a1));box-shadow:0 0 12px var(--cav,var(--a1))}
+@keyframes filoPulsa{0%,100%{opacity:1}50%{opacity:.45}}
+
+/* ---------- pallino ---------- */
+#pallino{position:fixed;inset:4px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;cursor:grab;
+  box-shadow:0 4px 14px rgba(0,0,0,.45),0 0 0 2px rgba(255,255,255,.35);transition:background .5s,opacity .3s;opacity:.72}
+#pallino:hover{opacity:1}
+#pallino.avviso{opacity:1}
+#pallino .faccia{width:34px;height:34px}
+#pallino .lettera{font-family:var(--display);font-weight:800;font-size:20px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35)}
+#pallino .punto{position:absolute;top:2px;right:2px;min-width:16px;height:16px;border-radius:9px;background:#FF3B4E;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px #fff}
+#pallino .anello{position:absolute;inset:-3px;border-radius:50%;padding:3px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+
+/* ---------- barra aperta ---------- */
+#aperto{position:fixed;top:0;bottom:0;display:flex;align-items:center;gap:10px;padding:8px 6px}
+body.dx #aperto{right:0;flex-direction:row}
+body.sx #aperto{left:0;flex-direction:row-reverse}
+.vetro{background:var(--vetro);border:1px solid rgba(255,255,255,.10);box-shadow:0 18px 48px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.06)}
+body.chiaro .vetro{border-color:rgba(20,30,60,.10);box-shadow:0 18px 48px rgba(30,40,80,.18),inset 0 1px 0 rgba(255,255,255,.7)}
+/* bordo a colori (Oro, Argento, Neon RGB): una cornice disegnata sopra, il vetro resta trasparente */
+.vetro{position:relative}
+body.bordoTema .vetro,body.rgb .vetro{border-color:transparent}
+body.bordoTema .vetro::after,body.rgb .vetro::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;
+  background:var(--tg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
+body.rgb .vetro::after{background:linear-gradient(var(--rgbang,180deg),#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)}
+
+
+#barra{width:62px;border-radius:24px;display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:6px;max-height:100%}
+#barra .sep{width:30px;height:1px;background:rgba(127,127,127,.28);margin:4px 0}
+#barra .ic{position:relative;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;transition:background .15s,transform .15s}
+#barra .ic:hover{background:var(--tileb)}
+#barra .ic.on{background:var(--tileb);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+#barra .ic.on::before{content:"";position:absolute;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--a1)}
+body.dx #barra .ic.on::before{left:-9px}
+body.sx #barra .ic.on::before{right:-9px}
+#barra .ic img{width:32px;height:32px;border-radius:9px}
+#barra .ic .logo{width:36px;height:36px}
+#barra .ic svg.lin{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--text);opacity:.9}
+.badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;border-radius:9px;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px;color:#04140D;background:var(--a1)}
+.puntino{position:absolute;top:7px;right:8px;width:10px;height:10px;border-radius:50%;background:#FF3B4E;box-shadow:0 0 0 2px var(--panel)}
+#barra .spazio{flex:1 1 auto;min-height:8px}
+#barra .orario{font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:.02em;text-align:center;line-height:1.05;cursor:pointer;padding:4px 0;border-radius:10px;width:52px}
+#barra .orario:hover{background:var(--tileb)}
+#barra .orario .v{font-size:13px;margin-top:5px}
+#barra .orario .k{font-family:var(--mono);font-size:8.5px;color:var(--muted);letter-spacing:.08em;font-weight:500}
+#barra .orario .fps{color:var(--a1)}
+
+/* ---------- pannello ---------- */
+#pannello{width:316px;border-radius:26px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:100%;overflow:hidden}
+#pannello .corpo{display:flex;flex-direction:column;gap:10px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;margin:0 -2px;padding:0 2px}
+#pannello .corpo::-webkit-scrollbar{display:none}
+#pannello .corpo>*{flex-shrink:0}
+.testa{display:flex;align-items:center;gap:10px}
+.testa .logo{width:34px;height:34px;flex:none}
+.testa .indietro{width:30px;height:30px;border-radius:10px;background:var(--tile);display:grid;place-items:center;flex:none}
+.testa .indietro svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.testa .tt{flex:1 1 auto;min-width:0}
+.testa h1{font-family:var(--display);font-weight:800;font-size:20px;letter-spacing:.06em;line-height:1.05;text-transform:uppercase}
+.testa .sub{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:5px 10px;background:var(--tile);font-size:12px;font-weight:600;white-space:nowrap;border:1px solid rgba(255,255,255,.07)}
+.pill i{width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 6px #22C55E}
+.pill.giallo i{background:#FBBF24;box-shadow:0 0 6px #FBBF24}
+.pill.rosso i{background:#F43F5E;box-shadow:0 0 6px #F43F5E}
+.griglia{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tess{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:10px 11px;min-width:0;position:relative}
+body.chiaro .tess,body.chiaro .riga,body.chiaro .az:not(.primo):not(.boost){background:rgba(255,255,255,.6);border-color:rgba(20,30,60,.08)}
+.tess .k{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11.5px;font-weight:600}
+.tess .k svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tess .k .d{margin-left:auto;font-family:var(--mono);font-size:10px;color:var(--a1)}
+.tess .k .d.su{color:#FBBF24}
+.tess .val{display:flex;align-items:flex-end;gap:6px;margin-top:6px}
+.tess .n{font-family:var(--display);font-weight:800;font-size:27px;line-height:1;letter-spacing:-.01em}
+.tess .u{color:var(--muted);font-size:12px;font-weight:600;margin-bottom:2px;white-space:nowrap}
+.tess .spark{flex:1 1 auto;height:26px;min-width:30px}
+.tess .spark path{fill:none;stroke:var(--text);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;opacity:.9}
+.tess.caldo .n{color:#FBBF24}.tess.rovente .n{color:#F43F5E}
+.vuoto{color:var(--muted)}
+.live{border-radius:16px;background:rgba(0,0,0,.30);border:1px solid rgba(255,255,255,.06);padding:10px 12px}
+body.chiaro .live{background:rgba(255,255,255,.55)}
+.live .k{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;font-size:12.5px;font-weight:700;white-space:nowrap}
+.live .tag{font-family:var(--mono);font-size:10px;color:#FF4D5E;background:rgba(255,77,94,.14);border-radius:6px;padding:2px 6px;display:inline-flex;align-items:center;gap:5px;letter-spacing:.06em}
+.live .tag::before{content:"";width:6px;height:6px;border-radius:50%;background:#FF4D5E}
+.live .m{margin-left:auto;white-space:nowrap;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:500}
+.live .m b{color:var(--text)}
+.live svg{width:100%;height:64px;margin-top:6px}
+.azioni{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.az{position:relative;border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600}
+.az svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.az:hover{background:var(--tileb)}
+.az.boost{background:#FFFFFF;color:#0A0B10;font-family:var(--display);font-weight:800;letter-spacing:.08em}
+body.bordoTema .az.boost,body.rgb .az.boost{background:var(--tg);color:var(--tgink)}
+.az.boost.on{box-shadow:0 0 0 2px var(--a1),0 0 18px color-mix(in srgb,var(--a1) 60%,transparent)}
+.az.primo{background:var(--a1);color:var(--ink);font-family:var(--display);font-weight:800;letter-spacing:.04em}
+.az.acceso{box-shadow:inset 0 0 0 1.5px var(--a1)}
+.az .beta{position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:var(--a4);color:#241500;font-family:var(--mono);font-size:9.5px;font-weight:500;letter-spacing:.06em;border-radius:6px;padding:1px 6px}
+.az.spento{opacity:.55}
+.az img{width:26px;height:26px;border-radius:7px}
+.sez{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;padding:2px 2px 0}
+.sez button{font-family:var(--body);letter-spacing:0;text-transform:none;font-size:12px;color:var(--text);opacity:.85}
+.riga{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:10px 12px;display:flex;align-items:center;gap:10px;min-width:0;text-align:left;width:100%}
+button.riga:hover{background:var(--tileb)}
+.riga .tt{flex:1 1 auto;min-width:0}
+.riga .t1{font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.riga .t2{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.riga .chev{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.riga svg.ico{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;opacity:.85}
+.av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:12px;color:#fff;flex:none;position:relative}
+.giochi{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
+.giochi::-webkit-scrollbar{display:none}
+.gioco{flex:none;width:62px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
+.gioco .cop{width:54px;height:54px;border-radius:14px;background:var(--tileb);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:16px;color:var(--text);overflow:hidden;border:1px solid rgba(255,255,255,.08)}
+.gioco .cop img{width:100%;height:100%;object-fit:cover}
+.gioco span{max-width:62px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gioco:hover .cop{box-shadow:0 0 0 2px var(--a1)}
+.musica .cop{width:42px;height:42px;border-radius:12px;background:conic-gradient(from 210deg,#FF6A88,#FFB86B,#6BE4FF,#9A7BFF,#FF6A88);flex:none;position:relative}
+.musica .cop::after{content:"";position:absolute;inset:15px;border-radius:50%;background:rgba(0,0,0,.55)}
+.comandi{display:flex;align-items:center;gap:6px}
+.comandi button{width:30px;height:30px;border-radius:50%;display:grid;place-items:center}
+.comandi button svg{width:15px;height:15px;fill:currentColor}
+.comandi .play{width:36px;height:36px;background:#fff;color:#0A0B10}
+body.chiaro .comandi .play{background:var(--a1);color:var(--ink)}
+.cursore{display:flex;align-items:center;gap:10px}
+.cursore input{flex:1 1 auto;min-width:0;width:0;accent-color:var(--a1);height:4px}
+.cursore{overflow:hidden}
+.cursore .p{flex:none;font-family:var(--mono);font-size:11px;color:var(--muted);width:32px;text-align:right}
+.appfila{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
+.appfila button{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--muted);padding:6px 0;border-radius:12px}
+.appfila button:hover{background:var(--tileb);color:var(--text)}
+.appfila img{width:34px;height:34px;border-radius:10px}
+.sw{width:40px;height:22px;border-radius:12px;background:rgba(127,127,127,.35);position:relative;flex:none;transition:background .15s}
+.sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.sw.on{background:var(--a1)}
+.sw.on::after{transform:translateX(18px)}
+.scelta{display:flex;background:rgba(0,0,0,.25);border-radius:12px;padding:3px;gap:3px}
+body.chiaro .scelta{background:rgba(20,30,60,.07)}
+.scelta button{border-radius:9px;padding:5px 10px;font-size:12px;font-weight:600;color:var(--muted)}
+.scelta button.on{background:#fff;color:#0A0B10}
+.blocco{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:2px 12px}
+.blocco .opz{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(127,127,127,.16)}
+.blocco .opz:last-child{border-bottom:0}
+.blocco .opz .tt{flex:1 1 auto;min-width:0}
+.blocco .opz .t1{font-weight:600;font-size:13px}
+.blocco .opz .t2{color:var(--muted);font-size:11.5px;margin-top:2px}
+.tasto{font-family:var(--mono);font-size:12px;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.12);border-radius:8px;padding:4px 8px;white-space:nowrap}
+body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
+.btnrosso{width:100%;border-radius:12px;padding:10px;color:#FF7A88;background:rgba(244,63,94,.12);border:1px solid rgba(244,63,94,.35);font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
+.btnrosso svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2}
+.nota{color:var(--muted);font-size:11.5px;line-height:1.45;padding:6px 2px 4px}
+.btn{border-radius:12px;padding:8px 12px;font-weight:700;font-size:12.5px;background:var(--tileb);display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.btn.verde{background:#22C55E;color:#04140D}
+.btn.rosso{background:rgba(244,63,94,.16);color:#FF7A88;border:1px solid rgba(244,63,94,.35)}
+.btn.app{color:#fff}
+.btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.av-card{border-radius:16px;padding:11px 12px;background:var(--tile);border:1px solid rgba(255,255,255,.06);display:flex;flex-direction:column;gap:9px}
+.av-card.forte{background:linear-gradient(135deg,color-mix(in srgb,var(--cav) 30%,transparent),color-mix(in srgb,var(--cav) 10%,transparent));border-color:color-mix(in srgb,var(--cav) 45%,transparent)}
+.av-card .r{display:flex;align-items:center;gap:10px;min-width:0}
+.av-card .tt{flex:1 1 auto;min-width:0;cursor:pointer}
+.app-tag{font-size:10.5px;font-weight:700;border-radius:6px;padding:2px 7px;color:#fff;white-space:nowrap;flex:none}
+.av-card .t1{font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;gap:6px;align-items:center}
+.av-card .t2{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;margin-top:1px}
+.av-card .ora{color:var(--muted);font-size:11px;flex:none}
+.av-card .bott{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.onde{display:flex;gap:2px;align-items:flex-end;height:18px;flex:none}
+.onde i{width:3px;background:var(--cav);border-radius:2px;animation:onda 1s ease-in-out infinite}
+.onde i:nth-child(2){animation-delay:.15s}.onde i:nth-child(3){animation-delay:.3s}.onde i:nth-child(4){animation-delay:.45s}
+@keyframes onda{0%,100%{height:5px}50%{height:18px}}
+.vent{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(127,127,127,.16)}
+.vent:last-child{border-bottom:0}
+.vent .elica{width:26px;height:26px;stroke:var(--a1);fill:none;stroke-width:1.8;animation:gira var(--vel,2s) linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+.vent .t1{flex:1 1 auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vent .g{font-family:var(--display);font-weight:800;font-size:16px}
+.vent .g small{font-family:var(--body);font-size:11px;color:var(--muted);font-weight:600;margin-left:3px}
+.msg{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(10,11,16,.92);color:#fff;border-radius:12px;padding:8px 12px;font-size:12px;max-width:280px;text-align:center;z-index:9;box-shadow:0 8px 22px rgba(0,0,0,.4)}
+.lista-st .opz .muovi{display:flex;gap:4px}
+.lista-st .opz .muovi button{width:26px;height:26px;border-radius:8px;background:var(--tile);display:grid;place-items:center;font-size:12px}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body class="dx">
+<div id="filo" class="hide" aria-hidden="true"><i></i></div>
+<div id="pallino" class="hide" role="button" aria-label="Apri Tasso Dock"><span class="anello hide"></span><img class="faccia" alt=""><span class="lettera hide"></span><span class="punto hide"></span></div>
+<div id="aperto" class="hide">
+  <div id="pannello" class="vetro hide" role="dialog" aria-label="Tasso Dock"></div>
+  <nav id="barra" class="vetro" aria-label="Tasso Dock"></nav>
+</div>
+<div class="msg hide" id="msg" role="status" aria-live="polite"></div>
+<script>
+(function(){
+'use strict';
+const BOOT = window.__DOCK_BOOT__ || {};
+const I18N = window.__TASSO_I18N__ || null;
+const EN = !!(I18N && I18N.t);
+const TD = EN ? I18N.t : {};
+const TG = EN ? (I18N.g || {}) : {};
+// _t: i testi della barra, nella lingua di Tasso (lo stesso dizionario della finestra di Tasso).
+const _t = (s) => (EN && typeof s === 'string') ? (TD[s] !== undefined ? TD[s] : (TG[s] !== undefined ? TG[s] : s)) : s;
+const LANG = BOOT.lang || 'it';
+const LOC = ({it:'it-IT', en:'en-GB', es:'es-ES', fr:'fr-FR', de:'de-DE'})[LANG] || 'it-IT';
+const $ = (s, r) => (r || document).querySelector(s);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+const call = (n, ...a) => (typeof window[n] === 'function') ? Promise.resolve(window[n](...a)).catch(() => '') : Promise.resolve('');
+document.documentElement.lang = LANG;
+
+/* ---------- temi: gli stessi colori di ui/index.html (THEMES), controllati da dock/temi_test.go ---------- */
+const TEMI = {
+  tasso:{bg:'#050506',panel:'#0B0C0F',line:'#1F2128',text:'#F4F5F7',muted:'#8A8F9C',a1:'#2FF3A6',a2:'#A97BFF',a3:'#4DA3FF',a4:'#FFB020',ink:'#04140D',red:'#FF4D6D'},
+  aurora:{bg:'#0A0F24',panel:'#111934',line:'#26315C',text:'#EEF2FF',muted:'#A2ADD6',a1:'#22D3EE',a2:'#F472B6',a3:'#A78BFA',a4:'#FBBF24',ink:'#03202A',red:'#FF6B81'},
+  lava:{bg:'#100D0B',panel:'#1B1613',line:'#3A2E24',text:'#FFF6EE',muted:'#C2AE9C',a1:'#FF6A1A',a2:'#FFC24B',a3:'#FF4D6D',a4:'#F2C18D',ink:'#2A0E00',red:'#FF4D4D'},
+  neon:{bg:'#12062B',panel:'#1E0E45',line:'#3B2370',text:'#FBF4FF',muted:'#BBA6E0',a1:'#FF2E97',a2:'#FFE14D',a3:'#00E5FF',a4:'#FFB547',ink:'#2B0018',red:'#FF5C7A'},
+  carbonio:{bg:'#0B0B0C',panel:'#17171A',line:'#2C2C31',text:'#F4F4F5',muted:'#A1A1AA',a1:'#E5202E',a2:'#D4D4D8',a3:'#38BDF8',a4:'#F59E0B',ink:'#FFFFFF',red:'#FF5555'},
+  belva:{bg:'#09060F',panel:'#160F2B',line:'#2E2152',text:'#F3EEFF',muted:'#9B8DC4',a1:'#A78BFA',a2:'#C084FC',a3:'#22D3EE',a4:'#F0ABFC',ink:'#160826',red:'#FF5C7A'},
+  neonrgb:{bg:'#07060D',panel:'#110E1C',line:'#2A2440',text:'#F7F5FF',muted:'#ABA4C8',a1:'#00F0FF',a2:'#FF3BD4',a3:'#7CFF4F',a4:'#FFD23F',ink:'#001A1F',red:'#FF5C7A',g:'linear-gradient(90deg,#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)'},
+  oro:{bg:'#0B0906',panel:'#16120A',line:'#3A2F17',text:'#FFF7E0',muted:'#C9B27A',a1:'#F5C542',a2:'#FFE08A',a3:'#E0A526',a4:'#FFB547',ink:'#1F1500',red:'#FF6B5C',g:'linear-gradient(100deg,#B8892A,#F5C542 30%,#FFF1B8 50%,#E0A526 72%,#C49A3A)'},
+  argento:{bg:'#0C0E11',panel:'#171B20',line:'#2E343C',text:'#F2F5F8',muted:'#A3ACB8',a1:'#D7DEE6',a2:'#9FB4C8',a3:'#7FD1E8',a4:'#F0C36D',ink:'#111418',red:'#FF6B6B',g:'linear-gradient(100deg,#7D8794,#E9EEF3 32%,#FFFFFF 50%,#B9C2CC 70%,#8A949F)'},
+  ghiaccio:{bg:'#F2F5FB',panel:'#FFFFFF',line:'#D9E0EE',text:'#0E1525',muted:'#55627D',a1:'#2D69FC',a2:'#7C4DFF',a3:'#0B7D57',a4:'#A65208',ink:'#FFFFFF',red:'#D93025'},
+  sabbia:{bg:'#F6F1E9',panel:'#FFFFFF',line:'#E6DCCB',text:'#2A1F14',muted:'#6E5E4B',a1:'#B04A22',a2:'#2F7D6B',a3:'#3D5A99',a4:'#99600A',ink:'#FFFFFF',red:'#C0392B'},
+  ufficio:{bg:'#E7EFF9',panel:'#F2F7FD',line:'#D0DDEE',text:'#1E293B',muted:'#5A6B84',a1:'#2963D7',a2:'#6A4CD6',a3:'#0A7953',a4:'#975A00',ink:'#FFFFFF',red:'#C23049'},
+  salvia:{bg:'#E8F0EA',panel:'#F2F7F3',line:'#CFDDD3',text:'#1D2A22',muted:'#5D6F63',a1:'#377459',a2:'#4C6B8D',a3:'#6E609F',a4:'#915F0F',ink:'#FFFFFF',red:'#B64036'},
+  lavanda:{bg:'#ECE9F6',panel:'#F5F3FB',line:'#D6D0EA',text:'#25213A',muted:'#6A6485',a1:'#6658C2',a2:'#A2496A',a3:'#227272',a4:'#915D0B',ink:'#FFFFFF',red:'#B53A39'},
+  carta:{bg:'#F1ECE3',panel:'#F8F4EE',line:'#DDD4C5',text:'#2B2620',muted:'#71685D',a1:'#387364',a2:'#99553D',a3:'#4767A6',a4:'#8E600A',ink:'#FFFFFF',red:'#C0392B'},
+  notte:{bg:'#161A21',panel:'#1F252E',line:'#2D3440',text:'#E6EAF0',muted:'#98A2B3',a1:'#7AA7F7',a2:'#A9B4F8',a3:'#5FC3A7',a4:'#E9BE6B',ink:'#0D1524',red:'#EE7B7B'},
+  perla:{bg:'#E7E9ED',panel:'#F1F2F5',line:'#D0D4DB',text:'#222831',muted:'#5E6573',a1:'#49668D',a2:'#6C5E93',a3:'#297160',a4:'#8B5F0F',ink:'#FFFFFF',red:'#B43C3A'},
+  grafite:{bg:'#33302D',panel:'#3C3935',line:'#544F49',text:'#EEEAE4',muted:'#B5AEA4',a1:'#DDB673',a2:'#9CC8B2',a3:'#AFBDEB',a4:'#E9C46F',ink:'#2A1C06',red:'#F2958A'},
+  bosco:{bg:'#25312C',panel:'#2E3B35',line:'#44544C',text:'#E7EFEA',muted:'#A6B8AE',a1:'#8FCDA8',a2:'#DDBE8E',a3:'#AFBDEB',a4:'#E9C46F',ink:'#0D2016',red:'#F0958A'},
+  prugna:{bg:'#302838',panel:'#393042',line:'#51465B',text:'#EFE9F2',muted:'#B9ADC2',a1:'#CDA8E6',a2:'#E7B9A0',a3:'#9ED0C2',a4:'#ECC872',ink:'#22122E',red:'#F59AA0'},
+  petrolio:{bg:'#203135',panel:'#293B3F',line:'#3F5358',text:'#E4EEF0',muted:'#A2B8BD',a1:'#74C9CB',a2:'#E6BC92',a3:'#BDB1F0',a4:'#E9C46F',ink:'#06201F',red:'#F2958A'},
+  tortora:{bg:'#3A3430',panel:'#453D38',line:'#5D534C',text:'#F2ECE6',muted:'#C4B8AC',a1:'#F1BAA3',a2:'#A9CBB8',a3:'#B6C1EC',a4:'#EDCB7A',ink:'#2B130A',red:'#F59A90'},
+  ardesia:{bg:'#161D2B',panel:'#1E2636',line:'#2E3A54',text:'#E6ECF5',muted:'#9AA6BF',a1:'#7FA8E8',a2:'#8FD3C1',a3:'#C3A6FF',a4:'#F0C36D',ink:'#0F1420',red:'#F08A80'}
+};
+const hexRgb = (h) => [0, 2, 4].map(i => parseInt(String(h).replace('#', '').substr(i, 2), 16));
+const lum = (h) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; const c = hexRgb(h); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+
+/* ---------- stato ---------- */
+let IMP = BOOT.imp || {};
+let UFF = !!BOOT.ufficio;
+let ICO = BOOT.icone || {};
+let STATO = 'nascosto', LATO = 'dx', FISSO = false;
+let VISTA = '';          // '' = solo icone; 'hub', 'avvisi', 'impostazioni', 'prestazioni', 'amici', 'strumenti'
+let D = {};              // ultimi numeri da Go
+let AV = {stato:'spento', lista:[]};
+const STORIA = {fps:[], cpuTemp:[], gpuTemp:[], ping:[], cpu:[], gpu:[], ram:[]}; // ultimi 60 secondi
+const APPS = {}; (BOOT.app || []).forEach(a => { APPS[a.id] = a; });
+
+const svgURI = (s) => s ? 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(s) : '';
+const icona = (n) => svgURI(ICO[n]);
+const barra = () => UFF ? (IMP.ufficio || {}) : (IMP.gaming || {});
+
+function temaInUso(){
+  const b = barra();
+  let id = b.tema || (UFF ? (BOOT.temaUfficio || 'ufficio') : (BOOT.temaTasso || 'tasso'));
+  if (!TEMI[id]) id = UFF ? 'ufficio' : 'tasso';
+  return id;
+}
+function applicaTema(){
+  const id = temaInUso(), t = TEMI[id], r = document.documentElement.style;
+  ['bg','panel','line','text','muted','a1','a2','a3','a4','ink','red'].forEach(k => r.setProperty('--' + k, t[k]));
+  r.setProperty('--tg', t.g || t.a1);
+  r.setProperty('--tgink', t.g ? (id === 'neonrgb' ? '#0A0912' : t.ink) : t.ink);
+  const chiaro = lum(t.panel) > 0.5;
+  document.body.classList.toggle('chiaro', chiaro);
+  document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
+  document.body.classList.toggle('rgb', id === 'neonrgb');
+  const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, UFF ? 20 : 35))));
+  // Trasparenza 0% = vetro quasi pieno (0.94); 80% = molto trasparente (0.16).
+  const a = 0.94 - tr / 80 * 0.78;
+  const c = hexRgb(t.panel);
+  r.setProperty('--vetro', 'rgba(' + c.join(',') + ',' + a.toFixed(3) + ')');
+  r.setProperty('--tile', chiaro ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,' + (0.03 + a * 0.04).toFixed(3) + ')');
+  r.setProperty('--tileb', chiaro ? 'rgba(20,30,60,.08)' : 'rgba(255,255,255,.10)');
+}
+function b0(v, d){ return (v === undefined || v === null) ? d : v; }
+let rgbAng = 0;
+setInterval(() => { if (document.body.classList.contains('rgb') && STATO === 'aperto') { rgbAng = (rgbAng + 3) % 360; document.documentElement.style.setProperty('--rgbang', rgbAng + 'deg'); } }, 60);
+
+/* ---------- icone lineari ---------- */
+const L = {
+  amici:'<path d="M16 19v-1.5A3.5 3.5 0 0 0 12.5 14h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="7.5" r="3.5"/><path d="M20 19v-1.4a3.4 3.4 0 0 0-2.5-3.3M15.5 4.3a3.5 3.5 0 0 1 0 6.4"/>',
+  campana:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  ingr:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  fps:'<path d="M12 14l3-3"/><path d="M3.5 17a9 9 0 1 1 17 0"/>',
+  cpu:'<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>',
+  term:'<path d="M14 14.8V4.5a2 2 0 0 0-4 0v10.3a4 4 0 1 0 4 0z"/>',
+  ping:'<path d="M4 20v-3M9 20v-7M14 20V9M19 20V4"/>',
+  ram:'<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 11v2M10 11v2M14 11v2M18 11v2"/>',
+  disco:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  boost:'<path d="M13 2L4 14h7l-1 8 9-12h-7z"/>',
+  trad:'<path d="M4 5h9M8.5 3v2M6 5c.6 3 2.6 5.5 5 7M11 5c-.7 3.6-3 6.6-6 8"/><path d="M13 21l4-10 4 10M14.5 17.5h5"/>',
+  foto:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  clip:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
+  pulisci:'<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  chev:'<path d="M9 6l6 6-6 6"/>',
+  ind:'<path d="M15 6l-6 6 6 6"/>',
+  occhio:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  luna:'<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/>',
+  tel:'<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
+  ok:'<path d="M20 6L9 17l-5-5"/>',
+  elica:'<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-2 7M14 12c4 0 7 1 7 4s-5 2-7-2M12 14c0 4-1 7-4 7s-2-5 2-7M10 12c-4 0-7-1-7-4s5-2 7 2"/>',
+  piu:'<path d="M12 5v14M5 12h14"/>',
+  pallino:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'
+};
+const lin = (n, cls) => '<svg class="' + (cls || 'lin') + '" viewBox="0 0 24 24" aria-hidden="true">' + L[n] + '</svg>';
+const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>', PAUSA = '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
+const PREV = '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></svg>', NEXT = '<svg viewBox="0 0 24 24"><path d="M16 5h2v14h-2zM4 5v14l11-7z"/></svg>';
+
+/* ---------- messaggi ---------- */
+let msgT = 0;
+function msg(t){ const m = $('#msg'); m.textContent = _t(t); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.add('hide'), 3600); misura(); }
+async function azione(nome, arg){
+  const r = await call('goDockAzione', nome, arg || '');
+  if (r === 'busy') msg('Tasso sta lavorando: riprova quando ha finito.');
+  else if (r && r !== 'ok' && r !== 'no') msg(r);
+  return r;
+}
+
+/* ---------- barra delle icone ---------- */
+const APP_TASSO = [
+  {id:'gaming', nome:'Gaming'}, {id:'ufficio', nome:'Ufficio'}, {id:'zip', nome:'Zip'}, {id:'pdf', nome:'PDF'}, {id:'studio', nome:'Studio'}
+];
+function avvisiNuovi(){ return (AV.lista || []).filter(a => !a.letto); }
+function disegnaBarra(){
+  const n = avvisiNuovi();
+  const ultimo = n[0];
+  let h = '<button class="ic' + (VISTA === 'hub' ? ' on' : '') + '" data-vista="hub" title="' + esc(_t('Tasso')) + '" aria-label="' + esc(_t('Apri il pannello di Tasso')) + '"><img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '"></button><span class="sep"></span>';
+  APP_TASSO.forEach(a => { h += '<button class="ic" data-app="' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '" aria-label="' + esc('Tasso ' + _t(a.nome)) + '"><img alt="" src="' + icona(a.id) + '"></button>'; });
+  h += '<span class="sep"></span>';
+  if (!UFF) h += '<button class="ic' + (VISTA === 'amici' ? ' on' : '') + '" data-vista="amici" title="' + esc(_t('Amici')) + '" aria-label="' + esc(_t('Amici')) + '">' + lin('amici') + '</button>';
+  h += '<button class="ic' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" title="' + esc(_t('Notifiche')) + '" aria-label="' + esc(_t('Notifiche')) + '">' + lin('campana') + (n.length ? '<span class="puntino" style="background:' + coloreApp(ultimo)[0] + '"></span>' : '') + '</button>';
+  h += '<span class="spazio"></span><span class="sep"></span>';
+  h += '<button class="orario" data-vista="prestazioni" title="' + esc(_t('Prestazioni')) + '"><div class="ora" id="bOra"></div>';
+  if (!UFF) h += '<div class="v fps" id="bFps">—</div><div class="k">FPS</div><div class="v" id="bGpu">—</div><div class="k">GPU</div>';
+  else h += '<div class="v" id="bCpuU">—</div><div class="k">CPU</div>';
+  h += '</button><button class="ic' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" title="' + esc(_t('Impostazioni')) + '" aria-label="' + esc(_t('Impostazioni di Tasso Dock')) + '">' + lin('ingr') + '</button>';
+  $('#barra').innerHTML = h;
+  aggiornaBarra();
+}
+function aggiornaBarra(){
+  const o = $('#bOra'); if (o) o.textContent = new Date().toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'});
+  const f = $('#bFps'); if (f) f.textContent = D.fps ? Math.round(D.fps) : '—';
+  const g = $('#bGpu'); if (g) g.textContent = D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—';
+  const c = $('#bCpuU'); if (c) c.textContent = D.cpu != null ? Math.round(D.cpu) + '%' : '—';
+}
+$('#barra').addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.app) { azione('app', b.dataset.app); return; }
+  if (b.dataset.vista) apriVista(VISTA === b.dataset.vista ? '' : b.dataset.vista);
+});
+
+/* ---------- pannello ---------- */
+function apriVista(v){
+  VISTA = v;
+  if (v === 'avvisi') call('goDockAvvisiLetti').then(() => { (AV.lista || []).forEach(a => a.letto = true); disegnaPallino(); disegnaFilo(); });
+  // Con il pannello aperto la barra non rientra togliendo il mouse finché non lo chiudi o clicchi fuori.
+  if (v) call('goDockAzione', 'fissa', 'on');
+  disegnaBarra();
+  disegnaPannello();
+}
+const sparkPath = (arr, w, h) => {
+  const a = arr.filter(x => typeof x === 'number' && isFinite(x)); if (a.length < 2) return '';
+  const mn = Math.min(...a), mx = Math.max(...a), sp = (mx - mn) || 1;
+  return a.map((v, i) => (i ? 'L' : 'M') + (i / (a.length - 1) * w).toFixed(1) + ' ' + (h - 3 - (v - mn) / sp * (h - 6)).toFixed(1)).join(' ');
+};
+function tessera(k, ico, n, u, storia, cls, delta){
+  const p = sparkPath(storia || [], 70, 26);
+  return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + esc(_t(k)) + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
+    '<div class="val">' + (n === null ? '<span class="n vuoto">—</span>' : '<span class="n">' + n + '</span><span class="u">' + u + '</span>') +
+    '<svg class="spark" viewBox="0 0 70 26" preserveAspectRatio="none">' + (p ? '<path d="' + p + '"/>' : '') + '</svg></div></div>';
+}
+const caldo = (t, w, h) => t >= h ? 'rovente' : t >= w ? 'caldo' : '';
+function delta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, a.length - 1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round(v - m); return d === 0 ? '' : (d > 0 ? '+' : '') + d; }
+function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, -1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round((v - m) / m * 100); return d === 0 ? '' : (d > 0 ? '+' : '') + d + '%'; }
+
+function statoGenerale(){
+  if (D.cpuTemp >= 90 || D.gpuTemp >= 87) return ['rosso', _t('Molto caldo')];
+  if (D.cpuTemp >= 80 || D.gpuTemp >= 80 || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
+  return ['', _t('Tutto ok')];
+}
+function durata(da){ const s = Math.max(0, Date.now() / 1000 - da); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; }
+function sottotitolo(){
+  if (UFF) return _t('Ufficio');
+  if (D.gioco) return D.gioco + (D.giocoDa ? ' · ' + _t('in gioco da') + ' ' + durata(D.giocoDa) : '');
+  return _t('Nessun gioco aperto');
+}
+function testa(titolo, sub, destra, indietro){
+  return '<div class="testa">' + (indietro ? '<button class="indietro" data-vista="hub" aria-label="' + esc(_t('Indietro')) + '">' + lin('ind', '') + '</button>' : '<img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '">') +
+    '<div class="tt"><h1>' + esc(titolo) + '</h1><div class="sub">' + esc(sub) + '</div></div>' + (destra || '') + '</div>';
+}
+function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s[0] + '"><i></i>' + esc(s[1]) + '</span>'; }
+
+const STRUMENTI = {
+  stato: () => '<div class="griglia">' +
+    tessera('FPS', 'fps', D.fps ? Math.round(D.fps) : null, '', STORIA.fps, '', pDelta(STORIA.fps)) +
+    tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, caldo(D.cpuTemp, 80, 90)) +
+    tessera('Temp. GPU', 'term', D.gpuTemp ? Math.round(D.gpuTemp) : null, '°C', STORIA.gpuTemp, caldo(D.gpuTemp, 78, 86), delta(STORIA.gpuTemp) ? delta(STORIA.gpuTemp) + '°' : '') +
+    tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
+  statoUfficio: () => '<div class="griglia">' +
+    tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) +
+    tessera('Disco C:', 'disco', D.discoLibero ? Math.round(D.discoLibero / 1e9) : null, _t('GB liberi'), []) +
+    tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) +
+    tessera('Internet', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
+  live: () => {
+    const conFps = STORIA.fps.some(x => typeof x === 'number');
+    const W = 280, H = 64;
+    let corpo = '', m = '';
+    if (conFps) {
+      const a = STORIA.fps.filter(x => typeof x === 'number');
+      const media = Math.round(a.reduce((s, x) => s + x, 0) / a.length), min = Math.round(Math.min(...a));
+      m = esc(_t('media')) + ' <b>' + media + '</b> · min <b>' + min + '</b>';
+      const p = sparkPath(STORIA.fps, W, H);
+      corpo = '<defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2FF3A6" stop-opacity=".35"/><stop offset="1" stop-color="#2FF3A6" stop-opacity="0"/></linearGradient></defs>' +
+        (p ? '<path d="' + p + ' L' + W + ' ' + H + ' L0 ' + H + 'Z" fill="url(#lg)"/><path d="' + p + '" fill="none" stroke="#2FF3A6" stroke-width="2"/>' : '');
+    } else {
+      m = '<span style="color:#3BE8FF">━</span> CPU <b>' + (D.cpu != null ? Math.round(D.cpu) + '%' : '—') + '</b> · <span style="color:#FF5FD2">━</span> GPU <b>' + (D.gpu != null ? Math.round(D.gpu) + '%' : '—') + '</b>';
+      const pc = sparkPath(STORIA.cpu.map(x => x == null ? null : x), W, H), pg = sparkPath(STORIA.gpu, W, H);
+      corpo = (pg ? '<path d="' + pg + '" fill="none" stroke="#FF5FD2" stroke-width="2"/>' : '') + (pc ? '<path d="' + pc + '" fill="none" stroke="#3BE8FF" stroke-width="2"/>' : '');
+    }
+    return '<div class="live"><div class="k"><span class="tag">LIVE</span>' + esc(conFps ? _t('FPS · ultimi 60 s') : _t('Uso · ultimi 60 s')) + '<span class="m">' + m + '</span></div><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + corpo + '</svg></div>';
+  },
+  azioni: () => '<div class="azioni">' +
+    '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' +
+    '<button class="az' + (D.traduttore ? ' acceso' : '') + '" data-az="traduttore"><span class="beta">BETA</span>' + lin('trad', '') + esc(_t('Traduttore')) + '</button>' +
+    '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
+    '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button></div>',
+  azioniUfficio: () => '<div class="azioni">' +
+    '<button class="az primo" data-az="pulisci">' + lin('pulisci', '') + esc(_t('Pulisci')) + '</button>' +
+    '<button class="az' + (D.zip === false ? ' spento' : '') + '" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' +
+    '<button class="az' + (D.pdf === false ? ' spento' : '') + '" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' +
+    '<button class="az' + (D.studio ? '' : ' spento') + '" data-app="studio"><img alt="" src="' + icona('studio') + '">' + esc(_t('Cattura')) + '</button></div>',
+  giochi: () => {
+    const g = D.recenti || [];
+    return '<div class="sez">' + esc(_t('Giochi recenti')) + '<button data-az="giochi">' + esc(_t('Tutti i giochi')) + ' ›</button></div>' +
+      (g.length ? '<div class="riga giochi">' + g.map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + (x.img ? '<img alt="" src="' + esc(x.img) + '">' : esc(iniziali(x.nome))) + '</span><span>' + esc(x.nome) + '</span></button>').join('') + '</div>'
+        : '<div class="riga"><div class="tt"><div class="t2">' + esc(_t('Apri un gioco dalla libreria di Tasso: comparirà qui.')) + '</div></div></div>');
+  },
+  amici: () => '<button class="riga" data-vista="amici">' + lin('amici', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Amici')) + '</div><div class="t2">' + esc(_t('Steam, Discord e Twitch: in arrivo')) + '</div></div>' + lin('chev', 'chev') + '</button>',
+  avvisi: () => {
+    const n = avvisiNuovi();
+    let t1 = _t('Notifiche'), t2 = '';
+    if (AV.stato === 'negato') t2 = _t('Serve il permesso di Windows: tocca qui');
+    else if (AV.stato === 'errore') t2 = _t('Su questo PC Windows non le fa leggere');
+    else if (!n.length) t2 = _t('Nessuna notifica nuova');
+    else { t1 = n.length === 1 ? _t('1 notifica nuova') : n.length + ' ' + _t('notifiche nuove'); t2 = n.slice(0, 2).map(a => a.titolo || a.nomeApp).join(' · '); }
+    const a = n[0];
+    return '<button class="riga" data-vista="avvisi">' + (a ? '<span class="av" style="background:' + sfondoApp(a) + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>' : lin('campana', 'ico')) +
+      '<div class="tt"><div class="t1">' + esc(t1) + '</div><div class="t2">' + esc(t2) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  },
+  musica: () => {
+    const m = D.musica || {};
+    const titolo = m.titolo || _t('Musica'), sub = m.titolo ? (m.artista || m.da) : _t('Spotify, browser e altri lettori');
+    return '<div class="riga musica"><span class="cop"></span><div class="tt"><div class="t1">' + esc(titolo) + '</div><div class="t2">' + esc(sub) + '</div></div>' +
+      '<div class="comandi"><button data-mus="indietro" aria-label="' + esc(_t('Indietro')) + '">' + PREV + '</button><button class="play" data-mus="play" aria-label="' + esc(_t('Play o pausa')) + '">' + (m.titolo ? PAUSA : PLAY) + '</button><button data-mus="avanti" aria-label="' + esc(_t('Avanti')) + '">' + NEXT + '</button></div></div>';
+  },
+  trasparenza: () => {
+    const v = Number(b0(barra().trasparenza, UFF ? 20 : 35));
+    return '<div class="riga cursore">' + lin('occhio', 'ico') + '<b style="font-size:13px">' + esc(_t('Trasparenza')) + '</b><input type="range" min="0" max="80" step="5" value="' + v + '" id="trRange" aria-label="' + esc(_t('Trasparenza')) + '"><span class="p" id="trVal">' + v + '%</span></div>';
+  },
+  app: () => '<div class="riga appfila">' + APP_TASSO.map(a => '<button data-app="' + a.id + '"><img alt="" src="' + icona(a.id) + '">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</button>').join('') + '</div>',
+  ventole: () => {
+    const v = D.ventole || [];
+    return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice(0, 4).map(f => '<div class="vent"><svg class="elica" viewBox="0 0 24 24" style="--vel:' + Math.max(0.25, 1200 / Math.max(f.giri, 1)).toFixed(2) + 's">' + L.elica + '</svg><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri) + '<small>' + esc(_t('giri/min')) + '</small></span></div>').join('')
+      : '<div class="nota">' + esc(_t('Apri HWiNFO con "Shared Memory Support" acceso: Tasso legge le ventole da lì (solo in lettura).')) + '</div>') + '</div>';
+  }
+};
+const NOMI_STRUMENTI = {stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
+const ST_GAMING = ['stato','live','azioni','giochi','amici','ventole','avvisi','musica','trasparenza','app'];
+const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
+const ST_UFFICIO = ['statoUfficio','azioniUfficio','avvisi','musica','trasparenza','app'];
+const DEF_GAMING = ['stato','live','azioni','giochi','amici','avvisi','musica','trasparenza','app'];
+const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s : (UFF ? ST_UFFICIO : DEF_GAMING); };
+function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : (p[0] || '')[1] || '')).toUpperCase(); }
+
+function vistaHub(){
+  return testa('Tasso', sottotitolo(), pillStato()) + '<div class="corpo">' + strumenti().map(s => STRUMENTI[s] ? STRUMENTI[s]() : '').join('') +
+    '<button class="riga" data-vista="strumenti">' + lin('piu', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button></div>';
+}
+
+/* ---------- colori delle app (dock/dock.go, Apps) ---------- */
+function coloreApp(a){
+  if (a && a.colori && a.colori.length) return a.colori;
+  const t = TEMI[temaInUso()]; return [t.a1];
+}
+function sfondoApp(a){ const c = coloreApp(a); return c.length > 1 ? 'linear-gradient(135deg,' + c.join(',') + ')' : c[0]; }
+function anelloApp(a){ return a && a.anello && a.anello.length ? (a.anello.length > 1 ? 'linear-gradient(135deg,' + a.anello.join(',') + ')' : a.anello[0]) : ''; }
+function quando(t){ const s = Math.max(0, Date.now() / 1000 - t); if (s < 60) return _t('adesso'); if (s < 3600) return _t('{0} min fa').replace('{0}', Math.round(s / 60)); return new Date(t * 1000).toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'}); }
+
+function vistaAvvisi(){
+  const l = AV.lista || [];
+  const conc = !!IMP.concentrazione;
+  let h = testa(_t('Notifiche'), l.length ? (avvisiNuovi().length + ' ' + _t('nuove') + (conc ? ' · ' + _t('le altre restano in coda') : '')) : _t('Nessuna notifica'), '<button class="pill" data-az2="letto">' + lin('ok', '') + esc(_t('Letto')) + '</button>', true);
+  h += '<div class="corpo">';
+  h += '<div class="riga"><span style="opacity:.85">' + lin('luna', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Concentrazione')) + '</div><div class="t2">' + esc(_t('Solo chiamate e preferiti in partita')) + '</div></div><button class="sw' + (conc ? ' on' : '') + '" role="switch" aria-checked="' + conc + '" data-az2="concentrazione" aria-label="' + esc(_t('Concentrazione')) + '"></button></div>';
+  if (AV.stato === 'negato') {
+    h += '<div class="riga"><div class="tt"><div class="t1">' + esc(_t('Serve il permesso di Windows')) + '</div><div class="t2" style="white-space:normal">' + esc(_t('Per vedere qui WhatsApp, Telegram, Discord e le altre app, permetti a Tasso di leggere le notifiche nelle Impostazioni di Windows.')) + '</div></div></div><button class="btn" data-az2="permesso">' + esc(_t('Apri le Impostazioni di Windows')) + '</button>';
+  } else if (AV.stato === 'errore') {
+    h += '<div class="nota">' + esc(_t('Su questo PC Windows non lascia leggere le notifiche a Tasso. Le altre funzioni della barra vanno lo stesso.')) + '</div>';
+  }
+  const adesso = l.filter(a => !a.letto), prima = l.filter(a => a.letto);
+  const card = (a, forte) => {
+    const c = sfondoApp(a), cav = coloreApp(a)[0];
+    let x = '<div class="av-card' + (forte ? ' forte' : '') + '" style="--cav:' + cav + '"><div class="r"><span class="av" style="background:' + c + (anelloApp(a) ? ';box-shadow:0 0 0 2px ' + a.anello[0] : '') + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>' +
+      '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1">' + esc(a.titolo || a.nomeApp) + (forte ? '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>' : '') + '</div><div class="t2">' + esc(a.testo || '') + '</div></div>' +
+      (a.chiamata ? '<span class="onde"><i></i><i></i><i></i><i></i></span>' : (forte ? '' : '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>')) + (forte ? '' : '') + '</div>';
+    if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button></div><div class="nota" style="padding:0">' + esc(_t('"Rispondi" apre l\'app. Il gioco resta aperto.')) + '</div>';
+    else if (forte) x += '<div class="bott"><button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Più tardi')) + '</button></div>';
+    return x + '</div>';
+  };
+  if (adesso.length) h += '<div class="sez">' + esc(_t('Adesso')) + '</div>' + adesso.slice(0, 3).map(a => card(a, true)).join('') + adesso.slice(3).map(a => card(a, false)).join('');
+  if (prima.length) h += '<div class="sez">' + esc(_t('Prima')) + '</div>' + prima.slice(0, 12).map(a => card(a, false)).join('');
+  if (!l.length && AV.stato === 'ok') h += '<div class="nota">' + esc(_t('Quando arriva un messaggio su WhatsApp, Telegram, Discord o un\'altra app, lo vedi qui con il colore dell\'app.')) + '</div>';
+  return h + '</div>';
+}
+
+function vistaImpostazioni(){
+  const b = barra(), v = Number(b0(b.trasparenza, UFF ? 20 : 35));
+  const stile = IMP.stile || 'filo';
+  let h = testa(_t('Impostazioni'), 'Tasso Dock · ' + (UFF ? _t('barra Ufficio') : _t('barra Gaming')), pillStato(), true) + '<div class="corpo">';
+  h += STRUMENTI.trasparenza();
+  h += '<div class="blocco">' +
+    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Lato')) + '</div></div><div class="scelta"><button data-lato="dx" class="' + (b.lato !== 'sx' ? 'on' : '') + '">' + esc(_t('A destra')) + '</button><button data-lato="sx" class="' + (b.lato === 'sx' ? 'on' : '') + '">' + esc(_t('A sinistra')) + '</button></div></div>' +
+    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Forma da chiusa')) + '</div></div><div class="scelta"><button data-stile="filo" class="' + (stile === 'filo' ? 'on' : '') + '">' + esc(_t('Filo')) + '</button><button data-stile="pallino" class="' + (stile === 'pallino' ? 'on' : '') + '">' + esc(_t('Pallino')) + '</button></div></div>' +
+    (UFF ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Nei giochi solo il tasto')) + '</div><div class="t2">' + esc(_t('Sopra i giochi niente filo sul bordo.')) + '</div></div><button class="sw' + (b.soloTasto ? ' on' : '') + '" role="switch" aria-checked="' + !!b.soloTasto + '" data-sw="soloTasto" aria-label="' + esc(_t('Nei giochi solo il tasto')) + '"></button></div>') +
+    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div></div>';
+  h += '<div class="blocco" style="padding:12px"><button class="btnrosso" data-az2="nascondi">' + lin('occhio', '') + esc(_t('Nascondi Tasso Dock')) + '</button><div class="nota">' + esc(_t('Sparisce dallo schermo, anche il filo sul bordo. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.')) + '</div></div>';
+  h += '<button class="riga" data-az="impostazioni">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Tutte le impostazioni in Tasso')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  return h + '</div>';
+}
+
+function vistaPrestazioni(){
+  let h = testa(_t('Prestazioni'), sottotitolo(), pillStato(), true) + '<div class="corpo">';
+  h += UFF ? STRUMENTI.statoUfficio() : STRUMENTI.stato();
+  h += STRUMENTI.live();
+  h += '<div class="griglia">' + tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) + tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) + '</div>';
+  h += STRUMENTI.ventole();
+  return h + '</div>';
+}
+
+function vistaAmici(){
+  return testa(_t('Amici'), _t('Radar amici'), '', true) + '<div class="corpo"><div class="riga"><div class="tt"><div class="t1">' + esc(_t('In arrivo')) + '</div><div class="t2" style="white-space:normal">' + esc(_t('Qui vedrai gli amici di Steam e Discord raggruppati per gioco, con "Unisciti". Arriva in un prossimo aggiornamento, solo con i modi permessi da Steam e Discord.')) + '</div></div></div></div>';
+}
+
+function vistaStrumenti(){
+  const sel = strumenti();
+  const tutti = UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING);
+  let h = testa(_t('Strumenti'), UFF ? _t('barra Ufficio') : _t('barra Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
+  sel.forEach((s, i) => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '"></button></div>'; });
+  tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '"></button></div>'; });
+  return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
+}
+
+function disegnaPannello(){
+  const p = $('#pannello');
+  if (!VISTA) { p.classList.add('hide'); misura(); return; }
+  const sc = p.querySelector('.corpo') ? p.querySelector('.corpo').scrollTop : 0;
+  p.innerHTML = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'amici' ? vistaAmici() : VISTA === 'strumenti' ? vistaStrumenti() : vistaHub();
+  p.classList.remove('hide');
+  const c = p.querySelector('.corpo'); if (c) c.scrollTop = sc;
+  const r = $('#trRange');
+  if (r) r.oninput = () => { $('#trVal').textContent = r.value + '%'; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
+  misura();
+}
+let trT = 0;
+
+async function salvaImp(f){
+  const im = JSON.parse(JSON.stringify(IMP)); f(im); IMP = im;
+  applicaTema(); disegnaBarra(); disegnaPannello();
+  const r = await call('goDockImposta', JSON.stringify(im)); if (r && r !== 'ok') msg(r);
+}
+$('#pannello').addEventListener('click', (e) => {
+  const t = e.target.closest('button,[data-apri]'); if (!t) return;
+  const d = t.dataset;
+  if (d.vista) { apriVista(d.vista); return; }
+  if (d.app) { azione('app', d.app); return; }
+  if (d.az) { azione(d.az).then(() => setTimeout(chiediDati, 600)); return; }
+  if (d.gioco) { azione('gioco', d.gioco); return; }
+  if (d.mus) { azione('musica', d.mus).then(() => setTimeout(chiediDati, 700)); return; }
+  if (d.apri) { call('goDockAvvisoApri', d.apri).then(r => { if (r && r !== 'ok') msg(r); }); return; }
+  if (d.togli) { AV.lista = (AV.lista || []).filter(a => a.id !== d.togli); call('goDockAvvisoTogli', d.togli); disegnaTutto(); return; }
+  if (d.lato) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).lato = d.lato; }); return; }
+  if (d.stile) { azione('stile', d.stile); IMP.stile = d.stile; disegnaPannello(); return; }
+  if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
+  if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; let s = (b.strumenti && b.strumenti.length) ? b.strumenti.slice() : strumenti().slice(); const i = s.indexOf(d.st); if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
+  if (d.su || d.giu) { const i = Number(d.su || d.giu), j = d.su ? i - 1 : i + 1; salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
+  switch (d.az2) {
+    case 'letto': call('goDockAvvisiLetti'); (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); break;
+    case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaPannello(); break;
+    case 'permesso': azione('permessoAvvisi'); break;
+    case 'nascondi': azione('nascondi'); break;
+    case 'stdefault': salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = []; }); break;
+  }
+});
+
+/* ---------- filo e pallino ---------- */
+let giroColori = 0;
+function disegnaFilo(){
+  const n = avvisiNuovi(), f = $('#filo');
+  f.classList.toggle('avviso', n.length > 0);
+  if (n.length) f.style.setProperty('--cav', coloreApp(n[giroColori % n.length])[0]);
+}
+function disegnaPallino(){
+  const p = $('#pallino'), n = avvisiNuovi();
+  const img = p.querySelector('.faccia'), let_ = p.querySelector('.lettera'), punto = p.querySelector('.punto'), an = p.querySelector('.anello');
+  img.src = icona(UFF ? 'ufficio' : 'gaming');
+  if (!n.length) { p.classList.remove('avviso'); p.style.background = '#FFFFFF'; img.classList.remove('hide'); let_.classList.add('hide'); punto.classList.add('hide'); an.classList.add('hide'); return; }
+  // Più app con avvisi: il pallino passa da un colore all'altro ogni 3 secondi.
+  const app = [], visti = {};
+  n.forEach(a => { if (!visti[a.app + a.nomeApp]) { visti[a.app + a.nomeApp] = 1; app.push(a); } });
+  const a = app[giroColori % app.length];
+  p.classList.add('avviso');
+  p.style.background = sfondoApp(a);
+  img.classList.add('hide');
+  let_.textContent = (a.nomeApp || '?').trim()[0].toUpperCase(); let_.classList.remove('hide');
+  punto.textContent = n.length > 9 ? '9+' : String(n.length); punto.classList.remove('hide');
+  const ring = anelloApp(a);
+  if (ring) { an.style.background = ring; an.classList.remove('hide'); } else an.classList.add('hide');
+}
+setInterval(() => { giroColori++; if (STATO === 'pallino') disegnaPallino(); if (STATO === 'filo') disegnaFilo(); }, 3000);
+$('#pallino').addEventListener('pointerdown', (e) => { if (e.button === 0) call('goDockTrascina'); });
+
+/* ---------- misura: quanto spazio serve alla pagina aperta ---------- */
+let misT = 0;
+function misura(){
+  if (STATO !== 'aperto') return;
+  cancelAnimationFrame(misT);
+  misT = requestAnimationFrame(() => {
+    const ap = $('#aperto'), p = $('#pannello'), b = $('#barra');
+    const pw = p.classList.contains('hide') ? 0 : 316 + 10;
+    const w = 62 + pw + 12;
+    // altezza: quella naturale del pannello (o della barra), al massimo quella dello schermo (la decide Go)
+    const prima = ap.style.position; ap.style.position = 'absolute'; ap.style.bottom = 'auto';
+    const hb = b.scrollHeight, hp = pw ? Math.min(p.scrollHeight, 2000) : 0;
+    ap.style.position = prima; ap.style.bottom = '';
+    const h = Math.max(hb, hp, 420) + 16;
+    call('goDockMisura', w, h);
+  });
+}
+
+/* ---------- da Go ---------- */
+function disegnaTutto(){ disegnaBarra(); if (VISTA) disegnaPannello(); disegnaFilo(); disegnaPallino(); }
+function spingi(k, v){ const a = STORIA[k]; a.push(typeof v === 'number' && isFinite(v) && v > 0 ? v : null); while (a.length > 60) a.shift(); }
+window.dock = {
+  stato(s){
+    const prima = STATO;
+    STATO = s.stato; LATO = s.lato || 'dx'; FISSO = !!s.fisso;
+    if (s.ufficio !== undefined && !!s.ufficio !== UFF) { UFF = !!s.ufficio; applicaTema(); VISTA = ''; }
+    document.body.classList.toggle('dx', LATO !== 'sx'); document.body.classList.toggle('sx', LATO === 'sx');
+    $('#filo').classList.toggle('hide', STATO !== 'filo');
+    $('#pallino').classList.toggle('hide', STATO !== 'pallino');
+    $('#aperto').classList.toggle('hide', STATO !== 'aperto');
+    if (STATO === 'aperto') {
+      if (prima !== 'aperto') { VISTA = FISSO ? 'hub' : ''; chiediDati(); }
+      disegnaTutto(); misura();
+    } else { VISTA = ''; disegnaFilo(); disegnaPallino(); }
+  },
+  dati(d){
+    if (d.avvisi) AV = d.avvisi;
+    if (d.cpu !== undefined) {
+      D = d;
+      spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
+      spingi('cpu', d.cpu); spingi('gpu', d.gpu); spingi('ram', d.ram);
+    }
+    if (STATO === 'aperto') { aggiornaBarra(); if (VISTA && !document.activeElement.matches('input[type=range]')) disegnaPannello(); else disegnaBarra(); }
+    else { disegnaFilo(); disegnaPallino(); }
+  },
+  avviso(a){
+    AV.lista = [a].concat((AV.lista || []).filter(x => x.id !== a.id));
+    giroColori = 0;
+    disegnaTutto();
+  },
+  imp(b){
+    IMP = b.imp || IMP; UFF = !!b.ufficio; ICO = b.icone || ICO;
+    if (b.temaTasso !== undefined) BOOT.temaTasso = b.temaTasso;
+    if (b.temaUfficio !== undefined) BOOT.temaUfficio = b.temaUfficio;
+    applicaTema(); disegnaTutto();
+  }
+};
+async function chiediDati(){ const d = await call('goDockDati'); if (d && typeof d === 'object') window.dock.dati(d); }
+setInterval(() => { if (STATO === 'aperto') aggiornaBarra(); }, 15000);
+
+// Testi fissi tradotti (aria-label), tema, e "pronta" a Go.
+document.querySelectorAll('[aria-label]').forEach(e => e.setAttribute('aria-label', _t(e.getAttribute('aria-label'))));
+applicaTema();
+disegnaTutto();
+window.addEventListener('contextmenu', (e) => e.preventDefault());
+call('goDockPronta');
+})();
+</script>
+</body>
+</html>

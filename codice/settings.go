@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"tasso/dock"
 	"tasso/icotema"
 	"tasso/segreti"
 )
@@ -108,7 +109,10 @@ type Settings struct {
 
 	// "Regola con Tasso": regolazioni per gioco e modalità del PC da mettere quando parte quel gioco.
 	GameTunes map[string]*GameTune `json:"gameTunes,omitempty"`
-	GameModes map[string]string    `json:"gameModes,omitempty"`
+
+	// 3.3: Tasso Dock, la barra laterale (dock_finestra.go). nil = valori di base.
+	Dock      *dock.Impostazioni `json:"dock,omitempty"`
+	GameModes map[string]string  `json:"gameModes,omitempty"`
 	// 3.1: giochi aggiunti a mano e giochi nascosti dalla libreria.
 	CustomGames []CustomGame `json:"customGames,omitempty"`
 	HiddenGames []string     `json:"hiddenGames,omitempty"`

@@ -97,6 +97,7 @@ const (
 	tmBoost      = 2
 	tmRimetti    = 3
 	tmTraduzione = 4
+	tmDock       = 5
 	tmChiudi     = 9
 	tmModo       = 20 // + indice in trayModi
 )
@@ -503,6 +504,12 @@ func trayMenu(hwnd uintptr, x, y int32) {
 		}
 		add(m, mfPopup, sub, "Modalità del PC") // il sottomenu si distrugge con il menu
 	}
+	// 3.3: Tasso Dock, la barra laterale (spunta = sullo schermo). Da qui si riapre anche dopo "Nascondi".
+	fd := uintptr(0)
+	if !dockImp().Nascosta {
+		fd = mfChecked
+	}
+	add(m, fd, tmDock, "Tasso Dock")
 	pAppendMenu.Call(m, mfSeparator, 0, 0)
 	add(m, 0, tmChiudi, "Chiudi Tasso")
 
@@ -579,6 +586,13 @@ func trayComando(cmd int) {
 			trayAvviso("Modalità del PC", trGo("Modalità attivata: ")+trayTesto(md.nome), true)
 		} else {
 			trayAvviso("Modalità del PC", "Non riuscito, riprova.", false)
+		}
+	case cmd == tmDock:
+		if dockImp().Nascosta {
+			dockMostra()
+		} else {
+			dockNascondi()
+			trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
 		}
 	case cmd == tmChiudi:
 		// come la X della finestra delle Impostazioni: non a metà di una pulizia o di Togli Tasso
