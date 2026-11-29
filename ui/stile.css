@@ -56,9 +56,6 @@ nav a.off{color:var(--muted)}
 .keys{white-space:nowrap;display:inline-flex;align-items:center;gap:5px;color:var(--muted)}
 .navsep{height:1px;background:var(--line);margin:8px 10px}
 
-.spiega{position:fixed;left:40px;top:36px;max-width:600px;background:rgba(5,5,6,.82);border:1px dashed rgba(255,255,255,.4);border-radius:14px;padding:16px 18px;color:#fff;font-size:15px;line-height:1.5}
-.spiega b{font-family:var(--mono);font-size:12px;letter-spacing:.2em;color:#D2BCFF;display:block;margin-bottom:6px}
-.spiega .kbd{background:#1b1c22;color:#fff;border-color:#3a3c46}
 .pop{position:fixed;right:36px;bottom:36px;width:520px;background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:16px;box-shadow:0 24px 60px rgba(0,0,0,.55),0 0 0 1px color-mix(in srgb,var(--brand) 35%,transparent);display:flex;flex-direction:column;gap:12px}
 .ph{display:flex;align-items:center;justify-content:space-between}
 .ph .l{display:flex;align-items:center;gap:10px}
@@ -101,18 +98,6 @@ nav a.off{color:var(--muted)}
 .nota2 i{font-style:normal;font-weight:800;color:var(--brand)}
 .guida{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--brand) 14%,var(--panel));border:1px solid color-mix(in srgb,var(--brand) 45%,var(--line));font-size:14px;line-height:1.4}
 .guida .n{width:28px;height:28px;border-radius:99px;background:var(--brand);color:var(--bg);font-weight:800;display:flex;align-items:center;justify-content:center;flex:0 0 28px}
-.share{position:fixed;left:50%;top:50%;transform:translate(-50%,-40%);width:600px;background:#F3F3F5;color:#1B1B1F;border-radius:14px;box-shadow:0 30px 80px rgba(0,0,0,.6);padding:20px 22px;font-family:'Segoe UI',var(--body);display:flex;flex-direction:column;gap:14px}
-.share h4{margin:0;font-size:16px;font-weight:600}
-.share .file{display:flex;gap:12px;align-items:center;padding:10px;border-radius:10px;background:#fff;border:1px solid #DADAE0}
-.share .file i{width:64px;height:40px;border-radius:6px;overflow:hidden;display:block;position:relative}
-.share .file b{font-size:14px;display:block}.share .file small{font-size:12px;color:#55565F}
-.share .apps{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
-.share .sapp{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 4px;border-radius:10px;font-size:12.5px;color:#1B1B1F;text-align:center}
-.share .sapp span{width:44px;height:44px;border-radius:12px;background:#E1E1E7;display:flex;align-items:center;justify-content:center;font-weight:700;color:#3A3A44;font-size:15px}
-.share .sapp.on{background:#E3DCFA;outline:2px solid #6232D6}
-.share .sapp.on span{background:#6232D6;color:#fff}
-.share .lbl2{font-size:12px;color:#55565F}
-.cap{position:absolute;top:-34px;left:0;font-family:var(--mono);font-size:12px;letter-spacing:.14em;color:#fff;background:rgba(0,0,0,.7);padding:5px 9px;border-radius:6px}
 .toast{position:fixed;right:36px;top:36px;display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:14px;background:var(--panel);border:1px solid var(--line);box-shadow:0 16px 40px rgba(0,0,0,.5);font-size:14px}
 .toast .ok{width:28px;height:28px;border-radius:99px;background:color-mix(in srgb,var(--ok) 20%,var(--panel));color:var(--ok);display:flex;align-items:center;justify-content:center;font-weight:800}
 .toast small{display:block;color:var(--muted);font-size:12px}

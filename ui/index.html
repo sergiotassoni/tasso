@@ -28,7 +28,7 @@ main{overflow-y:auto}
 .th img{width:100%;height:100%;object-fit:cover}
 .th .k{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.75);color:#fff;font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px}
 .th .d2{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.75);color:#fff;font-family:var(--mono);font-size:12px;padding:3px 7px;border-radius:6px}
-.th .st{position:absolute;right:8px;top:6px;color:#FFD34D;font-size:16px;text-shadow:0 1px 3px #000}
+.th .st{position:absolute;right:8px;top:6px;color:var(--warn);font-size:16px;background:var(--panel);border-radius:6px;padding:0 5px}
 .it.sel .th{outline:3px solid var(--brand);outline-offset:2px}
 .it .cap{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:13px}
 .it .cap b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -242,7 +242,7 @@ function icone() {
 // ---------- tema ----------
 function tema(id) {
  const t = (S.temi || []).find(x => x.id === id) || S.temi[0];
- const r = document.body.style;
+ const r = document.documentElement.style;
  for (const [k, v] of Object.entries(t.colori)) r.setProperty('--' + k, v);
  r.setProperty('--hover', 'color-mix(in srgb,var(--panel) 85%,var(--text) 8%)');
  r.setProperty('--track', 'color-mix(in srgb,var(--line) 80%,var(--bg))');

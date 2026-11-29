@@ -1,0 +1,4 @@
+Strumenti di prova (non entrano nell'exe)
+- temi.py: i 6 temi con controllo del contrasto (>= 4,5:1); scrive temi.css delle anteprime e temi/temi.json.
+- testi.py: tutti i testi nelle 7 lingue; scrive testi/testi.json.
+- foto_pagina.py: foto di una pagina HTML (2x) con controllo di testi tagliati e contrasto basso.
