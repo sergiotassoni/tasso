@@ -1,0 +1,128 @@
+[
+ {
+  "id": "tasso",
+  "nome": "Tasso",
+  "colori": {
+   "bg": "#050506",
+   "side": "#050506",
+   "panel": "#0B0C0F",
+   "panel2": "#14161B",
+   "line": "#2A2D36",
+   "text": "#F4F5F7",
+   "muted": "#9499A6",
+   "soft": "#C9CCD3",
+   "acc": "#F4F5F7",
+   "onacc": "#050506",
+   "brand": "#B99BFF",
+   "ok": "#2FF3A6",
+   "info": "#4DA3FF",
+   "warn": "#FFB020",
+   "rec": "#FF4D6D"
+  }
+ },
+ {
+  "id": "viola",
+  "nome": "Viola",
+  "colori": {
+   "bg": "#0E0820",
+   "side": "#120A2A",
+   "panel": "#170E33",
+   "panel2": "#21154A",
+   "line": "#3A2A66",
+   "text": "#F3EEFF",
+   "muted": "#AFA2D6",
+   "soft": "#D6CCF2",
+   "acc": "#B99BFF",
+   "onacc": "#12062B",
+   "brand": "#C9AEFF",
+   "ok": "#5EEAB0",
+   "info": "#7CC0FF",
+   "warn": "#FFC34D",
+   "rec": "#FF5C7A"
+  }
+ },
+ {
+  "id": "nero",
+  "nome": "Nero",
+  "colori": {
+   "bg": "#000000",
+   "side": "#000000",
+   "panel": "#0A0A0A",
+   "panel2": "#151515",
+   "line": "#2B2B2B",
+   "text": "#FFFFFF",
+   "muted": "#A3A3A3",
+   "soft": "#D4D4D4",
+   "acc": "#A97BFF",
+   "onacc": "#0B0418",
+   "brand": "#B99BFF",
+   "ok": "#2FF3A6",
+   "info": "#4DA3FF",
+   "warn": "#FFB020",
+   "rec": "#FF4D6D"
+  }
+ },
+ {
+  "id": "azzurro",
+  "nome": "Azzurro",
+  "colori": {
+   "bg": "#E7EFF9",
+   "side": "#F2F7FD",
+   "panel": "#F2F7FD",
+   "panel2": "#FFFFFF",
+   "line": "#C9D7EA",
+   "text": "#1E293B",
+   "muted": "#4F5F77",
+   "soft": "#334155",
+   "acc": "#5B3CC4",
+   "onacc": "#FFFFFF",
+   "brand": "#5B3CC4",
+   "ok": "#0A7953",
+   "info": "#2158C4",
+   "warn": "#8A5200",
+   "rec": "#B8233F"
+  }
+ },
+ {
+  "id": "bianco",
+  "nome": "Bianco",
+  "colori": {
+   "bg": "#FFFFFF",
+   "side": "#F6F6F8",
+   "panel": "#FFFFFF",
+   "panel2": "#F4F4F7",
+   "line": "#DCDCE3",
+   "text": "#111114",
+   "muted": "#5A5C6A",
+   "soft": "#2E3038",
+   "acc": "#6232D6",
+   "onacc": "#FFFFFF",
+   "brand": "#6232D6",
+   "ok": "#0A7350",
+   "info": "#1F5BC6",
+   "warn": "#8A5200",
+   "rec": "#C0233F"
+  }
+ },
+ {
+  "id": "grigio",
+  "nome": "Grigio",
+  "colori": {
+   "bg": "#26282D",
+   "side": "#212327",
+   "panel": "#2F3238",
+   "panel2": "#383B42",
+   "line": "#4A4E57",
+   "text": "#F2F3F5",
+   "muted": "#BFC3CB",
+   "soft": "#DADCE1",
+   "acc": "#C9B0FF",
+   "onacc": "#1A0E33",
+   "brand": "#D2BCFF",
+   "ok": "#6EE7B7",
+   "info": "#93C5FD",
+   "warn": "#FCD34D",
+   "rec": "#FF8FA0"
+  }
+ }
+]
