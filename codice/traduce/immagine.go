@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -436,4 +437,59 @@ func stesseScritte(a, b []Blocco) bool {
 		}
 	}
 	return uguali*5 >= max(len(a), len(b))*4
+}
+
+// binarizzaAdattiva (0.17): soglia di Sauvola, diversa per ogni punto secondo la luce e il
+// contrasto dei dintorni (finestra di lato "lato" pixel). Serve alle scritte sopra uno sfondo
+// che cambia da una parte all'altra della riga (cielo e terreno, fumo, luci): una soglia sola
+// per tutta la riga perde le lettere nella parte più chiara o più scura. chiare: lettere più
+// chiare dello sfondo. Il risultato è sempre lettere nere su bianco.
+func binarizzaAdattiva(g *image.Gray, lato int, chiare bool) *image.Gray {
+	b := g.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := image.NewGray(b)
+	if w == 0 || h == 0 {
+		return out
+	}
+	// immagini integrali della luce e del suo quadrato (lettere scure: se sono chiare le rovescio)
+	sum := make([]float64, (w+1)*(h+1))
+	sq := make([]float64, (w+1)*(h+1))
+	val := func(x, y int) float64 {
+		v := float64(g.Pix[y*g.Stride+x])
+		if chiare {
+			v = 255 - v
+		}
+		return v
+	}
+	for y := 0; y < h; y++ {
+		var rs, rq float64
+		for x := 0; x < w; x++ {
+			v := val(x, y)
+			rs += v
+			rq += v * v
+			i := (y+1)*(w+1) + x + 1
+			sum[i] = sum[i-(w+1)] + rs
+			sq[i] = sq[i-(w+1)] + rq
+		}
+	}
+	r := max(lato/2, 2)
+	const k, R = 0.25, 128.0
+	for y := 0; y < h; y++ {
+		y0, y1 := max(0, y-r), min(h, y+r+1)
+		for x := 0; x < w; x++ {
+			x0, x1 := max(0, x-r), min(w, x+r+1)
+			n := float64((x1 - x0) * (y1 - y0))
+			a, bb, c, d := y0*(w+1)+x0, y0*(w+1)+x1, y1*(w+1)+x0, y1*(w+1)+x1
+			m := (sum[d] - sum[bb] - sum[c] + sum[a]) / n
+			v2 := (sq[d] - sq[bb] - sq[c] + sq[a]) / n
+			s := math.Sqrt(math.Max(0, v2-m*m))
+			soglia := m * (1 + k*(s/R-1))
+			p := uint8(255)
+			if val(x, y) < soglia && s > 8 { // nelle zone piatte (s piccolo) niente lettere
+				p = 0
+			}
+			out.Pix[y*out.Stride+x] = p
+		}
+	}
+	return out
 }

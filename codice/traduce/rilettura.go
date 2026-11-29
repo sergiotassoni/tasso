@@ -4,7 +4,9 @@ package traduce
 // stretti, spaziati, con bordi e frange di colore: la prima lettura a grandezza naturale a volte
 // sbaglia. Le righe con voto letturaDubbia si ritagliano, si ingrandiscono 2–4 volte e si
 // preparano in tre modi: grigio con contrasto, grigio rovesciato (scuro su chiaro diventa chiaro
-// su scuro e viceversa) e "solo le lettere" (soglia sul colore delle lettere, nero su bianco).
+// su scuro e viceversa) e "solo le lettere" (soglia sul colore delle lettere, nero su bianco);
+// da 0.17 anche un quarto modo, la soglia adattiva (binarizzaAdattiva), per gli sfondi che
+// cambiano lungo la riga.
 // Tutti i pezzi vanno in UN'immagine sola (un mosaico) letta con una sola chiamata all'OCR, e per
 // ogni riga vince la lettura più affidabile. Le righe uguali (stessi pixel) non si rileggono:
 // il risultato resta in memoria.
@@ -26,6 +28,9 @@ type pezzoRilettura struct {
 	tipo   int             // pezzoIncerto, pezzoIncompleto, pezzoNonLetto (seconda_lettura.go)
 	ingoia []int           // righe lette a parte sulla stessa linea, dentro il riquadro allargato
 }
+
+// preparazioniRiga: quante preparazioni di ogni pezzo vanno nel mosaico (variantiRiga + adattiva).
+const preparazioniRiga = 4
 
 // tipi di pezzi da rileggere
 const (
@@ -75,6 +80,22 @@ func variantiRiga(rit *image.RGBA, k int) []*image.Gray {
 		}
 	}
 	return []*image.Gray{g, inv, ingrandisci(sol, k)}
+}
+
+// varianteAdattiva (0.17): il ritaglio ingrandito con la soglia adattiva (binarizzaAdattiva), la
+// finestra larga circa due volte l'altezza delle lettere. Le lettere chiare o scure si decidono
+// dai colori dello sfondo e delle lettere del ritaglio.
+func varianteAdattiva(rit *image.RGBA, k int) *image.Gray {
+	g := ingrandisci(grigio(rit), k)
+	r := rit.Bounds()
+	b := Blocco{X: r.Min.X + 3, Y: r.Min.Y + 3, W: r.Dx() - 6, H: r.Dy() - 6}
+	chiare := true
+	if b.W > 4 && b.H > 4 {
+		coloriBloccoSemplice(rit, &b)
+		chiare = luce(b.Inchiostro) > luce(b.Sfondo)
+	}
+	lato := max(15, int(float64(r.Dy()*k)/1.6*2))
+	return binarizzaAdattiva(g, lato|1, chiare)
 }
 
 // coloriBloccoSemplice: sfondo (colore più comune sul bordo) e inchiostro (i pixel interni più
@@ -334,7 +355,8 @@ func rileggiIncerteCon(img *image.RGBA, righe []RigaOCR, f float64, leggi func(*
 		for y := 0; y < p.rett.Dy(); y++ {
 			copy(rit.Pix[y*rit.Stride:y*rit.Stride+p.rett.Dx()*4], img.Pix[img.PixOffset(p.rett.Min.X, p.rett.Min.Y+y):img.PixOffset(p.rett.Max.X, p.rett.Min.Y+y)])
 		}
-		v := variantiRiga(rit, p.k)
+		// le tre preparazioni e la soglia adattiva (0.17: righe sopra sfondi che cambiano)
+		v := append(variantiRiga(rit, p.k), varianteAdattiva(rit, p.k))
 		h := 0
 		for _, g := range v {
 			h += g.Bounds().Dy() + 24
@@ -360,8 +382,8 @@ func rileggiIncerteCon(img *image.RGBA, righe []RigaOCR, f float64, leggi func(*
 	perPezzo := assegnaMosaico(lette, dove)
 	for n, p := range scelti {
 		var candidati [][]ParolaOCR
-		for v := 0; v < 3; v++ {
-			candidati = append(candidati, perPezzo[n*3+v])
+		for v := 0; v < preparazioniRiga; v++ {
+			candidati = append(candidati, perPezzo[n*preparazioniRiga+v])
 		}
 		tieni := sceltaRilettura(p, righe, candidati)
 		muRiletture.Lock()
@@ -384,7 +406,7 @@ func conNuove(out, nuove []RigaOCR) []RigaOCR {
 	return append(out, nuove...)
 }
 
-// sceltaRilettura: tra le tre letture del pezzo, quella da tenere (nil = niente di meglio).
+// sceltaRilettura: tra le letture del pezzo (una per preparazione), quella da tenere (nil = niente di meglio).
 func sceltaRilettura(p pezzoRilettura, righe []RigaOCR, candidati [][]ParolaOCR) []ParolaOCR {
 	switch p.tipo {
 	case pezzoIncompleto:

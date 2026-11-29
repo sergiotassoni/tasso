@@ -771,7 +771,7 @@ func preparaPaginaCon(area Zona, img, primaImg *image.RGBA, giro int64, annulla 
 	return &paginaPronta{area: area, img: img, pronti: pronti, nuove: nuove, t0: t0, tOCR: tOCR, tTrad: tTrad, cron: cron, mancanti: mancanti, inglesi: ingl, letti: blocchi}, letturaFatta
 }
 
-// rileggiIncerte: le righe lette male rilette ingrandite e preparate in tre modi, con una sola
+// rileggiIncerte: le righe lette male rilette ingrandite e preparate in quattro modi, con una sola
 // chiamata all'OCR di Windows (rilettura.go).
 func rileggiIncerte(img *image.RGBA, righe []RigaOCR, f float64) []RigaOCR {
 	return rileggiIncerteCon(img, righe, f, func(g *image.Gray, _ []image.Rectangle) ([]RigaOCR, error) {
