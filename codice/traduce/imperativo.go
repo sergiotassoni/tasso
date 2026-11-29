@@ -121,6 +121,20 @@ func imperativoDi(inf string) string {
 
 // imperativoDaVoi: l'imperativo col voi ("raggiungete", "seguite", "premete") diventa col tu.
 func imperativoDaVoi(p string) string {
+	// riflessivi col voi: "godetevi" -> "goditi", "preparatevi" -> "preparati"
+	for _, c := range [][2]string{{"atevi", "are"}, {"etevi", "ere"}, {"itevi", "ire"}} {
+		if strings.HasSuffix(p, c[0]) && len(p) > 7 {
+			inf := strings.TrimSuffix(p, c[0]) + c[1]
+			im := imperativoDi(inf)
+			if im == "" {
+				im = imperativoRegolare(inf) // "-atevi" è sempre un verbo, anche fuori dall'elenco
+			}
+			if im == "" {
+				return ""
+			}
+			return strings.TrimSuffix(im, "'") + "ti"
+		}
+	}
 	for _, c := range [][2]string{{"ate", "are"}, {"ete", "ere"}, {"ite", "ire"}} {
 		if strings.HasSuffix(p, c[0]) && len(p) > 5 {
 			return imperativoDi(strings.TrimSuffix(p, c[0]) + c[1])
