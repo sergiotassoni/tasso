@@ -37,6 +37,27 @@ func NAL(b []byte) [][]byte {
 // ErrSenzaSPS: nel video manca la descrizione (SPS/PPS) che l'encoder mette nei chiave.
 var ErrSenzaSPS = errors.New("mp4: SPS/PPS non trovati")
 
+// AVCC converte un fotogramma Annex B nel formato del file (lunghezze a 4 byte), togliendo
+// SPS, PPS, delimitatori e riempimento. chiave è vero se c'è una fetta IDR.
+func AVCC(annexB []byte) (dati []byte, chiave bool) {
+	for _, n := range NAL(annexB) {
+		if len(n) == 0 {
+			continue
+		}
+		switch n[0] & 0x1F {
+		case 7, 8, 9, 12:
+			continue
+		case 5:
+			chiave = true
+		}
+		var l [4]byte
+		binary.BigEndian.PutUint32(l[:], uint32(len(n)))
+		dati = append(dati, l[:]...)
+		dati = append(dati, n...)
+	}
+	return dati, chiave
+}
+
 // FotogrammaH264 è un fotogramma del buffer: dati Annex B e tempo.
 type FotogrammaH264 struct {
 	Tempo  time.Duration
