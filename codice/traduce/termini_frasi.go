@@ -220,7 +220,7 @@ func correggiTerminiFrase(en, it string) string {
 			return nuovo
 		})
 	}
-	return senzaRipetizioni(en, strings.TrimSpace(ritoccaItaliano(it)))
+	return istruzioniAlTu(en, senzaRipetizioni(en, strings.TrimSpace(ritoccaItaliano(it))))
 }
 
 // ritoccaItaliano: errori di scrittura tipici del motore veloce, sempre uguali e sicuri da
