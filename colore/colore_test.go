@@ -76,3 +76,31 @@ func BenchmarkNV12_1080p(b *testing.B) {
 		NV12(d, s, 1920, 1080, 1920*4)
 	}
 }
+
+func TestScalaEMisura(t *testing.T) {
+	if l, a := Misura(2560, 1440, "alta"); l != 1920 || a != 1080 {
+		t.Fatal(l, a)
+	}
+	if l, a := Misura(1920, 1080, "massima"); l != 1920 || a != 1080 {
+		t.Fatal(l, a)
+	}
+	if l, a := Misura(1366, 768, "normale"); l != 1280 || a != 720 {
+		t.Fatal(l, a)
+	}
+	if l, a := Misura(1280, 720, "alta"); l != 1280 || a != 720 {
+		t.Fatal(l, a)
+	}
+	// schermo 64x32 bianco con metà sinistra nera -> 32x16: la metà sinistra resta nera
+	sl, sa := 64, 32
+	s := bgra(sl, sa, 255, 255, 255)
+	for r := 0; r < sa; r++ {
+		for x := 0; x < sl/2; x++ {
+			copy(s[(r*sl+x)*4:], []byte{0, 0, 0, 255})
+		}
+	}
+	d := make([]byte, 32*16*3/2)
+	NV12Scala(d, s, sl, sa, sl*4, 32, 16)
+	if d[5*32+2] != 16 || d[5*32+29] != 235 {
+		t.Fatalf("sinistra %d destra %d", d[5*32+2], d[5*32+29])
+	}
+}

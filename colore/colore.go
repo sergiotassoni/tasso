@@ -82,3 +82,76 @@ func PNG(w io.Writer, src []byte, larg, alt, passo int) error {
 	}
 	return bw.Flush()
 }
+
+// NV12Scala è come NV12 ma ridimensiona (da sl x sa a dl x da, tutti pari), prendendo per ogni
+// punto la media di 2x2 punti vicini dell'originale: serve per "Alta" (1080p) su schermi più grandi.
+func NV12Scala(dst, src []byte, sl, sa, passo, dl, da int) {
+	if sl == dl && sa == da {
+		NV12(dst, src, sl, sa, passo)
+		return
+	}
+	xs := make([]int, dl)
+	for x := range xs {
+		v := (2*x+1)*sl/(2*dl) - 0
+		if v > sl-2 {
+			v = sl - 2
+		}
+		xs[x] = v * 4
+	}
+	y := dst[:dl*da]
+	uv := dst[dl*da : dl*da*3/2]
+	parti := runtime.GOMAXPROCS(0)
+	if parti > 8 {
+		parti = 8
+	}
+	righe := da / 2
+	var wg sync.WaitGroup
+	for pp := 0; pp < parti; pp++ {
+		a0, a1 := righe*pp/parti, righe*(pp+1)/parti
+		wg.Add(1)
+		go func(a0, a1 int) {
+			defer wg.Done()
+			for r := a0; r < a1; r++ {
+				for k := 0; k < 2; k++ {
+					dr := 2*r + k
+					sr := (2*dr + 1) * sa / (2 * da)
+					if sr > sa-2 {
+						sr = sa - 2
+					}
+					s0, s1 := src[sr*passo:], src[(sr+1)*passo:]
+					yy := y[dr*dl:]
+					for x := 0; x < dl; x++ {
+						i := xs[x]
+						b := (int(s0[i]) + int(s0[i+4]) + int(s1[i]) + int(s1[i+4]) + 2) >> 2
+						g := (int(s0[i+1]) + int(s0[i+5]) + int(s1[i+1]) + int(s1[i+5]) + 2) >> 2
+						rr := (int(s0[i+2]) + int(s0[i+6]) + int(s1[i+2]) + int(s1[i+6]) + 2) >> 2
+						yy[x] = luma(rr, g, b)
+						if k == 0 && x%2 == 0 {
+							u := uv[r*dl:]
+							u[x] = uint8((-26*rr - 87*g + 112*b + 128*256 + 128) >> 8)
+							u[x+1] = uint8((112*rr - 102*g - 10*b + 128*256 + 128) >> 8)
+						}
+					}
+				}
+			}
+		}(a0, a1)
+	}
+	wg.Wait()
+}
+
+// Misura sceglie la misura del video per la qualità: "normale" 720p, "alta" 1080p, "massima"
+// come lo schermo. Mai più grande dello schermo; sempre pari.
+func Misura(larg, alt int, qualita string) (int, int) {
+	max := 0
+	switch qualita {
+	case "normale":
+		max = 720
+	case "alta":
+		max = 1080
+	}
+	l, a := larg, alt
+	if max > 0 && alt > max {
+		l, a = larg*max/alt, max
+	}
+	return l &^ 1, a &^ 1
+}
