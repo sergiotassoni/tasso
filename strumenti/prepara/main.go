@@ -7,7 +7,7 @@
 //	   -tasso /percorso/Tasso.exe -tasso-versione 3.2 -tasso-licenza ../../tasso/LICENSE \
 //	   -tasso-avvisi ../../tasso/codice/dist \
 //	   -zip-dir ../tassozip -zip-versione 1.1.0 -pdf-dir ../tassopdf -pdf-versione 1.0.0 \
-//	   -cattura-dir ../tassocattura -cattura-versione 1.0.2 \
+//	   -studio-dir ../tassocattura -studio-versione 1.0.4 \
 //	   -disinstalla "build/Disinstalla Tasso.exe"
 package main
 
@@ -40,17 +40,18 @@ func main() {
 	zipVer := flag.String("zip-versione", "", "versione di Tasso Zip")
 	pdfDir := flag.String("pdf-dir", "../tassopdf", "repository di Tasso PDF")
 	pdfVer := flag.String("pdf-versione", "", "versione di Tasso PDF")
-	// 3.3: Tasso Cattura (foto e clip dei giochi), in <cartella>\Tasso Cattura
-	catturaDir := flag.String("cattura-dir", "../tassocattura", "repository di Tasso Cattura")
-	catturaVer := flag.String("cattura-versione", "", "versione di Tasso Cattura")
+	// 3.3: Tasso Studio (foto e clip dei giochi; fino alla 1.0.3 Tasso Cattura), in
+	// <cartella>\Tasso Studio. Il repository si chiama ancora tassocattura.
+	studioDir := flag.String("studio-dir", "../tassocattura", "repository di Tasso Studio")
+	studioVer := flag.String("studio-versione", "", "versione di Tasso Studio")
 	// 3.2: gli sfondi del desktop abbinati ai temi (JPEG 4K), in Programmi\Tasso\sfondi\. Senza,
 	// Tasso nasconde la funzione: per una prova va bene, per pubblicare no.
 	tassoSfondi := flag.String("tasso-sfondi", "../../tasso/codice/sfondi/4k", "cartella con gli sfondi 4K di Tasso (tasso-*.jpg)")
 	disinst := flag.String("disinstalla", "build/"+installa.NomeDisinstalla, "disinstallatore compilato")
 	rilascio := flag.Bool("rilascio", false, "installatore da pubblicare: exe compilati in modo pulito o niente (lo passa compila.sh con FIRMA=si)")
 	flag.Parse()
-	if *versione == "" || *tassoVer == "" || *zipVer == "" || *pdfVer == "" || *catturaVer == "" {
-		esci(fmt.Errorf("servono -versione, -tasso-versione, -zip-versione, -pdf-versione e -cattura-versione"))
+	if *versione == "" || *tassoVer == "" || *zipVer == "" || *pdfVer == "" || *studioVer == "" {
+		esci(fmt.Errorf("servono -versione, -tasso-versione, -zip-versione, -pdf-versione e -studio-versione"))
 	}
 	// svuota la cartella (tranne LEGGIMI.txt)
 	voci, _ := os.ReadDir(*uscita)
@@ -62,7 +63,7 @@ func main() {
 	// exe compilati in modo pulito: con -trimpath e senza percorsi del PC di chi compila (replace
 	// verso cartelle assolute come /root/go/... o /tmp/wazero finiscono dentro l'exe)
 	for _, exe := range []string{*tasso, filepath.Join(*zipDir, "dist", "TassoZip.exe"), filepath.Join(*pdfDir, "dist", "TassoPDF.exe"),
-		filepath.Join(*catturaDir, "dist", "TassoCattura.exe"), *disinst} {
+		filepath.Join(*studioDir, "dist", "TassoStudio.exe"), *disinst} {
 		if problema := buildSporca(exe); problema != "" {
 			if *rilascio {
 				esci(fmt.Errorf("%s: %s", exe, problema))
@@ -136,11 +137,11 @@ func main() {
 		{filepath.Join(*pdfDir, "LICENSE"), "LICENSE"},
 		{filepath.Join(*pdfDir, "LICENZE.txt"), "LICENZE.txt"},
 	}, nil)
-	aggiungi(installa.ProgCattura, "Tasso Cattura", *catturaVer, "TassoCattura.exe", [][2]string{
-		{filepath.Join(*catturaDir, "dist", "TassoCattura.exe"), "TassoCattura.exe"},
-		{filepath.Join(*catturaDir, "LEGGIMI.txt"), "LEGGIMI.txt"},
-		{filepath.Join(*catturaDir, "LICENSE"), "LICENSE"},
-		{filepath.Join(*catturaDir, "LICENZE.txt"), "LICENZE.txt"},
+	aggiungi(installa.ProgStudio, "Tasso Studio", *studioVer, "TassoStudio.exe", [][2]string{
+		{filepath.Join(*studioDir, "dist", "TassoStudio.exe"), "TassoStudio.exe"},
+		{filepath.Join(*studioDir, "LEGGIMI.txt"), "LEGGIMI.txt"},
+		{filepath.Join(*studioDir, "LICENSE"), "LICENSE"},
+		{filepath.Join(*studioDir, "LICENZE.txt"), "LICENZE.txt"},
 	}, nil)
 	aggiungi(installa.ProgSetup, "Disinstalla Tasso", *versione, installa.NomeDisinstalla,
 		[][2]string{{*disinst, installa.NomeDisinstalla}}, nil)

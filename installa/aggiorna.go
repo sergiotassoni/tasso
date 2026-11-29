@@ -99,11 +99,11 @@ func PreparaAggiornamento(st *Stato, e *Elenco, versioneTasso, menu, desktop str
 		if p == nil {
 			continue // non è dentro questo installatore: resta com'è
 		}
-		inst := st.Programmi[id].Versione
+		inst := VersioneDi(st, id) // Studio: anche Tasso Cattura, il nome di prima
 		if id == ProgTasso {
 			inst = Maggiore(inst, versioneTasso)
 		}
-		if !PiuNuova(p.Versione, inst) {
+		if !PiuNuova(p.Versione, inst) && !(id == ProgStudio && HaStudioVecchio(st)) {
 			continue // uguale o più vecchia: mai indietro
 		}
 		scelti = append(scelti, c) // Gaming e Ufficio insieme: stesso Tasso.exe, stessi collegamenti
@@ -186,11 +186,11 @@ func SenzaPiuNuovi(st *Stato, e *Elenco, scelti []Componente, versioneTasso stri
 	var out []Componente
 	for _, c := range scelti {
 		id := ProgrammaDi(c)
-		inst := st.Programmi[id].Versione
+		inst := VersioneDi(st, id)
 		if id == ProgTasso {
 			inst = Maggiore(inst, versioneTasso)
 		}
-		if p := e.Prog(id); p != nil && inst != "" && PiuNuova(inst, p.Versione) {
+		if p := e.Prog(id); p != nil && inst != "" && PiuNuova(inst, p.Versione) && !(id == ProgStudio && HaStudioVecchio(st)) {
 			Diario("%s: installata %s, più nuova di %s: resta com'è", id, inst, p.Versione)
 			continue
 		}

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Compila dist/TassoSetup.exe (Windows 64 bit) anche da Linux, senza internet, con lo STESSO Go
-# di Tasso, Tasso Zip, Tasso PDF e Tasso Cattura (1.26, in ../toolchain/go1.26). Prima vanno
-# compilati Tasso Zip, Tasso PDF e Tasso Cattura (i loro dist/).
+# di Tasso, Tasso Zip, Tasso PDF e Tasso Studio (1.26, in ../toolchain/go1.26). Prima vanno
+# compilati Tasso Zip, Tasso PDF e Tasso Studio (i loro dist/).
 #
 # Prova (niente firme):
 #     TASSO_EXE=/percorso/Tasso.exe ./compila.sh
@@ -9,7 +9,7 @@
 #     ./compila.sh disinstallatore                 -> build/Disinstalla Tasso.exe, da firmare
 #     FIRMA=si TASSO_EXE=Tasso-firmato.exe DISINSTALLA_EXE="build/Disinstalla Tasso.exe" ./compila.sh
 #     (firmare dist/TassoSetup.exe, poi: go run ./strumenti/impronta)
-# Con FIRMA=si si ferma se Tasso.exe, TassoZip.exe, TassoPDF.exe, TassoCattura.exe o il disinstallatore
+# Con FIRMA=si si ferma se Tasso.exe, TassoZip.exe, TassoPDF.exe, TassoStudio.exe o il disinstallatore
 # non sono firmati.
 set -e
 cd "$(dirname "$0")"
@@ -70,7 +70,7 @@ if [ -z "$TASSO_EXE" ] || [ ! -f "$TASSO_EXE" ]; then
 fi
 ZIP_VER=$(sed -n 's/^const Versione = "\(.*\)"/\1/p' ../tassozip/main_windows.go)
 PDF_VER=$(sed -n 's/^const versione = "\(.*\)"/\1/p' ../tassopdf/app.go)
-CATTURA_VER=$(sed -n 's/^const Versione = "\(.*\)"/\1/p' ../tassocattura/main_windows.go)
+STUDIO_VER=$(sed -n 's/^const Versione = "\(.*\)"/\1/p' ../tassocattura/main_windows.go)
 
 $GO vet ./...
 GOOS=windows GOARCH=amd64 $GO vet ./...
@@ -88,7 +88,7 @@ else
 fi
 if [ "$FIRMA" = "si" ]; then
   $GO run ./strumenti/firmato "$TASSO_EXE" "$DISINST" ../tassozip/dist/TassoZip.exe ../tassopdf/dist/TassoPDF.exe \
-    ../tassocattura/dist/TassoCattura.exe
+    ../tassocattura/dist/TassoStudio.exe
 else
   echo "ATTENZIONE: installatore di PROVA (FIRMA=si non impostato): non pubblicarlo." >&2
 fi
@@ -96,7 +96,7 @@ fi
 $GO run ./strumenti/prepara -versione "$ECO_VER" \
   -tasso "$TASSO_EXE" -tasso-versione "$TASSO_VER" -tasso-licenza ../../tasso/LICENSE -tasso-avvisi ../../tasso/codice/dist \
   -zip-dir ../tassozip -zip-versione "$ZIP_VER" -pdf-dir ../tassopdf -pdf-versione "$PDF_VER" \
-  -cattura-dir ../tassocattura -cattura-versione "$CATTURA_VER" \
+  -studio-dir ../tassocattura -studio-versione "$STUDIO_VER" \
   -disinstalla "$DISINST" $( [ "$FIRMA" = "si" ] && echo -rilascio )
 # 3. l'installatore (con la sua risorsa: nome TassoSetup.exe)
 risorse "Tasso Setup" TassoSetup.exe setup

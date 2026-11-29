@@ -4,26 +4,26 @@ Un solo file, dist/TassoSetup.exe, che installa (tutti spuntati di base):
   Tasso Gaming, Tasso Ufficio  -> C:\Program Files\Tasso\Tasso.exe (stesso programma, due modalità)
   Tasso Zip                    -> C:\Program Files\Tasso\Tasso Zip\TassoZip.exe
   Tasso PDF                    -> C:\Program Files\Tasso\Tasso PDF\TassoPDF.exe
-  Tasso Cattura (dalla 3.3)    -> C:\Program Files\Tasso\Tasso Cattura\TassoCattura.exe
+  Tasso Studio (dalla 3.3)     -> C:\Program Files\Tasso\Tasso Studio\TassoStudio.exe
 più C:\Program Files\Tasso\Disinstalla Tasso.exe e tasso-setup.json (cosa è installato).
 Niente internet: i programmi sono DENTRO l'exe (go:embed, cartella pacco/file).
 
 PAGINE
   1 Lingua (it, en, es, fr, de, pt, pl; parte con quella di Windows, altrimenti inglese)
   2 Programmi (caselle, tutte spuntate)
-  3 Cartella (Sfoglia, percorsi di Zip, PDF e Cattura, spazio libero, collegamenti sul Desktop facoltativi)
+  3 Cartella (Sfoglia, percorsi di Zip, PDF e Studio, spazio libero, collegamenti sul Desktop facoltativi)
   4 Installazione (barra, Annulla) -> Fatto (caselle "Apri ...")
 Grafica di Tasso: nero #07080D, verde menta, caratteri Archivo/Onest/JetBrains Mono
 dentro la pagina, icone definitive con gli occhi animati.
 
 COSA SCRIVE
   File: solo quelli dell'elenco; la cartella "lavoro" di Tasso e gli altri file non si toccano.
-  Collegamenti: menu Start di tutti (Tasso, Tasso Zip, Tasso PDF, Tasso Cattura), Desktop pubblico se scelto.
+  Collegamenti: menu Start di tutti (Tasso, Tasso Zip, Tasso PDF, Tasso Studio), Desktop pubblico se scelto.
   HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tasso
       DisplayName "Tasso", Publisher "Sergio Tassoni", DisplayVersion, DisplayIcon
       (Tasso.exe, o il disinstallatore se Tasso non c'è), InstallLocation, UninstallString,
       InstallDate, EstimatedSize, NoModify, NoRepair
-  HKLM\Software\Tasso   Cartella, Componenti (es. "gaming,ufficio,zip,pdf,cattura"), Versione,
+  HKLM\Software\Tasso   Cartella, Componenti (es. "gaming,ufficio,zip,pdf,studio"), Versione,
                         Modalita = gioco | ufficio | entrambi   (la legge Tasso: con una sola
                         modalità installata non si passa all'altra)
   HKCU\Software\Tasso   Lingua (la leggono già Tasso Zip e Tasso PDF)
@@ -37,12 +37,12 @@ COME FUNZIONA L'INSTALLAZIONE (atomica)
   4. collegamenti, poi cancella le cartelle temporanee.
   PC spento a metà: alla volta dopo "Ripara" rimette i file vecchi al loro posto.
   Aggiornamento: se Tasso è già installato usa la stessa cartella, aggiorna i programmi
-  spuntati e lascia com'è quello che non spunti. Prima chiede di chiudere Tasso / Zip / PDF / Cattura
+  spuntati e lascia com'è quello che non spunti. Prima chiede di chiudere Tasso / Zip / PDF / Studio
   se sono aperti. Tasso lo chiude con "Tasso.exe --chiudi": Tasso salva e si chiude da solo
   (codice 0), oppure rifiuta se sta facendo una pulizia o un aggiornamento (codice 1: allora
   NON lo chiudo a forza e chiedo di riprovare). Un Tasso vecchio senza --chiudi lo
-  avvisa come allo spegnimento di Windows (così salva), poi lo chiude; Zip, PDF e Cattura
-  ricevono WM_CLOSE (come la X) e non si chiudono mai a forza. Tasso Cattura, se era aperto,
+  avvisa come allo spegnimento di Windows (così salva), poi lo chiude; Zip, PDF e Studio
+  ricevono WM_CLOSE (come la X) e non si chiudono mai a forza. Tasso Studio, se era aperto,
   alla fine si riapre da solo (come utente normale).
 
 AGGIORNAMENTO SILENZIOSO (lo usa Tasso: Impostazioni > Aggiornamenti)
@@ -69,6 +69,7 @@ Tasso.zip, Tasso.sha256 e VERSION; Tasso li scarica da github.com/.../raw/main/)
                        tasso <versione>
                        zip <versione>
                        pdf <versione>
+                       studio <versione>   (prima del cambio di nome: cattura <versione>)
   Tasso controlla impronta e firma (Certum, "Open Source Developer, Sergio Tassoni", come per
   Tasso.exe; un Tasso di prova non firmato accetta un installatore non firmato), poi prova
   "--solo-controlla" e solo se risponde 0 si chiude e lancia l'aggiornamento.
@@ -83,14 +84,24 @@ DISINSTALLAZIONE ("Programmi e funzionalità" > Tasso > Disinstalla)
   vanno via dall'account dell'utente della sessione. Con più account sul PC: in ogni altro
   account spegni i due interruttori di Zip e PDF prima di disinstallare. Le voci di un'altra
   copia di Zip o PDF restano solo se quella copia c'è ancora.
-  Tasso Cattura non scrive niente nel registro: va via la sua cartella dei dati
-  (%LOCALAPPDATA%\Tasso Cattura: impostazioni e webhook di Discord cifrati). Foto e clip in
-  Video\Tasso Cattura (o nella cartella scelta) restano sempre, e con loro la cartella .tasso
+  Tasso Studio non scrive niente nel registro: va via la sua cartella dei dati
+  (%LOCALAPPDATA%\Tasso Studio: impostazioni e webhook di Discord cifrati; anche
+  %LOCALAPPDATA%\Tasso Cattura se è rimasta). Foto e clip in Video\Tasso Studio,
+  Video\Tasso Cattura o nella cartella scelta restano sempre, e con loro la cartella .tasso
   accanto alle clip (preferite e miniature della galleria).
+
+CAMBIO DI NOME: TASSO CATTURA -> TASSO STUDIO (Tasso Studio 1.0.4)
+  Componente, programma e riga del manifesto si chiamano "studio" (prima "cattura": tasso-setup.json,
+  il valore Componenti del registro e il manifesto di prima valgono ancora). Se in tasso-setup.json
+  c'è ancora Tasso Cattura, l'installazione mette sempre Tasso Studio e toglie il programma vecchio:
+  i suoi file (solo quelli scritti in tasso-setup.json, la cartella "Tasso Cattura" solo se resta
+  vuota) e i suoi collegamenti "Tasso Cattura.lnk" (se era sul Desktop, ci va "Tasso Studio.lnk").
+  Non tocca mai i file dell'utente: impostazioni e webhook li sposta Tasso Studio al primo avvio
+  (da %LOCALAPPDATA%\Tasso Cattura), foto e clip restano dove sono.
 
 AMMINISTRATORE
   TassoSetup.exe e il disinstallatore: requireAdministrator (scrivono in Programmi e HKLM).
-  Tasso Zip, Tasso PDF e Tasso Cattura restano asInvoker e, dalla pagina finale, partono come utente normale.
+  Tasso Zip, Tasso PDF e Tasso Studio restano asInvoker e, dalla pagina finale, partono come utente normale.
   Tasso.exe dalla 3.1.1 è asInvoker (così Windows non mette lo scudo sull'icona) e si riapre da
   amministratore con l'attività pianificata \Tasso\Apri Tasso <SID> (una per utente, solo per il
   Tasso dentro Programmi), senza chiedere a ogni apertura.

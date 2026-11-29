@@ -38,7 +38,7 @@ func pacchetto(t *testing.T, ver string) (fstest.MapFS, *Elenco) {
 	add(ProgTasso, "Tasso", "Tasso.exe", map[string]string{"Tasso.exe": "tasso " + ver, "VERSIONE": ver, "LICENSE": "gpl"})
 	add(ProgZip, "Tasso Zip", "TassoZip.exe", map[string]string{"TassoZip.exe": "zip " + ver, "LEGGIMI.txt": "leggi"})
 	add(ProgPDF, "Tasso PDF", "TassoPDF.exe", map[string]string{"TassoPDF.exe": "pdf " + ver})
-	add(ProgCattura, "Tasso Cattura", "TassoCattura.exe", map[string]string{"TassoCattura.exe": "cattura " + ver, "LEGGIMI.txt": "leggi cattura"})
+	add(ProgStudio, "Tasso Studio", "TassoStudio.exe", map[string]string{"TassoStudio.exe": "studio " + ver, "LEGGIMI.txt": "leggi studio"})
 	add(ProgSetup, "Disinstalla Tasso", NomeDisinstalla, map[string]string{NomeDisinstalla: "disinst " + ver})
 	b, _ := json.Marshal(e)
 	m[NomeElenco] = &fstest.MapFile{Data: b}
@@ -166,7 +166,7 @@ func TestInstallaTutto(t *testing.T) {
 	}
 	for _, f := range []string{"Tasso.exe", "VERSIONE", "LICENSE", NomeDisinstalla, FileStato,
 		filepath.Join("Tasso Zip", "TassoZip.exe"), filepath.Join("Tasso PDF", "TassoPDF.exe"),
-		filepath.Join("Tasso Cattura", "TassoCattura.exe"), filepath.Join("Tasso Cattura", "LEGGIMI.txt")} {
+		filepath.Join("Tasso Studio", "TassoStudio.exe"), filepath.Join("Tasso Studio", "LEGGIMI.txt")} {
 		if !esiste(filepath.Join(p.base, f)) {
 			t.Errorf("manca %s", f)
 		}
@@ -191,7 +191,7 @@ func TestInstallaTutto(t *testing.T) {
 	chk(HKLM, ChiaveDisinstalla, "UninstallString", `"`+filepath.Join(p.base, NomeDisinstalla)+`"`)
 	chk(HKLM, ChiaveDisinstalla, "InstallDate", "20261124")
 	chk(HKLM, ChiaveTasso, "Modalita", "entrambi")
-	chk(HKLM, ChiaveTasso, "Componenti", "gaming,ufficio,zip,pdf,cattura")
+	chk(HKLM, ChiaveTasso, "Componenti", "gaming,ufficio,zip,pdf,studio")
 	chk(HKCU, ChiaveTasso, "Lingua", "it")
 	if n, ok := r.LeggiNumero(HKLM, ChiaveDisinstalla, "EstimatedSize"); !ok || n == 0 {
 		t.Error("EstimatedSize")
@@ -204,13 +204,13 @@ func TestInstallaTutto(t *testing.T) {
 	if c.Destinazione != filepath.Join(p.base, "Tasso Zip", "TassoZip.exe") || c.Cartella != filepath.Join(p.base, "Tasso Zip") {
 		t.Errorf("collegamento zip: %+v", c)
 	}
-	c = p.coll[filepath.Join(p.desk, "Tasso Cattura.lnk")]
-	if c.Destinazione != filepath.Join(p.base, "Tasso Cattura", "TassoCattura.exe") || c.Cartella != filepath.Join(p.base, "Tasso Cattura") || c.Programma != ProgCattura {
+	c = p.coll[filepath.Join(p.desk, "Tasso Studio.lnk")]
+	if c.Destinazione != filepath.Join(p.base, "Tasso Studio", "TassoStudio.exe") || c.Cartella != filepath.Join(p.base, "Tasso Studio") || c.Programma != ProgStudio {
 		t.Errorf("collegamento cattura: %+v", c)
 	}
 	// lo stato riletto dal disco
 	st2, err := LeggiStato(p.base)
-	if err != nil || TestoComponenti(st2.Componenti) != "gaming,ufficio,zip,pdf,cattura" || len(st2.Programmi) != 5 {
+	if err != nil || TestoComponenti(st2.Componenti) != "gaming,ufficio,zip,pdf,studio" || len(st2.Programmi) != 5 {
 		t.Fatalf("stato: %+v %v", st2, err)
 	}
 }
@@ -461,19 +461,19 @@ func TestDisinstallaSelettiva(t *testing.T) {
 	// 4. via PDF: resta Cattura (con il suo collegamento e il disinstallatore)
 	r, err = p.in.Disinstalla(p.base, []Componente{PDF})
 	if err != nil || r.TuttoTolto {
-		t.Fatal("doveva restare Tasso Cattura", err)
+		t.Fatal("doveva restare Tasso Studio", err)
 	}
-	if esiste(filepath.Join(p.base, "Tasso PDF")) || !esiste(filepath.Join(p.base, "Tasso Cattura", "TassoCattura.exe")) ||
-		!esiste(filepath.Join(p.menu, "Tasso Cattura.lnk")) || !esiste(filepath.Join(p.base, NomeDisinstalla)) {
+	if esiste(filepath.Join(p.base, "Tasso PDF")) || !esiste(filepath.Join(p.base, "Tasso Studio", "TassoStudio.exe")) ||
+		!esiste(filepath.Join(p.menu, "Tasso Studio.lnk")) || !esiste(filepath.Join(p.base, NomeDisinstalla)) {
 		t.Fatal("PDF tolto male o Cattura toccato")
 	}
-	// 5. via l'ultimo (Cattura): tutto
+	// 5. via l'ultimo (Studio): tutto
 	p.reg.ScriviTesto(HKCU, ChiaveTasso+`\AudioUSB`, "x", "di Tasso")
-	r, err = p.in.Disinstalla(p.base, []Componente{Cattura})
+	r, err = p.in.Disinstalla(p.base, []Componente{Studio})
 	if err != nil || !r.TuttoTolto {
 		t.Fatal("doveva togliere tutto", err)
 	}
-	for _, f := range []string{NomeDisinstalla, FileStato, "Tasso PDF", "Tasso Cattura"} {
+	for _, f := range []string{NomeDisinstalla, FileStato, "Tasso PDF", "Tasso Studio"} {
 		if esiste(filepath.Join(p.base, f)) {
 			t.Errorf("rimasto %s", f)
 		}

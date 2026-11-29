@@ -1,5 +1,5 @@
 // Tasso Setup: installatore unico dell'Ecosistema Tasso (Tasso Gaming, Tasso Ufficio,
-// Tasso Zip, Tasso PDF, Tasso Cattura). Lo stesso codice, compilato con -tags disinstallatore,
+// Tasso Zip, Tasso PDF, Tasso Studio). Lo stesso codice, compilato con -tags disinstallatore,
 // diventa "Disinstalla Tasso.exe".
 package main
 
@@ -313,7 +313,7 @@ func collega(w webview2.WebView) {
 			if st != nil {
 				for _, x := range st.Componenti {
 					if x == c {
-						inst = st.Programmi[p].Versione
+						inst = installa.VersioneDi(st, p) // Studio: anche Tasso Cattura, il nome di prima
 						if inst == "" {
 							inst = "?"
 						}
@@ -396,10 +396,10 @@ func collega(w webview2.WebView) {
 			serve = elenco.Dimensione(append(progs, installa.ProgSetup))
 		}
 		out["percorsi"] = map[string]string{
-			"tasso":   installa.CartellaDi(p, installa.ProgTasso),
-			"zip":     installa.CartellaDi(p, installa.ProgZip),
-			"pdf":     installa.CartellaDi(p, installa.ProgPDF),
-			"cattura": installa.CartellaDi(p, installa.ProgCattura),
+			"tasso":  installa.CartellaDi(p, installa.ProgTasso),
+			"zip":    installa.CartellaDi(p, installa.ProgZip),
+			"pdf":    installa.CartellaDi(p, installa.ProgPDF),
+			"studio": installa.CartellaDi(p, installa.ProgStudio),
 		}
 		out["serve"] = serve
 		out["libero"] = spazioLibero(p)
@@ -504,6 +504,8 @@ func collega(w webview2.WebView) {
 		scelti := componenti(o.Componenti)
 		tieni := false
 		if st, _ := installa.LeggiStato(base); st != nil {
+			// Tasso Cattura (nome di prima di Studio) installato: arriva sempre Tasso Studio
+			scelti = installa.ConStudioSeVecchio(st, elenco, scelti)
 			// mai tornare indietro: i programmi già più nuovi restano come sono
 			scelti = installa.SenzaPiuNuovi(st, elenco, scelti, versioneTasso(base))
 			tieni = installa.PiuNuova(st.Versione, elenco.Versione)
@@ -543,8 +545,8 @@ func collega(w webview2.WebView) {
 				apri(filepath.Join(installa.CartellaDi(base, installa.ProgZip), "TassoZip.exe"), true)
 			case installa.ProgPDF:
 				apri(filepath.Join(installa.CartellaDi(base, installa.ProgPDF), "TassoPDF.exe"), true)
-			case installa.ProgCattura:
-				apri(filepath.Join(installa.CartellaDi(base, installa.ProgCattura), "TassoCattura.exe"), true)
+			case installa.ProgStudio:
+				apri(filepath.Join(installa.CartellaDi(base, installa.ProgStudio), "TassoStudio.exe"), true)
 			}
 		}
 		return true
@@ -636,7 +638,7 @@ func infoCartella(p string) installa.InfoCartella {
 // versioneInstallata: la versione installata di un programma (per Tasso vale anche il file
 // VERSIONE, che Tasso riscrive quando si aggiorna da solo).
 func versioneInstallata(st *installa.Stato, p installa.Programma) string {
-	v := st.Programmi[p].Versione
+	v := installa.VersioneDi(st, p) // Studio: anche Tasso Cattura, il nome di prima
 	if p == installa.ProgTasso {
 		v = installa.Maggiore(v, versioneTasso(st.Cartella))
 	}
@@ -696,23 +698,24 @@ func installaInFondo(ctx context.Context, o installa.Opzioni) {
 	}
 	var apribili []installa.Programma
 	apribili = append(apribili, installa.ProgrammiPer(o.Componenti)...)
-	riaperta := riapriCattura(o.Base, apribili)
-	manda("finito", map[string]any{"ok": true, "avvisoCollegamenti": avviso != nil, "apribili": apribili, "catturaRiaperta": riaperta})
+	riaperto := riapriStudio(o.Base, apribili)
+	manda("finito", map[string]any{"ok": true, "avvisoCollegamenti": avviso != nil, "apribili": apribili, "studioRiaperto": riaperto})
 }
 
-// riapriCattura: Tasso Cattura era aperto e l'ho chiuso per installare (chiudiProgrammi): lo
-// riapro come utente normale, così clip retroattive e tasti rapidi tornano accesi.
-func riapriCattura(base string, installati []installa.Programma) bool {
-	if !catturaChiusa.Swap(false) {
+// riapriStudio: Tasso Studio (o Tasso Cattura, il nome di prima) era aperto e l'ho chiuso per
+// installare (chiudiProgrammi): riapro Tasso Studio come utente normale, così clip retroattive e
+// tasti rapidi tornano accesi.
+func riapriStudio(base string, installati []installa.Programma) bool {
+	if !studioChiuso.Swap(false) {
 		return false
 	}
 	for _, p := range installati {
-		if p == installa.ProgCattura {
-			exe := filepath.Join(installa.CartellaDi(base, installa.ProgCattura), "TassoCattura.exe")
+		if p == installa.ProgStudio {
+			exe := filepath.Join(installa.CartellaDi(base, installa.ProgStudio), "TassoStudio.exe")
 			if fi, err := os.Lstat(exe); err != nil || !fi.Mode().IsRegular() {
 				return false
 			}
-			installa.Diario("riapro Tasso Cattura (era aperto prima dell'installazione)")
+			installa.Diario("riapro Tasso Studio (era aperto prima dell'installazione)")
 			apri(exe, true)
 			return true
 		}

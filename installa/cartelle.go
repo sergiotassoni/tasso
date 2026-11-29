@@ -8,14 +8,15 @@ import (
 
 // Nomi delle sottocartelle e dei file fissi.
 const (
-	CartellaZip      = "Tasso Zip"
-	CartellaPDF      = "Tasso PDF"
-	CartellaCattura  = "Tasso Cattura"
-	NomeDisinstalla  = "Disinstalla Tasso.exe"
-	cartellaNuovi    = ".tasso-setup-nuovo"   // file nuovi in arrivo (poi rinominati al loro posto)
-	cartellaScarto   = ".tasso-setup-via"     // .tasso-setup-nuovo rinominata a installazione finita, da cancellare
-	cartellaVecchi   = ".tasso-setup-vecchio" // file sostituiti (tenuti fino alla fine per tornare indietro)
-	CartellaTassoStd = "Tasso"
+	CartellaZip           = "Tasso Zip"
+	CartellaPDF           = "Tasso PDF"
+	CartellaStudio        = "Tasso Studio"
+	CartellaStudioVecchia = "Tasso Cattura" // Tasso Studio fino alla 1.0.3 (ProgStudioVecchio)
+	NomeDisinstalla       = "Disinstalla Tasso.exe"
+	cartellaNuovi         = ".tasso-setup-nuovo"   // file nuovi in arrivo (poi rinominati al loro posto)
+	cartellaScarto        = ".tasso-setup-via"     // .tasso-setup-nuovo rinominata a installazione finita, da cancellare
+	cartellaVecchi        = ".tasso-setup-vecchio" // file sostituiti (tenuti fino alla fine per tornare indietro)
+	CartellaTassoStd      = "Tasso"
 )
 
 // CartellaPredefinita: C:\Program Files\Tasso (programFiles arriva da Windows).
@@ -24,15 +25,18 @@ func CartellaPredefinita(programFiles string) string {
 }
 
 // CartellaDi dice dove va un programma: Tasso e il disinstallatore nella cartella
-// scelta, Zip, PDF e Cattura in una loro sottocartella.
+// scelta, Zip, PDF e Studio in una loro sottocartella (Tasso Cattura, il nome di prima di Studio,
+// nella sua: "Tasso Cattura").
 func CartellaDi(base string, p Programma) string {
 	switch p {
 	case ProgZip:
 		return filepath.Join(base, CartellaZip)
 	case ProgPDF:
 		return filepath.Join(base, CartellaPDF)
-	case ProgCattura:
-		return filepath.Join(base, CartellaCattura)
+	case ProgStudio:
+		return filepath.Join(base, CartellaStudio)
+	case ProgStudioVecchio:
+		return filepath.Join(base, CartellaStudioVecchia)
 	}
 	return base
 }
@@ -206,7 +210,7 @@ var nomiRestiTasso = func() map[string]bool {
 		strings.ToLower(FileStato + ".tmp"): true, "versione": true, "license": true, "licenze.txt": true,
 		"licenses.txt": true, strings.ToLower(NomeDisinstalla): true,
 		strings.ToLower(CartellaZip): true, strings.ToLower(CartellaPDF): true,
-		strings.ToLower(CartellaCattura): true}
+		strings.ToLower(CartellaStudio): true, strings.ToLower(CartellaStudioVecchia): true}
 	for _, d := range SottocartelleTasso {
 		m[d] = true
 	}

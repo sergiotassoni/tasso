@@ -331,9 +331,14 @@ func exeDaControllare(base string, cc []installa.Componente) map[string]string {
 			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoZip.exe"))] = "Tasso Zip"
 		case installa.ProgPDF:
 			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoPDF.exe"))] = "Tasso PDF"
-		case installa.ProgCattura:
-			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoCattura.exe"))] = "Tasso Cattura"
+		case installa.ProgStudio:
+			out[strings.ToLower(filepath.Join(installa.CartellaDi(base, p), "TassoStudio.exe"))] = "Tasso Studio"
 		}
+	}
+	// Tasso Cattura (il nome di Studio fino alla 1.0.3): si sostituisce con Tasso Studio (vedi
+	// installa.CriteriPer), quindi se è aperto va chiuso. Si mostra col nome nuovo.
+	if st, _ := installa.LeggiStato(base); installa.HaStudioVecchio(st) && elenco != nil && elenco.Prog(installa.ProgStudio) != nil && len(cc) > 0 {
+		out[strings.ToLower(filepath.Join(installa.CartellaDi(base, installa.ProgStudioVecchio), "TassoCattura.exe"))] = "Tasso Studio"
 	}
 	return out
 }
@@ -350,7 +355,7 @@ func programmiAperti(base string, cc []installa.Componente) []aperto {
 	var out []aperto
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
 		n := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
-		if n != "tasso.exe" && n != "tassozip.exe" && n != "tassopdf.exe" && n != "tassocattura.exe" {
+		if n != "tasso.exe" && n != "tassozip.exe" && n != "tassopdf.exe" && n != "tassostudio.exe" && n != "tassocattura.exe" {
 			continue
 		}
 		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
@@ -419,7 +424,7 @@ func ancoraAperto(pid uint32) bool {
 
 // chiudiProgrammi: Tasso prima con "Tasso.exe --chiudi" (si chiude bene da solo, e se sta facendo
 // una pulizia o un aggiornamento rifiuta: allora non lo chiudo a forza e restituisco false).
-// Tasso Zip, Tasso PDF e Tasso Cattura: ricevono WM_CLOSE, come se l'utente premesse la X. Così, se c'è lavoro
+// Tasso Zip, Tasso PDF e Tasso Studio: ricevono WM_CLOSE, come se l'utente premesse la X. Così, se c'è lavoro
 // non salvato, chiedono loro "Chiudere senza salvare?". Aspetto che si chiudano da soli; se
 // l'utente risponde "Annulla" (o non risponde entro 2 minuti) NON li chiudo mai a forza:
 // restituisco false e la pagina dice quale programma chiudere prima di riprovare.
@@ -428,9 +433,10 @@ func ancoraAperto(pid uint32) bool {
 //
 // Dopo, chiude anche quello che Tasso aveva avviato e che tiene occupati i file (la sua WebView2,
 // llama-server, whisper-server, PresentMon): vedi chiudiAiutanti.
-// catturaChiusa: chiudiProgrammi ha chiuso Tasso Cattura (di solito era vicino all'orologio con le
-// clip retroattive): finita l'installazione lo riapro come utente normale (REVISIONE-33 B14).
-var catturaChiusa atomic.Bool
+// studioChiuso: chiudiProgrammi ha chiuso Tasso Studio (o Tasso Cattura, il nome di prima; di
+// solito era vicino all'orologio con le clip retroattive): finita l'installazione riapro Tasso
+// Studio come utente normale (REVISIONE-33 B14).
+var studioChiuso atomic.Bool
 
 func chiudiProgrammi(base string, cc []installa.Componente) bool {
 	aperti := programmiAperti(base, cc)
@@ -457,8 +463,8 @@ func chiudiProgrammi(base string, cc []installa.Componente) bool {
 		}
 		lista = append(lista, a)
 	}
-	// Zip, PDF e Cattura: WM_CLOSE alle loro finestre, poi aspetto (mai TerminateProcess). Tasso
-	// Cattura con WM_CLOSE si chiude sempre (non è la X: niente domanda "continuo vicino
+	// Zip, PDF e Studio: WM_CLOSE alle loro finestre, poi aspetto (mai TerminateProcess). Tasso
+	// Studio con WM_CLOSE si chiude sempre (non è la X: niente domanda "continuo vicino
 	// all'orologio?") e se stava registrando salva prima il video; se è solo vicino all'orologio
 	// (nessuna finestra visibile) il messaggio arriva a tutte le sue finestre.
 	var gentili, forti []aperto
@@ -494,8 +500,8 @@ func chiudiProgrammi(base string, cc []installa.Componente) bool {
 	for _, a := range gentili {
 		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, a.pid)
 		if err != nil {
-			if a.nome == "Tasso Cattura" {
-				catturaChiusa.Store(true)
+			if a.nome == "Tasso Studio" {
+				studioChiuso.Store(true)
 			}
 			continue // già chiuso
 		}
@@ -503,13 +509,13 @@ func chiudiProgrammi(base string, cc []installa.Componente) bool {
 		if ev, _ := windows.WaitForSingleObject(h, 120000); ev != windows.WAIT_OBJECT_0 {
 			installa.Diario("%s (pid %d) non si è chiuso (lavoro non salvato o \"Annulla\"): non lo chiudo a forza", a.nome, a.pid)
 			ok = false
-		} else if a.nome == "Tasso Cattura" {
-			catturaChiusa.Store(true)
+		} else if a.nome == "Tasso Studio" {
+			studioChiuso.Store(true)
 		}
 		windows.CloseHandle(h)
 	}
 	if !ok {
-		return false // Zip, PDF o Cattura ancora aperti: la pagina chiede di chiuderli e riprovare
+		return false // Zip, PDF o Studio ancora aperti: la pagina chiede di chiuderli e riprovare
 	}
 	lista = forti
 	for _, a := range lista {
@@ -1032,7 +1038,7 @@ exit 0`
 
 // utenteSessione: se l'utente collegato a questa sessione (quello di explorer.exe) non è chi fa
 // girare l'installatore (UAC con la password di un altro account), restituisce il registro con il
-// suo HKCU (HKEY_USERS\<SID>) e la sua %LOCALAPPDATA%. Tasso Zip, Tasso PDF e Tasso Cattura girano come lui.
+// suo HKCU (HKEY_USERS\<SID>) e la sua %LOCALAPPDATA%. Tasso Zip, Tasso PDF e Tasso Studio girano come lui.
 // ok = false se è lo stesso utente (il caso normale) o se non si riesce a saperlo.
 func utenteSessione() (installa.Registro, func() string, bool) {
 	var sessione uint32
@@ -1105,7 +1111,7 @@ func utenteSessione() (installa.Registro, func() string, bool) {
 			imp = 0
 		}
 		tok.Close()
-		installa.Diario("UAC con un altro account: tracce di Zip, PDF e Cattura nell'utente della sessione %s (%s)", sid, dati)
+		installa.Diario("UAC con un altro account: tracce di Zip, PDF e Studio nell'utente della sessione %s (%s)", sid, dati)
 		utenteToken, utenteSID = imp, sid
 		return registroWin{hkcu: k}, func() string { return dati }, true
 	}

@@ -17,22 +17,38 @@ const (
 	Ufficio Componente = "ufficio" // Tasso in modalità Ufficio
 	Zip     Componente = "zip"     // Tasso Zip
 	PDF     Componente = "pdf"     // Tasso PDF
-	Cattura Componente = "cattura" // Tasso Cattura (dalla 3.3)
+	Studio  Componente = "studio"  // Tasso Studio (dalla 3.3; fino alla 1.0.3 si chiamava Tasso Cattura)
+	// ComponenteVecchioStudio: il nome di Studio prima del cambio di nome, in tasso-setup.json e
+	// nel valore Componenti del registro scritti dall'installatore di prima. Vale come Studio.
+	ComponenteVecchioStudio Componente = "cattura"
 )
 
 // TuttiComponenti nell'ordine in cui compaiono (tutti spuntati di base).
-var TuttiComponenti = []Componente{Gaming, Ufficio, Zip, PDF, Cattura}
+var TuttiComponenti = []Componente{Gaming, Ufficio, Zip, PDF, Studio}
+
+// alias: "cattura" (il nome di prima) diventa "studio"; gli altri restano come sono.
+func alias(c Componente) Componente {
+	if c == ComponenteVecchioStudio {
+		return Studio
+	}
+	return c
+}
 
 // Programma è un gruppo di file che si installa in una cartella.
 // Gaming e Ufficio sono due modalità dello stesso Tasso.exe: un solo programma.
 type Programma string
 
 const (
-	ProgTasso   Programma = "tasso"   // Tasso.exe, in <cartella>
-	ProgZip     Programma = "zip"     // TassoZip.exe, in <cartella>\Tasso Zip
-	ProgPDF     Programma = "pdf"     // TassoPDF.exe, in <cartella>\Tasso PDF
-	ProgCattura Programma = "cattura" // TassoCattura.exe, in <cartella>\Tasso Cattura
-	ProgSetup   Programma = "setup"   // il disinstallatore, in <cartella>
+	ProgTasso  Programma = "tasso"  // Tasso.exe, in <cartella>
+	ProgZip    Programma = "zip"    // TassoZip.exe, in <cartella>\Tasso Zip
+	ProgPDF    Programma = "pdf"    // TassoPDF.exe, in <cartella>\Tasso PDF
+	ProgStudio Programma = "studio" // TassoStudio.exe, in <cartella>\Tasso Studio
+	ProgSetup  Programma = "setup"  // il disinstallatore, in <cartella>
+	// ProgStudioVecchio: Tasso Cattura 1.0.x (TassoCattura.exe in <cartella>\Tasso Cattura),
+	// messo dall'installatore di prima del cambio di nome. Non è mai dentro l'installatore: si
+	// legge solo da tasso-setup.json, per toglierlo quando arriva Tasso Studio (vedi
+	// HaStudioVecchio) o quando si toglie Studio. I file dell'utente non si toccano mai.
+	ProgStudioVecchio Programma = "cattura"
 )
 
 // ProgrammaDi dice quale programma serve per un componente.
@@ -44,8 +60,8 @@ func ProgrammaDi(c Componente) Programma {
 		return ProgZip
 	case PDF:
 		return ProgPDF
-	case Cattura:
-		return ProgCattura
+	case Studio:
+		return ProgStudio
 	}
 	return ""
 }
@@ -63,7 +79,7 @@ func Normalizza(cc []Componente) ([]Componente, error) {
 func normalizza(cc []Componente) ([]Componente, error) {
 	scelti := map[Componente]bool{}
 	for _, c := range cc {
-		c = Componente(strings.ToLower(strings.TrimSpace(string(c))))
+		c = alias(Componente(strings.ToLower(strings.TrimSpace(string(c)))))
 		if ProgrammaDi(c) == "" {
 			return nil, fmt.Errorf("componente sconosciuto %q", c)
 		}
@@ -144,7 +160,7 @@ func ModalitaTasso(cc []Componente) string {
 	return ""
 }
 
-// TestoComponenti: "gaming,ufficio,zip,pdf,cattura" (valore Componenti nel registro).
+// TestoComponenti: "gaming,ufficio,zip,pdf,studio" (valore Componenti nel registro).
 func TestoComponenti(cc []Componente) string {
 	s := make([]string, len(cc))
 	for i, c := range cc {
@@ -153,15 +169,55 @@ func TestoComponenti(cc []Componente) string {
 	return strings.Join(s, ",")
 }
 
-// LeggiComponenti fa il contrario di TestoComponenti (ignora i nomi sconosciuti).
+// LeggiComponenti fa il contrario di TestoComponenti (ignora i nomi sconosciuti; "cattura", il
+// nome di prima di Studio, vale come "studio").
 func LeggiComponenti(s string) []Componente {
 	var out []Componente
 	for _, p := range strings.Split(s, ",") {
-		c := Componente(strings.TrimSpace(p))
+		c := alias(Componente(strings.TrimSpace(p)))
 		if ProgrammaDi(c) != "" {
 			out = append(out, c)
 		}
 	}
 	out, _ = normalizza(out)
 	return out
+}
+
+// HaStudioVecchio: in tasso-setup.json c'è ancora Tasso Cattura 1.0.x (installatore di prima del
+// cambio di nome). Con Tasso Studio dentro questo installatore, l'installazione lo sostituisce:
+// via i file del programma vecchio e i suoi collegamenti, mai i file dell'utente.
+func HaStudioVecchio(st *Stato) bool {
+	if st == nil {
+		return false
+	}
+	_, ok := st.Programmi[ProgStudioVecchio]
+	return ok
+}
+
+// ConStudioSeVecchio: con Tasso Cattura ancora installato (HaStudioVecchio) e Tasso Studio dentro
+// l'installatore, Studio entra sempre tra i componenti da installare: il programma vecchio non
+// resta mai sul PC accanto a quello nuovo.
+func ConStudioSeVecchio(st *Stato, e *Elenco, cc []Componente) []Componente {
+	if !HaStudioVecchio(st) || e == nil || e.Prog(ProgStudio) == nil {
+		return cc
+	}
+	for _, c := range cc {
+		if alias(c) == Studio {
+			return cc
+		}
+	}
+	return Unione(cc, []Componente{Studio})
+}
+
+// VersioneDi: la versione installata di un programma secondo tasso-setup.json. Per Tasso Studio,
+// se c'è solo Tasso Cattura (il nome di prima), vale la sua.
+func VersioneDi(st *Stato, id Programma) string {
+	if st == nil {
+		return ""
+	}
+	v := st.Programmi[id].Versione
+	if v == "" && id == ProgStudio {
+		v = st.Programmi[ProgStudioVecchio].Versione
+	}
+	return v
 }

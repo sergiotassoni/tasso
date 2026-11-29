@@ -26,7 +26,7 @@ var SottocartelleTasso = []string{"lavoro", "strumenti", "driver"}
 // CriteriChiusura: cosa si può chiudere. Mai "tutto quello che parte dalla cartella": la cartella
 // scelta potrebbe contenere altri programmi (installazioni vecchie in D:\Giochi o C:\Program Files).
 type CriteriChiusura struct {
-	Radici []uint32 // i programmi di Tasso che si stanno chiudendo (Tasso, Zip, PDF, Cattura): i loro figli
+	Radici []uint32 // i programmi di Tasso che si stanno chiudendo (Tasso, Zip, PDF, Studio): i loro figli
 	Io     uint32   // questo installatore: mai lui, i suoi antenati e i suoi figli
 	// File: gli exe (e gli altri file) dei programmi da sostituire, percorsi completi: elenco
 	// installato (tasso-setup.json) ed elenco nuovo. Un processo partito da uno di questi si chiude.
@@ -184,6 +184,13 @@ func CriteriPer(base string, cc []Componente, st *Stato, e *Elenco, radici []uin
 			}
 		}
 	}
+	// Tasso Cattura (nome di prima di Studio): va via quando si installa o si toglie Studio, e
+	// installando con Studio dentro l'installatore arriva sempre Studio (ConStudioSeVecchio):
+	// TassoCattura.exe aperto va chiuso anche se Studio non è tra i componenti scelti
+	if HaStudioVecchio(st) && (scelti[ProgStudio] || len(progs) > 0 && e != nil && e.Prog(ProgStudio) != nil) {
+		scelti[ProgStudioVecchio] = true
+		aggiungi(CartellaDi(base, ProgStudioVecchio), st.Programmi[ProgStudioVecchio].File)
+	}
 	if scelti[ProgTasso] {
 		// lavoro, strumenti e driver solo se la cartella è davvero di Tasso (vedi CartellaSoloTasso;
 		// senza installazione la cartella è sempre una sua, ...\Tasso: CartellaDedicata)
@@ -197,7 +204,7 @@ func CriteriPer(base string, cc []Componente, st *Stato, e *Elenco, radici []uin
 				c.CartelleAiutanti = append(c.CartelleAiutanti, base+`\`+d)
 			}
 		}
-		for _, p := range []Programma{ProgZip, ProgPDF, ProgCattura} {
+		for _, p := range []Programma{ProgZip, ProgPDF, ProgStudio, ProgStudioVecchio} {
 			if !scelti[p] {
 				c.Escluse = append(c.Escluse, CartellaDi(base, p))
 			}

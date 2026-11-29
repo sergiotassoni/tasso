@@ -13,8 +13,8 @@ import (
 // programma in %LOCALAPPDATA% (impostazioni, file temporanei, dati di WebView2).
 //
 // I nomi qui devono restare uguali a quelli di tassozip (menu_windows.go, associa_windows.go)
-// e tassopdf (menu_windows.go). Tasso Cattura (1.0) non scrive niente nel registro: di suo c'è
-// solo la cartella dei dati in %LOCALAPPDATA%.
+// e tassopdf (menu_windows.go). Tasso Studio (e Tasso Cattura, il suo nome fino alla 1.0.3) non
+// scrive niente nel registro: di suo c'è solo la cartella dei dati in %LOCALAPPDATA%.
 
 // gruppoTracce: chiavi scritte insieme dal programma. Prova è una chiave con un comando:
 // se il comando avvia un altro exe (un'altra copia del programma, non quella installata),
@@ -131,12 +131,29 @@ func cartellaDatiProgramma(p Programma) string {
 		// dentro c'è anche la firma salvata con "Ricorda" (firma.dat, cifrata per l'utente): senza
 		// Tasso PDF non serve più a niente e non deve restare sul PC di chi ha tolto il programma
 		return "Tasso PDF"
-	case ProgCattura:
-		// impostazioni e i webhook di Discord cifrati con DPAPI: senza Tasso Cattura non servono più.
-		// Foto e clip NON sono qui: stanno in Video\Tasso Cattura (o nella cartella scelta dall'utente)
-		// e la disinstallazione non le tocca mai. Anche preferite e miniature della galleria non sono
-		// qui: stanno accanto alle clip, in <cartella delle clip>\.tasso (galleria.go), e restano.
-		return "Tasso Cattura"
+	case ProgStudio:
+		// impostazioni e i webhook di Discord cifrati con DPAPI: senza Tasso Studio non servono più.
+		// Foto e clip NON sono qui: stanno in Video\Tasso Studio (o Video\Tasso Cattura, o nella
+		// cartella scelta dall'utente) e la disinstallazione non le tocca mai. Anche preferite e
+		// miniature della galleria non sono qui: stanno accanto alle clip, in
+		// <cartella delle clip>\.tasso (galleria.go), e restano.
+		return "Tasso Studio"
+	case ProgStudioVecchio:
+		return "Tasso Cattura" // Tasso Studio fino alla 1.0.3 (le sue impostazioni, se non spostate)
+	}
+	return ""
+}
+
+// altraCartellaDati: la cartella dei dati dell'altro nome dello stesso programma (Tasso Studio e
+// Tasso Cattura, il suo nome fino alla 1.0.3). Togliendo Studio va via anche quella col nome di
+// prima, se è rimasta (Studio la sposta al primo avvio, ma magari non è mai partito), e il
+// contrario. Si tocca solo se c'è.
+func altraCartellaDati(p Programma) string {
+	switch p {
+	case ProgStudio:
+		return cartellaDatiProgramma(ProgStudioVecchio)
+	case ProgStudioVecchio:
+		return cartellaDatiProgramma(ProgStudio)
 	}
 	return ""
 }
@@ -203,6 +220,15 @@ func (in *Installatore) togliTracceUtente(base string, p Programma) []string {
 				if err := togli(d); err != nil {
 					Diario("cartella dati %s non tolta: %v", d, err)
 					nonTolti = append(nonTolti, d)
+				}
+				if altra := altraCartellaDati(p); altra != "" {
+					d := filepath.Join(radice, altra)
+					if _, err := os.Lstat(d); err == nil {
+						if err := togli(d); err != nil {
+							Diario("cartella dati %s non tolta: %v", d, err)
+							nonTolti = append(nonTolti, d)
+						}
+					}
 				}
 			}
 		}

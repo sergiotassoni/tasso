@@ -28,7 +28,7 @@ func TestPaccoVero(t *testing.T) {
 	// anche gli avvisi delle licenze di terze parti, accanto a ogni programma
 	for _, f := range []string{"Tasso.exe", "VERSIONE", "LICENSE", "LICENZE.txt", "LICENSES.txt", installa.NomeDisinstalla,
 		"Tasso Zip/TassoZip.exe", "Tasso Zip/LICENZE.txt", "Tasso PDF/TassoPDF.exe", "Tasso PDF/LICENZE.txt",
-		"Tasso Cattura/TassoCattura.exe", "Tasso Cattura/LICENSE", "Tasso Cattura/LICENZE.txt", "Tasso Cattura/LEGGIMI.txt"} {
+		"Tasso Studio/TassoStudio.exe", "Tasso Studio/LICENSE", "Tasso Studio/LICENZE.txt", "Tasso Studio/LEGGIMI.txt"} {
 		if _, err := os.Stat(filepath.Join(base, filepath.FromSlash(f))); err != nil {
 			t.Errorf("manca %s", f)
 		}

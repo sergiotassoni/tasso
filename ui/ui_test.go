@@ -67,22 +67,22 @@ func TestPaginaDisinstallaEAnnulla(t *testing.T) {
 	}
 }
 
-// 3.3: Tasso Cattura nella pagina: icona animata, scheda (testi da comp_cattura_*) e percorso.
+// 3.3: Tasso Studio nella pagina: icona animata, scheda (testi da comp_studio_*) e percorso.
 func TestPaginaCattura(t *testing.T) {
 	p := Pagina()
-	if strings.Contains(p, "{{ICONA:cattura}}") || !strings.Contains(p, "cattura:'data:image/svg+xml;base64,") {
-		t.Fatal("icona di Tasso Cattura mancante")
+	if strings.Contains(p, "{{ICONA:studio}}") || !strings.Contains(p, "studio:'data:image/svg+xml;base64,") {
+		t.Fatal("icona di Tasso Studio mancante")
 	}
-	if !strings.Contains(p, "if (scelti.cattura) righe.push(['cattura', nomeComp('cattura'), r.percorsi.cattura]);") {
-		t.Fatal("percorso di Tasso Cattura mancante nella pagina della cartella")
+	if !strings.Contains(p, "if (scelti.studio) righe.push(['studio', nomeComp('studio'), r.percorsi.studio]);") {
+		t.Fatal("percorso di Tasso Studio mancante nella pagina della cartella")
 	}
-	svg, err := file.ReadFile("icone/cattura.svg")
+	svg, err := file.ReadFile("icone/studio.svg")
 	if err != nil || !strings.Contains(string(svg), `class="look"`) || !strings.Contains(string(svg), "prefers-reduced-motion") {
 		t.Fatal("icona di Cattura senza occhi animati (o senza il rispetto di \"meno animazioni\")")
 	}
 	for _, l := range testi.Lingue {
-		if testi.Dizionario[l.Codice]["comp_cattura_nome"] != "Tasso Cattura" || testi.Dizionario[l.Codice]["comp_cattura_desc"] == "" {
-			t.Errorf("%s: testi di Tasso Cattura mancanti", l.Codice)
+		if testi.Dizionario[l.Codice]["comp_studio_nome"] != "Tasso Studio" || testi.Dizionario[l.Codice]["comp_studio_desc"] == "" {
+			t.Errorf("%s: testi di Tasso Studio mancanti", l.Codice)
 		}
 	}
 }

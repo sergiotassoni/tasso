@@ -64,7 +64,8 @@ func cancellazioneDaAnnullare(p, base string, progs []Programma) bool {
 			return false
 		}
 	}
-	// di quale programma è: Tasso Zip, Tasso PDF e Tasso Cattura hanno la loro cartella, il resto è di Tasso,
+	// di quale programma è: Tasso Zip, Tasso PDF e Tasso Studio (e Tasso Cattura, il nome di prima di
+	// Studio) hanno la loro cartella, il resto è di Tasso,
 	// tranne il disinstallatore e tasso-setup.json (si riscrivono con qualunque programma)
 	di := ProgTasso
 	switch {
@@ -72,8 +73,10 @@ func cancellazioneDaAnnullare(p, base string, progs []Programma) bool {
 		di = ProgZip
 	case strings.EqualFold(prima, CartellaPDF):
 		di = ProgPDF
-	case strings.EqualFold(prima, CartellaCattura):
-		di = ProgCattura
+	case strings.EqualFold(prima, CartellaStudio):
+		di = ProgStudio
+	case strings.EqualFold(prima, CartellaStudioVecchia):
+		di = ProgStudioVecchio // mai reinstallato: le sue cancellazioni al riavvio restano
 	case !strings.Contains(rel, `\`) && (nome == strings.ToLower(NomeDisinstalla) || nome == FileStato):
 		return len(progs) > 0
 	}

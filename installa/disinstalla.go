@@ -197,6 +197,10 @@ func (in *Installatore) DisinstallaCon(base string, togli []Componente, od Opzio
 			via = append(via, p)
 		}
 	}
+	// Tasso Cattura (nome di prima di Studio, installatore di prima): va via con Studio
+	if HaStudioVecchio(st) && !progDopo[ProgStudio] {
+		via = append(via, ProgStudioVecchio)
+	}
 	if tutto {
 		via = append(via, ProgSetup)
 	}

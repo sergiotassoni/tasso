@@ -74,7 +74,7 @@ h1:focus{outline:none}
 .lingue button.on{border-color:color-mix(in srgb,var(--a1) 70%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--a1) 9%,var(--panel)),var(--panel) 70%)}
 .lingue button.on span{color:var(--a1)}
 .comp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-/* 3.3: cinque programmi: l'ultima scheda da sola (Tasso Cattura) prende tutta la riga, così è più bassa */
+/* 3.3: cinque programmi: l'ultima scheda da sola (Tasso Studio) prende tutta la riga, così è più bassa */
 .comp>.carta:last-child:nth-child(odd){grid-column:1/-1}
 .carta{display:flex;gap:13px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 13px;cursor:pointer;transition:border-color .15s,opacity .15s,background .15s}
 .carta:hover{background:var(--hover)}
@@ -326,7 +326,7 @@ ol.passi li i,.ver,.lingue button span{color:#7A808D}
 <script>
 'use strict';
 const $ = s => document.querySelector(s);
-const ICONE = {gaming:'{{ICONA:gaming}}', ufficio:'{{ICONA:ufficio}}', zip:'{{ICONA:zip}}', pdf:'{{ICONA:pdf}}', cattura:'{{ICONA:cattura}}'};
+const ICONE = {gaming:'{{ICONA:gaming}}', ufficio:'{{ICONA:ufficio}}', zip:'{{ICONA:zip}}', pdf:'{{ICONA:pdf}}', studio:'{{ICONA:studio}}'};
 const call = (n, ...a) => window[n](...a);
 let A = null;          // dati da Go (goAvvio)
 let L = 'it';          // lingua scelta
@@ -518,7 +518,7 @@ async function controllaCartella(){
     if (scelti.gaming || scelti.ufficio) righe.push([scelti.gaming ? 'gaming' : 'ufficio', 'Tasso', r.percorsi.tasso]);
     if (scelti.zip) righe.push(['zip', nomeComp('zip'), r.percorsi.zip]);
     if (scelti.pdf) righe.push(['pdf', nomeComp('pdf'), r.percorsi.pdf]);
-    if (scelti.cattura) righe.push(['cattura', nomeComp('cattura'), r.percorsi.cattura]);
+    if (scelti.studio) righe.push(['studio', nomeComp('studio'), r.percorsi.studio]);
     righe.forEach(x => { const d = document.createElement('div'); d.innerHTML = '<img alt=""><b></b><code><bdi></bdi></code>'; d.querySelector('img').src = ICONE[x[0]]; d.querySelector('b').textContent = x[1]; d.querySelector('bdi').textContent = x[2]; d.title = x[2]; box.appendChild(d); });
   }
   $('#spazio').textContent = r.errore ? '' : T('cart_spazio', dim(r.serve), r.libero > 0 ? dim(r.libero) : '?');

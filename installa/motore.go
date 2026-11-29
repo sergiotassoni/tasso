@@ -179,10 +179,13 @@ func (in *Installatore) avanza(a Avanzamento) {
 // NomiCollegamento: il nome del .lnk di ogni programma.
 // Per Tasso il nome dipende dalle modalità scelte: vedi nomeCollegamento.
 var NomiCollegamento = map[Programma]string{
-	ProgTasso:   "Tasso Gaming.lnk",
-	ProgZip:     "Tasso Zip.lnk",
-	ProgPDF:     "Tasso PDF.lnk",
-	ProgCattura: "Tasso Cattura.lnk",
+	ProgTasso:  "Tasso Gaming.lnk",
+	ProgZip:    "Tasso Zip.lnk",
+	ProgPDF:    "Tasso PDF.lnk",
+	ProgStudio: "Tasso Studio.lnk",
+	// Tasso Cattura (il nome di Studio fino alla 1.0.3): solo per riconoscere i suoi collegamenti
+	// e toglierli quando arriva Tasso Studio (non è mai dentro l'installatore)
+	ProgStudioVecchio: "Tasso Cattura.lnk",
 }
 
 // CollegamentiPer prepara i collegamenti dei programmi installati.
@@ -289,6 +292,25 @@ func (in *Installatore) installa(ctx context.Context, o Opzioni) (*Stato, error)
 	if err != nil {
 		vecchio = nil // file rovinato: si riscrive (i file dei programmi si sovrascrivono comunque)
 	}
+	// 1.0.4: Tasso Cattura si chiama Tasso Studio. Se c'è ancora il programma col nome di prima,
+	// Tasso Studio si installa sempre (ConStudioSeVecchio) e quello vecchio va via: i suoi file
+	// (solo quelli scritti in tasso-setup.json) e i suoi collegamenti. Le impostazioni in
+	// %LOCALAPPDATA%\Tasso Cattura le sposta Tasso Studio al primo avvio; foto e clip non si toccano.
+	migraStudio := HaStudioVecchio(vecchio) && in.Elenco.Prog(ProgStudio) != nil
+	if migraStudio {
+		scelti = ConStudioSeVecchio(vecchio, in.Elenco, scelti)
+		conStudio := false
+		for _, id := range progs {
+			conStudio = conStudio || id == ProgStudio
+		}
+		if !conStudio {
+			progs = ProgrammiPer(scelti)
+			if in.Elenco.Prog(ProgSetup) != nil && !o.TieniDisinstallatore {
+				progs = append(progs, ProgSetup)
+			}
+		}
+		Diario("Tasso Cattura (nome di prima) installato: lo sostituisce Tasso Studio")
+	}
 	nuovi := filepath.Join(o.Base, cartellaNuovi)
 	vecchi := filepath.Join(o.Base, cartellaVecchi)
 	pulisci := func() {
@@ -346,6 +368,9 @@ func (in *Installatore) installa(ctx context.Context, o Opzioni) (*Stato, error)
 	for _, id := range progs {
 		p := in.Elenco.Prog(id)
 		st.Programmi[id] = StatoProg{Versione: p.Versione, Cartella: CartellaDi(o.Base, id), Avvio: p.Avvio, File: p.File}
+	}
+	if migraStudio {
+		delete(st.Programmi, ProgStudioVecchio) // i suoi file vanno via nella fase 2
 	}
 	datiStato, err := st.dati()
 	if err != nil {
@@ -479,6 +504,27 @@ func (in *Installatore) installa(ctx context.Context, o Opzioni) (*Stato, error)
 			}
 		}
 	}
+	// Tasso Cattura (nome di prima di Studio): i suoi file in .tasso-setup-vecchio, come quelli che
+	// una versione nuova non ha più (si rimettono se qualcosa va storto)
+	if migraStudio {
+		dir := CartellaDi(o.Base, ProgStudioVecchio)
+		for _, f := range vecchio.Programmi[ProgStudioVecchio].File {
+			dst, ok := percorsoFile(dir, f.Nome)
+			copia, ok2 := percorsoFile(filepath.Join(vecchi, string(ProgStudioVecchio)), f.Nome)
+			if !ok || !ok2 {
+				continue
+			}
+			if _, err := os.Lstat(dst); err == nil {
+				if err := togliDiMezzo(dst, copia); err != nil {
+					var eb *ErroreBloccato
+					if !errors.As(err, &eb) {
+						err = fmt.Errorf("non riesco a togliere %s (è aperto?): %w", dst, err)
+					}
+					return nil, tornaIndietro(err)
+				}
+			}
+		}
+	}
 	if err := metti(filepath.Join(nuovi, FileStato), filepath.Join(o.Base, FileStato), filepath.Join(vecchi, FileStato)); err != nil {
 		return nil, tornaIndietro(err)
 	}
@@ -542,6 +588,9 @@ func (in *Installatore) installa(ctx context.Context, o Opzioni) (*Stato, error)
 		var sulDesktop map[Programma]bool
 		if !o.Desktop && !o.DesktopTogli {
 			sulDesktop = DesktopEsistenti(st, o.CartellaDesktop)
+			if migraStudio && DesktopEsistenti(vecchio, o.CartellaDesktop)[ProgStudioVecchio] {
+				sulDesktop[ProgStudio] = true // Tasso Cattura era sul Desktop: ci va Tasso Studio
+			}
 		}
 		oNomi.Desktop = true
 		desk := filepath.Clean(o.CartellaDesktop)
@@ -567,7 +616,8 @@ func (in *Installatore) installa(ctx context.Context, o Opzioni) (*Stato, error)
 		tassoOra := scelto[ProgTasso]
 		tenuti := st.Collegamenti[:0]
 		for _, c := range st.Collegamenti {
-			vecchioNome := tassoOra && c.Programma == ProgTasso && !voluti[strings.ToLower(c.Percorso)]
+			vecchioNome := tassoOra && c.Programma == ProgTasso && !voluti[strings.ToLower(c.Percorso)] ||
+				migraStudio && c.Programma == ProgStudioVecchio // "Tasso Cattura.lnk": ora c'è "Tasso Studio.lnk"
 			togliDesk := o.DesktopTogli && o.CartellaDesktop != "" && scelto[c.Programma] &&
 				!voluti[strings.ToLower(c.Percorso)] && strings.EqualFold(filepath.Dir(filepath.Clean(c.Percorso)), desk)
 			if (vecchioNome || togliDesk) && strings.EqualFold(filepath.Ext(c.Percorso), ".lnk") {
@@ -599,6 +649,11 @@ func (in *Installatore) installa(ctx context.Context, o Opzioni) (*Stato, error)
 	if err := os.RemoveAll(vecchi); err != nil {
 		Diario("cartella %s non tolta del tutto: %v", vecchi, err)
 		in.cancellaAlRiavvio(vecchi)
+	}
+	if migraStudio {
+		// la cartella "Tasso Cattura" del programma vecchio: solo se è rimasta vuota (un file che
+		// non era dell'installatore resta, e con lui la cartella)
+		_ = os.Remove(CartellaDi(o.Base, ProgStudioVecchio))
 	}
 	for _, f := range accanto {
 		if err := os.Remove(f); err != nil {
@@ -888,7 +943,7 @@ func (in *Installatore) scriviRegistro(st *Stato, lingua string) error {
 		{"InstallLocation", base},
 		{"UninstallString", `"` + disinst + `"`},
 		{"InstallDate", st.Data},
-		{"Comments", "Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF, Tasso Cattura"},
+		{"Comments", "Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF, Tasso Studio"},
 	}
 	for _, t := range testi {
 		if err := r.ScriviTesto(HKLM, ChiaveDisinstalla, t[0], t[1]); err != nil {
@@ -928,7 +983,7 @@ func (in *Installatore) registroTracce() Registro {
 // scriviTasso: HKLM\Software\Tasso. Valori:
 //
 //	Cartella    C:\Program Files\Tasso
-//	Componenti  gaming,ufficio,zip,pdf,cattura
+//	Componenti  gaming,ufficio,zip,pdf,studio
 //	Modalita    gioco | ufficio | entrambi   (solo se Tasso è installato)
 //	Versione    versione dell'ecosistema
 func (in *Installatore) scriviTasso(st *Stato) error {
