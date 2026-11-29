@@ -26,6 +26,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"tasso/traduce"
 )
 
 // ---------- voci di "Programmi installati" ----------
@@ -669,6 +671,7 @@ func hideGame(id string, on bool) string {
 		library[id] = g
 	}
 	libMu.Unlock()
+	traduce.LibreriaCambiata() // gioco tolto o rimesso: i nomi da non tradurre si rileggono subito (dopo libMu)
 	updateSettings(func(s *Settings) {
 		if strings.HasPrefix(id, "man:") && on {
 			out := s.CustomGames[:0]

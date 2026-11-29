@@ -205,8 +205,9 @@
    - Avvisi intelligenti (mentre giochi con il Boost solo temperatura e salute dei dischi)
 
 NOVITÀ DELLA 3.3
-   - Traduttore dei giochi migliorato: comandi e obiettivi più naturali, cartelli su due
-     righe tradotti interi, niente frasi a metà, più frasi pronte, lettura più attenta
+   - Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano: scritta
+     sopra il testo, glossario per tipo di gioco, stesse voci tradotte sempre uguali,
+     comandi più naturali, cartelli su due righe interi, più velocità
    - Temperatura del processore da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor,
      senza installare niente, con la fonte scritta in piccolo (Home, Hardware, gioco)
    - Correzioni dopo la prova su Hytale: giochi partiti da un launcher riconosciuti, mai

@@ -40,11 +40,17 @@ alla voce "Info e indice".
 ------------------------------------------------------------
 NOVITÀ DELLA 3.3
 ------------------------------------------------------------
-- Traduttore dei giochi migliorato: comandi e obiettivi tradotti in modo
-  più naturale ("Premi", "Raggiungi", "Tieni premuto"), i cartelli scritti su
-  due righe tradotti come una scritta sola, niente più frasi tradotte a metà,
-  più frasi pronte e una lettura più attenta delle scritte sopra gli sfondi
-  che cambiano.
+- Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano:
+  la traduzione si scrive sopra il testo del gioco, al suo posto, e il
+  riquadro scuro torna solo sugli sfondi difficili. C'è un glossario per ogni
+  tipo di gioco (sparatutto, GdR, strategia, sopravvivenza, corse, sport,
+  simulazione), scelto da solo dal nome del gioco o dai menu: "Gear" è la
+  marcia nelle corse e l'equipaggiamento nei GdR. La stessa voce si traduce
+  sempre allo stesso modo, comandi e obiettivi sono più naturali e al tu
+  ("Premi", "Raggiungi", "Goditi"), i cartelli su due righe si traducono
+  interi, niente più frasi a metà. Ed è più veloce: prima sottotitoli e
+  dialoghi, e le schermate già viste (menu di pausa, inventario) si
+  traducono subito.
 - Temperatura del processore: Tasso la legge da HWiNFO (con Memoria condivisa
   attiva), LibreHardwareMonitor o OpenHardwareMonitor, senza installare
   niente; se non ci sono, mostra una stima di Windows ("zona termica").

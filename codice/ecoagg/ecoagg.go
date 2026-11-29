@@ -1,4 +1,5 @@
-// Package ecoagg: le parti dell'aggiornamento dell'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF)
+// Package ecoagg: le parti dell'aggiornamento dell'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF,
+// Tasso Cattura)
 // che non dipendono da Windows, così si provano anche su Linux con "go test".
 //
 // Se Tasso è installato con l'installatore dell'ecosistema (Tasso Setup: accanto a Tasso.exe c'è
@@ -10,6 +11,7 @@
 //	tasso <versione>
 //	zip <versione>
 //	pdf <versione>
+//	cattura <versione>      (dalla 3.3: Tasso Cattura)
 package ecoagg
 
 import (
@@ -30,7 +32,7 @@ const (
 type Manifesto struct {
 	SHA256   string            // impronta di TassoSetup.exe, minuscola
 	Versione string            // versione dell'ecosistema
-	Versioni map[string]string // "tasso", "zip", "pdf" -> versione dentro TassoSetup.exe
+	Versioni map[string]string // "tasso", "zip", "pdf", "cattura" -> versione dentro TassoSetup.exe
 }
 
 var ErrManifesto = errors.New("TassoSetup.sha256 non valido")
@@ -71,7 +73,7 @@ func LeggiManifesto(b []byte) (Manifesto, error) {
 			continue
 		}
 		switch id := strings.ToLower(f[0]); id {
-		case "tasso", "zip", "pdf":
+		case "tasso", "zip", "pdf", "cattura":
 			m.Versioni[id] = f[1]
 		}
 	}
@@ -128,7 +130,7 @@ func LeggiStato(b []byte) (*Stato, error) {
 	return &s, nil
 }
 
-// Ha: quel programma ("tasso", "zip", "pdf") è installato.
+// Ha: quel programma ("tasso", "zip", "pdf", "cattura") è installato.
 func (s *Stato) Ha(id string) bool {
 	if s == nil {
 		return false
@@ -146,7 +148,36 @@ type Componente struct {
 	Nuova       bool   `json:"nuova,omitempty"`
 }
 
-var nomi = []struct{ ID, Nome string }{{"tasso", "Tasso"}, {"zip", "Tasso Zip"}, {"pdf", "Tasso PDF"}}
+// nomi: i programmi dell'ecosistema, con la cartella e il programma dentro la cartella di Tasso
+// (Tasso.exe sta nella cartella stessa). Stesso ordine delle caselle dell'installatore.
+var nomi = []struct{ ID, Nome, Cartella, Exe string }{
+	{"tasso", "Tasso", "", "Tasso.exe"},
+	{"zip", "Tasso Zip", "Tasso Zip", "TassoZip.exe"},
+	{"pdf", "Tasso PDF", "Tasso PDF", "TassoPDF.exe"},
+	{"cattura", "Tasso Cattura", "Tasso Cattura", "TassoCattura.exe"},
+}
+
+// Programma: la cartella (dentro quella di Tasso) e il nome del programma di uno degli altri
+// programmi dell'ecosistema ("zip", "pdf", "cattura"). ok è false per "tasso" e per un id
+// sconosciuto: si aprono solo questi, mai un percorso che arriva dalla pagina.
+func Programma(id string) (cartella, exe string, ok bool) {
+	for _, n := range nomi {
+		if n.ID == id && n.Cartella != "" {
+			return n.Cartella, n.Exe, true
+		}
+	}
+	return "", "", false
+}
+
+// AltriProgrammi: le cartelle e i programmi di Tasso Zip, Tasso PDF e Tasso Cattura.
+func AltriProgrammi() (cartelle, exe []string) {
+	for _, n := range nomi {
+		if n.Cartella != "" {
+			cartelle, exe = append(cartelle, n.Cartella), append(exe, n.Exe)
+		}
+	}
+	return
+}
 
 // Componenti: i programmi installati, con la versione installata e (se m non è nil) quella
 // disponibile. Per Tasso vale la più nuova tra tasso-setup.json e quella che gira (tassoVer).

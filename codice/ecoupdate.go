@@ -1,6 +1,6 @@
 package main
 
-// Aggiornamento di tutto l'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF) dalle Impostazioni.
+// Aggiornamento di tutto l'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF, Tasso Cattura) dalle Impostazioni.
 //
 // Se Tasso è quello installato da Tasso Setup (accanto c'è tasso-setup.json con "Disinstalla
 // Tasso.exe", vedi ecosistema.go), "Controlla aggiornamenti" legge TassoSetup.sha256 dalla stessa
@@ -123,15 +123,18 @@ func giocoAperto() bool {
 	return inPartita || runningGame() != ""
 }
 
-// ecoAltriAperti: Tasso Zip o Tasso PDF dell'ecosistema sono aperti (l'aggiornamento li chiuderebbe).
+// ecoAltriAperti: Tasso Zip, Tasso PDF o Tasso Cattura dell'ecosistema sono aperti (l'aggiornamento
+// li chiuderebbe).
 func ecoAltriAperti() bool {
 	dir, st := ecoInstallato()
 	if st == nil {
 		return false
 	}
-	cerca := map[string]bool{
-		strings.ToLower(filepath.Join(dir, "Tasso Zip", "TassoZip.exe")): true,
-		strings.ToLower(filepath.Join(dir, "Tasso PDF", "TassoPDF.exe")): true,
+	cerca, nomi := map[string]bool{}, map[string]bool{}
+	cartelle, exes := ecoagg.AltriProgrammi()
+	for i, c := range cartelle {
+		cerca[strings.ToLower(filepath.Join(dir, c, exes[i]))] = true
+		nomi[strings.ToLower(exes[i])] = true
 	}
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -142,7 +145,7 @@ func ecoAltriAperti() bool {
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
 		n := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
-		if n != "tassozip.exe" && n != "tassopdf.exe" {
+		if !nomi[n] {
 			continue
 		}
 		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
@@ -160,7 +163,29 @@ func ecoAltriAperti() bool {
 	return false
 }
 
-const msgEcoAltriAperti = "Tasso Zip o Tasso PDF sono aperti e potresti avere lavoro non salvato: chiudili e premi di nuovo Aggiorna ora."
+const msgEcoAltriAperti = "Tasso Zip, Tasso PDF o Tasso Cattura sono aperti e potresti avere lavoro non salvato: chiudili e premi di nuovo Aggiorna ora."
+
+// ecoApri: Impostazioni → Aggiornamenti, "Apri" accanto a Tasso Zip, Tasso PDF o Tasso Cattura.
+// Solo i programmi installati dall'installatore, nella loro cartella (id fisso, mai un percorso
+// dalla pagina), e come utente normale (openuser.go: Tasso gira da amministratore).
+func ecoApri(id string) string {
+	cartella, exe, ok := ecoagg.Programma(id)
+	if !ok {
+		return "Programma non valido."
+	}
+	dir, st := ecoInstallato()
+	if st == nil || !st.Ha(id) {
+		return "Questo programma non è installato."
+	}
+	p := filepath.Join(dir, cartella, exe)
+	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
+		return "Non trovo il programma: reinstallalo con l'installatore di Tasso."
+	}
+	if !openUser(p, "") {
+		return "Non riesco ad aprire il programma."
+	}
+	return "ok"
+}
 
 // ecoSelfUpdate: scarica, controlla e avvia l'installatore (u è il risultato di checkEcoUpdate).
 func ecoSelfUpdate(u map[string]interface{}) {

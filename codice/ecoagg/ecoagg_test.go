@@ -62,3 +62,46 @@ func TestComponenti(t *testing.T) {
 		t.Fatal("json rotto accettato")
 	}
 }
+
+// 3.3: Tasso Cattura nel manifesto ("cattura 1.0.2") e in tasso-setup.json, come Zip e PDF.
+func TestCattura(t *testing.T) {
+	m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.3\ntasso 3.3\nzip 1.3.2\npdf 1.1.2\ncattura 1.0.2\n"))
+	if err != nil || m.Versioni["cattura"] != "1.0.2" {
+		t.Fatalf("%+v %v", m, err)
+	}
+	st, err := LeggiStato([]byte(`{"versione":"3.3","programmi":{"tasso":{"versione":"3.3"},"zip":{"versione":"1.3.2"},
+		"pdf":{"versione":"1.1.2"},"cattura":{"versione":"1.0.1"},"setup":{"versione":"3.3"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := Componenti(st, &m, "3.3")
+	if len(cc) != 4 || cc[3].ID != "cattura" || cc[3].Nome != "Tasso Cattura" || cc[3].Installata != "1.0.1" ||
+		cc[3].Disponibile != "1.0.2" || !cc[3].Nuova || cc[1].Nuova || cc[2].Nuova || !QualcosaDiNuovo(cc) {
+		t.Fatalf("%+v", cc)
+	}
+	// Cattura non installato (aggiornamento dalla 3.2): non compare e non conta
+	st, _ = LeggiStato([]byte(`{"programmi":{"tasso":{"versione":"3.3"}}}`))
+	if cc := Componenti(st, &m, "3.3"); len(cc) != 1 || QualcosaDiNuovo(cc) {
+		t.Fatalf("%+v", cc)
+	}
+	// un manifesto della 3.2 (senza cattura) va ancora bene
+	if m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.2\ntasso 3.2\nzip 1.3.2\npdf 1.1.2\n")); err != nil || m.Versioni["cattura"] != "" {
+		t.Fatal("manifesto 3.2", err)
+	}
+}
+
+func TestProgramma(t *testing.T) {
+	for id, want := range map[string][2]string{"zip": {"Tasso Zip", "TassoZip.exe"}, "pdf": {"Tasso PDF", "TassoPDF.exe"}, "cattura": {"Tasso Cattura", "TassoCattura.exe"}} {
+		if d, e, ok := Programma(id); !ok || d != want[0] || e != want[1] {
+			t.Errorf("%s: %q %q %v", id, d, e, ok)
+		}
+	}
+	for _, id := range []string{"tasso", "", "setup", "..", `..\Windows`} {
+		if _, _, ok := Programma(id); ok {
+			t.Errorf("%q accettato", id)
+		}
+	}
+	if d, e := AltriProgrammi(); len(d) != 3 || len(e) != 3 || d[2] != "Tasso Cattura" || e[2] != "TassoCattura.exe" {
+		t.Fatalf("%v %v", d, e)
+	}
+}

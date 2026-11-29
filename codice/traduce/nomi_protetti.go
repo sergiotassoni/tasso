@@ -91,6 +91,12 @@ func dimenticaNomiProtetti() {
 	muNomiProt.Unlock()
 }
 
+// LibreriaCambiata: da chiamare quando la libreria di Tasso cambia (gioco aggiunto, tolto, rinominato
+// dalla scansione): il gioco nuovo diventa subito un nome da non tradurre, senza aspettare i 30
+// secondi della cache. Va chiamata senza lucchetti della libreria presi (nomiProtetti prende
+// muNomiProt e poi, con Ospite.VociLibreria, il lucchetto della libreria).
+func LibreriaCambiata() { dimenticaNomiProtetti() }
+
 // senzaLauncher: "Hytale Launcher" → "Hytale"; "Launcher di Hytale" → "Hytale". Resta uguale se
 // non c'è la parola o se senza non resta niente.
 func senzaLauncher(n string) string {

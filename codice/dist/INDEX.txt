@@ -209,8 +209,9 @@
    - Smart alerts (while you play with the Boost only temperature and disk health)
 
 WHAT'S NEW IN 3.3
-   - Better game translator: more natural commands and objectives, two-line signs
-     translated whole, no half-translated sentences, more ready-made phrases
+   - Better game translator, as if the game had been made in your language: text written
+     over the original, a glossary for each kind of game, the same items always translated
+     the same way, more natural commands, two-line signs whole, more speed
    - Processor temperature from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor,
      without installing anything, with the source in small print (Home, Hardware, game)
    - Fixes after the Hytale test: games started from a launcher are recognized, Tasso's

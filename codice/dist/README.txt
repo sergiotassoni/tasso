@@ -42,10 +42,16 @@ under "Info & index".
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3
 ------------------------------------------------------------
-- Better game translator: commands and objectives translated more
-  naturally, signs written on two lines translated as a single sign, no
-  more half-translated sentences, more ready-made phrases and more careful
-  reading of text over changing backgrounds.
+- Better game translator, as if the game had been made in your language:
+  the translation is written over the game's text, in its place, and the
+  dark box comes back only on difficult backgrounds. There is a glossary for
+  each kind of game (shooter, RPG, strategy, survival, racing, sports,
+  simulation), picked automatically from the game's name or its menus (for
+  now for Italian). The same item is always translated the same way,
+  commands and objectives sound more natural, signs on two lines are
+  translated whole, no more half-translated sentences. And it's faster:
+  subtitles and dialogue come first, and screens you have already seen
+  (pause menu, inventory) are translated right away.
 - Processor temperature: Tasso reads it from HWiNFO (with Shared Memory
   Support turned on), LibreHardwareMonitor or OpenHardwareMonitor, without
   installing anything; if none of them is open, it shows an estimate from

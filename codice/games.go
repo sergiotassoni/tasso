@@ -19,6 +19,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"tasso/traduce"
 )
 
 // ---------------- Libreria giochi ----------------
@@ -434,6 +436,7 @@ func storeLibrary(all []gameEntry) []gameEntry {
 		library[g.ID] = g
 	}
 	libMu.Unlock()
+	traduce.LibreriaCambiata() // giochi aggiunti, tolti o rinominati: subito nomi da non tradurre (dopo libMu)
 	libReady.Store(true)
 	return out
 }
