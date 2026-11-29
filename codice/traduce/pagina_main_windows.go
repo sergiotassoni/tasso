@@ -632,6 +632,10 @@ func preparaPaginaCon(area Zona, img, primaImg *image.RGBA, giro int64, annulla 
 			return nil, letturaNiente // lingua che non so ancora tradurre, o già quella che vuoi
 		}
 	}
+	if inglese && traduttore != nil {
+		// genere del gioco per il glossario (generi.go): dal nome, o dalle scritte dei menu
+		traduttore.OsservaGenere(nomeGioco(paginaGiocoA.Load()), testiLetti)
+	}
 	spazioLibero(blocchi, area.W)
 	segnaGiaMostrate(fissePagina, confermePagina, coppiaDi(traduttore), blocchi, time.Now()) // decisione già presa: resta (stabilita.go)
 	controllo := esisteVoce(filepath.Join(dirApp, "logs", "salva-anteprima"))

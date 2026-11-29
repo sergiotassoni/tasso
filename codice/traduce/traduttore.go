@@ -26,7 +26,9 @@ type Traduttore struct {
 	mu             sync.Mutex
 	motori         []Motore // in ordine di preferenza: IA, poi Mozilla
 	glossario      Glossario
-	glossarioPieno Glossario // utente + glossario da gioco
+	glossarioPieno Glossario    // utente + glossario da gioco (+ termini del genere, generi.go)
+	genere         string       // genere del gioco per il glossario ("" = nessuno)
+	sceltaG        sceltaGenere // come si decide il genere (nome del gioco, parole sullo schermo)
 	contesto       []string
 	cache          map[string]string
 	fileCache      string
@@ -270,7 +272,7 @@ func (t *Traduttore) mettiInLibreriaLocked(chiave, v string) {
 func (t *Traduttore) ImpostaGlossario(g Glossario) {
 	t.mu.Lock()
 	t.glossario = g
-	t.glossarioPieno = g.conGiochi()
+	t.glossarioPieno = g.conGiochiGenere(t.genere)
 	t.cache = map[string]string{} // le traduzioni vecchie potrebbero non rispettare il glossario nuovo
 	t.altreCoppie = map[string]string{}
 	t.usoCache = map[string]int64{}
