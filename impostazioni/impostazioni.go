@@ -24,6 +24,7 @@ var Qualita = []string{"normale", "alta", "massima"}
 type Imp struct {
 	Lingua        string `json:"lingua,omitempty"` // "" = quella di Windows
 	Tema          string `json:"tema"`
+	Clip          bool   `json:"clip"`   // clip retroattive: spente al primo avvio, poi come le lascia l'utente
 	Durata        int    `json:"durata"` // secondi
 	Qualita       string `json:"qualita"`
 	SuonoPC       bool   `json:"suonoPC"`
