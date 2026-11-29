@@ -172,7 +172,11 @@ func cicloPagina(giro int64) {
 	tinteViste := map[[4]int][12]uint8{} // ultima tinta controllata di ogni scritta (vedi blocchiDaRicolorare)
 	var riprovaDopo time.Time            // rileggere a quest'ora (scritte rimaste senza traduzione)
 	riprove := 0
-	viste := &pagineViste{}           // schermate già tradotte in questo giro (pagine_viste.go)
+	viste := &pagineViste{} // schermate già tradotte in questo giro (pagine_viste.go)
+	// scritte già tradotte di questo gioco, ritrovate senza lettura né traduttore (inseguimento.go);
+	// la memoria resta da una sessione all'altra, un file per gioco e coppia di lingue
+	memoriaPagina.apri(exeDiFinestra(paginaGiocoA.Load())+" "+coppiaDi(traduttore), filepath.Join(dirApp, "scritte"))
+	defer func() { _ = memoriaPagina.salva(0) }()
 	unaVolta := paginaUnaVolta.Load() // finestra che non è un gioco: una traduzione sola, a richiesta
 	mostrataUnaVolta := false
 	impara := func(celle, sotto []bool) {
@@ -321,7 +325,16 @@ func cicloPagina(giro int64) {
 				}
 				// schermata già vista (menu di pausa, inventario): le sue traduzioni tornano subito,
 				// prima della lettura; la lettura che parte qui sotto le controlla e le corregge
-				if bl, ok := viste.cerca(area, img, imp); ok && paginaGiro.Load() == giro {
+				bl, ok := viste.cerca(area, img, imp)
+				if !ok {
+					// non è una schermata intera già vista: le scritte già tradotte di questo gioco
+					// si ritrovano lo stesso (al loro posto o poco più in là), subito, nello stesso
+					// fotogramma; la lettura qui sotto aggiunge solo quelle nuove
+					if mem := memoriaPagina.cerca(img, blocchiPagina()); len(mem) > 0 {
+						bl, ok = unisciScritte(blocchiPagina(), mem), true
+					}
+				}
+				if ok && paginaGiro.Load() == giro {
 					t0 := time.Now()
 					MostraPagina(area, bl)
 					if esisteVoce(filepath.Join(dirApp, "logs", "salva-anteprima")) {
@@ -376,7 +389,13 @@ func cicloPagina(giro int64) {
 					// riquadro illuminato, sfondo animato) le traduzioni restano: niente sfarfallio.
 					// Il lavoro anticipato si ferma dopo la lettura: niente traduzioni sprecate
 					annulla.Store(true)
-					NascondiPagina()
+					// le scritte già mostrate seguono le lettere (inseguimento.go): niente inglese
+					// mentre la pagina scorre o la visuale gira; via solo quelle che non ci sono più
+					if tenute, cambiato := inseguiPagina.aggiorna(img2, blocchiPagina(), time.Now()); len(tenute) == 0 {
+						NascondiPagina()
+					} else if cambiato {
+						MostraPagina(area, tenute)
+					}
 					mosse++
 					prima, perche = true, "mosse"
 					<-anticipo
@@ -415,6 +434,8 @@ func cicloPagina(giro int64) {
 						if pronta.mancanti == 0 && !pronta.parziale {
 							viste.ricorda(area, img2, imp2, blocchiPagina())
 						}
+						memoriaPagina.ricorda(img2, blocchiPagina())
+						_ = memoriaPagina.salva(10 * time.Second)
 						if pronta.mancanti > 0 && riprove < 25 {
 							// il traduttore non era ancora pronto per qualche scritta (appena acceso,
 							// motore che si carica): riprovo presto invece di aspettare un cambio di schermata
@@ -479,9 +500,14 @@ func cicloPagina(giro int64) {
 					}
 				}
 				if imp.differenza(ultimaColori) > 0.2 && paginaSpostata(img, bl) {
-					// la rotella ha spostato le scritte: via subito le traduzioni (sarebbero nel posto
-					// sbagliato, sopra l'inglese) e rileggo appena la schermata si ferma
-					NascondiPagina()
+					// la rotella ha spostato le scritte: quelle ritrovate seguono, le altre vanno
+					// via (sarebbero nel posto sbagliato, sopra l'inglese) e rileggo appena la
+					// schermata si ferma
+					if tenute, _ := inseguiPagina.aggiorna(img, bl, time.Now()); len(tenute) > 0 {
+						MostraPagina(area, tenute)
+					} else {
+						NascondiPagina()
+					}
 					prima, perche = true, "rotella"
 					continue
 				}
@@ -529,22 +555,14 @@ func togliVecchie(area Zona, img *image.RGBA) {
 	if len(bl) == 0 {
 		return
 	}
-	// le scritte spostate (pagina che scorre, visuale che si sposta) che si ritrovano poco più
-	// in là: la traduzione le segue invece di sparire e ricomparire dopo la lettura
-	bl, seguite := seguiScritte(img, bl)
-	if paginaSpostata(img, bl) {
-		NascondiPagina()
-		return
-	}
-	resto, tolte := togliCambiate(img, bl)
+	// le scritte spostate (pagina che scorre, visuale che si sposta) si ritrovano dalle lettere e
+	// la traduzione le segue; quelle ferme con lo sfondo cambiato restano; via solo quelle che
+	// non ci sono più (inseguimento.go). Prima, con la pagina scorsa, sparivano tutte
+	resto, cambiato := inseguiPagina.aggiorna(img, bl, time.Now())
 	switch {
-	case tolte == 0:
-		if seguite > 0 {
-			MostraPagina(area, bl)
-		}
 	case len(resto) == 0:
 		NascondiPagina()
-	default:
+	case cambiato:
 		MostraPagina(area, resto)
 	}
 }

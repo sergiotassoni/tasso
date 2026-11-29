@@ -190,8 +190,11 @@ func TestSeguiScritte(t *testing.T) {
 	// suggerimento fermo sullo schermo, mondo che gira dietro: non si sposta
 	img3 := immagineMondo(800, 400, 30, 0, 5)
 	lettereIrregolari(img3, 200, 150, 24)
-	if _, n := seguiScritte(img3, []Blocco{b}); n != 0 {
+	// (29/11: resta al suo posto e prende il fondo nuovo, così sotto non si vede il mondo di prima)
+	if out, _ := seguiScritte(img3, []Blocco{b}); len(out) != 1 || out[0].X != 200 || out[0].Y != 150 {
 		t.Fatal("scritta ferma presa per spostata")
+	} else if out[0].Img != img3 {
+		t.Fatal("scritta ferma: il fondo non è stato rifatto sull'immagine nuova")
 	}
 	// scritta sparita: niente da seguire
 	if _, n := seguiScritte(immagineMondo(800, 400, 18, -8, 1), []Blocco{b}); n != 0 {

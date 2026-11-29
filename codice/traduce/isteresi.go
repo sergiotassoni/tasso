@@ -432,29 +432,19 @@ func seguiScritte(img *image.RGBA, bl []Blocco) ([]Blocco, int) {
 		if !zonaCambiata(b.Img, img, b) {
 			continue // niente è cambiato lì: non si è mossa
 		}
-		dx, dy, ok := spostamento2D(b.Img, img, b)
+		// prima sulle lettere (lo sfondo dietro può muoversi: inseguimento.go), poi su tutti i
+		// pixel; una scritta ferma con lo sfondo cambiato resta e prende il fondo nuovo
+		dx, dy, trovata, conFirma := spostamentoLettere(b.Img, img, b)
+		ok := trovata
+		if !conFirma {
+			dx, dy, ok = spostamento2D(b.Img, img, b)
+		}
 		if !ok {
 			continue
 		}
-		n := b
-		n.X, n.Y = b.X+dx, b.Y+dy
+		n := spostaBlocco(b, dx, dy)
 		if !rettBlocco(n).In(img.Bounds()) {
 			continue
-		}
-		if p := b.parole(); p != nil {
-			sp := make([]ParolaOCR, len(p))
-			for k, w := range p {
-				w.X += float64(dx)
-				w.Y += float64(dy)
-				sp[k] = w
-			}
-			n.Pos = &sp
-		}
-		if n.IconaDx > 0 {
-			n.IconaDx += dx
-		}
-		if n.IconaSx > 0 {
-			n.IconaSx += dx
 		}
 		out[i] = n
 		mosse = append(mosse, i)
