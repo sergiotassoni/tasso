@@ -513,6 +513,22 @@ func (t *Traduttore) traduciInSenzaNomi(ctx context.Context, grezzo string, dial
 		ricorda(battuta)
 		return ris
 	}
+	// coerenza (3.4): una voce corta già tradotta con altre maiuscole ("JUMP ATTACK" / "Jump Attack")
+	// prende la stessa traduzione, con le maiuscole di adesso: in tutta la partita un termine si
+	// traduce sempre allo stesso modo
+	if !conParoleFisse && !daFile {
+		if v, ok := t.altreMaiuscoleLocked(parlante, battuta); ok {
+			t.mu.Unlock()
+			v = maiuscoleDellaScritta(battuta, correggiTerminiFrase(battuta, v))
+			if !strings.ContainsFunc(battuta, unicode.IsUpper) {
+				v = strings.ToLower(v) // menu tutto minuscolo per stile: resta minuscolo
+			}
+			ris.Tradotto, ris.Motore = v, "memoria"
+			ris.Millisec = time.Since(inizio).Milliseconds()
+			ricorda(battuta)
+			return ris
+		}
+	}
 	// (una traduzione con parole inventate salvata da una versione di prima non si usa più: si rifà)
 	if v, ok := t.cache[chiave]; ok && !italianoInventato(battuta, v) {
 		t.segnaUsoLocked(chiave) // usata adesso: non è tra le prime da togliere
@@ -614,6 +630,40 @@ func (t *Traduttore) traduciInSenzaNomi(ctx context.Context, grezzo string, dial
 	}
 	ricorda(battuta)
 	return ris
+}
+
+// altreMaiuscoleLocked: la traduzione già fatta (libreria del gioco o memoria) della stessa voce
+// corta scritta con altre maiuscole: TUTTO MAIUSCOLO, tutto minuscolo, solo l'iniziale, Ogni
+// Parola. Solo per le voci di menu (al massimo 5 parole, senza punto in fondo): nelle frasi le
+// maiuscole possono cambiare il senso ("Hope" nome o "hope" speranza). Da chiamare con t.mu preso.
+func (t *Traduttore) altreMaiuscoleLocked(parlante, battuta string) (string, bool) {
+	if parlante != "" || len(battuta) > 48 || len(strings.Fields(battuta)) > 5 || strings.ContainsAny(battuta, ".!?") {
+		return "", false
+	}
+	if _, ok := t.libreria[parlante+"\x00"+battuta]; ok {
+		return "", false // c'è quella esatta: decide il percorso solito
+	}
+	if _, ok := t.cache[parlante+"\x00"+battuta]; ok {
+		return "", false
+	}
+	frase := []rune(strings.ToLower(battuta))
+	if len(frase) > 0 {
+		frase[0] = unicode.ToUpper(frase[0])
+	}
+	for _, v := range []string{strings.ToUpper(battuta), titoloDi(battuta), string(frase), strings.ToLower(battuta)} {
+		if v == battuta {
+			continue
+		}
+		k := parlante + "\x00" + v
+		if it, ok := t.libreria[k]; ok && !italianoInventato(v, it) {
+			return it, true
+		}
+		if it, ok := t.cache[k]; ok && !italianoInventato(v, it) {
+			t.segnaUsoLocked(k)
+			return it, true
+		}
+	}
+	return "", false
 }
 
 // errParoleInventate: la traduzione aveva parole che in italiano non esistono (resta l'inglese).
