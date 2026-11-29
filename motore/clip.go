@@ -147,7 +147,7 @@ func scriviFile(cartella, nome string, tracce []mp4.Traccia) (string, error) {
 	if err := os.MkdirAll(cartella, 0o755); err != nil {
 		return "", err
 	}
-	finale := libero(filepath.Join(cartella, nome))
+	finale := Libero(filepath.Join(cartella, nome))
 	tmp := finale + ".parziale"
 	f, err := os.Create(tmp)
 	if err != nil {
@@ -168,8 +168,8 @@ func scriviFile(cartella, nome string, tracce []mp4.Traccia) (string, error) {
 	return finale, os.Rename(tmp, finale)
 }
 
-// libero: se il nome c'è già aggiunge (2), (3)...
-func libero(p string) string {
+// Libero: se il nome c'è già aggiunge (2), (3)...
+func Libero(p string) string {
 	if _, err := os.Stat(p); err != nil {
 		return p
 	}

@@ -1,0 +1,527 @@
+<!doctype html><html lang="it"><head><meta charset="utf-8"><title>Tasso Cattura</title>
+<style>/*CARATTERI*/</style>
+<style>/*STILE*/</style>
+<style>
+html,body{user-select:none}
+input,textarea{user-select:text}
+main{overflow-y:auto}
+.pag{display:none;flex-direction:column;gap:20px}
+.pag.on{display:flex}
+.hero{display:grid;grid-template-columns:1fr 440px;gap:30px;align-items:center}
+.hero h1{font-size:58px;line-height:1}
+.hero h1 em{font-style:normal;color:var(--brand)}
+.stato{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;letter-spacing:.2em;color:var(--ok);text-transform:uppercase;margin-bottom:14px}
+.stato.err{color:var(--rec)}.stato.err .dot{background:var(--rec);box-shadow:none}
+.mem{border-radius:16px;border:1px solid var(--line);background:var(--panel);padding:18px}
+.mem .meter{margin-top:10px}
+.tre{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.az{position:relative;overflow:hidden;border-radius:18px;padding:20px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px;min-height:220px}
+.az .ic{width:50px;height:50px;border-radius:14px;display:flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--c) 16%,var(--panel));color:var(--c)}
+.az .ic svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.az .t{font-family:var(--display);font-weight:800;font-stretch:110%;font-size:28px;color:var(--c)}
+.az .d{color:var(--soft);line-height:1.5}
+.az .f{margin-top:auto;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.az.main{border:2px solid var(--c);padding:19px}
+.basso{display:grid;grid-template-columns:400px 1fr;gap:16px}
+.ult,.griglia{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:14px}
+.th{height:130px;border-radius:12px;overflow:hidden;position:relative;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.th img{width:100%;height:100%;object-fit:cover}
+.th .k{position:absolute;left:8px;top:8px;background:rgba(0,0,0,.75);color:#fff;font-size:11px;font-weight:700;padding:3px 7px;border-radius:6px}
+.th .d2{position:absolute;right:8px;bottom:8px;background:rgba(0,0,0,.75);color:#fff;font-family:var(--mono);font-size:12px;padding:3px 7px;border-radius:6px}
+.th .st{position:absolute;right:8px;top:6px;color:#FFD34D;font-size:16px;text-shadow:0 1px 3px #000}
+.it.sel .th{outline:3px solid var(--brand);outline-offset:2px}
+.it .cap{display:flex;justify-content:space-between;gap:8px;margin-top:6px;font-size:13px}
+.it .cap b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vuoto{padding:40px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:16px}
+.gwrap{display:grid;grid-template-columns:1fr 380px;gap:20px;align-items:start}
+.filt{display:flex;gap:4px;padding:4px;border-radius:12px;background:var(--panel);border:1px solid var(--line)}
+.filt button{padding:7px 14px;border-radius:9px;font-weight:700;font-size:14px;color:var(--soft);background:none;border:0;font-family:inherit}
+.filt button.on{background:var(--acc);color:var(--onacc)}
+.campo-t{padding:10px 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit;font-size:14px;width:100%}
+.det{position:sticky;top:0;display:flex;flex-direction:column;gap:12px}
+.det .big{height:210px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:var(--panel2);display:flex;align-items:center;justify-content:center}
+.det .big img{width:100%;height:100%;object-fit:cover}
+.meta{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;font-size:13px}
+.meta span{color:var(--muted)}.meta b{display:block;color:var(--text);font-size:14px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+.col{display:flex;flex-direction:column;gap:18px}
+.hd{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.hd .muted{font-size:13px}
+.scelte{display:grid;gap:8px;margin-top:14px}
+.scelta{border:2px solid var(--line);border-radius:12px;padding:10px;background:var(--panel2);text-align:center;cursor:pointer;color:var(--text);font-family:inherit;position:relative}
+.scelta b{display:block;font-size:17px}.scelta span{display:block;font-size:12px;color:var(--muted);margin-top:2px}
+.scelta.on{border-color:var(--brand);background:color-mix(in srgb,var(--brand) 12%,var(--panel))}
+.scelta.on b{color:var(--brand)}
+.scelta .badge{position:absolute;top:-9px;left:50%;transform:translateX(-50%);font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;background:var(--brand);color:var(--bg);padding:3px 6px;border-radius:5px;white-space:nowrap}
+.riga{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:11px 0;border-bottom:1px solid var(--line)}
+.riga:last-child{border-bottom:0}
+.riga b{font-size:14.5px}.riga .muted{font-size:12.5px;margin-top:2px}
+.sw{cursor:pointer;border:0}
+.tm{border:2px solid var(--line);border-radius:14px;padding:8px;background:var(--panel2);display:flex;flex-direction:column;gap:8px;cursor:pointer}
+.tm.on{border-color:var(--brand)}
+.tm .mini{height:56px;border-radius:9px;display:flex;overflow:hidden;border:1px solid rgba(127,127,127,.35)}
+.tm .mini i{width:26%;display:block}.tm .mini div{flex:1;padding:8px;display:flex;flex-direction:column;gap:5px}
+.tm .mini u{display:block;height:6px;border-radius:9px}.tm .mini s{display:block;width:40px;height:13px;border-radius:5px;margin-top:auto}
+.tm .nm{display:flex;justify-content:space-between;align-items:center;padding:0 2px}.tm .nm b{font-size:14px}
+.tm .nm small{font-family:var(--mono);font-size:10px;letter-spacing:.1em;color:var(--brand);text-transform:uppercase}
+.dst{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
+.dst .av{width:34px;height:34px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-family:var(--display);font-weight:800;font-size:14px;background:color-mix(in srgb,var(--brand) 22%,var(--panel));flex:0 0 34px}
+.dst b{font-size:14.5px;display:block}.dst small{font-size:12.5px;color:var(--muted)}
+.dst .az2{margin-left:auto;display:flex;gap:6px}
+.mini-b{font-size:13px;font-weight:700;padding:6px 10px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-family:inherit;cursor:pointer}
+.btn{cursor:pointer}.btn.sm{min-height:38px;padding:8px 14px;font-size:14px}
+.btn:disabled{opacity:.55;cursor:default}
+.lingue{display:flex;gap:4px;flex-wrap:wrap}
+.lingue button{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-weight:700;font-family:inherit;cursor:pointer}
+.lingue button.on{background:var(--acc);color:var(--onacc);border-color:var(--acc)}
+.toast{z-index:50}
+.modale{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:40}
+.modale.on{display:flex}
+.modale .box{width:520px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;display:flex;flex-direction:column;gap:12px}
+.err-t{color:var(--rec);font-size:13px;min-height:18px}
+nav a{cursor:pointer}
+.tl{position:relative;height:64px;margin:46px 0 10px;border-radius:12px;background:var(--panel2);border:1px solid var(--line)}
+.tl .selz{position:absolute;top:-4px;bottom:-4px;border:3px solid var(--brand);border-radius:12px}
+.tl input{position:absolute;inset:0;width:100%;height:100%;appearance:none;background:none;pointer-events:none;margin:0}
+.tl input::-webkit-slider-thumb{appearance:none;pointer-events:auto;width:22px;height:70px;border-radius:8px;background:var(--brand);cursor:ew-resize}
+.tl .etic{position:absolute;top:-36px;transform:translateX(-50%);background:var(--brand);color:var(--bg);font-family:var(--mono);font-size:13px;padding:4px 9px;border-radius:7px;white-space:nowrap}
+.dati{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.dati div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.dati b{display:block;font-family:var(--mono);font-size:22px;margin-top:4px}
+.pop{z-index:30}
+body.solo-riquadro{background:transparent}
+body.solo-riquadro .app{display:none}
+body.solo-riquadro .pop{right:8px;bottom:8px}
+body.solo-riquadro .menu{right:544px;bottom:8px}
+.fr{display:flex;align-items:center;justify-content:center;background:var(--panel2)}
+.fr img{width:100%;height:100%;object-fit:cover}
+.dest{cursor:pointer}
+</style></head><body>
+<div class="app">
+ <aside>
+  <div class="brand"><img id="logo" alt=""><div><b>TASSO</b><small data-t="app_sotto"></small></div></div>
+  <nav id="nav"></nav>
+  <div class="power"><span class="dot" id="pdot"></span><div><b id="ptit"></b><span id="psot"></span></div></div>
+ </aside>
+ <main>
+  <!-- CATTURA -->
+  <section class="pag" id="p-cattura">
+   <div class="top"><span class="lbl" id="oggi"></span><span class="row"><span class="pill" id="pill-sch"></span><span class="pill" id="pill-cod"></span></span></div>
+   <div class="hero">
+    <div><div class="stato" id="stato"><span class="dot"></span><span id="stato-t"></span></div>
+     <h1><span data-t="titolo1"></span><br><em data-t="titolo2"></em></h1>
+     <p class="sub" style="font-size:17px;max-width:640px" id="pronto"></p></div>
+    <div class="mem"><div class="row" style="justify-content:space-between"><b id="mem-t"></b><span class="mono" id="mem-n"></span></div><div class="meter"><i id="mem-b" style="width:0;background:var(--brand)"></i></div>
+     <p class="muted small" style="margin:10px 0 0" data-t="privato"></p></div>
+   </div>
+   <div class="tre">
+    <div class="az main" style="--c:var(--brand)"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 8v4l3 2"/><path d="M3.05 11a9 9 0 1 1 .5 4"/><path d="M3 4v5h5"/></svg></div>
+     <div class="t" data-t="clip"></div><div class="d" id="clip-d"></div>
+     <div class="f"><span class="kk" data-k="C"></span><button class="btn acc" id="b-clip" data-t="clip_btn"></button></div></div>
+    <div class="az" style="--c:var(--rec)"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg></div>
+     <div class="t" data-t="registra"></div><div class="d" id="reg-d" data-t="registra_desc"></div>
+     <div class="f"><span class="kk" data-k="R"></span><button class="btn ghost" id="b-reg"><span class="recdot"></span><span id="b-reg-t"></span></button></div></div>
+    <div class="az" style="--c:var(--info)"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 8a2 2 0 0 1 2-2h2l2-2h4l2 2h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><circle cx="12" cy="13" r="3.5"/></svg></div>
+     <div class="t" data-t="foto"></div><div class="d" data-t="foto_desc"></div>
+     <div class="f"><span class="kk" data-k="F"></span><button class="btn ghost" id="b-foto" data-t="foto_btn"></button></div></div>
+   </div>
+   <div class="basso">
+    <div class="card row" style="justify-content:space-between"><div><h3 data-t="mic"></h3><div class="muted small" style="margin-top:3px" data-t="mic_desc"></div></div><button class="sw" id="sw-mic2"><i></i></button></div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h3 data-t="disco"></h3><span class="muted small" id="disco-l"></span></div>
+     <div class="meter" style="height:12px;margin:12px 0 8px"><i id="disco-b" style="width:0;background:var(--brand)"></i></div><span class="muted small" id="disco-n"></span></div>
+   </div>
+   <div><div class="row" style="justify-content:space-between;margin-bottom:12px"><h2 data-t="ultime"></h2><button class="btn ghost sm" data-vai="galleria" data-t="apri_galleria"></button></div><div class="ult" id="ult"></div></div>
+  </section>
+  <!-- GALLERIA -->
+  <section class="pag" id="p-galleria">
+   <div class="top"><span class="lbl" data-t="galleria"></span><span class="muted small" id="g-tot"></span></div>
+   <div class="row" style="gap:12px"><h1 style="font-size:34px;margin-right:8px" data-t="galleria"></h1>
+    <div class="filt" id="g-filt"><button data-f="tutto" class="on" data-t="tutto"></button><button data-f="clip" data-t="solo_clip"></button><button data-f="foto" data-t="solo_foto"></button><button data-f="pref" data-t="preferite"></button></div>
+    <input class="campo-t" id="g-cerca" style="max-width:320px;margin-left:auto" data-ph="cerca"></div>
+   <div class="gwrap"><div id="g-lista"></div>
+    <div class="det card" id="g-det" style="display:none">
+     <div class="big" id="d-big"></div>
+     <div><h2 id="d-nome" style="word-break:break-word"></h2></div>
+     <div class="meta"><div><span data-t="durata"></span><b id="d-dur"></b></div><div><span data-t="dimensione"></span><b id="d-dim"></b></div></div>
+     <button class="b pri" id="d-discord"><em class="ic-discord"></em><span><b data-t="invia_discord"></b><small id="d-ultima"></small></span><span class="car">▾</span></button>
+     <button class="b" id="d-wa"><em class="ic-wa"></em><span><b data-t="invia_whatsapp"></b><small data-t="wa_sotto"></small></span></button>
+     <div class="g4"><button class="b s" id="d-copia"><i class="ic-copia"></i><span data-t="copia"></span></button><button class="b s" id="d-cart"><i class="ic-cart"></i><span data-t="apri_cartella"></span></button><button class="b s" id="d-taglia"><i class="ic-taglia"></i><span data-t="taglia"></span></button><button class="b s" id="d-cest"><i class="ic-cest"></i><span data-t="cestino"></span></button></div>
+     <div class="row" style="justify-content:space-between"><button class="btn ghost sm" id="d-apri" data-t="apri"></button><button class="btn ghost sm" id="d-stella"></button></div>
+    </div></div>
+  </section>
+  <!-- TAGLIO -->
+  <section class="pag" id="p-taglio">
+   <div class="top"><span class="lbl" data-t="nav_taglio"></span><span class="muted small" id="t-file"></span></div>
+   <div><h1 style="font-size:38px" data-t="tg_titolo"></h1><p class="sub" data-t="tg_sotto"></p></div>
+   <div id="t-vuoto" class="vuoto" data-t="tg_scegli"></div>
+   <div id="t-ed" style="display:none;grid-template-columns:1fr 340px;gap:22px">
+    <div><div class="big card" style="height:300px;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:0" id="t-big"></div>
+     <div class="tl" id="t-tl"><div class="selz" id="t-sel"></div><input type="range" id="t-in" min="0" max="1000" value="0"><input type="range" id="t-fi" min="0" max="1000" value="1000"><span class="etic" id="t-ei"></span><span class="etic" id="t-ef"></span></div>
+     <div class="dati"><div><span class="lbl" data-t="tg_inizio"></span><b id="t-vi"></b></div><div><span class="lbl" data-t="tg_fine"></span><b id="t-vf"></b></div><div><span class="lbl" data-t="tg_nuova"></span><b id="t-vn" style="color:var(--brand)"></b></div></div>
+     <p class="muted small" data-t="tg_nota"></p></div>
+    <div class="col"><div class="card" style="display:flex;flex-direction:column;gap:10px">
+      <button class="btn primary" id="t-salva" data-t="salva"></button>
+      <button class="btn ghost" id="t-discord"><span data-t="tg_salva_discord"></span> ▾</button>
+      <button class="btn ghost" id="t-wa" data-t="tg_salva_wa"></button>
+      <button class="btn ghost" data-vai="galleria" data-t="annulla"></button></div>
+     <div class="card row" style="justify-content:space-between"><div><b data-t="tg_originale"></b><div class="muted small" data-t="tg_originale_sotto"></div></div><button class="sw on" id="t-tieni"><i></i></button></div></div>
+   </div>
+  </section>
+  <!-- LIVE (in arrivo) -->
+  <section class="pag" id="p-live">
+   <div class="top"><span class="lbl" data-t="nav_live"></span><span class="soon" data-t="in_arrivo"></span></div>
+   <div class="vuoto" style="text-align:left;line-height:1.6"><h2 data-t="nav_live"></h2><p data-t="live_arriva"></p><p data-t="live_testo"></p></div>
+  </section>
+  <!-- IMPOSTAZIONI -->
+  <section class="pag" id="p-imp">
+   <div class="top"><span class="lbl" data-t="nav_imp"></span><span class="muted small" data-t="imp_auto"></span></div>
+   <div><h1 style="font-size:36px" data-t="nav_imp"></h1><p class="sub" data-t="imp_sotto"></p></div>
+   <div class="cols"><div class="col">
+     <div class="card"><div class="hd"><h2 data-t="imp_durata"></h2><span class="muted" id="i-dur-s"></span></div><div class="scelte" style="grid-template-columns:repeat(6,1fr)" id="i-dur"></div><p class="muted small" style="margin:12px 0 0;line-height:1.5" data-t="imp_durata_nota"></p></div>
+     <div class="card"><div class="hd"><h2 data-t="imp_qualita"></h2><span class="muted" id="i-cod"></span></div><div class="scelte" style="grid-template-columns:repeat(3,1fr)" id="i-q"></div></div>
+     <div class="card"><h2 data-t="imp_audio"></h2>
+      <div class="riga"><div><b data-t="suono_pc"></b><div class="muted" data-t="suono_pc_sotto"></div></div><button class="sw" data-imp="suonoPC"><i></i></button></div>
+      <div class="riga"><div><b data-t="mic"></b><div class="muted" data-t="mic_sotto"></div></div><button class="sw" data-imp="microfono"><i></i></button></div>
+      <div class="riga"><div><b data-t="suono_ok"></b><div class="muted" data-t="suono_ok_sotto"></div></div><button class="sw" data-imp="suonoOK"><i></i></button></div>
+      <div class="riga"><div><b data-t="riquadro"></b><div class="muted" data-t="riquadro_sotto"></div></div><button class="sw" data-imp="riquadro"><i></i></button></div></div>
+     <div class="card"><h2 data-t="imp_cartella"></h2><div class="row" style="margin-top:12px;gap:10px"><div class="campo-t mono" id="i-cart" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div><button class="btn ghost sm" id="i-cambia" data-t="cambia"></button><button class="btn ghost sm" id="i-apri" data-t="apri"></button></div>
+      <div class="riga" style="margin-top:6px"><div><b data-t="pulizia"></b><div class="muted" id="i-pul-s"></div></div><button class="sw" id="i-pul"><i></i></button></div></div>
+    </div><div class="col">
+     <div class="card"><div class="hd"><h2 data-t="imp_tema"></h2><span class="muted" data-t="ricordato"></span></div><div class="scelte" style="grid-template-columns:repeat(3,1fr)" id="i-temi"></div></div>
+     <div class="card"><div class="hd"><h2 data-t="imp_tasti"></h2></div>
+      <div class="riga"><div><b data-t="k_clip"></b><div class="muted" id="k-clip-s"></div></div><span class="kk" data-k="C"></span></div>
+      <div class="riga"><div><b data-t="k_foto"></b><div class="muted" data-t="foto_desc"></div></div><span class="kk" data-k="F"></span></div>
+      <div class="riga"><div><b data-t="k_reg"></b><div class="muted" data-t="k_reg_sotto"></div></div><span class="kk" data-k="R"></span></div>
+      <div class="muted small" id="k-stato" style="margin-top:8px"></div></div>
+     <div class="card"><div class="hd"><h2 data-t="imp_dest"></h2><button class="btn acc sm" id="i-add">+ <span data-t="aggiungi"></span></button></div><div id="i-dest"></div><p class="muted small" style="margin:10px 0 0;line-height:1.5" data-t="add_cifrato"></p></div>
+     <div class="card"><div class="hd"><h2 data-t="lingua"></h2></div><div class="lingue" id="i-lingue" style="margin-top:12px"></div></div>
+     <div class="card"><div class="hd"><h2 data-t="esci"></h2><button class="btn ghost sm" id="i-esci" data-t="esci"></button></div><p class="muted small" style="margin:8px 0 0" data-t="esci_sotto"></p><p class="muted small" id="i-ver"></p></div>
+    </div></div>
+  </section>
+ </main>
+</div>
+<div class="menu" id="menu" style="display:none"></div>
+<div class="pop" id="pop" style="display:none"></div>
+<div class="modale" id="m-add"><div class="box"><h2 data-t="add_titolo"></h2>
+ <label class="small muted" data-t="add_nome"></label><input class="campo-t" id="a-nome" maxlength="40" data-ph="add_nome_es">
+ <label class="small muted" data-t="add_webhook"></label><input class="campo-t mono" id="a-wh" placeholder="https://discord.com/api/webhooks/…">
+ <p class="muted small" style="margin:0" data-t="add_come"></p><div class="err-t" id="a-err"></div>
+ <div class="row" style="justify-content:flex-end"><button class="btn ghost sm" id="a-no" data-t="annulla"></button><button class="btn acc sm" id="a-si" data-t="salva"></button></div></div></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+let S = {}, G = [], selez = null, filtro = 'tutto', ultimoFile = null, chiusuraT = null, inTaglio = null;
+const SOLO_RIQUADRO = !!window.__TC_RIQUADRO__;
+const T = k => ((S.testi||{})[S.lingua]||{})[k] || ((S.testi||{}).en||{})[k] || k;
+const F = (k, o) => T(k).replace(/\{(\w)\}/g, (m, x) => o[x] !== undefined ? o[x] : m);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const K = l => '<span class="keys"><span class="kbd">Ctrl</span> + <span class="kbd">Alt</span> + <span class="kbd">' + l + '</span></span>';
+const durTesto = s => s >= 60 ? F('minuti', {n: s/60}) : F('secondi', {n: s});
+const durCorta = s => s >= 60 ? F('min', {n: s/60}) : F('sec', {n: s});
+const mmss = s => { s = Math.max(0, s); const m = Math.floor(s/60), r = (s - m*60); return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1).replace('.', ','); };
+const misura = b => b > 1e9 ? F('gb', {n: (b/1e9).toFixed(1).replace('.', ',')}) : F('mb', {n: Math.max(1, Math.round(b/1e6))});
+const IC = {
+ cattura:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/></svg>',
+ galleria:'<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 15l5-5 4 4 3-3 6 6"/><circle cx="15.5" cy="8.5" r="1.5"/></svg>',
+ taglio:'<svg viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.1 8.1L20 20M8.1 15.9L20 4"/></svg>',
+ live:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5" fill="currentColor"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>',
+ imp:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
+ discord:'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/><path d="M9 11h.01M12 11h.01M15 11h.01"/></svg>',
+ wa:'<svg viewBox="0 0 24 24"><path d="M4 12v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/></svg>',
+ copia:'<svg viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>',
+ cart:'<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+ cest:'<svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>',
+ lucc:'<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
+};
+IC.taglia = IC.taglio; IC.gal = IC.galleria;
+function icone() {
+ for (const [k, v] of Object.entries({discord:'discord', wa:'wa', copia:'copia', cart:'cart', taglia:'taglio', cest:'cest'}))
+  $$('.ic-' + k).forEach(e => e.innerHTML = IC[v]);
+}
+
+// ---------- tema ----------
+function tema(id) {
+ const t = (S.temi || []).find(x => x.id === id) || S.temi[0];
+ const r = document.body.style;
+ for (const [k, v] of Object.entries(t.colori)) r.setProperty('--' + k, v);
+ r.setProperty('--hover', 'color-mix(in srgb,var(--panel) 85%,var(--text) 8%)');
+ r.setProperty('--track', 'color-mix(in srgb,var(--line) 80%,var(--bg))');
+ r.setProperty('--a1', 'var(--ok)'); r.setProperty('--a3', 'var(--info)'); r.setProperty('--a4', 'var(--warn)');
+}
+
+// ---------- testi ----------
+function testi() {
+ document.documentElement.lang = S.lingua;
+ $$('[data-t]').forEach(e => e.textContent = T(e.dataset.t));
+ $$('[data-ph]').forEach(e => e.placeholder = T(e.dataset.ph));
+ $$('.kk').forEach(e => e.innerHTML = K(e.dataset.k));
+ const d = S.imp.durata;
+ $('#pronto').innerHTML = esc(F('pronto_testo', {s: '\u0001', k: '\u0002'})).replace('\u0001', '<b style="color:var(--text)">' + esc(durTesto(d)) + '</b>').replace('\u0002', K('C'));
+ $('#clip-d').textContent = F('clip_desc', {s: durTesto(d)});
+ $('#k-clip-s').textContent = F('memoria', {s: durTesto(d)}).replace(/^[^:]*:\s*/, '');
+ $('#i-dur-s').innerHTML = esc(F('imp_durata_sotto', {k: '\u0002'})).replace('\u0002', K('C'));
+ $('#oggi').textContent = new Date().toLocaleDateString(S.lingua, {weekday: 'long', day: 'numeric', month: 'long'});
+ $('#i-ver').textContent = F('versione', {v: S.versione});
+ nav(); impostazioni(); stato(S.stato || {});
+}
+
+function nav() {
+ const voci = [['cattura','nav_cattura'],['galleria','nav_galleria'],['taglio','nav_taglio']];
+ const att = (document.querySelector('.pag.on') || {}).id || 'p-cattura';
+ $('#nav').innerHTML = voci.map(([k, t]) => `<a data-vai="${k}" class="${att === 'p-' + k ? 'on' : ''}"><span class="ni">${IC[k]}</span>${esc(T(t))}</a>`).join('') +
+  `<a data-vai="live" class="${att === 'p-live' ? 'on' : 'off'}"><span class="ni">${IC.live}</span>${esc(T('nav_live'))}<span class="soon">${esc(T('in_arrivo'))}</span></a>` +
+  `<span class="navsep"></span><a data-vai="imp" class="${att === 'p-imp' ? 'on' : ''}"><span class="ni">${IC.imp}</span>${esc(T('nav_imp'))}</a>`;
+}
+function vai(p) {
+ $$('.pag').forEach(e => e.classList.toggle('on', e.id === 'p-' + p));
+ nav();
+ if (p === 'galleria' || p === 'cattura') carica();
+}
+document.addEventListener('click', e => { const v = e.target.closest('[data-vai]'); if (v) vai(v.dataset.vai); });
+
+// ---------- stato del motore ----------
+function stato(s) {
+ S.stato = s;
+ const ok = s.acceso && !s.errore;
+ $('#stato').classList.toggle('err', !ok);
+ $('#stato-t').textContent = ok ? T('stato_ok') : (s.errore ? T('spento') : T('stato_attesa'));
+ $('#ptit').textContent = ok ? T('acceso') : T('spento');
+ $('#psot').textContent = ok ? T('acceso_sotto') : (s.errore ? T('err_cattura') : T('stato_attesa'));
+ $('#pdot').style.background = ok ? 'var(--ok)' : 'var(--rec)';
+ $('#pill-sch').textContent = s.larg ? (s.larg + '×' + s.alt + ' · ' + s.fps + ' fps') : '—';
+ $('#pill-cod').textContent = s.hardware ? T('cod_hw') : T('cod_sw');
+ $('#i-cod').textContent = s.larg ? (s.hardware ? T('cod_hw') : T('cod_sw')) : '';
+ const d = S.imp.durata, c = Math.min(s.coperto || 0, d);
+ $('#mem-t').textContent = F('memoria', {s: durTesto(d)});
+ $('#mem-n').textContent = mmss(c).replace(/,\d$/, '') + ' / ' + mmss(d).replace(/,\d$/, '');
+ $('#mem-b').style.width = (100 * c / d) + '%';
+ $('#b-reg-t').textContent = s.registra ? T('registra_stop') + ' · ' + mmss(s.regSec).replace(/,\d$/, '') : T('registra_btn');
+ $('#reg-d').textContent = s.registra ? T('reg_in_corso') : T('registra_desc');
+}
+
+// ---------- galleria ----------
+async function carica() {
+ const r = await window.goGalleria();
+ G = r.voci || [];
+ const tot = G.reduce((a, v) => a + v.dim, 0);
+ $('#g-tot').textContent = G.filter(v => v.tipo === 'clip').length + ' ' + T('solo_clip') + ' · ' + G.filter(v => v.tipo === 'foto').length + ' ' + T('solo_foto') + ' · ' + misura(tot);
+ if (r.disco && r.disco.tot) {
+  $('#disco-l').textContent = r.disco.nome + ' · ' + misura(r.disco.tot);
+  $('#disco-b').style.width = Math.max(1, 100 * tot / r.disco.tot) + '%';
+  $('#disco-n').textContent = F('disco_nostri', {g: misura(tot)}) + ' · ' + F('libero', {g: misura(r.disco.libero)});
+ }
+ $('#ult').innerHTML = G.slice(0, 5).map(voce).join('') || `<div class="vuoto">${esc(T('vuota')).replace('{k}', K('C'))}</div>`;
+ lista();
+ miniature();
+}
+function voce(v) {
+ return `<div class="it ${selez && selez.percorso === v.percorso ? 'sel' : ''}" data-p="${esc(v.percorso)}"><div class="th"><img data-m="${esc(v.percorso)}" alt=""><span class="k">${v.tipo === 'foto' ? esc(T('solo_foto')).toUpperCase() : esc(T('clip')).toUpperCase()}</span>${v.pref ? '<span class="st">★</span>' : ''}${v.dur ? `<span class="d2">${mmss(v.dur).replace(/,\d$/, '')}</span>` : ''}</div><div class="cap"><b>${esc(v.gioco || 'Tasso Cattura')}</b><span class="muted">${esc(new Date(v.ora * 1000).toLocaleTimeString(S.lingua, {hour: '2-digit', minute: '2-digit'}))}</span></div></div>`;
+}
+function lista() {
+ const q = $('#g-cerca').value.trim().toLowerCase();
+ const v = G.filter(x => (filtro === 'tutto' || (filtro === 'pref' ? x.pref : x.tipo === filtro)) && (!q || (x.nome + ' ' + x.gioco).toLowerCase().includes(q)));
+ if (!v.length) { $('#g-lista').innerHTML = `<div class="vuoto">${esc(T('vuota')).replace('{k}', K('C'))}</div>`; return; }
+ const gruppi = {};
+ const og = new Date().toDateString(), ie = new Date(Date.now() - 864e5).toDateString();
+ for (const x of v) { const d = new Date(x.ora * 1000), k = d.toDateString() === og ? T('oggi') : d.toDateString() === ie ? T('ieri') : d.toLocaleDateString(S.lingua, {day: 'numeric', month: 'long', year: 'numeric'}); (gruppi[k] = gruppi[k] || []).push(x); }
+ $('#g-lista').innerHTML = Object.entries(gruppi).map(([k, xs]) => `<div class="lbl" style="margin:6px 0 10px">${esc(k)}</div><div class="griglia" style="margin-bottom:18px">${xs.map(voce).join('')}</div>`).join('');
+ miniature();
+}
+const cacheMini = {};
+function miniature() {
+ $$('img[data-m]').forEach(async im => {
+  const p = im.dataset.m;
+  if (!cacheMini[p]) cacheMini[p] = window.goMiniatura(p);
+  const u = await cacheMini[p];
+  if (u) im.src = u; else im.remove();
+ });
+}
+document.addEventListener('click', e => { const it = e.target.closest('.it'); if (!it) return; const v = G.find(x => x.percorso === it.dataset.p); if (!v) return; if (!$('#p-galleria').classList.contains('on')) vai('galleria'); scegli(v); });
+$('#g-filt').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; filtro = b.dataset.f; $$('#g-filt button').forEach(x => x.classList.toggle('on', x === b)); lista(); });
+$('#g-cerca').addEventListener('input', lista);
+function scegli(v) {
+ selez = v;
+ $$('.it').forEach(e => e.classList.toggle('sel', e.dataset.p === v.percorso));
+ $('#g-det').style.display = 'flex';
+ $('#d-big').innerHTML = `<img data-m="${esc(v.percorso)}" alt="">`; miniature();
+ $('#d-nome').textContent = v.nome;
+ $('#d-dur').textContent = v.dur ? mmss(v.dur) : '—';
+ $('#d-dim').textContent = misura(v.dim);
+ $('#d-taglia').style.display = v.tipo === 'clip' ? '' : 'none';
+ $('#d-stella').textContent = (v.pref ? '★ ' : '☆ ') + T('stella');
+ sottoDiscord();
+}
+function sottoDiscord() {
+ const d = (S.dest || [])[0];
+ const t = d ? F('ultima_dest', {d: d.nome}) : T('nessuna_dest');
+ $$('#d-ultima,.dm-sotto').forEach(e => e.textContent = t);
+}
+$('#d-wa').onclick = () => whatsapp(selez.percorso);
+$('#d-discord').onclick = e => menuDiscord(selez.percorso, e.currentTarget);
+$('#d-copia').onclick = () => copia(selez.percorso);
+$('#d-cart').onclick = () => window.goCartella(selez.percorso);
+$('#d-apri').onclick = () => window.goApri(selez.percorso);
+$('#d-taglia').onclick = () => apriTaglio(selez);
+$('#d-stella').onclick = async () => { selez.pref = await window.goPreferita(selez.percorso, !selez.pref); scegli(selez); lista(); };
+$('#d-cest').onclick = async () => { if (!confirm(F('conferma_cestino', {n: selez.nome}))) return; if (await window.goCestino(selez.percorso)) { selez = null; $('#g-det').style.display = 'none'; carica(); } };
+
+// ---------- azioni ----------
+function avviso(t, ok) {
+ const d = document.createElement('div'); d.className = 'toast';
+ d.innerHTML = `<span class="ok" style="${ok === false ? 'color:var(--rec);background:color-mix(in srgb,var(--rec) 18%,var(--panel))' : ''}">${ok === false ? '!' : '✓'}</span><span>${esc(t)}</span>`;
+ document.body.appendChild(d); setTimeout(() => d.remove(), 5000);
+}
+const ERR = {troppogrande: 'err_troppo', rifiutato: 'err_rifiutato', rete: 'err_rete', limite: 'err_limite', webhook: 'err_rifiutato', niente: 'err_niente', nome: 'err_nome'};
+const errore = c => avviso(T(ERR[c] || 'err_generico'), false);
+async function copia(p) { const r = await window.goCopia(p); r === 'ok' ? avviso(T('copiato')) : errore(r); }
+async function whatsapp(p) {
+ const r = await window.goWhatsApp(p);
+ if (r === 'ok') avviso(T('wa_guida')); else avviso(T('wa_ripiego'), false);
+ return r;
+}
+async function discord(id, p, scritta) {
+ const d = (S.dest || []).find(x => x.id === id);
+ avviso(T('invio'));
+ const r = await window.goDiscord(id, p, scritta || '');
+ if (r === 'ok') { avviso(F('inviato', {d: d ? d.nome : ''})); S.dest = await window.goDestinazioni(); sottoDiscord(); impostazioni(); }
+ else errore(r);
+ return r;
+}
+function menuDiscord(p, vicino) {
+ const m = $('#menu'), ds = S.dest || [];
+ const riga = (d, i) => `<div class="dest ${i === 0 && d.ultima && d.ultima[0] !== '0' ? 'first' : ''}" data-id="${esc(d.id)}"><span class="av" style="--c:var(--brand)">${esc(d.nome.slice(0, 2).toUpperCase())}</span><span><b>${esc(d.nome)}</b><small>${esc(d.usata ? F('dm_usata', {n: d.usata}) : T('dm_mai'))}</small></span>${i === 0 && d.usata ? `<span class="tag">${esc(T('dm_ultima'))}</span>` : `<span class="go">${esc(T('invia'))}</span>`}</div>`;
+ m.innerHTML = `<div class="row" style="justify-content:space-between"><h3>${esc(T('invia_discord'))}</h3><span class="muted small">${esc(T('dm_subito'))}</span></div>
+  <input class="campo-t" id="dm-scritta" maxlength="2000" placeholder="${esc(T('dm_scritta'))}">
+  ${ds.slice(0, 1).map(riga).join('')}${ds.length > 1 ? `<div class="gr">${esc(T('dm_piu'))}</div>` : ''}${ds.slice(1, 6).map((d, i) => riga(d, i + 1)).join('')}
+  <div class="agg" id="dm-add">+ ${esc(T('dm_aggiungi'))}</div>
+  <div class="nota2"><i>i</i><span>${esc(T('dm_privato_info'))}</span></div>
+  <div class="dest" id="dm-priv"><span class="av" style="--c:var(--warn)">✉</span><span><b>${esc(T('dm_privato'))}</b><small>${esc(T('dm_privato_sotto'))}</small></span><span class="go">${esc(T('apri'))}</span></div>`;
+ m.style.display = 'flex';
+ m.querySelectorAll('.dest[data-id]').forEach(e => e.onclick = () => { const s = $('#dm-scritta').value; m.style.display = 'none'; discord(e.dataset.id, p, s); });
+ $('#dm-add').onclick = () => { m.style.display = 'none'; aggiungi(); };
+ $('#dm-priv').onclick = () => { m.style.display = 'none'; window.goPrivato(p); };
+ if (!SOLO_RIQUADRO && vicino) { const r = vicino.getBoundingClientRect(); m.style.right = Math.max(16, innerWidth - r.left + 12) + 'px'; m.style.bottom = Math.max(16, innerHeight - r.bottom) + 'px'; }
+}
+document.addEventListener('mousedown', e => { if (!e.target.closest('#menu') && !e.target.closest('#d-discord,#rq-discord,#t-discord')) $('#menu').style.display = 'none'; });
+
+// ---------- riquadro dopo foto e clip ----------
+function riquadro(r) {
+ ultimoFile = r;
+ const p = $('#pop'), clip = r.tipo !== 'foto';
+ const tit = r.tipo === 'foto' ? 'rq_foto' : r.tipo === 'reg' ? 'rq_reg' : 'rq_clip';
+ const d = (S.dest || [])[0];
+ p.innerHTML = `<div class="ph"><div class="l"><img src="${$('#logo').src}" alt=""><div><b>${esc(T(tit))}</b><div class="muted small">${esc((r.gioco || 'Tasso Cattura') + ' · ' + (clip ? mmss(r.dur).replace(/,\d$/, '') + ' · ' : '') + misura(r.dim))}</div></div></div><button class="x" id="rq-x">✕</button></div>
+  <div class="fr"><img data-m="${esc(r.percorso)}" alt=""></div>
+  <div class="g2"><button class="b pri" id="rq-discord"><em>${IC.discord}</em><span><b>${esc(T('invia_discord'))}</b><small class="dm-sotto">${esc(d ? F('ultima_dest', {d: d.nome}) : T('nessuna_dest'))}</small></span><span class="car">▾</span></button>
+   <button class="b" id="rq-wa"><em>${IC.wa}</em><span><b>${esc(T('invia_whatsapp'))}</b><small>${esc(T('wa_sotto'))}</small></span></button></div>
+  <div class="g4"><button class="b s" id="rq-copia">${IC.copia}${esc(T('copia'))}</button><button class="b s" id="rq-cart">${IC.cart}${esc(T('apri_cartella'))}</button>${clip ? `<button class="b s" id="rq-taglia">${IC.taglio}${esc(T('taglia'))}</button>` : ''}<button class="b s" id="rq-gal">${IC.galleria}${esc(T('galleria'))}</button></div>
+  <div class="priv">${IC.lucc}<span>${esc(T('privato'))}</span></div>
+  <div class="piede"><span id="rq-tra"></span><div class="meter"><i id="rq-bar" style="width:100%;background:var(--brand)"></i></div></div>`;
+ p.style.display = 'flex'; miniature();
+ const ferma = () => { clearInterval(chiusuraT); $('#rq-tra').textContent = ''; $('#rq-bar').style.width = '0'; };
+ let n = 10;
+ clearInterval(chiusuraT);
+ const tick = () => { $('#rq-tra').textContent = F('chiudi_tra', {n}); $('#rq-bar').style.width = (n * 10) + '%'; if (n-- <= 0) chiudiRiquadro(); };
+ tick(); chiusuraT = setInterval(tick, 1000);
+ p.onmouseenter = ferma;
+ $('#rq-x').onclick = chiudiRiquadro;
+ $('#rq-discord').onclick = e => { ferma(); if (!(S.dest || []).length) aggiungi(); else menuDiscord(r.percorso, e.currentTarget); };
+ $('#rq-wa').onclick = () => { ferma(); whatsapp(r.percorso); };
+ $('#rq-copia').onclick = () => copia(r.percorso);
+ $('#rq-cart').onclick = () => window.goCartella(r.percorso);
+ $('#rq-gal').onclick = () => { chiudiRiquadro(); window.goMostra('galleria', r.percorso); };
+ if (clip) $('#rq-taglia').onclick = () => { chiudiRiquadro(); window.goMostra('taglio', r.percorso); };
+}
+function chiudiRiquadro() { clearInterval(chiusuraT); $('#pop').style.display = 'none'; $('#menu').style.display = 'none'; if (SOLO_RIQUADRO) window.goNascondiRiquadro(); }
+
+// ---------- taglio ----------
+async function apriTaglio(v) {
+ vai('taglio');
+ const info = await window.goInfo(v.percorso);
+ if (!info || !info.dur) { $('#t-vuoto').style.display = ''; $('#t-ed').style.display = 'none'; return; }
+ inTaglio = {v, dur: info.dur};
+ $('#t-vuoto').style.display = 'none'; $('#t-ed').style.display = 'grid';
+ $('#t-file').textContent = v.nome;
+ $('#t-big').innerHTML = `<img data-m="${esc(v.percorso)}" style="width:100%;height:100%;object-fit:cover" alt="">`; miniature();
+ $('#t-in').value = 0; $('#t-fi').value = 1000; aggTaglio();
+}
+function aggTaglio() {
+ let a = +$('#t-in').value, b = +$('#t-fi').value;
+ if (a > b - 10) { if (document.activeElement === $('#t-in')) a = b - 10; else b = a + 10; $('#t-in').value = a; $('#t-fi').value = b; }
+ const d = inTaglio.dur, ia = a / 1000 * d, ib = b / 1000 * d;
+ $('#t-sel').style.left = (a / 10) + '%'; $('#t-sel').style.width = ((b - a) / 10) + '%';
+ $('#t-ei').style.left = (a / 10) + '%'; $('#t-ef').style.left = (b / 10) + '%';
+ $('#t-ei').textContent = T('tg_inizio') + ' ' + mmss(ia); $('#t-ef').textContent = T('tg_fine') + ' ' + mmss(ib);
+ $('#t-vi').textContent = mmss(ia); $('#t-vf').textContent = mmss(ib); $('#t-vn').textContent = mmss(ib - ia);
+}
+$('#t-in').oninput = aggTaglio; $('#t-fi').oninput = aggTaglio;
+$('#t-tieni').onclick = e => e.currentTarget.classList.toggle('on');
+async function salvaTaglio() {
+ const d = inTaglio.dur;
+ const r = await window.goTaglia(inTaglio.v.percorso, +$('#t-in').value / 1000 * d, +$('#t-fi').value / 1000 * d, $('#t-tieni').classList.contains('on'));
+ if (!r || !r.percorso) { errore(r && r.errore); return null; }
+ avviso(T('tg_fatto')); return r.percorso;
+}
+$('#t-salva').onclick = async () => { if (await salvaTaglio()) vai('galleria'); };
+$('#t-wa').onclick = async () => { const p = await salvaTaglio(); if (p) whatsapp(p); };
+$('#t-discord').onclick = async e => { const b = e.currentTarget; const p = await salvaTaglio(); if (p) { if ((S.dest || []).length) menuDiscord(p, b); else aggiungi(); } };
+
+// ---------- impostazioni ----------
+async function salvaImp(cambia) { Object.assign(S.imp, cambia); S.imp = await window.goImp(S.imp); testi(); }
+function impostazioni() {
+ const im = S.imp;
+ $('#i-dur').innerHTML = S.durate.map(s => `<button class="scelta ${im.durata === s ? 'on' : ''}" data-d="${s}">${s === 30 ? `<span class="badge">${esc(T('di_base'))}</span>` : ''}<b>${esc(durCorta(s))}</b><span>≈ ${esc(misura(S.memoria[s] || 0))}</span></button>`).join('');
+ $$('#i-dur .scelta').forEach(b => b.onclick = () => salvaImp({durata: +b.dataset.d}));
+ $('#i-q').innerHTML = ['normale', 'alta', 'massima'].map(q => `<button class="scelta ${im.qualita === q ? 'on' : ''}" data-q="${q}" style="text-align:left"><b>${esc(T('q_' + q))}</b><span>${esc(T('q_' + q + '_sotto'))}</span></button>`).join('');
+ $$('#i-q .scelta').forEach(b => b.onclick = () => salvaImp({qualita: b.dataset.q}));
+ $$('[data-imp]').forEach(b => { b.classList.toggle('on', !!im[b.dataset.imp]); b.onclick = () => salvaImp({[b.dataset.imp]: !im[b.dataset.imp]}); });
+ $('#sw-mic2').classList.toggle('on', !!im.microfono); $('#sw-mic2').onclick = () => salvaImp({microfono: !im.microfono});
+ $('#i-cart').textContent = S.cartella;
+ $('#i-pul').classList.toggle('on', im.puliziaGiorni > 0); $('#i-pul').onclick = () => salvaImp({puliziaGiorni: im.puliziaGiorni > 0 ? 0 : 30});
+ $('#i-pul-s').textContent = F('pulizia_sotto', {n: im.puliziaGiorni || 30});
+ $('#i-temi').innerHTML = S.temi.map(t => { const c = t.colori; return `<div class="tm ${im.tema === t.id ? 'on' : ''}" data-tema="${t.id}"><div class="mini" style="background:${c.panel}"><i style="background:${c.side}"></i><div><u style="width:70%;background:${c.text}"></u><u style="width:45%;background:${c.muted}"></u><s style="background:${c.acc}"></s></div></div><div class="nm"><b>${esc(T('tema_' + t.id))}</b><small>${im.tema === t.id ? esc(T('in_uso')) : (t.id === 'tasso' ? esc(T('di_base')) : '')}</small></div></div>`; }).join('');
+ $$('#i-temi .tm').forEach(b => b.onclick = () => { tema(b.dataset.tema); salvaImp({tema: b.dataset.tema}); });
+ $('#i-dest').innerHTML = (S.dest || []).length ? S.dest.map(d => `<div class="dst"><span class="av">${esc(d.nome.slice(0, 2).toUpperCase())}</span><span><b>${esc(d.nome)}</b><small>${esc((d.usata ? F('dm_usata', {n: d.usata}) : T('dm_mai')) + (d.canale ? ' · ' + d.canale : ''))}</small></span><span class="az2"><button class="mini-b" data-prova="${esc(d.id)}">${esc(T('prova'))}</button><button class="mini-b" data-rin="${esc(d.id)}">${esc(T('rinomina'))}</button><button class="mini-b" data-togli="${esc(d.id)}">${esc(T('togli'))}</button></span></div>`).join('') : `<p class="muted small">${esc(T('dest_vuote'))}</p>`;
+ $$('[data-prova]').forEach(b => b.onclick = async () => { const r = await window.goDestProva(b.dataset.prova); r === 'ok' ? avviso(T('prova_ok')) : errore(r); });
+ $$('[data-rin]').forEach(b => b.onclick = async () => { const d = S.dest.find(x => x.id === b.dataset.rin); const n = prompt(T('add_nome'), d.nome); if (n === null) return; const r = await window.goDestRinomina(d.id, n); if (r !== 'ok') return errore(r); S.dest = await window.goDestinazioni(); impostazioni(); });
+ $$('[data-togli]').forEach(b => b.onclick = async () => { await window.goDestTogli(b.dataset.togli); S.dest = await window.goDestinazioni(); impostazioni(); sottoDiscord(); });
+ $('#i-lingue').innerHTML = S.lingue.map(l => `<button class="${l === S.lingua ? 'on' : ''}" data-l="${l}">${l.toUpperCase()}</button>`).join('');
+ $$('#i-lingue button').forEach(b => b.onclick = async () => { S.lingua = await window.goLingua(b.dataset.l); testi(); carica(); });
+ const occ = S.tastiOccupati || [];
+ $('#k-stato').textContent = occ.length ? T('k_occupato') : T('k_libero');
+ $('#k-stato').style.color = occ.length ? 'var(--rec)' : 'var(--ok)';
+}
+$('#i-cambia').onclick = async () => { const c = await window.goScegliCartella(); if (c) { S.cartella = c; S.imp = await window.goImp(Object.assign(S.imp, {cartella: c})); testi(); carica(); } };
+$('#i-apri').onclick = () => window.goApri(S.cartella);
+$('#i-esci').onclick = () => window.goEsci();
+function aggiungi() { $('#a-nome').value = ''; $('#a-wh').value = ''; $('#a-err').textContent = ''; $('#m-add').classList.add('on'); $('#a-nome').focus(); }
+$('#i-add').onclick = aggiungi;
+$('#a-no').onclick = () => $('#m-add').classList.remove('on');
+$('#a-si').onclick = async () => {
+ const r = await window.goDestAggiungi($('#a-nome').value, $('#a-wh').value);
+ if (r !== 'ok') { $('#a-err').textContent = T(r === 'nome' ? 'err_nome' : r === 'webhook' ? 'err_webhook' : 'err_generico'); return; }
+ $('#m-add').classList.remove('on'); S.dest = await window.goDestinazioni(); impostazioni(); sottoDiscord();
+};
+
+// ---------- pulsanti di cattura ----------
+$('#b-clip').onclick = () => window.goClip();
+$('#b-foto').onclick = () => window.goFoto();
+$('#b-reg').onclick = () => window.goRegistra();
+
+// ---------- messaggi dal programma ----------
+window.tc = {
+ stato: s => { stato(s); },
+ salvato: r => { if (S.imp.riquadro || !SOLO_RIQUADRO) riquadro(r); if (!SOLO_RIQUADRO) carica(); },
+ errore: c => errore(c),
+ mostra: (p, percorso) => { vai(p === 'taglio' ? 'galleria' : p); setTimeout(() => { const v = G.find(x => x.percorso === percorso); if (v) { scegli(v); if (p === 'taglio') apriTaglio(v); } }, 300); },
+ ricarica: async () => { const n = await window.goAvvio(); Object.assign(S, n); tema(S.imp.tema); testi(); }
+};
+
+(async function () {
+ S = await window.goAvvio();
+ if (SOLO_RIQUADRO) document.body.classList.add('solo-riquadro');
+ $('#logo').src = S.logo;
+ tema(S.imp.tema); icone(); testi();
+ if (!SOLO_RIQUADRO) { vai('cattura'); setInterval(async () => stato(await window.goStato()), 1000); }
+})();
+</script></body></html>

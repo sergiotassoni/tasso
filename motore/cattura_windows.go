@@ -8,6 +8,7 @@ package motore
 import (
 	"bytes"
 	"errors"
+	"image"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -281,12 +282,11 @@ func (m *Motore) SalvaClip(cartella, gioco string, d time.Duration) (string, err
 	return m.Clip.Salva(cartella, gioco, d, time.Now())
 }
 
-// Foto salva lo schermo intero in PNG (alla risoluzione vera).
-func (m *Motore) Foto(cartella, gioco string) (string, error) {
+// copiaSchermo copia i pixel dell'ultimo fotogramma (nel filo della cattura solo la copia).
+func (m *Motore) copiaSchermo() ([]byte, int, int, int, error) {
 	fatto := make(chan error, 1)
 	var copia []byte
 	var larg, alt, passo int
-	// nel filo della cattura solo la copia dei pixel; il PNG si fa fuori, senza fermare la clip
 	f := func(s *Schermo) {
 		fatto <- s.Leggi(func(px []byte, pa int) {
 			copia = append([]byte(nil), px...)
@@ -296,15 +296,21 @@ func (m *Motore) Foto(cartella, gioco string) (string, error) {
 	select {
 	case m.richieste <- f:
 	case <-time.After(2 * time.Second):
-		return "", ErrSchermo
+		return nil, 0, 0, 0, ErrSchermo
 	}
 	select {
 	case err := <-fatto:
-		if err != nil {
-			return "", err
-		}
+		return copia, larg, alt, passo, err
 	case <-time.After(5 * time.Second):
-		return "", ErrSchermo
+		return nil, 0, 0, 0, ErrSchermo
+	}
+}
+
+// Foto salva lo schermo intero in PNG (alla risoluzione vera).
+func (m *Motore) Foto(cartella, gioco string) (string, error) {
+	copia, larg, alt, passo, err := m.copiaSchermo()
+	if err != nil {
+		return "", err
 	}
 	var dati bytes.Buffer
 	if err := colore.PNG(&dati, copia, larg, alt, passo); err != nil {
@@ -313,8 +319,17 @@ func (m *Motore) Foto(cartella, gioco string) (string, error) {
 	if err := os.MkdirAll(cartella, 0o755); err != nil {
 		return "", err
 	}
-	pth := libero(filepath.Join(cartella, NomeFile(gioco, time.Now(), ".png")))
+	pth := Libero(filepath.Join(cartella, NomeFile(gioco, time.Now(), ".png")))
 	return pth, os.WriteFile(pth, dati.Bytes(), 0o644)
+}
+
+// Istantanea: l'immagine attuale dello schermo (per la miniatura della clip).
+func (m *Motore) Istantanea() (*image.RGBA, error) {
+	copia, larg, alt, passo, err := m.copiaSchermo()
+	if err != nil {
+		return nil, err
+	}
+	return colore.Immagine(copia, larg, alt, passo), nil
 }
 
 // ErrSpento: la cattura non sta andando.
