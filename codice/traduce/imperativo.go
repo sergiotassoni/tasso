@@ -119,6 +119,16 @@ func imperativoDi(inf string) string {
 	return imperativoRegolare(inf)
 }
 
+// imperativoDaVoi: l'imperativo col voi ("raggiungete", "seguite", "premete") diventa col tu.
+func imperativoDaVoi(p string) string {
+	for _, c := range [][2]string{{"ate", "are"}, {"ete", "ere"}, {"ite", "ire"}} {
+		if strings.HasSuffix(p, c[0]) && len(p) > 5 {
+			return imperativoDi(strings.TrimSuffix(p, c[0]) + c[1])
+		}
+	}
+	return ""
+}
+
 func imperativoRegolare(inf string) string {
 	switch {
 	case strings.HasSuffix(inf, "are"):
@@ -194,6 +204,9 @@ func fraseAlTu(f string) (string, bool) {
 	}
 	parola := f[i:j]
 	im := imperativoDi(strings.ToLower(parola))
+	if im == "" {
+		im = imperativoDaVoi(strings.ToLower(parola)) // "Raggiungete il vostro appartamento"
+	}
 	if im == "" {
 		return f, false
 	}

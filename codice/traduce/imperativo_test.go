@@ -18,6 +18,8 @@ func TestIstruzioniAlTu(t *testing.T) {
 		{"Hide behind the wall", "Nascondersi dietro il muro", "Nasconditi dietro il muro"},
 		{"Interact with the door", "Interagire con la porta", "Interagisci con la porta"},
 		{"Go to the bridge", "Andare al ponte", "Vai al ponte"},
+		{"Reach your apartment.", "Raggiungete il vostro appartamento.", "Raggiungi il tuo appartamento."},
+		{"Follow the guard", "Seguite la guardia", "Segui la guardia"},
 		// restano uguali
 		{"Power", "Potere", "Potere"},                                                                           // non è un comando
 		{"Living is hard", "Vivere è difficile", "Vivere è difficile"},                                          // gerundio
