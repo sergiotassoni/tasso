@@ -978,7 +978,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
 <div id="fineGlob" hidden></div><!-- F07-2: qui va #offBanner quando non sei in Pulisci (fineSposta) -->
 <!-- HOME -->
 <section class="view on" id="v-home">
-  <div class="banner upd" id="updBanner"><span id="updBannerTxt"><b>È uscita una nuova versione di Tasso.</b></span><button class="btn primary" id="btnUpdBanner">Vai agli aggiornamenti</button></div>
+  <div class="banner upd" id="updBanner"><span id="updBannerTxt"><b>È uscita una nuova versione di Tasso.</b></span><button class="btn primary" id="btnUpdBanner">Vai agli aggiornamenti</button><button class="btn ghost" id="btnUpdBannerAnnulla" style="display:none">Annulla</button></div>
   <div class="banner upd gm" id="meetBanner"><span><b>La Modalità riunione è ancora accesa</b> <span class="muted">Notifiche, OneDrive e aggiornamenti restano in pausa anche in Gaming. La spengo? Tornano come prima.</span></span><button class="btn primary" id="btnMeetOff">Spegni</button></div>
   <!-- F20-11: Tasso aperto da amministratore con l'account di un altro (UAC): le impostazioni personali vanno a quell'account -->
   <div class="banner" id="altroUtenteBanner" style="background:color-mix(in srgb,var(--a4) 12%,var(--panel));border-color:color-mix(in srgb,var(--a4) 45%,var(--line))"><span><b>Tasso è aperto con l'account di un altro amministratore.</b> <span class="muted">Le impostazioni personali che cambi qui (notifiche, mouse, modalità del PC, programmi all'avvio) valgono per quell'account, non per il tuo.</span></span></div>
@@ -1601,7 +1601,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
   <div class="card updcard" id="updCard">
     <div class="updicon">⬆️</div>
     <div class="updtxt"><h2 style="margin:0" id="updTit">Aggiornamenti di Tasso</h2><p class="sub" style="margin:4px 0 0" id="updVerRow">Versione installata: <b id="verNum2"></b></p><div id="updEco" style="display:none"></div><p class="sub" style="margin:4px 0 0" id="appUpdMsg">Controlla se è uscita una versione più nuova: se c’è, Tasso si aggiorna da solo con un clic.</p></div>
-    <div class="updbtns"><button class="btn primary" id="btnUpd">Controlla aggiornamenti</button><button class="btn primary" id="btnUpdNow" style="display:none">Aggiorna ora</button><a href="#" class="small" id="lnkUpdZip" style="display:none">oppure scarica lo zip</a></div>
+    <div class="updbtns"><button class="btn primary" id="btnUpd">Controlla aggiornamenti</button><button class="btn primary" id="btnUpdNow" style="display:none">Aggiorna ora</button><button class="btn ghost" id="btnUpdAnnulla" style="display:none">Annulla</button><a href="#" class="small" id="lnkUpdZip" style="display:none">oppure scarica lo zip</a></div>
     <label class="check autoupd" style="flex-basis:100%"><input type="checkbox" id="chkAutoUpd"> <span><b id="autoUpdTit">Aggiorna Tasso da solo</b><br><span class="small muted" id="autoUpdSub"><span class="gm">Quando esce una versione nuova Tasso la scarica, controlla che sia firmata da noi e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi o durante una pulizia.</span><span class="om">Quando esce una versione nuova Tasso la scarica, controlla che sia firmata da noi e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia.</span></span></span></label>
   </div>
   <!-- 3.2 "Il tuo nome": condiviso con Tasso Zip e Tasso PDF (HKCU\Software\Tasso\Nome, nome_utente.go) -->
@@ -5461,6 +5461,7 @@ if (S.puliziaDaDire) setTimeout(puliziaAccesa, 1500); // non detto la volta scor
 window.tasso.onControllaAgg = () => { goUpdCard(); if (!UPD_SELF) $('#btnUpd').click(); };
 if (BOOT.controllaAgg) setTimeout(() => window.tasso.onControllaAgg(), 1200);
 $('#btnUpdBanner').onclick = goUpdCard;
+['#btnUpdAnnulla', '#btnUpdBannerAnnulla'].forEach(id => { const b = $(id); if (b) b.onclick = () => { b.disabled = true; call('goAnnullaAttesaAgg'); }; });
 let UPD_QUIET = false;
 Object.assign(window.tasso, { onUpdate(u){
   const m = $('#appUpdMsg'); const quiet = UPD_QUIET; UPD_QUIET = false;
@@ -5489,8 +5490,12 @@ Object.assign(window.tasso, { onUpdate(u){
 }, onSelfUpdate(u){
   const t = (u && u.msg) || '';
   $('#appUpdMsg').textContent = t; $('#updBannerTxt').textContent = t;
-  $('#btnUpdNow').disabled = $('#btnUpdBanner').disabled = u.stage === 'work' || u.stage === 'done';
+  // "wait": aspetto che Tasso Cattura finisca di registrare (e il gioco): si può annullare (REVISIONE-33 N3)
+  const attesa = u.stage === 'wait';
+  ['#btnUpdAnnulla', '#btnUpdBannerAnnulla'].forEach(id => { const b = $(id); if (b) { b.style.display = attesa ? '' : 'none'; b.disabled = false; } });
+  $('#btnUpdNow').disabled = $('#btnUpdBanner').disabled = attesa || u.stage === 'work' || u.stage === 'done';
   if (u.stage === 'error') { UPD_SELF = false; toast(t, 'var(--a4)'); }
+  if (u.stage === 'stop') { UPD_SELF = false; toast(t, 'var(--a3)'); } // attesa finita senza aggiornare (annullata, o serve di nuovo Aggiorna ora)
 }});
 // Controllo silenzioso all'apertura (non durante le pulizie programmate).
 // 3.1: "Aggiorna Tasso da solo" (acceso di base): dopo il controllo silenzioso avviso e aggiorno.

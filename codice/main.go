@@ -903,6 +903,8 @@ func bindAll(w webview2.WebView) {
 		return async("update", selfUpdate)
 	})
 	_ = w.Bind("goEcoApri", func(id string) string { return ecoApri(id) }) // ecoupdate.go: Zip, PDF, Cattura
+	// "Annulla" mentre "Aggiorna ora" aspetta la fine della registrazione di Tasso Cattura (N3)
+	_ = w.Bind("goAnnullaAttesaAgg", func() string { annullaAttesaAgg.Store(true); return "ok" })
 	_ = w.Bind("goCheckUpdate", func() string {
 		return async("update", func() {
 			soloControlloAgg.Store(true) // i18n.go: il solo controllo non ferma il cambio di lingua

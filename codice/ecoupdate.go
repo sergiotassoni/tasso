@@ -194,8 +194,14 @@ const mutexRegistraCattura = `Local\TassoCatturaRegistra`
 // la registrazione è in corso. (Un file rimasto da una registrazione interrotta è vecchio: non conta.)
 func catturaRegistra() bool {
 	if n, err := windows.UTF16PtrFromString(mutexRegistraCattura); err == nil {
-		if h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, n); err == nil {
+		h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, n)
+		if err == nil {
 			windows.CloseHandle(h)
+			return true
+		}
+		// solo "non c'è" vuol dire che non registra: con un altro errore (per esempio
+		// ERROR_ACCESS_DENIED) il mutex esiste, quindi registra (REVISIONE-33, N2)
+		if err != windows.ERROR_FILE_NOT_FOUND {
 			return true
 		}
 	}
@@ -281,34 +287,46 @@ var (
 	pPostMessageEco     = user32.NewProc("PostMessageW")
 )
 
-// aspettaFineRegistrazione: "Aggiorna ora" mentre Tasso Cattura registra: lo dico e aspetto che
-// la registrazione finisca e sia salvata (al massimo 4 ore), poi l'aggiornamento continua.
-// false = è ancora in corso dopo 4 ore.
-func aspettaFineRegistrazione() bool {
+// annullaAttesaAgg: "Annulla" durante l'attesa di Tasso Cattura (goAnnullaAttesaAgg).
+var annullaAttesaAgg atomic.Bool
+
+// aspettaFineRegistrazione: "Aggiorna ora" mentre Tasso Cattura registra: lo dico (con il pulsante
+// Annulla) e aspetto che la registrazione finisca e sia salvata, poi che il gioco sia chiuso (al
+// massimo 4 ore). Se l'attesa è durata più di 15 minuti l'aggiornamento non parte da solo: lo dico
+// e serve di nuovo "Aggiorna ora" (REVISIONE-33, N3). "" = si può aggiornare; altrimenti il
+// messaggio da mostrare (stage "stop": l'attesa è finita senza aggiornare).
+func aspettaFineRegistrazione() string {
+	annullaAttesaAgg.Store(false)
 	if !catturaApertaCheRegistra() {
-		return true
+		return ""
 	}
-	updMsg("work", msgCatturaRegistra)
-	detto := false
-	for fine := time.Now().Add(4 * time.Hour); time.Now().Before(fine); {
-		time.Sleep(5 * time.Second)
-		if catturaApertaCheRegistra() {
-			continue
-		}
-		time.Sleep(3 * time.Second) // il salvataggio finale (rinomina) ha appena finito
-		if catturaApertaCheRegistra() {
-			continue
-		}
-		// di solito si registra giocando: finita la registrazione aspetto anche la fine del gioco
-		if !giocoAperto() {
-			return true
-		}
-		if !detto {
-			updMsg("work", msgAspettoGioco)
-			detto = true
-		}
+	a := ecoagg.Attesa{
+		Registra:  catturaApertaCheRegistra,
+		Gioco:     giocoAperto,
+		Annullata: annullaAttesaAgg.Load,
+		Fase: func(f ecoagg.Fase) {
+			if f == ecoagg.FaseGioco {
+				updMsg("wait", msgAspettoGioco)
+			} else {
+				updMsg("wait", msgCatturaRegistra)
+			}
+		},
+		Ora: time.Now, Dormi: time.Sleep,
+		Massimo: 4 * time.Hour, SenzaConferma: 15 * time.Minute, Passo: 5 * time.Second, Pausa: 3 * time.Second,
 	}
-	return false
+	defer annullaAttesaAgg.Store(false)
+	switch a.Aspetta() {
+	case ecoagg.AttesaFinita:
+		return ""
+	case ecoagg.AttesaAnnullata:
+		return msgAttesaAnnullata
+	case ecoagg.AttesaRegistra:
+		return msgCatturaAncora
+	case ecoagg.AttesaGioco:
+		return msgGiocoAncora
+	default:
+		return msgAttesaConferma
+	}
 }
 
 const (
@@ -318,6 +336,9 @@ const (
 	msgCatturaNonSiChiude = "Tasso Cattura non si chiude: chiudilo dall'icona vicino all'orologio (Esci) e premi di nuovo Aggiorna ora."
 	msgCatturaAncora      = "Tasso Cattura sta ancora registrando: aggiorna quando hai finito."
 	msgAspettoGioco       = "Tasso Cattura ha salvato la registrazione: aggiorno quando hai finito di giocare."
+	msgGiocoAncora        = "Hai un gioco aperto: aggiorna quando hai finito di giocare." // stesso testo di ecoSelfUpdate
+	msgAttesaAnnullata    = "Aggiornamento annullato: puoi aggiornare quando vuoi con Aggiorna ora."
+	msgAttesaConferma     = "Tasso Cattura ha finito di registrare. È passato un po' di tempo: premi di nuovo Aggiorna ora per aggiornare."
 	// dopo l'aggiornamento il Tasso nuovo riapre Cattura se l'ha chiuso lui da poco (riapriCatturaDopoAgg)
 	riapriCatturaEntro = 30 * time.Minute
 )
@@ -383,8 +404,8 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		updMsg("error", msgEcoZipPdfAperti)
 		return
 	}
-	if !aspettaFineRegistrazione() {
-		updMsg("error", msgCatturaAncora)
+	if msg := aspettaFineRegistrazione(); msg != "" {
+		updMsg("stop", msg)
 		return
 	}
 	if giocoAperto() { // di solito si registra giocando: finita la registrazione il gioco può essere ancora aperto
@@ -463,8 +484,10 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	}
 	// Tasso Cattura aperto (di solito vicino all'orologio, con le clip retroattive): se registra
 	// aspetto, poi gli chiedo di chiudersi come fa l'installatore (WM_CLOSE, mai a forza).
-	if !aspettaFineRegistrazione() {
-		fallito(msgCatturaAncora)
+	if msg := aspettaFineRegistrazione(); msg != "" {
+		_ = os.Remove(setup)
+		updating.Store(false)
+		updMsg("stop", msg)
 		return
 	}
 	if giocoAperto() {

@@ -15,6 +15,8 @@
   "Tasso Cattura non si chiude: chiudilo dall'icona vicino all'orologio (Esci) e premi di nuovo Aggiorna ora.": "Tasso Cattura won't close: close it from its icon next to the clock (Quit) and press Update now again.",
   "Tasso Cattura sta ancora registrando: aggiorna quando hai finito.": "Tasso Cattura is still recording: update when you're done.",
   "Tasso Cattura ha salvato la registrazione: aggiorno quando hai finito di giocare.": "Tasso Cattura has saved the recording: I'll update when you finish playing.",
+  "Aggiornamento annullato: puoi aggiornare quando vuoi con Aggiorna ora.": "Update cancelled: you can update whenever you like with Update now.",
+  "Tasso Cattura ha finito di registrare. È passato un po' di tempo: premi di nuovo Aggiorna ora per aggiornare.": "Tasso Cattura has finished recording. Some time has passed: press Update now again to update.",
   "Programma non valido.": "Invalid program.",
   "Questo programma non è installato.": "This program is not installed.",
   "Non trovo il programma: reinstallalo con l'installatore di Tasso.": "I can't find the program: reinstall it with the Tasso installer.",
