@@ -77,6 +77,9 @@ type Blocco struct {
 	// GiaMostrata: lo stesso testo è già stato tradotto e disegnato in questa sessione (stabilita.go):
 	// un fotogramma che lo giudica "scritta del mondo" o "lettura incerta" non lo rimette in inglese
 	GiaMostrata bool
+	// Riquadro: sfondo troppo pieno di dettagli o che si muove: la traduzione va nel riquadro
+	// classico (rettangolo scuro, lettere chiare) invece che sopra il testo (riquadro_classico.go)
+	Riquadro bool
 	// Tenuta: in questo fotogramma la scritta si traduce solo grazie alla decisione tenuta (non
 	// conta come conferma, vedi confermeDecisione)
 	Tenuta bool

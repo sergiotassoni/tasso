@@ -393,6 +393,8 @@ func rifinisciPagina(img *image.RGBA, pronti, tutte []Blocco) {
 		pronti[i].Fondo = fondoRicostruito(img, pronti[i])
 		pronti[i].Marg = margineToppa(pronti[i], tutte)
 	}
+	// sopra il testo o riquadro classico, secondo lo sfondo (riquadro_classico.go)
+	scegliRiquadri(img, pronti)
 	pulita := pulisciPagina(img, pronti)
 	for i := range pronti {
 		pronti[i].Pulita = pulita
