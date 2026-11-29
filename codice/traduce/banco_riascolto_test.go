@@ -34,7 +34,7 @@ func TestBancoRiascolto(t *testing.T) {
 	}
 	caricaCataloghi()
 	viste := map[string]bool{}
-	var mostrate, motore, cambiate, infinitoPrima, infinitoDopo, tronche, catalogo int
+	var mostrate, motore, cambiate, infinitoPrima, infinitoDopo, tronche, tenute, catalogo int
 	var esempi, esTronche []string
 	for _, r := range righe {
 		k := r.En + "\x00" + r.It
@@ -49,9 +49,13 @@ func TestBancoRiascolto(t *testing.T) {
 		if _, ok := fraseMenuConNumero(r.En); ok {
 			catalogo++
 		}
-		if fraseTroncata(Blocco{Testo: r.En, Righe: 1}) != "" {
+		if w := strings.Fields(r.En); len(w) >= 2 && finisceSospesa(r.En) && !strings.ContainsAny(r.En[len(r.En)-1:], ".!?:;") {
 			tronche++
-			esTronche = append(esTronche, r.En)
+			if fraseTroncata(Blocco{Testo: r.En, Righe: 1}) != "" && fraseTroncata(Blocco{Testo: r.En, Righe: 2}) != "" {
+				tenute++
+			} else {
+				esTronche = append(esTronche, r.En)
+			}
 		}
 		if r.Fonte != "Mozilla" && r.Fonte != "memoria" {
 			continue
@@ -73,10 +77,10 @@ func TestBancoRiascolto(t *testing.T) {
 	sort.Strings(esTronche)
 	fmt.Printf("righe diverse mostrate %d (dal motore o dalla memoria %d), nel catalogo adesso %d\n", mostrate, motore, catalogo)
 	fmt.Printf("comandi tradotti con l'infinito: prima %d, dopo %d; traduzioni cambiate dai ritocchi di adesso %d\n", infinitoPrima, infinitoDopo, cambiate)
-	fmt.Printf("righe tronche mostrate (una riga che finisce con the/your/of...): %d\n", tronche)
+	fmt.Printf("righe tronche mostrate nei report (finiscono con the/your/of/in...): %d, adesso tenute in inglese (con 1 riga o con 2): %d\n", tronche, tenute)
 	if os.Getenv("TASSO_RIGHE_ESEMPI") != "" {
 		fmt.Println(strings.Join(esempi, "\n"))
-		fmt.Println("--- tronche")
+		fmt.Println("--- tronche ancora mostrate")
 		fmt.Println(strings.Join(esTronche, "\n"))
 	}
 }

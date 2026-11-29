@@ -365,7 +365,8 @@ func unisciParagrafi(b []Blocco) []Blocco {
 					break
 				}
 				if continuaFrase(cur.Testo, n.Testo) || rigaAndataACapo(cur.Testo, ultimaW, n) ||
-					(centrata && gap <= hRiga*4/5 && righeStessoSottotitolo(cur.Testo, n.Testo)) {
+					(centrata && gap <= hRiga*4/5 && righeStessoSottotitolo(cur.Testo, n.Testo)) ||
+					cartelloACapo(cur.Testo, n.Testo) {
 					trovato = j
 					centro = centro || centrata
 				}
@@ -450,6 +451,24 @@ func rigaAndataACapo(sopra string, larghSopra int, sotto Blocco) bool {
 		return false
 	}
 	return float64(larghSopra) >= 0.75*float64(sotto.W)
+}
+
+// cartelloACapo: la riga sopra finisce con una parola che non chiude mai una scritta ("WEAR YOUR" /
+// "RESPIRATOR", "Find a way into the" / "Old Mill"): la riga sotto, vicina e della stessa
+// grandezza, è il seguito anche se comincia con la maiuscola. Vale per i cartelli e le scritte
+// tutte maiuscole (continuaFrase lì non unisce) e per gli obiettivi andati a capo. Una riga sotto
+// con l'etichetta ("Objective: …") resta una voce nuova.
+func cartelloACapo(sopra, sotto string) bool {
+	w := strings.Fields(strings.TrimSpace(sopra))
+	if len(w) < 2 || tuttoMaiuscolo(sopra) != tuttoMaiuscolo(sotto) {
+		return false
+	}
+	ultima := strings.Trim(w[len(w)-1], ",\"'")
+	if ultima == "A" || !paroleSospeseForti[strings.ToLower(ultima)] {
+		return false
+	}
+	c := campiFrase(strings.TrimSpace(sotto))
+	return len(c) > 0 && !(len(c) > 1 && (c[0].dueDopo || etichettaIniziale(c) > 0))
 }
 
 // paroleSospese: parole con cui una frase inglese non finisce mai ("...on the first day of").
