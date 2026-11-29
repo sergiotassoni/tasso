@@ -63,45 +63,72 @@ func TestComponenti(t *testing.T) {
 	}
 }
 
-// 3.3: Tasso Cattura nel manifesto ("cattura 1.0.2") e in tasso-setup.json, come Zip e PDF.
-func TestCattura(t *testing.T) {
-	m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.3\ntasso 3.3\nzip 1.3.2\npdf 1.1.2\ncattura 1.0.2\n"))
-	if err != nil || m.Versioni["cattura"] != "1.0.2" {
+// 3.3: Tasso Studio nel manifesto ("studio 1.0.4") e in tasso-setup.json, come Zip e PDF.
+func TestStudio(t *testing.T) {
+	m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.3\ntasso 3.3\nzip 1.3.2\npdf 1.1.2\nstudio 1.0.4\n"))
+	if err != nil || m.Versioni["studio"] != "1.0.4" {
 		t.Fatalf("%+v %v", m, err)
 	}
 	st, err := LeggiStato([]byte(`{"versione":"3.3","programmi":{"tasso":{"versione":"3.3"},"zip":{"versione":"1.3.2"},
-		"pdf":{"versione":"1.1.2"},"cattura":{"versione":"1.0.1"},"setup":{"versione":"3.3"}}}`))
+		"pdf":{"versione":"1.1.2"},"studio":{"versione":"1.0.3"},"setup":{"versione":"3.3"}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	cc := Componenti(st, &m, "3.3")
-	if len(cc) != 4 || cc[3].ID != "cattura" || cc[3].Nome != "Tasso Cattura" || cc[3].Installata != "1.0.1" ||
-		cc[3].Disponibile != "1.0.2" || !cc[3].Nuova || cc[1].Nuova || cc[2].Nuova || !QualcosaDiNuovo(cc) {
+	if len(cc) != 4 || cc[3].ID != "studio" || cc[3].Nome != "Tasso Studio" || cc[3].Installata != "1.0.3" ||
+		cc[3].Disponibile != "1.0.4" || !cc[3].Nuova || cc[1].Nuova || cc[2].Nuova || !QualcosaDiNuovo(cc) {
 		t.Fatalf("%+v", cc)
 	}
-	// Cattura non installato (aggiornamento dalla 3.2): non compare e non conta
+	// Studio non installato (aggiornamento dalla 3.2): non compare e non conta
 	st, _ = LeggiStato([]byte(`{"programmi":{"tasso":{"versione":"3.3"}}}`))
 	if cc := Componenti(st, &m, "3.3"); len(cc) != 1 || QualcosaDiNuovo(cc) {
 		t.Fatalf("%+v", cc)
 	}
-	// un manifesto della 3.2 (senza cattura) va ancora bene
-	if m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.2\ntasso 3.2\nzip 1.3.2\npdf 1.1.2\n")); err != nil || m.Versioni["cattura"] != "" {
+	// un manifesto della 3.2 (senza studio) va ancora bene
+	if m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.2\ntasso 3.2\nzip 1.3.2\npdf 1.1.2\n")); err != nil || m.Versioni["studio"] != "" {
 		t.Fatal("manifesto 3.2", err)
 	}
 }
 
+// Prima del cambio di nome (Tasso Cattura 1.0.x): la riga "cattura" del manifesto e il programma
+// "cattura" di tasso-setup.json valgono come Tasso Studio.
+func TestStudioNomeVecchio(t *testing.T) {
+	m, err := LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.3\ntasso 3.3\ncattura 1.0.3\n"))
+	if err != nil || m.Versioni["studio"] != "1.0.3" || m.Versioni["cattura"] != "" {
+		t.Fatalf("%+v %v", m, err)
+	}
+	// con le due righe vale quella nuova, in qualsiasi ordine
+	m, _ = LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.3\ncattura 1.0.3\nstudio 1.0.4\n"))
+	if m.Versioni["studio"] != "1.0.4" {
+		t.Fatalf("%+v", m)
+	}
+	m, _ = LeggiManifesto([]byte(sha + "  TassoSetup.exe  3.3\nstudio 1.0.4\ncattura 1.0.3\n"))
+	if m.Versioni["studio"] != "1.0.4" {
+		t.Fatalf("%+v", m)
+	}
+	st, err := LeggiStato([]byte(`{"programmi":{"tasso":{"versione":"3.3"},"cattura":{"versione":"1.0.3"}}}`))
+	if err != nil || !st.Ha("studio") || st.Ha("cattura") {
+		t.Fatalf("%+v %v", st, err)
+	}
+	cc := Componenti(st, &Manifesto{Versioni: map[string]string{"tasso": "3.3", "studio": "1.0.4"}}, "3.3")
+	if len(cc) != 2 || cc[1].ID != "studio" || cc[1].Nome != "Tasso Studio" || cc[1].Installata != "1.0.3" || !cc[1].Nuova {
+		t.Fatalf("%+v", cc)
+	}
+}
+
 func TestProgramma(t *testing.T) {
-	for id, want := range map[string][2]string{"zip": {"Tasso Zip", "TassoZip.exe"}, "pdf": {"Tasso PDF", "TassoPDF.exe"}, "cattura": {"Tasso Cattura", "TassoCattura.exe"}} {
+	for id, want := range map[string][2]string{"zip": {"Tasso Zip", "TassoZip.exe"}, "pdf": {"Tasso PDF", "TassoPDF.exe"}, "studio": {"Tasso Studio", "TassoStudio.exe"}} {
 		if d, e, ok := Programma(id); !ok || d != want[0] || e != want[1] {
 			t.Errorf("%s: %q %q %v", id, d, e, ok)
 		}
 	}
-	for _, id := range []string{"tasso", "", "setup", "..", `..\Windows`} {
+	for _, id := range []string{"tasso", "", "setup", "..", `..\Windows`, "cattura"} {
 		if _, _, ok := Programma(id); ok {
 			t.Errorf("%q accettato", id)
 		}
 	}
-	if d, e := AltriProgrammi(); len(d) != 3 || len(e) != 3 || d[2] != "Tasso Cattura" || e[2] != "TassoCattura.exe" {
+	if d, e := AltriProgrammi(); len(d) != 4 || len(e) != 4 || d[2] != "Tasso Studio" || e[2] != "TassoStudio.exe" ||
+		d[3] != "Tasso Cattura" || e[3] != "TassoCattura.exe" {
 		t.Fatalf("%v %v", d, e)
 	}
 }

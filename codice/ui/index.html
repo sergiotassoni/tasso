@@ -3543,7 +3543,7 @@ $('#btnTogli').onclick = async () => {
     '<p class="small muted" style="margin:8px 0 0">' + esc(_t('Restano: i punti di ripristino di Windows e i backup del registro fatti da Tasso, che sposto in Documenti > Tasso - copie di sicurezza.')) +
     // F14-11: le tre cose che la persona vuole sapere prima
     (isOffice() ? '' : ' ' + esc(_t('Anche le copie dei giochi tradotti vanno lì.'))) + ' ' + esc(_t('Le modifiche di Ottimizza tutto tornano sempre com\'erano, anche senza la spunta qui sopra.')) +
-    (info.zipPdf ? ' ' + esc(_t('Tasso Zip e Tasso PDF restano sul PC.')) : '') + (info.cattura ? ' ' + esc(_t('Tasso Cattura resta sul PC.')) : '') + '</p>';
+    (info.zipPdf ? ' ' + esc(_t('Tasso Zip e Tasso PDF restano sul PC.')) : '') + (info.studio ? ' ' + esc(_t('Tasso Studio resta sul PC.')) : '') + '</p>';
   modal(h, [{label:_t('Annulla')}, {label:_t('Togli Tasso'), cls:'danger', risky:true, fn:(box) => {
     const v = box.querySelector('#tgVault');
     if (v && !v.checked) { toast(_t('Prima copia le password e spunta "Ho copiato le password che mi servono".'), 'var(--a4)'); return 'keep'; }
@@ -5398,14 +5398,14 @@ function fbAskOnce(p){
 if ($('#verNum2')) $('#verNum2').textContent = BOOT.version || '';
 $('#lnkUpdSet').onclick = (e) => { e.preventDefault(); goUpdCard(); };
 function goUpdCard(){ show('settings'); setTimeout(() => { const c = $('#updCard'); if (c) c.scrollIntoView({block:'start', behavior:'smooth'}); }, 60); }
-// Ecosistema Tasso (ecoupdate.go): Tasso, Tasso Zip, Tasso PDF e Tasso Cattura installati con l'installatore.
-// Stessa scheda e stesso stile: cambiano solo i testi e una riga per programma (con "Apri" per Zip, PDF e Cattura).
+// Ecosistema Tasso (ecoupdate.go): Tasso, Tasso Zip, Tasso PDF e Tasso Studio installati con l'installatore.
+// Stessa scheda e stesso stile: cambiano solo i testi e una riga per programma (con "Apri" per Zip, PDF e Studio).
 function ecoNomi(cc){ return cc.map(c => c.nome); }
-// 3.3: "Tasso, Tasso Zip e Tasso Cattura" (i nomi dei programmi sono uguali in tutte le lingue).
+// 3.3: "Tasso, Tasso Zip e Tasso Studio" (i nomi dei programmi sono uguali in tutte le lingue).
 function ecoElenco(nn){ return nn.length < 2 ? (nn[0] || '') : _t('{0} e {1}').replace('{0}', nn.slice(0, -1).join(', ')).replace('{1}', nn[nn.length - 1]); }
-function ecoCattura(cc){ return (cc || []).some(c => c.id === 'cattura'); }
+function ecoStudio(cc){ return (cc || []).some(c => c.id === 'studio'); }
 function ecoTitolo(cc){
-  if (ecoCattura(cc)) return _t('Aggiornamenti di {0}').replace('{0}', ecoElenco(ecoNomi(cc)));
+  if (ecoStudio(cc)) return _t('Aggiornamenti di {0}').replace('{0}', ecoElenco(ecoNomi(cc)));
   const n = ecoNomi(cc).join('|');
   if (n === 'Tasso|Tasso Zip|Tasso PDF') return _t('Aggiornamenti di Tasso, Tasso Zip e Tasso PDF');
   if (n === 'Tasso|Tasso Zip') return _t('Aggiornamenti di Tasso e Tasso Zip');
@@ -5420,15 +5420,15 @@ function ecoRighe(cc){
   box.innerHTML = cc.map(c => '<p class="sub" style="margin:4px 0 0">' + esc(c.nome) + dp() + _t('installata ') + '<b>' + esc(c.installata || '?') + '</b>' +
     (c.disponibile ? ' · ' + (c.nuova ? _t('disponibile ') + '<b>' + esc(c.disponibile) + '</b>' : _t('aggiornata')) : '') +
     (c.id !== 'tasso' ? ' <button class="btn ghost" data-eco-apri="' + esc(c.id) + '" style="padding:2px 10px;font-size:12px;margin-left:6px">' + esc(_t('Apri')) + '</button>' : '') + '</p>').join('');
-  if (ecoCattura(cc)) {
+  if (ecoStudio(cc)) {
     $('#autoUpdTit').textContent = _t('Aggiorna da solo {0}').replace('{0}', ecoElenco(ecoNomi(cc)));
-    $('#autoUpdSub').innerHTML = '<span class="gm">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Cattura aperti.')) + '</span><span class="om">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Cattura aperti.')) + '</span>';
+    $('#autoUpdSub').innerHTML = '<span class="gm">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Studio aperti.')) + '</span><span class="om">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Studio aperti.')) + '</span>';
   } else if (cc.length > 1) {
     $('#autoUpdTit').textContent = _t('Aggiorna da solo Tasso, Tasso Zip e Tasso PDF');
     $('#autoUpdSub').innerHTML = '<span class="gm">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip o Tasso PDF aperti.')) + '</span><span class="om">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip o Tasso PDF aperti.')) + '</span>';
   }
 }
-// "Apri" accanto a Tasso Zip, Tasso PDF e Tasso Cattura (ecoupdate.go: ecoApri, solo i programmi installati).
+// "Apri" accanto a Tasso Zip, Tasso PDF e Tasso Studio (ecoupdate.go: ecoApri, solo i programmi installati).
 $('#updEco').addEventListener('click', async (ev) => {
   const b = ev.target.closest('[data-eco-apri]'); if (!b) return;
   const r = await call('goEcoApri', b.dataset.ecoApri);
@@ -5442,7 +5442,7 @@ $('#btnUpd').onclick = async () => { $('#appUpdMsg').textContent = _t('Controllo
 let UPD_SELF = false, UPD_URL = '';
 function selfUpd(){
   if (UPD_SELF) return;
-  if (UPD_ECO) { modal(_t('<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Tasso Cattura si chiude da solo e dopo si riapre; se sta registrando, Tasso aspetta che finisci. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]); return; }
+  if (UPD_ECO) { modal(_t('<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Tasso Studio si chiude da solo e dopo si riapre; se sta registrando, Tasso aspetta che finisci. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]); return; }
   modal(_t('<h2>Aggiornare Tasso?</h2><p class="muted" style="margin:0">Tasso scarica la nuova versione dalla pagina ufficiale, controlla che il file sia quello giusto e si riapre da solo. Ci vuole meno di un minuto. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]);
 }
 $('#btnUpdNow').onclick = selfUpd;
@@ -5490,7 +5490,7 @@ Object.assign(window.tasso, { onUpdate(u){
 }, onSelfUpdate(u){
   const t = (u && u.msg) || '';
   $('#appUpdMsg').textContent = t; $('#updBannerTxt').textContent = t;
-  // "wait": aspetto che Tasso Cattura finisca di registrare (e il gioco): si può annullare (REVISIONE-33 N3)
+  // "wait": aspetto che Tasso Studio finisca di registrare (e il gioco): si può annullare (REVISIONE-33 N3)
   const attesa = u.stage === 'wait';
   ['#btnUpdAnnulla', '#btnUpdBannerAnnulla'].forEach(id => { const b = $(id); if (b) { b.style.display = attesa ? '' : 'none'; b.disabled = false; } });
   $('#btnUpdNow').disabled = $('#btnUpdBanner').disabled = attesa || u.stage === 'work' || u.stage === 'done';

@@ -41,13 +41,13 @@ type pianoTogli struct {
 	file    []string // file che si cancellano
 	seVuote []string // cartelle che si tolgono solo se restano vuote
 	disinst string   // disinstallatore dell'ecosistema da aprire alla chiusura ("" se non c'è)
-	eco     bool     // c'è l'ecosistema (disinstallatore o Tasso Zip / Tasso PDF / Tasso Cattura): restano
+	eco     bool     // c'è l'ecosistema (disinstallatore o Tasso Zip / Tasso PDF / Tasso Studio): restano
 	zipPdf  bool     // Tasso Zip o Tasso PDF restano sul PC ("Il tuo nome" serve ancora a loro)
-	cattura bool     // 3.3: Tasso Cattura resta sul PC (non usa "Il tuo nome", ha le sue impostazioni)
+	studio  bool     // 3.3: Tasso Studio (o Tasso Cattura, il nome di prima) resta sul PC (non usa "Il tuo nome", ha le sue impostazioni)
 }
 
-// dentroAltroProgramma: p è (o sta dentro) la cartella di Tasso Zip, Tasso PDF o Tasso Cattura
-// nella cartella base.
+// dentroAltroProgramma: p è (o sta dentro) la cartella di Tasso Zip, Tasso PDF o Tasso Studio
+// (anche "Tasso Cattura", il nome di prima) nella cartella base.
 func dentroAltroProgramma(p, base string) bool {
 	cartelle, _ := ecoagg.AltriProgrammi()
 	for _, c := range cartelle {
@@ -58,7 +58,7 @@ func dentroAltroProgramma(p, base string) bool {
 	return false
 }
 
-// contieneAltroProgramma: nella cartella d c'è Tasso Zip, Tasso PDF o Tasso Cattura.
+// contieneAltroProgramma: nella cartella d c'è Tasso Zip, Tasso PDF o Tasso Studio (o Tasso Cattura).
 func contieneAltroProgramma(d string) bool {
 	cartelle, _ := ecoagg.AltriProgrammi()
 	for _, c := range cartelle {
@@ -93,8 +93,8 @@ func pianoTogliTasso() pianoTogli {
 	disinst, dirInst := disinstallatoreEcosistema()
 	p.disinst = disinst
 	p.zipPdf = cartellaVera(filepath.Join(base, "Tasso Zip")) || cartellaVera(filepath.Join(base, "Tasso PDF"))
-	p.cattura = cartellaVera(filepath.Join(base, "Tasso Cattura"))
-	p.eco = disinst != "" || p.zipPdf || p.cattura
+	p.studio = cartellaVera(filepath.Join(base, "Tasso Studio")) || cartellaVera(filepath.Join(base, ecoagg.CartellaVecchiaStudio))
+	p.eco = disinst != "" || p.zipPdf || p.studio
 	exe, _ := os.Executable()
 	if exe != "" {
 		exe, _ = filepath.Abs(exe)
@@ -102,7 +102,7 @@ func pianoTogliTasso() pianoTogli {
 	if !p.eco && strings.EqualFold(base, std) {
 		p.intere = append(p.intere, base) // come prima: C:\Program Files\Tasso è solo di Tasso
 	} else {
-		// Solo le cose di Tasso: Tasso Zip, Tasso PDF, Tasso Cattura, il disinstallatore e tasso-setup.json restano.
+		// Solo le cose di Tasso: Tasso Zip, Tasso PDF, Tasso Studio, il disinstallatore e tasso-setup.json restano.
 		for _, d := range []string{"lavoro", "driver", "strumenti"} {
 			p.intere = append(p.intere, filepath.Join(base, d))
 		}
@@ -166,7 +166,7 @@ func togliTassoInfo() map[string]interface{} {
 	}
 	// il portachiavi è cifrato col PIN: so solo se c'è, non quante password contiene
 	// zipPdf: Tasso Zip o Tasso PDF restano sul PC (la finestra lo dice prima, F14-11)
-	return map[string]interface{}{"bytes": tot, "vault": vaultExists(), "zipPdf": piano.zipPdf, "cattura": piano.cattura}
+	return map[string]interface{}{"bytes": tot, "vault": vaultExists(), "zipPdf": piano.zipPdf, "studio": piano.studio}
 }
 
 // anche "Tasso (1).exe", il nome che dà il browser quando lo riscarichi
@@ -816,9 +816,9 @@ func scriptCancellazione(piano pianoTogli) (string, error) {
 		if strano(d) || !nomeCartellaTasso(d) || len(d) <= 3 {
 			return "", fmt.Errorf("percorso strano: %s", d)
 		}
-		// mai le cartelle di Tasso Zip, Tasso PDF e Tasso Cattura né una cartella che le contiene
+		// mai le cartelle di Tasso Zip, Tasso PDF e Tasso Studio (o Tasso Cattura) né una cartella che le contiene
 		if contieneAltroProgramma(d) {
-			return "", fmt.Errorf("dentro ci sono Tasso Zip, Tasso PDF o Tasso Cattura: %s", d)
+			return "", fmt.Errorf("dentro ci sono Tasso Zip, Tasso PDF o Tasso Studio: %s", d)
 		}
 		// due tentativi: i programmi della traduzione possono chiudersi qualche secondo dopo
 		fmt.Fprintf(&cmd, "rmdir /s /q \"%s\" 2>nul\r\nif exist \"%s\" (\"%s\" -n 6 127.0.0.1 >nul & rmdir /s /q \"%s\" 2>nul)\r\n", d, d, pg, d)

@@ -2,7 +2,7 @@ package ecoagg
 
 import "time"
 
-// Attesa di Tasso Cattura durante "Aggiorna ora" (REVISIONE-33, N3): se Cattura sta registrando,
+// Attesa di Tasso Studio durante "Aggiorna ora" (REVISIONE-33, N3): se Studio sta registrando,
 // Tasso aspetta che finisca e salvi, poi aspetta anche la fine del gioco. Si può annullare in ogni
 // momento. Se l'attesa è durata tanto, alla fine l'aggiornamento non parte da solo: serve di
 // nuovo "Aggiorna ora" (intanto potresti esserti allontanato, e l'installatore scaricato può
@@ -14,7 +14,7 @@ type EsitoAttesa int
 const (
 	AttesaFinita       EsitoAttesa = iota // si può aggiornare adesso
 	AttesaAnnullata                       // hai premuto Annulla
-	AttesaRegistra                        // dopo il tempo massimo Cattura registra ancora
+	AttesaRegistra                        // dopo il tempo massimo Studio registra ancora
 	AttesaGioco                           // dopo il tempo massimo il gioco è ancora aperto
 	AttesaDaConfermare                    // tutto finito, ma dopo troppo tempo: serve di nuovo "Aggiorna ora"
 )
@@ -23,13 +23,13 @@ const (
 type Fase int
 
 const (
-	FaseRegistra Fase = iota // Cattura sta registrando o salvando
+	FaseRegistra Fase = iota // Studio sta registrando o salvando
 	FaseGioco                // la registrazione è salva, il gioco è ancora aperto
 )
 
 // Attesa: i controlli e i tempi. Registra e Gioco si chiamano spesso; Annullata ancora più spesso.
 type Attesa struct {
-	Registra  func() bool // Tasso Cattura (aperto) sta registrando o salvando
+	Registra  func() bool // Tasso Studio (aperto) sta registrando o salvando
 	Gioco     func() bool // c'è un gioco aperto
 	Annullata func() bool // hai premuto Annulla
 	Fase      func(Fase)  // la fase cambia (per il messaggio); può essere nil
@@ -55,7 +55,7 @@ func (a Attesa) dormi(d time.Duration) bool {
 	return !a.Annullata()
 }
 
-// Aspetta: da chiamare solo se Cattura sta registrando (altrimenti non serve aspettare).
+// Aspetta: da chiamare solo se Studio sta registrando (altrimenti non serve aspettare).
 func (a Attesa) Aspetta() EsitoAttesa {
 	inizio := a.Ora()
 	fase := Fase(-1)

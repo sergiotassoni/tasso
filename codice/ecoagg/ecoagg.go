@@ -1,5 +1,5 @@
 // Package ecoagg: le parti dell'aggiornamento dell'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF,
-// Tasso Cattura)
+// Tasso Studio)
 // che non dipendono da Windows, così si provano anche su Linux con "go test".
 //
 // Se Tasso è installato con l'installatore dell'ecosistema (Tasso Setup: accanto a Tasso.exe c'è
@@ -11,7 +11,11 @@
 //	tasso <versione>
 //	zip <versione>
 //	pdf <versione>
-//	cattura <versione>      (dalla 3.3: Tasso Cattura)
+//	studio <versione>       (dalla 3.3: Tasso Studio)
+//
+// Tasso Studio fino alla 1.0.3 si chiamava Tasso Cattura: la riga "cattura <versione>" di un
+// manifesto di prima vale come "studio", e in tasso-setup.json il programma "cattura" (nella
+// cartella "Tasso Cattura", TassoCattura.exe) vale come Tasso Studio installato.
 package ecoagg
 
 import (
@@ -32,7 +36,7 @@ const (
 type Manifesto struct {
 	SHA256   string            // impronta di TassoSetup.exe, minuscola
 	Versione string            // versione dell'ecosistema
-	Versioni map[string]string // "tasso", "zip", "pdf", "cattura" -> versione dentro TassoSetup.exe
+	Versioni map[string]string // "tasso", "zip", "pdf", "studio" -> versione dentro TassoSetup.exe
 }
 
 var ErrManifesto = errors.New("TassoSetup.sha256 non valido")
@@ -73,8 +77,12 @@ func LeggiManifesto(b []byte) (Manifesto, error) {
 			continue
 		}
 		switch id := strings.ToLower(f[0]); id {
-		case "tasso", "zip", "pdf", "cattura":
+		case "tasso", "zip", "pdf", "studio":
 			m.Versioni[id] = f[1]
+		case IDVecchioStudio: // manifesto di prima del cambio di nome: vale come "studio"
+			if _, ok := m.Versioni["studio"]; !ok {
+				m.Versioni["studio"] = f[1]
+			}
 		}
 	}
 	if len(m.Versioni) == 0 {
@@ -127,10 +135,17 @@ func LeggiStato(b []byte) (*Stato, error) {
 	if err := json.Unmarshal(b, &s); err != nil {
 		return nil, err
 	}
+	// installatore di prima del cambio di nome: Tasso Cattura installato vale come Tasso Studio
+	if p, ok := s.Programmi[IDVecchioStudio]; ok {
+		if _, gia := s.Programmi["studio"]; !gia {
+			s.Programmi["studio"] = p
+		}
+		delete(s.Programmi, IDVecchioStudio)
+	}
 	return &s, nil
 }
 
-// Ha: quel programma ("tasso", "zip", "pdf", "cattura") è installato.
+// Ha: quel programma ("tasso", "zip", "pdf", "studio") è installato.
 func (s *Stato) Ha(id string) bool {
 	if s == nil {
 		return false
@@ -154,11 +169,19 @@ var nomi = []struct{ ID, Nome, Cartella, Exe string }{
 	{"tasso", "Tasso", "", "Tasso.exe"},
 	{"zip", "Tasso Zip", "Tasso Zip", "TassoZip.exe"},
 	{"pdf", "Tasso PDF", "Tasso PDF", "TassoPDF.exe"},
-	{"cattura", "Tasso Cattura", "Tasso Cattura", "TassoCattura.exe"},
+	{"studio", "Tasso Studio", "Tasso Studio", "TassoStudio.exe"},
 }
 
+// IDVecchioStudio, CartellaVecchiaStudio, ExeVecchioStudio: Tasso Studio fino alla 1.0.3 (Tasso
+// Cattura). Servono per riconoscerlo ancora installato, aperto o mentre registra.
+const (
+	IDVecchioStudio       = "cattura"
+	CartellaVecchiaStudio = "Tasso Cattura"
+	ExeVecchioStudio      = "TassoCattura.exe"
+)
+
 // Programma: la cartella (dentro quella di Tasso) e il nome del programma di uno degli altri
-// programmi dell'ecosistema ("zip", "pdf", "cattura"). ok è false per "tasso" e per un id
+// programmi dell'ecosistema ("zip", "pdf", "studio"). ok è false per "tasso" e per un id
 // sconosciuto: si aprono solo questi, mai un percorso che arriva dalla pagina.
 func Programma(id string) (cartella, exe string, ok bool) {
 	for _, n := range nomi {
@@ -169,13 +192,15 @@ func Programma(id string) (cartella, exe string, ok bool) {
 	return "", "", false
 }
 
-// AltriProgrammi: le cartelle e i programmi di Tasso Zip, Tasso PDF e Tasso Cattura.
+// AltriProgrammi: le cartelle e i programmi di Tasso Zip, Tasso PDF e Tasso Studio, e alla fine
+// quelli di Tasso Cattura (Tasso Studio prima della 1.0.4: "Togli Tasso" non li tocca mai).
 func AltriProgrammi() (cartelle, exe []string) {
 	for _, n := range nomi {
 		if n.Cartella != "" {
 			cartelle, exe = append(cartelle, n.Cartella), append(exe, n.Exe)
 		}
 	}
+	cartelle, exe = append(cartelle, CartellaVecchiaStudio), append(exe, ExeVecchioStudio)
 	return
 }
 

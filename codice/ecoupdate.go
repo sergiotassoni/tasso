@@ -1,6 +1,6 @@
 package main
 
-// Aggiornamento di tutto l'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF, Tasso Cattura) dalle Impostazioni.
+// Aggiornamento di tutto l'Ecosistema Tasso (Tasso, Tasso Zip, Tasso PDF, Tasso Studio) dalle Impostazioni.
 //
 // Se Tasso è quello installato da Tasso Setup (accanto c'è tasso-setup.json con "Disinstalla
 // Tasso.exe", vedi ecosistema.go), "Controlla aggiornamenti" legge TassoSetup.sha256 dalla stessa
@@ -126,9 +126,10 @@ func giocoAperto() bool {
 
 // ecoAperti: i programmi dell'ecosistema aperti adesso (solo quelli della cartella installata).
 // zipPdf: Tasso Zip o Tasso PDF (l'aggiornamento li chiuderebbe, anche con un archivio a metà o
-// un PDF non salvato: li chiudi tu). cattura: i processi di Tasso Cattura (anche solo vicino
-// all'orologio): quelli li chiude Tasso con gentilezza (chiudiCatturaPerAgg), se non registra.
-func ecoAperti() (zipPdf bool, cattura []uint32) {
+// un PDF non salvato: li chiudi tu). studio: i processi di Tasso Studio (anche solo vicino
+// all'orologio, anche con il nome di prima TassoCattura.exe): quelli li chiude Tasso con
+// gentilezza (chiudiStudioPerAgg), se non registra.
+func ecoAperti() (zipPdf bool, studio []uint32) {
 	dir, st := ecoInstallato()
 	if st == nil {
 		return false, nil
@@ -139,7 +140,7 @@ func ecoAperti() (zipPdf bool, cattura []uint32) {
 		cerca[strings.ToLower(filepath.Join(dir, c, exes[i]))] = true
 		nomi[strings.ToLower(exes[i])] = true
 	}
-	_, exeCattura, _ := ecoagg.Programma("cattura")
+	_, exeStudio, _ := ecoagg.Programma("studio")
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return false, nil
@@ -162,38 +163,47 @@ func ecoAperti() (zipPdf bool, cattura []uint32) {
 		windows.CloseHandle(h)
 		switch {
 		case !ok:
-		case strings.EqualFold(n, exeCattura):
-			cattura = append(cattura, pe.ProcessID)
+		case strings.EqualFold(n, exeStudio) || strings.EqualFold(n, ecoagg.ExeVecchioStudio):
+			studio = append(studio, pe.ProcessID)
 		default:
 			zipPdf = true
 		}
 	}
-	return zipPdf, cattura
+	return zipPdf, studio
 }
 
 // ecoAltriAperti: c'è un motivo per non aggiornare da solo adesso: Tasso Zip o Tasso PDF aperti,
-// o Tasso Cattura che registra. (Cattura solo aperto non conta: si chiude e si riapre.)
+// o Tasso Studio che registra. (Studio solo aperto non conta: si chiude e si riapre.)
 func ecoAltriAperti() bool {
 	zp, cc := ecoAperti()
-	return zp || len(cc) > 0 && catturaRegistra()
+	return zp || len(cc) > 0 && studioRegistra()
 }
 
-// catturaApertaCheRegistra: Tasso Cattura dell'ecosistema è aperto e sta registrando.
-func catturaApertaCheRegistra() bool {
+// studioApertoCheRegistra: Tasso Studio dell'ecosistema è aperto e sta registrando.
+func studioApertoCheRegistra() bool {
 	_, cc := ecoAperti()
-	return len(cc) > 0 && catturaRegistra()
+	return len(cc) > 0 && studioRegistra()
 }
 
-// mutexRegistraCattura: se Tasso Cattura lo tiene, sta registrando o salvando una registrazione.
-// (Per le versioni di Cattura che non lo creano vale il controllo dei file in catturaRegistra.)
-const mutexRegistraCattura = `Local\TassoCatturaRegistra`
+// mutexRegistraStudio: se Tasso Studio lo tiene, sta registrando o salvando una registrazione.
+// mutexRegistraVecchio: lo stesso con il nome di prima (Tasso Studio 1.0.3): finché sul PC c'è
+// ancora quella versione si guardano tutti e due. (Per le versioni che non lo creano vale il
+// controllo dei file in studioRegistra.)
+const (
+	mutexRegistraStudio  = `Local\TassoStudioRegistra`
+	mutexRegistraVecchio = `Local\TassoCatturaRegistra`
+)
 
-// catturaRegistra: Tasso Cattura sta registrando un video (Ctrl+Alt+R) o lo sta salvando.
-// Mentre registra Cattura scrive ogni secondo ".tasso-registrazione-*.tmp" nella cartella delle
+// studioRegistra: Tasso Studio sta registrando un video (Ctrl+Alt+R) o lo sta salvando.
+// Mentre registra Studio scrive ogni secondo ".tasso-registrazione-*.tmp" nella cartella delle
 // clip, e salvando scrive "*.mp4.parziale": se uno di questi è cambiato negli ultimi 20 secondi,
 // la registrazione è in corso. (Un file rimasto da una registrazione interrotta è vecchio: non conta.)
-func catturaRegistra() bool {
-	if n, err := windows.UTF16PtrFromString(mutexRegistraCattura); err == nil {
+func studioRegistra() bool {
+	for _, nome := range []string{mutexRegistraStudio, mutexRegistraVecchio} {
+		n, err := windows.UTF16PtrFromString(nome)
+		if err != nil {
+			continue
+		}
 		h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, n)
 		if err == nil {
 			windows.CloseHandle(h)
@@ -205,7 +215,7 @@ func catturaRegistra() bool {
 			return true
 		}
 	}
-	for _, dir := range cartelleClipCattura() {
+	for _, dir := range cartelleClipStudio() {
 		for _, pat := range []string{".tasso-registrazione-*.tmp", "*.mp4.parziale"} {
 			m, _ := filepath.Glob(filepath.Join(dir, pat))
 			for _, f := range m {
@@ -218,31 +228,37 @@ func catturaRegistra() bool {
 	return false
 }
 
-// cartelleClipCattura: la cartella delle clip di Tasso Cattura (quella scelta nelle sue
-// Impostazioni, %LOCALAPPDATA%\Tasso Cattura\impostazioni.json) e quella di base, Video\Tasso Cattura.
-func cartelleClipCattura() []string {
+// cartelleClipStudio: la cartella delle clip di Tasso Studio (quella scelta nelle sue
+// Impostazioni, %LOCALAPPDATA%\Tasso Studio\impostazioni.json) e quella di base, Video\Tasso Studio,
+// e le stesse con il nome di prima (Tasso Studio 1.0.3: %LOCALAPPDATA%\Tasso Studio, Video\Tasso Studio).
+func cartelleClipStudio() []string {
 	var out []string
+	nomi := []string{"Tasso Studio", ecoagg.CartellaVecchiaStudio}
 	if v, err := windows.KnownFolderPath(windows.FOLDERID_Videos, 0); err == nil && v != "" {
-		out = append(out, filepath.Join(v, "Tasso Cattura"))
+		for _, n := range nomi {
+			out = append(out, filepath.Join(v, n))
+		}
 	}
-	p := filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso Cattura", "impostazioni.json")
-	if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && fi.Size() < 1<<20 {
-		if b, err := os.ReadFile(p); err == nil {
-			var imp struct {
-				Cartella string `json:"cartella"`
-			}
-			if json.Unmarshal(b, &imp) == nil && imp.Cartella != "" && filepath.IsAbs(imp.Cartella) {
-				out = append(out, filepath.Clean(imp.Cartella))
+	for _, n := range nomi {
+		p := filepath.Join(os.Getenv("LOCALAPPDATA"), n, "impostazioni.json")
+		if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && fi.Size() < 1<<20 {
+			if b, err := os.ReadFile(p); err == nil {
+				var imp struct {
+					Cartella string `json:"cartella"`
+				}
+				if json.Unmarshal(b, &imp) == nil && imp.Cartella != "" && filepath.IsAbs(imp.Cartella) {
+					out = append(out, filepath.Clean(imp.Cartella))
+				}
 			}
 		}
 	}
 	return out
 }
 
-// chiudiCatturaPerAgg: chiede a Tasso Cattura di chiudersi, come fa l'installatore (WM_CLOSE alle
-// sue finestre: Cattura salva e si chiude, senza la domanda della X; se è solo vicino
+// chiudiStudioPerAgg: chiede a Tasso Studio di chiudersi, come fa l'installatore (WM_CLOSE alle
+// sue finestre: Studio salva e si chiude, senza la domanda della X; se è solo vicino
 // all'orologio il messaggio va a tutte le sue finestre). Mai a forza. Aspetta al massimo 30 secondi.
-func chiudiCatturaPerAgg(pids []uint32) bool {
+func chiudiStudioPerAgg(pids []uint32) bool {
 	for _, pid := range pids {
 		for _, soloVisibili := range []bool{true, false} {
 			mandati := 0
@@ -287,28 +303,28 @@ var (
 	pPostMessageEco     = user32.NewProc("PostMessageW")
 )
 
-// annullaAttesaAgg: "Annulla" durante l'attesa di Tasso Cattura (goAnnullaAttesaAgg).
+// annullaAttesaAgg: "Annulla" durante l'attesa di Tasso Studio (goAnnullaAttesaAgg).
 var annullaAttesaAgg atomic.Bool
 
-// aspettaFineRegistrazione: "Aggiorna ora" mentre Tasso Cattura registra: lo dico (con il pulsante
+// aspettaFineRegistrazione: "Aggiorna ora" mentre Tasso Studio registra: lo dico (con il pulsante
 // Annulla) e aspetto che la registrazione finisca e sia salvata, poi che il gioco sia chiuso (al
 // massimo 4 ore). Se l'attesa è durata più di 15 minuti l'aggiornamento non parte da solo: lo dico
 // e serve di nuovo "Aggiorna ora" (REVISIONE-33, N3). "" = si può aggiornare; altrimenti il
 // messaggio da mostrare (stage "stop": l'attesa è finita senza aggiornare).
 func aspettaFineRegistrazione() string {
 	annullaAttesaAgg.Store(false)
-	if !catturaApertaCheRegistra() {
+	if !studioApertoCheRegistra() {
 		return ""
 	}
 	a := ecoagg.Attesa{
-		Registra:  catturaApertaCheRegistra,
+		Registra:  studioApertoCheRegistra,
 		Gioco:     giocoAperto,
 		Annullata: annullaAttesaAgg.Load,
 		Fase: func(f ecoagg.Fase) {
 			if f == ecoagg.FaseGioco {
 				updMsg("wait", msgAspettoGioco)
 			} else {
-				updMsg("wait", msgCatturaRegistra)
+				updMsg("wait", msgStudioRegistra)
 			}
 		},
 		Ora: time.Now, Dormi: time.Sleep,
@@ -321,7 +337,7 @@ func aspettaFineRegistrazione() string {
 	case ecoagg.AttesaAnnullata:
 		return msgAttesaAnnullata
 	case ecoagg.AttesaRegistra:
-		return msgCatturaAncora
+		return msgStudioAncora
 	case ecoagg.AttesaGioco:
 		return msgGiocoAncora
 	default:
@@ -330,41 +346,41 @@ func aspettaFineRegistrazione() string {
 }
 
 const (
-	msgEcoZipPdfAperti    = "Tasso Zip o Tasso PDF sono aperti e potresti avere lavoro non salvato: chiudili e premi di nuovo Aggiorna ora."
-	msgCatturaRegistra    = "Tasso Cattura sta registrando: lo aggiorno quando finisci."
-	msgCatturaChiudo      = "Chiudo Tasso Cattura per aggiornarlo: dopo si riapre da solo."
-	msgCatturaNonSiChiude = "Tasso Cattura non si chiude: chiudilo dall'icona vicino all'orologio (Esci) e premi di nuovo Aggiorna ora."
-	msgCatturaAncora      = "Tasso Cattura sta ancora registrando: aggiorna quando hai finito."
-	msgAspettoGioco       = "Tasso Cattura ha salvato la registrazione: aggiorno quando hai finito di giocare."
-	msgGiocoAncora        = "Hai un gioco aperto: aggiorna quando hai finito di giocare." // stesso testo di ecoSelfUpdate
-	msgAttesaAnnullata    = "Aggiornamento annullato: puoi aggiornare quando vuoi con Aggiorna ora."
-	msgAttesaConferma     = "Tasso Cattura ha finito di registrare. È passato un po' di tempo: premi di nuovo Aggiorna ora per aggiornare."
-	// dopo l'aggiornamento il Tasso nuovo riapre Cattura se l'ha chiuso lui da poco (riapriCatturaDopoAgg)
-	riapriCatturaEntro = 30 * time.Minute
+	msgEcoZipPdfAperti   = "Tasso Zip o Tasso PDF sono aperti e potresti avere lavoro non salvato: chiudili e premi di nuovo Aggiorna ora."
+	msgStudioRegistra    = "Tasso Studio sta registrando: lo aggiorno quando finisci."
+	msgStudioChiudo      = "Chiudo Tasso Studio per aggiornarlo: dopo si riapre da solo."
+	msgStudioNonSiChiude = "Tasso Studio non si chiude: chiudilo dall'icona vicino all'orologio (Esci) e premi di nuovo Aggiorna ora."
+	msgStudioAncora      = "Tasso Studio sta ancora registrando: aggiorna quando hai finito."
+	msgAspettoGioco      = "Tasso Studio ha salvato la registrazione: aggiorno quando hai finito di giocare."
+	msgGiocoAncora       = "Hai un gioco aperto: aggiorna quando hai finito di giocare." // stesso testo di ecoSelfUpdate
+	msgAttesaAnnullata   = "Aggiornamento annullato: puoi aggiornare quando vuoi con Aggiorna ora."
+	msgAttesaConferma    = "Tasso Studio ha finito di registrare. È passato un po' di tempo: premi di nuovo Aggiorna ora per aggiornare."
+	// dopo l'aggiornamento il Tasso nuovo riapre Studio se l'ha chiuso lui da poco (riapriStudioDopoAgg)
+	riapriStudioEntro = 30 * time.Minute
 )
 
-// riapriCatturaDopoAgg: all'avvio dopo un aggiornamento, se prima Tasso aveva chiuso Tasso Cattura
+// riapriStudioDopoAgg: all'avvio dopo un aggiornamento, se prima Tasso aveva chiuso Tasso Studio
 // per aggiornarlo, lo riapre (come utente normale): clip retroattive e tasti rapidi tornano.
-func riapriCatturaDopoAgg() {
+func riapriStudioDopoAgg() {
 	setMu.Lock()
-	q := settings.RiapriCattura
+	q := settings.RiapriStudio
 	setMu.Unlock()
 	if q == 0 {
 		return
 	}
-	updateSettings(func(s *Settings) { s.RiapriCattura = 0 })
-	if time.Since(time.Unix(q, 0)) > riapriCatturaEntro {
+	updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
+	if time.Since(time.Unix(q, 0)) > riapriStudioEntro {
 		return
 	}
 	if _, cc := ecoAperti(); len(cc) > 0 {
 		return // già aperto (l'hai riaperto tu)
 	}
-	if r := ecoApri("cattura"); r != "ok" {
-		scriviAvvio("Tasso Cattura non riaperto dopo l'aggiornamento: " + r)
+	if r := ecoApri("studio"); r != "ok" {
+		scriviAvvio("Tasso Studio non riaperto dopo l'aggiornamento: " + r)
 	}
 }
 
-// ecoApri: Impostazioni → Aggiornamenti, "Apri" accanto a Tasso Zip, Tasso PDF o Tasso Cattura.
+// ecoApri: Impostazioni → Aggiornamenti, "Apri" accanto a Tasso Zip, Tasso PDF o Tasso Studio.
 // Solo i programmi installati dall'installatore, nella loro cartella (id fisso, mai un percorso
 // dalla pagina), e come utente normale (openuser.go: Tasso gira da amministratore).
 func ecoApri(id string) string {
@@ -377,6 +393,10 @@ func ecoApri(id string) string {
 		return "Questo programma non è installato."
 	}
 	p := filepath.Join(dir, cartella, exe)
+	if fi, err := os.Lstat(p); (err != nil || !fi.Mode().IsRegular()) && id == "studio" {
+		// installato prima del cambio di nome (Tasso Studio 1.0.3, non ancora aggiornato)
+		p = filepath.Join(dir, ecoagg.CartellaVecchiaStudio, ecoagg.ExeVecchioStudio)
+	}
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 		return "Non trovo il programma: reinstallalo con l'installatore di Tasso."
 	}
@@ -398,7 +418,7 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	}
 	// Tasso Zip e Tasso PDF aperti: l'installatore li chiuderebbe, anche con un archivio a metà o
 	// un PDF non salvato. Prima li chiudi tu (vale anche per "Aggiorna ora", non solo per "da solo").
-	// Tasso Cattura invece lo chiude Tasso subito prima di partire (e dopo lo riapre); se sta
+	// Tasso Studio invece lo chiude Tasso subito prima di partire (e dopo lo riapre); se sta
 	// registrando aspetto che finisca e salvi (REVISIONE-33 M2).
 	if zp, _ := ecoAperti(); zp {
 		updMsg("error", msgEcoZipPdfAperti)
@@ -482,7 +502,7 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		fallito(msgEcoZipPdfAperti)
 		return
 	}
-	// Tasso Cattura aperto (di solito vicino all'orologio, con le clip retroattive): se registra
+	// Tasso Studio aperto (di solito vicino all'orologio, con le clip retroattive): se registra
 	// aspetto, poi gli chiedo di chiudersi come fa l'installatore (WM_CLOSE, mai a forza).
 	if msg := aspettaFineRegistrazione(); msg != "" {
 		_ = os.Remove(setup)
@@ -494,33 +514,33 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		fallito("Hai un gioco aperto: aggiorna quando hai finito di giocare.")
 		return
 	}
-	chiusaCattura := false
+	chiusoStudio := false
 	if _, cc := ecoAperti(); len(cc) > 0 {
-		updMsg("work", msgCatturaChiudo)
-		updateSettings(func(s *Settings) { s.RiapriCattura = time.Now().Unix() })
-		if catturaRegistra() || !chiudiCatturaPerAgg(cc) {
+		updMsg("work", msgStudioChiudo)
+		updateSettings(func(s *Settings) { s.RiapriStudio = time.Now().Unix() })
+		if studioRegistra() || !chiudiStudioPerAgg(cc) {
 			// ha cominciato a registrare proprio adesso, o non si chiude: non aggiorno
-			updateSettings(func(s *Settings) { s.RiapriCattura = 0 })
+			updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
 			if _, ancora := ecoAperti(); len(ancora) == 0 {
-				_ = ecoApri("cattura") // si era chiuso lo stesso: lo riapro
+				_ = ecoApri("studio") // si era chiuso lo stesso: lo riapro
 			}
-			if catturaRegistra() {
-				fallito(msgCatturaAncora)
+			if studioRegistra() {
+				fallito(msgStudioAncora)
 			} else {
-				fallito(msgCatturaNonSiChiude)
+				fallito(msgStudioNonSiChiude)
 			}
 			return
 		}
-		chiusaCattura = true
+		chiusoStudio = true
 	}
 	modeMu.Lock() // come selfUpdate: non chiudo Tasso a metà di un cambio di modalità
 	cmd := exec.Command(setup, "--aggiorna-silenzioso", "--riapri-tasso")
 	cmd.Dir = filepath.Dir(setup)
 	if err := cmd.Start(); err != nil {
 		modeMu.Unlock()
-		if chiusaCattura {
-			updateSettings(func(s *Settings) { s.RiapriCattura = 0 })
-			_ = ecoApri("cattura")
+		if chiusoStudio {
+			updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
+			_ = ecoApri("studio")
 		}
 		fallito("Non riesco ad avviare l'aggiornamento. Riprova più tardi.")
 		return
