@@ -174,7 +174,7 @@ func leggiConRiletturaSimulata(p, gtImg string) func(img *image.RGBA) ([]RigaOCR
 		out := rileggiIncerteCon(img, righe, f, func(_ *image.Gray, dove []image.Rectangle) ([]RigaOCR, error) {
 			var res []RigaOCR
 			for n, pz := range pezzi {
-				d := dove[n*3]
+				d := dove[n*preparazioniRiga]
 				k := float64(pz.k)
 				var r RigaOCR
 				for _, g := range gt {

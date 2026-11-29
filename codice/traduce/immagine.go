@@ -8,6 +8,7 @@ import (
 	"image"
 	"image/png"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -436,4 +437,65 @@ func stesseScritte(a, b []Blocco) bool {
 		}
 	}
 	return uguali*5 >= max(len(a), len(b))*4
+}
+
+// binarizzaAdattiva (0.17): soglia di Sauvola, diversa per ogni punto secondo la luce e il
+// contrasto dei dintorni (finestra di lato "lato" pixel). Serve alle scritte sopra uno sfondo
+// che cambia da una parte all'altra della riga (cielo e terreno, fumo, luci): una soglia sola
+// per tutta la riga perde le lettere nella parte più chiara o più scura. chiare: lettere più
+// chiare dello sfondo. Il risultato è sempre lettere nere su bianco.
+func binarizzaAdattiva(g *image.Gray, lato int, chiare bool) *image.Gray {
+	b := g.Bounds()
+	w, h := b.Dx(), b.Dy()
+	out := image.NewGray(b)
+	if w == 0 || h == 0 {
+		return out
+	}
+	// immagini integrali della luce e del suo quadrato (lettere scure: se sono chiare le rovescio)
+	v := make([]uint8, w*h)
+	for y := 0; y < h; y++ {
+		riga := g.Pix[y*g.Stride : y*g.Stride+w]
+		for x, p := range riga {
+			if chiare {
+				p = 255 - p
+			}
+			v[y*w+x] = p
+		}
+	}
+	W := w + 1
+	sum := make([]int64, W*(h+1))
+	sq := make([]int64, W*(h+1))
+	for y := 0; y < h; y++ {
+		var rs, rq int64
+		for x := 0; x < w; x++ {
+			p := int64(v[y*w+x])
+			rs += p
+			rq += p * p
+			i := (y+1)*W + x + 1
+			sum[i] = sum[i-W] + rs
+			sq[i] = sq[i-W] + rq
+		}
+	}
+	r := max(lato/2, 2)
+	const k, R = 0.25, 128.0
+	for y := 0; y < h; y++ {
+		y0, y1 := max(0, y-r), min(h, y+r+1)
+		for x := 0; x < w; x++ {
+			x0, x1 := max(0, x-r), min(w, x+r+1)
+			n := float64((x1 - x0) * (y1 - y0))
+			a, bb, c, d := y0*W+x0, y0*W+x1, y1*W+x0, y1*W+x1
+			m := float64(sum[d]-sum[bb]-sum[c]+sum[a]) / n
+			pv := float64(v[y*w+x])
+			p := uint8(255)
+			if pv < m { // solo i punti più scuri della media possono essere lettere
+				v2 := float64(sq[d]-sq[bb]-sq[c]+sq[a]) / n
+				s := math.Sqrt(math.Max(0, v2-m*m))
+				if s > 8 && pv < m*(1+k*(s/R-1)) { // nelle zone piatte (s piccolo) niente lettere
+					p = 0
+				}
+			}
+			out.Pix[y*out.Stride+x] = p
+		}
+	}
+	return out
 }

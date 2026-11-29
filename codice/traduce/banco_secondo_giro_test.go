@@ -311,7 +311,7 @@ func TestRileggiIncompleteEZone(t *testing.T) {
 			if p.riga >= 0 {
 				testo = risposte[testoParole(righe[p.riga].Parole)]
 			}
-			d := dove[n*3]
+			d := dove[n*preparazioniRiga]
 			var r RigaOCR
 			x := float64(d.Min.X + 10)
 			for _, w := range strings.Fields(testo) {

@@ -16,22 +16,43 @@ import (
 // sopra una riga inglese ("Un rapido tocco di ti consente Shadowstep in avanti senza" / "aiming.").
 const motivoFraseTroncata = "riga incompleta (la frase continua sotto)"
 
-// fraseTroncata: "" se la riga è finita.
+// fraseTroncata: "" se la riga è finita. Da 0.17 vale anche per le voci di 2–3 parole ("Follow
+// the", "WEAR YOUR") e per i paragrafi di più righe ("...I'm heading to the basement to get the"),
+// ma solo con le parole che non chiudono mai una scritta (paroleSospeseForti): era il dialogo
+// che si scrive una lettera alla volta, o l'ultima riga non letta. Tradotto così si vedeva la
+// fine della frase italiana storpiata, e la traduzione cambiava a ogni parola nuova.
 func fraseTroncata(b Blocco) string {
-	if b.Righe > 1 || b.Affid == letturaCatalog {
+	if b.Affid == letturaCatalog {
 		return ""
 	}
 	t := strings.TrimSpace(b.Testo)
 	w := strings.Fields(t)
-	if len(w) < 4 || strings.ContainsAny(t[len(t)-1:], ".!?:;…\"'") {
+	if len(w) == 0 || strings.ContainsAny(t[len(t)-1:], ".!?:;…\"'") {
 		return ""
 	}
-	u := strings.ToLower(strings.Trim(w[len(w)-1], ",\"'"))
+	ultima := strings.Trim(w[len(w)-1], ",\"'")
+	u := strings.ToLower(ultima)
+	if ultima == "A" {
+		return "" // "Press A", "Plan A": il tasto o la lettera, non l'articolo
+	}
+	if b.Righe > 1 || len(w) < 4 {
+		if len(w) >= 2 && paroleSospeseForti[u] {
+			return motivoFraseTroncata
+		}
+		return ""
+	}
 	if paroleSospese[u] {
 		return motivoFraseTroncata
 	}
 	return ""
 }
+
+// paroleSospeseForti: articoli, possessivi e preposizioni con cui nessuna scritta inglese finisce
+// (non "in" e "on": "Sign in", "Log in", "Hold on" sono voci vere).
+var paroleSospeseForti = map[string]bool{"the": true, "a": true, "an": true, "your": true, "my": true,
+	"our": true, "their": true, "his": true, "her": true, "its": true, "of": true, "to": true, "and": true,
+	"or": true, "with": true, "for": true, "from": true, "into": true, "by": true, "at": true,
+	"without": true, "than": true}
 
 // motivoTitoloVideo: il titolo del video nel lettore (YouTube, Twitch) o il nome del canale: non
 // è testo del gioco, resta com'è (si vedeva "007 PRIMO gameplay di gioco LIGHT Walkfirough Parte 1").

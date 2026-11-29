@@ -23,15 +23,15 @@ func TestRileggiIncerte(t *testing.T) {
 	chiamate := 0
 	leggi := func(g *image.Gray, dove []image.Rectangle) ([]RigaOCR, error) {
 		chiamate++
-		if len(dove) != 3 {
-			t.Fatalf("pezzi nel mosaico: %d (attesi 3: una riga × 3 preparazioni)", len(dove))
+		if len(dove) != preparazioniRiga {
+			t.Fatalf("pezzi nel mosaico: %d (attesi %d: una riga × %d preparazioni)", len(dove), preparazioniRiga, preparazioniRiga)
 		}
 		for _, d := range dove {
 			if !d.In(g.Bounds()) {
 				t.Fatalf("pezzo fuori dal mosaico")
 			}
 		}
-		testi := [][]string{{"qurmt", "zzkt"}, {"PUBLIC", "GAME"}, {"PUBIIC", "GAMF"}}
+		testi := [][]string{{"qurmt", "zzkt"}, {"PUBLIC", "GAME"}, {"PUBIIC", "GAMF"}, {"PUBLlC", "GAWE"}}
 		var out []RigaOCR
 		for i, d := range dove {
 			x := float64(d.Min.X + 20)
