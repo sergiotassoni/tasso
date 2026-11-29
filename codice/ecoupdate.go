@@ -22,6 +22,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -123,12 +124,14 @@ func giocoAperto() bool {
 	return inPartita || runningGame() != ""
 }
 
-// ecoAltriAperti: Tasso Zip, Tasso PDF o Tasso Cattura dell'ecosistema sono aperti (l'aggiornamento
-// li chiuderebbe).
-func ecoAltriAperti() bool {
+// ecoAperti: i programmi dell'ecosistema aperti adesso (solo quelli della cartella installata).
+// zipPdf: Tasso Zip o Tasso PDF (l'aggiornamento li chiuderebbe, anche con un archivio a metà o
+// un PDF non salvato: li chiudi tu). cattura: i processi di Tasso Cattura (anche solo vicino
+// all'orologio): quelli li chiude Tasso con gentilezza (chiudiCatturaPerAgg), se non registra.
+func ecoAperti() (zipPdf bool, cattura []uint32) {
 	dir, st := ecoInstallato()
 	if st == nil {
-		return false
+		return false, nil
 	}
 	cerca, nomi := map[string]bool{}, map[string]bool{}
 	cartelle, exes := ecoagg.AltriProgrammi()
@@ -136,9 +139,10 @@ func ecoAltriAperti() bool {
 		cerca[strings.ToLower(filepath.Join(dir, c, exes[i]))] = true
 		nomi[strings.ToLower(exes[i])] = true
 	}
+	_, exeCattura, _ := ecoagg.Programma("cattura")
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	defer windows.CloseHandle(snap)
 	var pe windows.ProcessEntry32
@@ -156,14 +160,188 @@ func ecoAltriAperti() bool {
 		sz := uint32(len(buf))
 		ok := windows.QueryFullProcessImageName(h, 0, &buf[0], &sz) == nil && cerca[strings.ToLower(windows.UTF16ToString(buf[:sz]))]
 		windows.CloseHandle(h)
-		if ok {
+		switch {
+		case !ok:
+		case strings.EqualFold(n, exeCattura):
+			cattura = append(cattura, pe.ProcessID)
+		default:
+			zipPdf = true
+		}
+	}
+	return zipPdf, cattura
+}
+
+// ecoAltriAperti: c'è un motivo per non aggiornare da solo adesso: Tasso Zip o Tasso PDF aperti,
+// o Tasso Cattura che registra. (Cattura solo aperto non conta: si chiude e si riapre.)
+func ecoAltriAperti() bool {
+	zp, cc := ecoAperti()
+	return zp || len(cc) > 0 && catturaRegistra()
+}
+
+// catturaApertaCheRegistra: Tasso Cattura dell'ecosistema è aperto e sta registrando.
+func catturaApertaCheRegistra() bool {
+	_, cc := ecoAperti()
+	return len(cc) > 0 && catturaRegistra()
+}
+
+// mutexRegistraCattura: se Tasso Cattura lo tiene, sta registrando o salvando una registrazione.
+// (Per le versioni di Cattura che non lo creano vale il controllo dei file in catturaRegistra.)
+const mutexRegistraCattura = `Local\TassoCatturaRegistra`
+
+// catturaRegistra: Tasso Cattura sta registrando un video (Ctrl+Alt+R) o lo sta salvando.
+// Mentre registra Cattura scrive ogni secondo ".tasso-registrazione-*.tmp" nella cartella delle
+// clip, e salvando scrive "*.mp4.parziale": se uno di questi è cambiato negli ultimi 20 secondi,
+// la registrazione è in corso. (Un file rimasto da una registrazione interrotta è vecchio: non conta.)
+func catturaRegistra() bool {
+	if n, err := windows.UTF16PtrFromString(mutexRegistraCattura); err == nil {
+		if h, err := windows.OpenMutex(windows.SYNCHRONIZE, false, n); err == nil {
+			windows.CloseHandle(h)
 			return true
+		}
+	}
+	for _, dir := range cartelleClipCattura() {
+		for _, pat := range []string{".tasso-registrazione-*.tmp", "*.mp4.parziale"} {
+			m, _ := filepath.Glob(filepath.Join(dir, pat))
+			for _, f := range m {
+				if fi, err := os.Lstat(f); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) < 20*time.Second {
+					return true
+				}
+			}
 		}
 	}
 	return false
 }
 
-const msgEcoAltriAperti = "Tasso Zip, Tasso PDF o Tasso Cattura sono aperti e potresti avere lavoro non salvato: chiudili e premi di nuovo Aggiorna ora."
+// cartelleClipCattura: la cartella delle clip di Tasso Cattura (quella scelta nelle sue
+// Impostazioni, %LOCALAPPDATA%\Tasso Cattura\impostazioni.json) e quella di base, Video\Tasso Cattura.
+func cartelleClipCattura() []string {
+	var out []string
+	if v, err := windows.KnownFolderPath(windows.FOLDERID_Videos, 0); err == nil && v != "" {
+		out = append(out, filepath.Join(v, "Tasso Cattura"))
+	}
+	p := filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso Cattura", "impostazioni.json")
+	if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() && fi.Size() < 1<<20 {
+		if b, err := os.ReadFile(p); err == nil {
+			var imp struct {
+				Cartella string `json:"cartella"`
+			}
+			if json.Unmarshal(b, &imp) == nil && imp.Cartella != "" && filepath.IsAbs(imp.Cartella) {
+				out = append(out, filepath.Clean(imp.Cartella))
+			}
+		}
+	}
+	return out
+}
+
+// chiudiCatturaPerAgg: chiede a Tasso Cattura di chiudersi, come fa l'installatore (WM_CLOSE alle
+// sue finestre: Cattura salva e si chiude, senza la domanda della X; se è solo vicino
+// all'orologio il messaggio va a tutte le sue finestre). Mai a forza. Aspetta al massimo 30 secondi.
+func chiudiCatturaPerAgg(pids []uint32) bool {
+	for _, pid := range pids {
+		for _, soloVisibili := range []bool{true, false} {
+			mandati := 0
+			cb := windows.NewCallback(func(hwnd uintptr, _ uintptr) uintptr {
+				var p uint32
+				_, _ = windows.GetWindowThreadProcessId(windows.HWND(hwnd), &p)
+				if p == pid {
+					if v, _, _ := pIsWindowVisibleEco.Call(hwnd); v != 0 || !soloVisibili {
+						pPostMessageEco.Call(hwnd, 0x0010 /*WM_CLOSE*/, 0, 0)
+						mandati++
+					}
+				}
+				return 1
+			})
+			_ = windows.EnumWindows(cb, nil)
+			if mandati > 0 {
+				break
+			}
+		}
+	}
+	fine := time.Now().Add(30 * time.Second)
+	for _, pid := range pids {
+		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, pid)
+		if err != nil {
+			continue // già chiuso
+		}
+		resta := time.Until(fine)
+		if resta < 0 {
+			resta = 0
+		}
+		ev, _ := windows.WaitForSingleObject(h, uint32(resta/time.Millisecond))
+		windows.CloseHandle(h)
+		if ev != windows.WAIT_OBJECT_0 {
+			return false
+		}
+	}
+	return true
+}
+
+var (
+	pIsWindowVisibleEco = user32.NewProc("IsWindowVisible")
+	pPostMessageEco     = user32.NewProc("PostMessageW")
+)
+
+// aspettaFineRegistrazione: "Aggiorna ora" mentre Tasso Cattura registra: lo dico e aspetto che
+// la registrazione finisca e sia salvata (al massimo 4 ore), poi l'aggiornamento continua.
+// false = è ancora in corso dopo 4 ore.
+func aspettaFineRegistrazione() bool {
+	if !catturaApertaCheRegistra() {
+		return true
+	}
+	updMsg("work", msgCatturaRegistra)
+	detto := false
+	for fine := time.Now().Add(4 * time.Hour); time.Now().Before(fine); {
+		time.Sleep(5 * time.Second)
+		if catturaApertaCheRegistra() {
+			continue
+		}
+		time.Sleep(3 * time.Second) // il salvataggio finale (rinomina) ha appena finito
+		if catturaApertaCheRegistra() {
+			continue
+		}
+		// di solito si registra giocando: finita la registrazione aspetto anche la fine del gioco
+		if !giocoAperto() {
+			return true
+		}
+		if !detto {
+			updMsg("work", msgAspettoGioco)
+			detto = true
+		}
+	}
+	return false
+}
+
+const (
+	msgEcoZipPdfAperti    = "Tasso Zip o Tasso PDF sono aperti e potresti avere lavoro non salvato: chiudili e premi di nuovo Aggiorna ora."
+	msgCatturaRegistra    = "Tasso Cattura sta registrando: lo aggiorno quando finisci."
+	msgCatturaChiudo      = "Chiudo Tasso Cattura per aggiornarlo: dopo si riapre da solo."
+	msgCatturaNonSiChiude = "Tasso Cattura non si chiude: chiudilo dall'icona vicino all'orologio (Esci) e premi di nuovo Aggiorna ora."
+	msgCatturaAncora      = "Tasso Cattura sta ancora registrando: aggiorna quando hai finito."
+	msgAspettoGioco       = "Tasso Cattura ha salvato la registrazione: aggiorno quando hai finito di giocare."
+	// dopo l'aggiornamento il Tasso nuovo riapre Cattura se l'ha chiuso lui da poco (riapriCatturaDopoAgg)
+	riapriCatturaEntro = 30 * time.Minute
+)
+
+// riapriCatturaDopoAgg: all'avvio dopo un aggiornamento, se prima Tasso aveva chiuso Tasso Cattura
+// per aggiornarlo, lo riapre (come utente normale): clip retroattive e tasti rapidi tornano.
+func riapriCatturaDopoAgg() {
+	setMu.Lock()
+	q := settings.RiapriCattura
+	setMu.Unlock()
+	if q == 0 {
+		return
+	}
+	updateSettings(func(s *Settings) { s.RiapriCattura = 0 })
+	if time.Since(time.Unix(q, 0)) > riapriCatturaEntro {
+		return
+	}
+	if _, cc := ecoAperti(); len(cc) > 0 {
+		return // già aperto (l'hai riaperto tu)
+	}
+	if r := ecoApri("cattura"); r != "ok" {
+		scriviAvvio("Tasso Cattura non riaperto dopo l'aggiornamento: " + r)
+	}
+}
 
 // ecoApri: Impostazioni → Aggiornamenti, "Apri" accanto a Tasso Zip, Tasso PDF o Tasso Cattura.
 // Solo i programmi installati dall'installatore, nella loro cartella (id fisso, mai un percorso
@@ -199,8 +377,18 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	}
 	// Tasso Zip e Tasso PDF aperti: l'installatore li chiuderebbe, anche con un archivio a metà o
 	// un PDF non salvato. Prima li chiudi tu (vale anche per "Aggiorna ora", non solo per "da solo").
-	if ecoAltriAperti() {
-		updMsg("error", msgEcoAltriAperti)
+	// Tasso Cattura invece lo chiude Tasso subito prima di partire (e dopo lo riapre); se sta
+	// registrando aspetto che finisca e salvi (REVISIONE-33 M2).
+	if zp, _ := ecoAperti(); zp {
+		updMsg("error", msgEcoZipPdfAperti)
+		return
+	}
+	if !aspettaFineRegistrazione() {
+		updMsg("error", msgCatturaAncora)
+		return
+	}
+	if giocoAperto() { // di solito si registra giocando: finita la registrazione il gioco può essere ancora aperto
+		updMsg("error", "Hai un gioco aperto: aggiorna quando hai finito di giocare.")
 		return
 	}
 	want, _ := u["sha"].(string)
@@ -269,15 +457,48 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	updMsg("done", "Fatto! Tasso si chiude, aggiorna i programmi e si riapre tra un attimo.")
 	time.Sleep(1500 * time.Millisecond)
 	// di nuovo, subito prima di partire: durante il download (minuti) potresti averli aperti
-	if ecoAltriAperti() {
-		fallito(msgEcoAltriAperti)
+	if zp, _ := ecoAperti(); zp {
+		fallito(msgEcoZipPdfAperti)
 		return
+	}
+	// Tasso Cattura aperto (di solito vicino all'orologio, con le clip retroattive): se registra
+	// aspetto, poi gli chiedo di chiudersi come fa l'installatore (WM_CLOSE, mai a forza).
+	if !aspettaFineRegistrazione() {
+		fallito(msgCatturaAncora)
+		return
+	}
+	if giocoAperto() {
+		fallito("Hai un gioco aperto: aggiorna quando hai finito di giocare.")
+		return
+	}
+	chiusaCattura := false
+	if _, cc := ecoAperti(); len(cc) > 0 {
+		updMsg("work", msgCatturaChiudo)
+		updateSettings(func(s *Settings) { s.RiapriCattura = time.Now().Unix() })
+		if catturaRegistra() || !chiudiCatturaPerAgg(cc) {
+			// ha cominciato a registrare proprio adesso, o non si chiude: non aggiorno
+			updateSettings(func(s *Settings) { s.RiapriCattura = 0 })
+			if _, ancora := ecoAperti(); len(ancora) == 0 {
+				_ = ecoApri("cattura") // si era chiuso lo stesso: lo riapro
+			}
+			if catturaRegistra() {
+				fallito(msgCatturaAncora)
+			} else {
+				fallito(msgCatturaNonSiChiude)
+			}
+			return
+		}
+		chiusaCattura = true
 	}
 	modeMu.Lock() // come selfUpdate: non chiudo Tasso a metà di un cambio di modalità
 	cmd := exec.Command(setup, "--aggiorna-silenzioso", "--riapri-tasso")
 	cmd.Dir = filepath.Dir(setup)
 	if err := cmd.Start(); err != nil {
 		modeMu.Unlock()
+		if chiusaCattura {
+			updateSettings(func(s *Settings) { s.RiapriCattura = 0 })
+			_ = ecoApri("cattura")
+		}
 		fallito("Non riesco ad avviare l'aggiornamento. Riprova più tardi.")
 		return
 	}

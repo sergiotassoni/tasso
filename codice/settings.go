@@ -121,6 +121,9 @@ type Settings struct {
 	// Ecosistema (ecoupdate.go): "<sha256 di TassoSetup.exe>|<ora unix>" dell'ultimo aggiornamento
 	// avviato, per non riprovarlo da solo per un giorno se non è andato.
 	EcoTentata string `json:"ecoTentata,omitempty"`
+	// 3.3: ora unix in cui Tasso ha chiuso Tasso Cattura per aggiornare l'ecosistema: il Tasso
+	// nuovo lo riapre all'avvio (ecoupdate.go, riapriCatturaDopoAgg). 0 = niente da riaprire.
+	RiapriCattura int64 `json:"riapriCattura,omitempty"`
 	// 3.1: la X nasconde Tasso nell'icona vicino all'orologio (tray.go), acceso di base; true = l'utente l'ha spento.
 	NoCloseToTray bool `json:"noCloseToTray,omitempty"`
 	// 3.1: l'avviso "Tasso resta acceso qui" dall'icona è già stato mostrato (solo la prima volta).

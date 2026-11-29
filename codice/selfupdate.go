@@ -283,7 +283,8 @@ func selfUpdate() {
 func cleanOldExe() {
 	go func() {
 		defer guard("cleanEcoSetup")
-		cleanEcoSetup() // ecoupdate.go: copie dell'installatore rimaste in Programmi
+		riapriCatturaDopoAgg() // ecoupdate.go: Tasso Cattura chiuso da Tasso per l'aggiornamento
+		cleanEcoSetup()        // ecoupdate.go: copie dell'installatore rimaste in Programmi
 	}()
 	// resti in Programmi di un controllo della firma o di un "Togli Tasso" interrotti (più vecchi di
 	// 10 minuti: uno in corso adesso non lo tocco)

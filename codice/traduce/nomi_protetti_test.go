@@ -87,3 +87,66 @@ func TestRimettiNomi(t *testing.T) {
 	}
 	_ = time.Now
 }
+
+// REVISIONE-33 B1: lettere che cambiano lunghezza in UTF-8 tra maiuscola e minuscola ("Ⱥ" 2 byte,
+// "ⱥ" 3 byte; "İ" 2 byte, "i̇" 3 byte; il segno del Kelvin 3 byte, "k" 1 byte). Prima gli indici
+// della minuscola si usavano sulla scritta vera: panic ("slice bounds out of range") o nome non
+// protetto.
+func TestNomiProtettiLettereCheCambianoLunghezza(t *testing.T) {
+	A, D := strings.Repeat("Ⱥ", 8), strings.Repeat("Ⱦ", 5)
+	nomi := []string{"Steam", "Hytale"}
+	casi := map[string]string{
+		A + " Steam x":                    A + " [Steam] x",
+		"Steam " + A:                      "[Steam] " + A,
+		"Hytale " + A + " Steam":          "[Hytale] " + A + " [Steam]",
+		D + "Steam":                       D + "Steam", // attaccato a una lettera: non è il nome
+		D + " Steam " + D:                 D + " [Steam] " + D,
+		"Press İ to open Steam":           "Press İ to open [Steam]",
+		"İİİ Hytale K Steam":              "İİİ [Hytale] K [Steam]",
+		"STEAM " + A:                      "[STEAM] " + A,
+		"ⱥⱦ steam":                        "ⱥⱦ steam", // parola normale in minuscolo: come prima
+		strings.Repeat("Ⱥ", 40) + "Steam": strings.Repeat("Ⱥ", 40) + "Steam",
+	}
+	for in, atteso := range casi {
+		func() {
+			defer func() {
+				if r := recover(); r != nil {
+					t.Errorf("panic su %q: %v", in, r)
+				}
+			}()
+			var b strings.Builder
+			for _, p := range dividiProtetti(in, nomi) {
+				if p.protetto {
+					b.WriteString("[" + p.testo + "]")
+				} else {
+					b.WriteString(p.testo)
+				}
+			}
+			if b.String() != atteso {
+				t.Errorf("%q -> %q, atteso %q", in, b.String(), atteso)
+			}
+		}()
+	}
+	// il nome cercato con lettere strane: "Ⱥrk" trovato anche come "ⱥRK" nella scritta
+	if a, z := indiceSenzaCaso("Vai a ⱥRK ora", "Ⱥrk", 0); a != len("Vai a ") || z != len("Vai a ⱥRK") {
+		t.Errorf("indiceSenzaCaso: %d %d", a, z)
+	}
+	if a, _ := indiceSenzaCaso("Kelvin", "Kelvin", 0); a != 0 {
+		t.Error("segno del Kelvin")
+	}
+	func() {
+		defer func() {
+			if r := recover(); r != nil {
+				t.Errorf("panic in rimettiNomiProtetti: %v", r)
+			}
+		}()
+		got := rimettiNomiProtetti("Open Steam now", A+" apri Vapore ora", []string{"Steam"}, func(string) string { return "Vapore" })
+		if got != A+" apri Steam ora" {
+			t.Errorf("rimetti: %q", got)
+		}
+		got = rimettiNomiProtetti("Open Steam now", D+" apri VAPORE "+D, []string{"Steam"}, func(string) string { return "Vapore" })
+		if got != D+" apri Steam "+D {
+			t.Errorf("rimetti maiuscolo: %q", got)
+		}
+	}()
+}

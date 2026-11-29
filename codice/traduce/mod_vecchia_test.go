@@ -105,12 +105,14 @@ func TestTogliModVecchia(t *testing.T) {
 func TestVecchiaNellaCartellaProtetta(t *testing.T) {
 	vecchiDir, vecchiaF := dirApp, Ospite.CartellaProtetta
 	t.Cleanup(func() {
+		fermaSalvataggiRitardati()
 		dirApp, Ospite.CartellaProtetta = vecchiDir, vecchiaF
 		copieMu.Lock()
 		copieDeciso, copieProtetta = false, ""
 		copieMu.Unlock()
 	})
 	radice := t.TempDir()
+	fermaSalvataggiRitardati()
 	dirApp = filepath.Join(radice, "app")
 	lavoro := filepath.Join(radice, "lavoro")
 	_ = os.MkdirAll(filepath.Join(dirApp, "copie-giochi"), 0o755)

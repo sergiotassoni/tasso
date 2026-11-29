@@ -887,7 +887,9 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goAutoClickArm", func() bool { return acArm() })
 	_ = w.Bind("goSelfUpdate", func() string { return async("update", selfUpdate) })
 	// 3.1 "Aggiorna Tasso da solo": mai mentre un gioco è aperto o c'è una partita col Boost.
-	// Con l'ecosistema, da solo non chiude mai Tasso Zip, Tasso PDF o Tasso Cattura aperti: riprova più tardi ("apps").
+	// Con l'ecosistema, da solo non chiude mai Tasso Zip o Tasso PDF aperti, né Tasso Cattura mentre
+	// registra: riprova più tardi ("apps"). Cattura vicino all'orologio invece si chiude e si riapre
+	// dopo l'aggiornamento (ecoupdate.go, REVISIONE-33 M2).
 	_ = w.Bind("goSelfUpdateAuto", func() string {
 		if !aggiornabileDaSolo() {
 			return "unsigned" // selfupdate.go: versione di prova non firmata, niente aggiornamento da solo

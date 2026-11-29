@@ -7,6 +7,7 @@ package main
 // come "zona termica (stima)". La parte che non dipende da Windows è in tempcpu/ (con i test).
 
 import (
+	"runtime/debug"
 	"strconv"
 	"time"
 	"unsafe"
@@ -16,15 +17,16 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-var (
-	pOpenFileMappingW = kernel32.NewProc("OpenFileMappingW")
-	pRtlMoveMemory    = kernel32.NewProc("RtlMoveMemory")
-)
+var pOpenFileMappingW = kernel32.NewProc("OpenFileMappingW")
 
 // copiaDa copia n byte dall'indirizzo addr (una vista della memoria condivisa) in un nuovo slice.
+// La copia la fa Go (non RtlMoveMemory): così, con debug.SetPanicOnFault acceso in
+// leggiVistaHWiNFO, un errore di accesso alla memoria diventa un panic che recover prende. Con
+// RtlMoveMemory (codice di Windows, fuori da Go) il programma si chiudeva (REVISIONE-33 B6).
 func copiaDa(addr uintptr, n int) []byte {
 	b := make([]byte, n)
-	pRtlMoveMemory.Call(uintptr(unsafe.Pointer(&b[0])), addr, uintptr(n))
+	p := *(*unsafe.Pointer)(unsafe.Pointer(&addr)) // memoria di Windows, non di Go: il GC non la tocca
+	copy(b, unsafe.Slice((*byte)(p), n))
 	return b
 }
 
@@ -49,6 +51,9 @@ func leggiHWiNFO() (tempcpu.Lettura, bool) {
 }
 
 func leggiVistaHWiNFO(h windows.Handle) (l tempcpu.Lettura, ok bool) {
+	// Un errore di accesso alla memoria (non dovrebbe succedere: non leggo mai oltre RegionSize e
+	// la vista non si accorcia) diventa un panic recuperabile invece di chiudere Tasso.
+	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	defer func() {
 		if recover() != nil {
 			ok = false

@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"math"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -195,5 +196,19 @@ func TestLivelloENomi(t *testing.T) {
 	}
 	if NomeFonte(FonteZona) != "zona termica (stima)" {
 		t.Error("la zona termica deve dire che è una stima")
+	}
+}
+
+// REVISIONE-33 B6: un PC con moltissimi sensori (più di 4096 letture) non scarta più HWiNFO.
+func TestHWiNFOMoltiSensori(t *testing.T) {
+	letture := make([]finta, 0, 6001)
+	for i := 0; i < 6000; i++ {
+		letture = append(letture, finta{6, 0, "Clock " + strconv.Itoa(i), "MHz", 4000})
+	}
+	letture = append(letture, finta{1, 0, "CPU Package", gradiANSI, 63})
+	b := dump(FirmaHWiNFO, adesso, []string{"CPU [#0]: Intel Core i9-14900K: DTS"}, letture, dimSensoreMin, dimLetturaMin)
+	l, err := LeggiHWiNFO(b, adesso)
+	if err != nil || l.Gradi != 63 {
+		t.Fatalf("%+v %v", l, err)
 	}
 }

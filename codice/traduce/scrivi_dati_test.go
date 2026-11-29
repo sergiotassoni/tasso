@@ -30,8 +30,9 @@ func datiFinti(t *testing.T) (app, fuori string) {
 		t.Fatal(err)
 	}
 	vecchio := dirApp
+	fermaSalvataggiRitardati()
 	dirApp = app
-	t.Cleanup(func() { dirApp = vecchio })
+	t.Cleanup(func() { fermaSalvataggiRitardati(); dirApp = vecchio })
 	return app, fuori
 }
 

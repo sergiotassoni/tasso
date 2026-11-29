@@ -24,6 +24,7 @@ func TestLingueIA(t *testing.T) {
 	if dir == "" || modello == "" {
 		t.Skip()
 	}
+	fermaSalvataggiRitardati()
 	dirApp = t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dirApp, "logs"), 0o755)
 	pari := os.Getenv("META") == "verifica"

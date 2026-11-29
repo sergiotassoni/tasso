@@ -555,7 +555,7 @@ nav [data-sub="gio"] button{--ic:#FF4D6D}
 .gp-tit{flex:1 1 240px;min-width:0}.gp-tit h2{font-size:clamp(26px,4vw,40px);line-height:1.1;margin:4px 0 10px;overflow-wrap:anywhere}
 .gp-main{display:flex;flex-direction:column;gap:14px;min-width:0}
 .gp-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.gp-stats.q{grid-template-columns:repeat(4,minmax(0,1fr))}
-.sensor .src,.gp-stats .src{display:block;font-size:10.5px;line-height:1.3;color:var(--muted);opacity:.85;overflow-wrap:break-word}
+.sensor .src,.gp-stats .src{display:block;font-size:10.5px;line-height:1.3;color:var(--muted);overflow-wrap:break-word}
 .gp-stats>div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--panel);min-width:0}
 .gp-stats b{display:block;font-size:clamp(16px,1.7vw,22px);line-height:1.15;color:var(--a1t);overflow-wrap:break-word;hyphens:auto}.gp-stats span{font:600 11px var(--mono,monospace);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 @media (max-width:560px){.gp-stats,.gp-stats.q{grid-template-columns:1fr 1fr}.gp-stats>div:last-child{grid-column:1/-1}.gp-stats.q>div:last-child{grid-column:auto}}
@@ -998,7 +998,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
       </div>
     </div>
     <div class="opt-band" role="group" aria-label="Ottimizza tutto">
-      <div><div class="k"><span class="opt-new">NUOVO</span>Ottimizza tutto</div><h2>Rendi il PC più veloce nei giochi</h2><p>Un pulsante solo: Tasso misura il PC, sistema Windows per giocare e ti mostra la differenza.</p></div>
+      <div><div class="k">Ottimizza tutto</div><h2>Rendi il PC più veloce nei giochi</h2><p>Un pulsante solo: Tasso misura il PC, sistema Windows per giocare e ti mostra la differenza.</p></div>
       <div class="opt-go"><button class="gbig" data-ottgo="1">OTTIMIZZA TUTTO</button><span class="small muted">circa 5 minuti · si rimette com'era</span></div>
     </div>
     <dl class="gspecs">
@@ -1032,7 +1032,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     </div>
   </div>
   <div class="opt-band om" role="group" aria-label="Ottimizza tutto">
-    <div><div class="k"><span class="opt-new">NUOVO</span>Ottimizza tutto</div><h2>Un PC più svelto per lavorare</h2><p>Un pulsante solo: Tasso misura il PC, sistema Windows per lavorare e ti mostra la differenza.</p></div>
+    <div><div class="k">Ottimizza tutto</div><h2>Un PC più svelto per lavorare</h2><p>Un pulsante solo: Tasso misura il PC, sistema Windows per lavorare e ti mostra la differenza.</p></div>
     <div class="opt-go"><button class="btn primary" data-ottgo="1">Ottimizza tutto</button><span class="small muted">circa 5 minuti · le impostazioni si rimettono com'erano</span></div>
   </div>
   <div class="quick q2 om" role="group" aria-label="Le cose principali">
@@ -4587,8 +4587,8 @@ Object.assign(window.tasso, {
 const OFF_ART = '<svg width="112" height="112" viewBox="0 0 200 200" aria-hidden="true"><rect x="4" y="4" width="192" height="192" rx="48" fill="#FFFFFF"/><rect x="4" y="4" width="192" height="192" rx="48" fill="none" stroke="#C9CDD4" stroke-width="6"/><g transform="translate(28 36) scale(0.6)"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="#0A0B0D"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="#FFFFFF"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="#FFFFFF"/><circle cx="82" cy="112" r="12" fill="#2F6FEB"/><circle cx="158" cy="112" r="12" fill="#2F6FEB"/><path d="M100 164 H140 L120 190 Z" fill="#FFFFFF"/></g></svg>';
 
 /* ---------- 2.6: modalità Gaming / Ufficio e i 100 problemi dell'ufficio ---------- */
-// 3.2: il gruppo "Novità" (k:'new') c'è solo nei 14 giorni delle novità (novitaOn); dopo i suoi 4 strumenti
-// passano nel gruppo del loro argomento (nadd, solo in Ufficio): riunioni e webcam in Teams, il blocco in sicurezza.
+// 3.2: il gruppo "Novità" (k:'new') c'era solo nei 14 giorni delle novità; dalla 3.3 non si mostra più (i suoi 4
+// strumenti sono della 3.1) e stanno sempre nel gruppo del loro argomento (nadd, solo in Ufficio): riunioni e webcam in Teams, il blocco in sicurezza.
 const OFFICE = [
   {k:'new', t:_t('Novità'), e:'✨', c:'var(--a1)', ids:[['of_new_call','🎙️'],['of_new_meeting','🤫'],['of_new_camlog','👁️'],['of_new_lock','🔒']]},
   {t:_t('Stampa e scanner'), e:'🖨️', c:'var(--a3)', ids:[['of_print_offline','🖨️'],['of_print_default','📌'],['of_print_pdf','📄'],['of_print_find','🔎'],['of_print_usb','🔌'],['of_scan','📠']]},
@@ -4651,7 +4651,8 @@ function schedaTxt(id){
 (function gmCards(){ ['of_new_call', 'of_new_camlog'].forEach(id => { const b = document.querySelector('.fixcard [data-step="' + id + '"]'); if (!b) return; const c = b.closest('.fixcard'), a = GM_ALIAS[id]; c.querySelector('h3').textContent = a[0]; c.querySelector('p').textContent = a[1]; delete c.dataset.q; }); })();
 // I gruppi della sezione, per la modalità di adesso. In Gaming: solo i problemi che valgono per tutti.
 function ofGroups(){
-  if (isOffice()) { const nv = novitaOn(); return OFFICE.filter(g => nv || g.k !== 'new').map(g => ({t: g.t, e: g.e, c: g.c, ids: nv ? g.ids : g.ids.concat(g.nadd || [])})); }
+  // 3.3 (REVISIONE-33 B4): i 4 strumenti del gruppo "Novità" sono della 3.1: anche nei 14 giorni delle novità della 3.3 stanno nel loro argomento
+  if (isOffice()) return OFFICE.filter(g => g.k !== 'new').map(g => ({t: g.t, e: g.e, c: g.c, ids: g.ids.concat(g.nadd || [])}));
   return OFFICE.filter(g => g.k !== 'new' && !g.gno).map(g => ({t: g.tg || g.t, e: g.eg || g.e, c: g.c, ids: g.ids.concat(g.gadd || []).filter(x => !OFFICE_ONLY(x[0]) && !GAME_ONLY(x[0]) && !GM_SKIP[x[0]])}));
 }
 // Quelli che controllano e spiegano (non si possono sistemare da soli in automatico): il pulsante lo dice.
@@ -5441,7 +5442,7 @@ $('#btnUpd').onclick = async () => { $('#appUpdMsg').textContent = _t('Controllo
 let UPD_SELF = false, UPD_URL = '';
 function selfUpd(){
   if (UPD_SELF) return;
-  if (UPD_ECO) { modal(_t('<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Se Tasso Zip o Tasso PDF sono aperti si chiudono: salva prima il tuo lavoro. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]); return; }
+  if (UPD_ECO) { modal(_t('<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Tasso Cattura si chiude da solo e dopo si riapre; se sta registrando, Tasso aspetta che finisci. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]); return; }
   modal(_t('<h2>Aggiornare Tasso?</h2><p class="muted" style="margin:0">Tasso scarica la nuova versione dalla pagina ufficiale, controlla che il file sia quello giusto e si riapre da solo. Ci vuole meno di un minuto. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]);
 }
 $('#btnUpdNow').onclick = selfUpd;

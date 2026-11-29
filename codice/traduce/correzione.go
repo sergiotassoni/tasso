@@ -203,19 +203,21 @@ func (t *Traduttore) correggiUna(m Motore, l lavoroCorrezione) int {
 		t.corr.fatte.Add(1)
 		return conErrore
 	}
-	t.corr.fatte.Add(1)
+	// contata a lavoro finito, con la correzione già in memoria: chi vede fatte > 0 (la pagina, i
+	// test) trova subito la frase corretta
+	defer t.corr.fatte.Add(1)
 	if l.da != "" {
 		// altre lingue: niente regole fatte per l'italiano
 		corr = pulisciRisposta(corr)
 		if corr == l.bozza || !correzioneAccettabileCoppia(l.battuta, l.bozza, corr) {
 			return risposta
 		}
-		t.corr.cambiate.Add(1)
 		t.mu.Lock()
 		if v, ok := t.altreCoppie[l.chiave]; ok && v == l.bozza {
 			t.altreCoppie[l.chiave] = corr
 		}
 		t.mu.Unlock()
+		t.corr.cambiate.Add(1)
 		t.corr.mu.Lock()
 		f := t.corr.quando
 		t.corr.mu.Unlock()
@@ -228,7 +230,6 @@ func (t *Traduttore) correggiUna(m Motore, l lavoroCorrezione) int {
 	if corr == l.bozza || !correzioneAccettabile(l.battuta, l.bozza, corr) {
 		return risposta
 	}
-	t.corr.cambiate.Add(1)
 	t.mu.Lock()
 	// solo se nel frattempo nessuno ha cambiato la frase (es. l'utente con il glossario)
 	if v, ok := t.cache[l.chiave]; ok && v == l.bozza {
@@ -244,6 +245,7 @@ func (t *Traduttore) correggiUna(m Motore, l lavoroCorrezione) int {
 	}
 	t.corretteIA[l.chiave] = true
 	t.mu.Unlock()
+	t.corr.cambiate.Add(1)
 	t.corr.mu.Lock()
 	f := t.corr.quando
 	t.corr.mu.Unlock()

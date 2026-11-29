@@ -63,7 +63,8 @@ func scriviConImpronta(t *testing.T, dir, nome string, dati []byte) FileDaScaric
 // chi ha già il modello di prima continua a usarlo; appena c'è quello nuovo si usa il nuovo
 func TestModelloDiRiserva(t *testing.T) {
 	vecchiaApp, vecchieRisorse := dirApp, risorseIA
-	defer func() { dirApp, risorseIA = vecchiaApp, vecchieRisorse }()
+	defer func() { fermaSalvataggiRitardati(); dirApp, risorseIA = vecchiaApp, vecchieRisorse }()
+	fermaSalvataggiRitardati()
 	dirApp = t.TempDir()
 	dir := dirIA()
 	if err := os.MkdirAll(filepath.Join(dir, "llama"), 0o755); err != nil {

@@ -109,7 +109,7 @@ const (
 	dimSensoreMin    = 4 + 4 + 128 + 128
 	dimLetturaMin    = 4 + 4 + 4 + 128 + 128 + 16 + 8*4
 	tipoTemperatura  = 1
-	maxElementi      = 4096 // più di così non è un HWiNFO vero
+	maxElementi      = 16384 // più di così non è un HWiNFO vero (i PC con moltissimi sensori ne hanno qualche migliaio)
 	maxDimElemento   = 64 * 1024
 )
 
