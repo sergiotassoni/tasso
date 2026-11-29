@@ -68,3 +68,37 @@ func TestBancoSceltaLettura(t *testing.T) {
 	j, _ := json.Marshal(scelte)
 	os.WriteFile(out, j, 0o644)
 }
+
+// la soglia adattiva tiene le lettere chiare anche dove lo sfondo passa da scuro a chiaro
+func TestBinarizzaAdattiva(t *testing.T) {
+	g := image.NewGray(image.Rect(0, 0, 200, 40))
+	for y := 0; y < 40; y++ {
+		for x := 0; x < 200; x++ {
+			g.Pix[y*g.Stride+x] = uint8(20 + x*150/200) // sfondo da 20 a 170
+		}
+	}
+	// "lettere": aste chiare (sempre 60 sopra lo sfondo) ogni 10 pixel
+	for x := 5; x < 195; x += 10 {
+		for y := 10; y < 30; y++ {
+			for k := 0; k < 3; k++ {
+				g.Pix[y*g.Stride+x+k] += 60
+			}
+		}
+	}
+	b := binarizzaAdattiva(g, 41, true)
+	nere, sbagliate := 0, 0
+	for x := 5; x < 195; x += 10 {
+		if b.GrayAt(x+1, 20).Y == 0 {
+			nere++
+		}
+		if b.GrayAt(x+6, 20).Y == 0 { // tra due aste: sfondo
+			sbagliate++
+		}
+	}
+	if nere < 18 || sbagliate > 1 {
+		t.Errorf("aste nere %d su 19, sfondo preso per lettere %d", nere, sbagliate)
+	}
+	if b.GrayAt(100, 2).Y != 255 {
+		t.Error("lo sfondo liscio sopra le lettere deve restare bianco")
+	}
+}
