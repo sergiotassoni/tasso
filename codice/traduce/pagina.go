@@ -77,6 +77,9 @@ type Blocco struct {
 	// GiaMostrata: lo stesso testo è già stato tradotto e disegnato in questa sessione (stabilita.go):
 	// un fotogramma che lo giudica "scritta del mondo" o "lettura incerta" non lo rimette in inglese
 	GiaMostrata bool
+	// Riquadro: sfondo troppo pieno di dettagli o che si muove: la traduzione va nel riquadro
+	// classico (rettangolo scuro, lettere chiare) invece che sopra il testo (riquadro_classico.go)
+	Riquadro bool
 	// Tenuta: in questo fotogramma la scritta si traduce solo grazie alla decisione tenuta (non
 	// conta come conferma, vedi confermeDecisione)
 	Tenuta bool
@@ -355,6 +358,9 @@ func unisciParagrafi(b []Blocco) []Blocco {
 				if (!sinistra && !centrata) || !altezzeSimili(cur, n, hRiga) {
 					continue
 				}
+				if parlaUnAltro(cur.Testo, n.Testo) {
+					break // "Barkov: …" / "Alex: Charges set.": due battute, due scritte
+				}
 				if lontana {
 					// "Oh, you haven't seen him yet...because Mido is" / "blocking the path?"
 					// (Zelda): la riga sopra non finisce la frase e quella sotto la continua
@@ -398,6 +404,28 @@ func unisciParagrafi(b []Blocco) []Blocco {
 	}
 	return out
 }
+
+// reChiParlaRiga: "Barkov:" o "Alex." (l'OCR legge spesso i due punti come un punto) all'inizio della
+// riga, seguito da una parola con la maiuscola o da una parentesi.
+var reChiParlaRiga = regexp.MustCompile(`^\p{Lu}[\p{L}'’-]{1,15}[:.]\s+(\p{Lu}|\()`)
+
+// parlaUnAltro: la riga sotto è la battuta di un altro personaggio. Vale solo se anche la riga
+// sopra comincia con chi parla (sottotitoli con i nomi): così "Hello there. Welcome to…" non si
+// spezza, e nemmeno "Mr. Smith".
+func parlaUnAltro(sopra, sotto string) bool {
+	ms := reChiParlaRiga.FindString(strings.TrimSpace(sopra))
+	mt := reChiParlaRiga.FindString(strings.TrimSpace(sotto))
+	if ms == "" || mt == "" || !strings.Contains(ms, ":") {
+		return false
+	}
+	nome := func(m string) string { return strings.ToLower(m[:strings.IndexAny(m, ":.")]) }
+	if titoliNome[nome(mt)] {
+		return false // "Mr. Smith"
+	}
+	return nome(ms) != nome(mt)
+}
+
+var titoliNome = map[string]bool{"mr": true, "mrs": true, "ms": true, "dr": true, "st": true, "sgt": true, "lt": true, "capt": true, "col": true, "gen": true, "prof": true}
 
 // altezzeSimili: la riga n ha la grandezza della riga sopra (alta hRiga). Le parole di Windows
 // sono strette sulle lettere: "here." o "area." (senza gambe sopra o sotto) sono molto più basse

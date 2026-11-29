@@ -13,6 +13,7 @@ package traduce
 import (
 	"encoding/binary"
 	"image"
+	"image/color"
 	"image/png"
 	"os"
 	"strings"
@@ -196,6 +197,9 @@ type impaginazione struct {
 	// puntini "…" o tagliata): non si disegna niente, resta l'inglese del gioco. Una traduzione
 	// mozzata dice meno dell'originale (regola del 25/11, banco sui video).
 	salta bool
+	// piastra: il riquadro classico (sfondo complicato, riquadro_classico.go): copre l'inglese e
+	// la traduzione, con un margine
+	piastra image.Rectangle
 }
 
 // chiaveDisegno: la scritta senza i puntatori alle immagini (cambiano a ogni lettura anche
@@ -475,6 +479,10 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 	zona := toppa.Union(image.Rect(int(rt.Left)-marg, int(rt.Top)-marg, int(rt.Right)+marg, int(rt.Bottom)+marg))
 	l = impaginazione{font: font, px: px, w: w, h: h, tx: tx, ty: ty, m: m, x0: x0, y0: y0, x1: x1, y1: y1,
 		toppa: toppa, rt: rt, fl: fl, zona: zona.Inset(-2), salta: b.Img != nil && (ellissi || parolaLunga)}
+	if b.Riquadro {
+		l.piastra = piastraClassica(b, image.Rect(int(tx), int(ty), int(tx+w), int(ty+h)), int(px))
+		l.zona = l.zona.Union(l.piastra.Inset(-2))
+	}
 	return l
 }
 
@@ -487,6 +495,19 @@ func disegnaBlocco(hdc uintptr, b Blocco, fase int) {
 	l := impaginaCache(hdc, b)
 	if l.salta {
 		return // non ci sta: meglio l'inglese intero che l'italiano con i puntini
+	}
+	if b.Riquadro { // sfondo complicato: riquadro classico, scuro e pieno, lettere chiare
+		if fase == 0 {
+			disegnaPiastra(hdc, l.piastra)
+			return
+		}
+		pSelectObject.Call(hdc, l.font)
+		t := testoW(b.Tradotto)
+		rt := l.rt
+		ink := inchiostroNelRiquadro(b.Inchiostro)
+		pSetTextColor.Call(hdc, colore([3]uint8{ink.R, ink.G, ink.B}))
+		pDrawText.Call(hdc, uintptr(unsafe.Pointer(&t[0])), uintptr(len(t)-1), uintptr(unsafe.Pointer(&rt)), l.fl)
+		return
 	}
 	if fase == 0 {
 		if b.Pulita != nil {
@@ -528,6 +549,23 @@ func disegnaBlocco(hdc uintptr, b Blocco, fase int) {
 	}
 	pSetTextColor.Call(hdc, colore([3]uint8{b.Inchiostro.R, b.Inchiostro.G, b.Inchiostro.B}))
 	pDrawText.Call(hdc, uintptr(unsafe.Pointer(&t[0])), uintptr(len(t)-1), uintptr(unsafe.Pointer(&rt)), fl)
+}
+
+// disegnaPiastra: il riquadro classico, pieno, con un bordino di un pixel.
+func disegnaPiastra(hdc uintptr, r image.Rectangle) {
+	if r.Empty() {
+		return
+	}
+	for k, c := range []color.RGBA{coloreBordoRiquadroClassico, coloreRiquadroClassico} {
+		pen, _, _ := pCreateBrush.Call(colore([3]uint8{c.R, c.G, c.B}))
+		if pen == 0 {
+			continue
+		}
+		q := r.Inset(k)
+		rr := rect{int32(q.Min.X), int32(q.Min.Y), int32(q.Max.X), int32(q.Max.Y)}
+		pFillRect.Call(hdc, uintptr(unsafe.Pointer(&rr)), pen)
+		pDeleteObject.Call(pen)
+	}
 }
 
 // disegnaSfondo copre l'inglese nel rettangolo x0..x1, y0..y1: con lo sfondo ricostruito dal

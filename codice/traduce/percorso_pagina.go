@@ -286,7 +286,9 @@ func traduciTutteFisse(ctx context.Context, tr *Traduttore, da []Blocco, veloce 
 	if veloce {
 		ctx = soloVeloce(ctx)
 	}
-	for i := range da {
+	w, h := grandezzaSchermo(ctx)
+	// prima sottotitoli e dialoghi, poi le scritte più grandi (tipo_scritta.go)
+	for _, i := range ordineTraduzione(da, w, h) {
 		if fatte[i] {
 			continue
 		}
@@ -393,6 +395,8 @@ func rifinisciPagina(img *image.RGBA, pronti, tutte []Blocco) {
 		pronti[i].Fondo = fondoRicostruito(img, pronti[i])
 		pronti[i].Marg = margineToppa(pronti[i], tutte)
 	}
+	// sopra il testo o riquadro classico, secondo lo sfondo (riquadro_classico.go)
+	scegliRiquadri(img, pronti)
 	pulita := pulisciPagina(img, pronti)
 	for i := range pronti {
 		pronti[i].Pulita = pulita

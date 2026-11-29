@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"testing"
+	"time"
 )
 
 func par(t string, x, y, w, h float64) ParolaOCR { return ParolaOCR{t, x, y, w, h} }
@@ -123,5 +124,18 @@ func TestRicoloraPulsante(t *testing.T) {
 	nuovi, ok := ricolora(img, []Blocco{b})
 	if !ok || distanza(nuovi[0].Sfondo, color.RGBA{200, 180, 60, 255}) > 30 {
 		t.Fatalf("pulsante evidenziato non seguito: %v %v", ok, nuovi[0].Sfondo)
+	}
+}
+
+func TestDueParlantiNonUniti(t *testing.T) {
+	r1 := rigaParole(600, 16, "Barkov:", 400.0, 60.0, "There", 466.0, 40.0, "will", 510.0, 30.0, "be", 544.0, 16.0, "no", 564.0, 18.0,
+		"victory", 586.0, 52.0, "for", 642.0, 22.0, "our", 668.0, 24.0, "enemies...", 696.0, 70.0, "only", 770.0, 32.0, "death.", 806.0, 46.0)
+	r2 := rigaParole(622, 16, "Alex.", 570.0, 38.0, "Charges", 612.0, 58.0, "set.", 674.0, 28.0)
+	bl := blocchiLetti(nil, []RigaOCR{r1, r2}, 1, nil, time.Now())
+	if len(bl) != 2 {
+		t.Fatalf("due battute unite: %q", chiaviBlocchi(bl))
+	}
+	if parlaUnAltro("Caz: Where are you?", "Mr. Smith is here") || parlaUnAltro("Hello there.", "Welcome. Come in") || !parlaUnAltro("Brodie: No!", "Caz: Ah Jesus.") {
+		t.Error("parlaUnAltro")
 	}
 }

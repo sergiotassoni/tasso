@@ -38,3 +38,14 @@ func TestIstruzioniAlTu(t *testing.T) {
 		t.Errorf("correggiTerminiFrase: %q", g)
 	}
 }
+
+func TestRiflessiviDalVoi(t *testing.T) {
+	for in, atteso := range map[string]string{
+		"Godetevi la vostra vita":    "Goditi la tua vita",
+		"Preparatevi alla battaglia": "Preparati alla battaglia",
+	} {
+		if got, _ := fraseAlTu(in); got != atteso {
+			t.Errorf("%q -> %q, atteso %q", in, got, atteso)
+		}
+	}
+}

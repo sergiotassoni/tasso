@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -98,4 +99,38 @@ func iniziaConInfinito(it string) bool {
 		}
 	}
 	return false
+}
+
+// Banco del registro: traduzioni mostrate nei report con il voi o il Lei rivolto al giocatore
+// (vostro, Premete, Godetevi…), prima e dopo i ritocchi di adesso. Solo righe senza chi parla:
+// nei dialoghi un personaggio può parlare a più persone.
+func TestBancoRegistro(t *testing.T) {
+	f := os.Getenv("TASSO_RIGHE")
+	if f == "" {
+		t.Skip("TASSO_RIGHE non impostato")
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var righe []rigaRiascolto
+	if err := json.Unmarshal(b, &righe); err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`(?i)\b(vostr[oaie]|potete|dovete|premete|selezionate|raggiungete|godetevi|preparatevi)\b`)
+	viste := map[string]bool{}
+	prima, dopo := 0, 0
+	for _, r := range righe {
+		if r.It == "" || viste[r.En+"\x00"+r.It] || strings.Contains(r.En, ": ") {
+			continue
+		}
+		viste[r.En+"\x00"+r.It] = true
+		if re.MatchString(r.It) {
+			prima++
+			if re.MatchString(correggiTerminiFrase(r.En, r.It)) {
+				dopo++
+			}
+		}
+	}
+	fmt.Printf("righe senza chi parla col voi/Lei: prima %d, dopo %d\n", prima, dopo)
 }

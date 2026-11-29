@@ -172,6 +172,7 @@ func cicloPagina(giro int64) {
 	tinteViste := map[[4]int][12]uint8{} // ultima tinta controllata di ogni scritta (vedi blocchiDaRicolorare)
 	var riprovaDopo time.Time            // rileggere a quest'ora (scritte rimaste senza traduzione)
 	riprove := 0
+	viste := &pagineViste{}           // schermate già tradotte in questo giro (pagine_viste.go)
 	unaVolta := paginaUnaVolta.Load() // finestra che non è un gioco: una traduzione sola, a richiesta
 	mostrataUnaVolta := false
 	impara := func(celle, sotto []bool) {
@@ -318,6 +319,20 @@ func cicloPagina(giro int64) {
 				if !prima {
 					togliVecchie(area, img)
 				}
+				// schermata già vista (menu di pausa, inventario): le sue traduzioni tornano subito,
+				// prima della lettura; la lettura che parte qui sotto le controlla e le corregge
+				if bl, ok := viste.cerca(area, img, imp); ok && paginaGiro.Load() == giro {
+					t0 := time.Now()
+					MostraPagina(area, bl)
+					if esisteVoce(filepath.Join(dirApp, "logs", "salva-anteprima")) {
+						riga := fmt.Sprintf("%s pagina-gia-vista dal-cambio=%dms disegno=%dms scritte=%d\n", time.Now().Format("15:04:05.000"),
+							time.Since(time.Unix(0, cambioVisto.Load())).Milliseconds(), time.Since(t0).Milliseconds(), len(bl))
+						if f, err := apriLogDati(filepath.Join(dirApp, "logs", "pagina-tempi.txt")); err == nil {
+							_, _ = f.WriteString(riga)
+							_ = f.Close()
+						}
+					}
+				}
 				// lettura e traduzione partono subito, in anticipo, sulla prima immagine...
 				annulla := &atomic.Bool{}
 				anticipo := make(chan esitoPagina, 1)
@@ -397,6 +412,9 @@ func cicloPagina(giro int64) {
 						ultima, ultimaColori, prima, ultimaImg = imp2, imp2, false, img2
 						erroriOCR = 0
 						clear(tinteViste)
+						if pronta.mancanti == 0 && !pronta.parziale {
+							viste.ricorda(area, img2, imp2, blocchiPagina())
+						}
 						if pronta.mancanti > 0 && riprove < 25 {
 							// il traduttore non era ancora pronto per qualche scritta (appena acceso,
 							// motore che si carica): riprovo presto invece di aspettare un cambio di schermata
@@ -632,6 +650,10 @@ func preparaPaginaCon(area Zona, img, primaImg *image.RGBA, giro int64, annulla 
 			return nil, letturaNiente // lingua che non so ancora tradurre, o già quella che vuoi
 		}
 	}
+	if inglese && traduttore != nil {
+		// genere del gioco per il glossario (generi.go): dal nome, o dalle scritte dei menu
+		traduttore.OsservaGenere(nomeGioco(paginaGiocoA.Load()), testiLetti)
+	}
 	spazioLibero(blocchi, area.W)
 	segnaGiaMostrate(fissePagina, confermePagina, coppiaDi(traduttore), blocchi, time.Now()) // decisione già presa: resta (stabilita.go)
 	controllo := esisteVoce(filepath.Join(dirApp, "logs", "salva-anteprima"))
@@ -685,7 +707,7 @@ func preparaPaginaCon(area Zona, img, primaImg *image.RGBA, giro int64, annulla 
 	if fermato() { // ultima occasione prima di tradurre: lo schermo si muove ancora
 		return nil, letturaAnnullata
 	}
-	ctx := conLotto(context.Background())
+	ctx := conSchermo(conLotto(context.Background()), img.Bounds())
 	// primo giro: solo frasi pronte e memoria (subito); poi il traduttore per le altre
 	risultati := traduciTutteFisse(ctx, traduttore, da, true, fissePagina)
 	var daMotore []int
