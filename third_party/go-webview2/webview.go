@@ -92,6 +92,12 @@ type WindowOptions struct {
 	Height uint
 	IconId uint
 	Center bool
+	// Modifica di Tasso Cattura: Nascosta crea la finestra senza mostrarla (il riquadro sopra il
+	// gioco si mostra solo quando serve, con la pagina già pronta).
+	Nascosta bool
+	// Modifica di Tasso Cattura: Sfondo è il colore della pagina prima che si carichi (RGB);
+	// nil = bianco di WebView2.
+	Sfondo *[3]uint8
 }
 
 type WebViewOptions struct {
@@ -538,12 +544,21 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	)
 	setWindowContext(w.hwnd, w)
 
-	_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
-	_, _, _ = w32.User32UpdateWindow.Call(w.hwnd)
-	_, _, _ = w32.User32SetFocus.Call(w.hwnd)
+	if !opts.Nascosta {
+		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
+		_, _, _ = w32.User32UpdateWindow.Call(w.hwnd)
+		_, _, _ = w32.User32SetFocus.Call(w.hwnd)
+	}
 
 	if !w.browser.Embed(w.hwnd) {
 		return false
+	}
+	if opts.Sfondo != nil { // modifica di Tasso Cattura: niente lampo bianco
+		if c, ok := w.browser.(*edge.Chromium); ok && c.GetController() != nil {
+			if c2 := c.GetController().GetICoreWebView2Controller2(); c2 != nil {
+				_ = c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 255, R: opts.Sfondo[0], G: opts.Sfondo[1], B: opts.Sfondo[2]})
+			}
+		}
 	}
 	w.browser.Resize()
 	return true

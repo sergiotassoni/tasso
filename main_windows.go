@@ -37,7 +37,7 @@ import (
 )
 
 // Versione di Tasso Cattura.
-const Versione = "1.0.1"
+const Versione = "1.0.2"
 
 //go:embed ui/index.html
 var paginaHTML string
@@ -133,6 +133,7 @@ func main() {
 	if err == windows.ERROR_ALREADY_EXISTS {
 		t, _ := windows.UTF16PtrFromString("Tasso Cattura")
 		if w, _, _ := pFindWindowW.Call(0, uintptr(unsafe.Pointer(t))); w != 0 {
+			pShowWindow.Call(w, 5 /*SW_SHOW: anche se era vicino all'orologio*/)
 			pShowWindow.Call(w, 9 /*SW_RESTORE*/)
 			pSetForegroundWindow.Call(w)
 		}
@@ -145,10 +146,10 @@ func main() {
 	mot = motore.Avvia(config())
 	go pulizia()
 
-	w := nuovaFinestra("Tasso Cattura", 1180, 800)
+	w := nuovaFinestra("Tasso Cattura", 1180, 800, false)
 	if w == nil {
 		_ = windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
-		w = nuovaFinestra("Tasso Cattura", 1180, 800)
+		w = nuovaFinestra("Tasso Cattura", 1180, 800, false)
 	}
 	if w == nil {
 		messaggio(testi.T(lingua(), "webview_manca"), "Tasso Cattura")
@@ -162,14 +163,36 @@ func main() {
 	webview2.SuFinestra["goWhatsApp"] = true
 	webview2.Subito["goStato"] = true
 	// la X riduce a icona: i tasti rapidi restano accesi (si spegne da Impostazioni > Esci)
+	// Alt+F4 e "Chiudi finestra" della barra delle applicazioni chiudono sempre. La X chiude se
+	// le clip retroattive sono spente; se sono accese chiede (una volta, si può ricordare) se
+	// continuare vicino all'orologio o chiudere.
 	webview2.ChiusuraHook = func() bool {
-		pShowWindow.Call(uintptr(finestra.Window()), 6 /*SW_MINIMIZE*/)
-		nascondiRiquadro()
+		if uscendo.Load() {
+			return false
+		}
+		if f, _, _ := pGetForegroundWindow.Call(); riquadroW != nil && f == uintptr(riquadroW.Window()) {
+			nascondiRiquadro() // Alt+F4 sul riquadro: sparisce solo il riquadro
+			return true
+		}
+		muImp.Lock()
+		clip, scelta := imp.Clip, imp.Chiusura
+		muImp.Unlock()
+		if !xAppenaPremuta() || !clip || scelta == "chiudi" {
+			go esci()
+			return true
+		}
+		if scelta == "fondo" {
+			inFondo()
+			return true
+		}
+		manda(finestra, "chiediChiusura")
 		return true
 	}
 	collega(w, false)
 	w.SetHtml(pagina())
 	creaRiquadro()
+	guardaX(uintptr(w.Window()))
+	avviaIcona()
 
 	ascoltaTasti(tastoPremuto, func(no []string) {
 		occupati = no
@@ -179,14 +202,51 @@ func main() {
 	})
 	w.Run()
 
-	// chiusura vera: se stava registrando salvo, poi spengo la cattura
-	muMot.Lock()
-	m := mot
-	muMot.Unlock()
-	if st := m.Stato(); st.Registra {
-		_, _, _ = m.Registra(cartellaClip(), "")
+	// chiusura vera: se stava registrando salvo, poi spengo la cattura (al massimo 2 secondi;
+	// se qualcosa resta appeso, il controllo di esci() chiude il processo dopo 5 secondi)
+	uscendo.Store(true)
+	togliIcona()
+	fatto := make(chan struct{})
+	go func() {
+		muMot.Lock()
+		m := mot
+		muMot.Unlock()
+		if st := m.Stato(); st.Registra {
+			_, _, _ = m.Registra(cartellaClip(), "")
+		}
+		m.Ferma()
+		close(fatto)
+	}()
+	select {
+	case <-fatto:
+	case <-time.After(2 * time.Second):
+		registraErrore("la cattura non si è fermata in 2 secondi")
 	}
-	m.Ferma()
+	windows.Exit(0)
+}
+
+// inFondo: la finestra sparisce, Tasso Cattura resta vicino all'orologio con i tasti attivi.
+func inFondo() {
+	if finestra != nil {
+		pShowWindow.Call(uintptr(finestra.Window()), 0 /*SW_HIDE*/)
+	}
+	nascondiRiquadro()
+}
+
+// sfondoTema: il colore di fondo del tema scelto, per la pagina prima che si carichi.
+func sfondoTema() *[3]uint8 {
+	muImp.Lock()
+	id := imp.Tema
+	muImp.Unlock()
+	for _, t := range temi.Tutti() {
+		if t.ID == id {
+			var c [3]uint8
+			if _, err := fmt.Sscanf(t.Colori["bg"], "#%02x%02x%02x", &c[0], &c[1], &c[2]); err == nil {
+				return &c
+			}
+		}
+	}
+	return &[3]uint8{5, 5, 6}
 }
 
 func pagina() string {
@@ -194,7 +254,7 @@ func pagina() string {
 	return strings.Replace(p, "/*STILE*/", stileCSS, 1)
 }
 
-func nuovaFinestra(titolo string, larg, alt float64) webview2.WebView {
+func nuovaFinestra(titolo string, larg, alt float64, nascosta bool) webview2.WebView {
 	scala := 1.0
 	if pGetDpiForSystem.Find() == nil {
 		if dpi, _, _ := pGetDpiForSystem.Call(); dpi >= 96 {
@@ -207,10 +267,11 @@ func nuovaFinestra(titolo string, larg, alt float64) webview2.WebView {
 		NavigazionePermessa: func(u string) bool { return u == "about:blank" || strings.HasPrefix(u, "data:") },
 		PopupRichiesto:      func(string) {},
 		FontePermessa:       func(u string) bool { return u == "about:blank" || strings.HasPrefix(u, "data:") },
-		WindowOptions:       webview2.WindowOptions{Title: titolo, Width: uint(larg * scala), Height: uint(alt * scala), IconId: 2, Center: true},
+		WindowOptions: webview2.WindowOptions{Title: titolo, Width: uint(larg * scala), Height: uint(alt * scala), IconId: 2, Center: true,
+			Nascosta: nascosta, Sfondo: sfondoTema()},
 	})
 	if w != nil {
-		w.SetSize(int(900*scala), int(620*scala), webview2.HintMin)
+		w.SetSize(int(800*scala), int(600*scala), webview2.HintMin)
 	}
 	return w
 }
@@ -220,7 +281,7 @@ func nuovaFinestra(titolo string, larg, alt float64) webview2.WebView {
 const larghRiquadro, altRiquadro = 540, 600
 
 func creaRiquadro() {
-	w := nuovaFinestra("Tasso Cattura · riquadro", larghRiquadro, altRiquadro)
+	w := nuovaFinestra("Tasso Cattura · riquadro", larghRiquadro, altRiquadro, true)
 	if w == nil {
 		return
 	}
@@ -229,7 +290,8 @@ func creaRiquadro() {
 	// finestra senza bordi, sempre in primo piano, non nella barra, non prende il fuoco al comparire
 	pSetWindowLongPtrW.Call(hw, ^uintptr(15) /*GWL_STYLE = -16*/, 0x80000000 /*WS_POPUP*/)
 	pSetWindowLongPtrW.Call(hw, ^uintptr(19) /*GWL_EXSTYLE = -20*/, 0x00000008|0x00000080|0x08000000 /*TOPMOST|TOOLWINDOW|NOACTIVATE*/)
-	nascondiRiquadro()
+	// creata nascosta: applico il nuovo stile senza mostrarla (SWP_FRAMECHANGED|NOMOVE|NOSIZE|NOZORDER|NOACTIVATE|HIDEWINDOW)
+	pSetWindowPos.Call(hw, 0, 0, 0, 0, 0, 0x0020|0x0002|0x0001|0x0004|0x0010|0x0080)
 	collega(w, true)
 	w.Init("window.__TC_RIQUADRO__ = true;")
 	w.SetHtml(pagina())
@@ -633,11 +695,23 @@ func collega(w webview2.WebView, soloRiquadro bool) {
 		}
 		return "ok"
 	})
-	_ = w.Bind("goEsci", func() string {
-		if riquadroW != nil {
-			riquadroW.Dispatch(func() { riquadroW.Destroy() })
+	_ = w.Bind("goEsci", func() string { go esci(); return "ok" })
+	_ = w.Bind("goChiusura", func(scelta string, ricorda bool) string {
+		if scelta != "fondo" && scelta != "chiudi" {
+			return "no"
 		}
-		finestra.Dispatch(func() { finestra.Destroy() })
+		if ricorda {
+			muImp.Lock()
+			imp.Chiusura = scelta
+			s := imp
+			muImp.Unlock()
+			_ = impostazioni.Scrivi(fileImp(), s)
+		}
+		if scelta == "fondo" {
+			finestra.Dispatch(inFondo)
+		} else {
+			go esci()
+		}
 		return "ok"
 	})
 }

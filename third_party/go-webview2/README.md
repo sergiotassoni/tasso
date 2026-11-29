@@ -35,3 +35,9 @@ Modifica in più per Tasso Zip (Ecosistema Tasso): pkg/edge/drop_tassozip.go e u
 pkg/edge/chromium.go (MessageReceived). Quando trascini dei file nella finestra, la pagina manda
 il messaggio "tassozip:drop" con postMessageWithAdditionalObjects e qui si leggono i percorsi veri
 dei file (ICoreWebView2File) per passarli a edge.DropHook. Serve WebView2 Runtime 113 o più nuovo.
+
+---
+Modifica in più per Tasso Cattura (Ecosistema Tasso): in webview.go, WindowOptions.Nascosta (la
+finestra si crea senza mostrarla: il riquadro sopra il gioco compare solo quando serve) e
+WindowOptions.Sfondo (colore della pagina prima del caricamento, con PutDefaultBackgroundColor:
+niente riquadro bianco all'avvio).

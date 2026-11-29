@@ -24,4 +24,5 @@ async def main():
         lo = await pg.evaluate(CONTRASTO)
         if lo: print('CONTRASTO BASSO:', lo)
         await b.close()
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

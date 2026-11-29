@@ -108,6 +108,31 @@ body.solo-riquadro .menu{right:544px;bottom:8px}
 .fr{display:flex;align-items:center;justify-content:center;background:var(--panel2)}
 .fr img{width:100%;height:100%;object-fit:cover}
 .dest{cursor:pointer}
+
+/* layout che si adatta: niente testo tagliato, niente pezzi fuori dalla finestra */
+main{min-width:0}
+.hero{grid-template-columns:minmax(0,1fr) minmax(300px,440px)}
+.hero h1{font-size:clamp(38px,4.6vw,58px)}
+.tre{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.az .f{flex-wrap:wrap}
+.az .f .btn{margin-left:auto}
+.btn{white-space:normal;text-align:center;justify-content:center}
+.basso{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.gwrap{grid-template-columns:minmax(0,1fr) minmax(300px,380px)}
+.cols{grid-template-columns:repeat(auto-fit,minmax(380px,1fr))}
+.scelte{grid-template-columns:repeat(auto-fit,minmax(86px,1fr))!important}
+#i-q.scelte{grid-template-columns:repeat(auto-fit,minmax(150px,1fr))!important}
+#i-temi.scelte{grid-template-columns:repeat(auto-fit,minmax(130px,1fr))!important}
+.top{flex-wrap:wrap;gap:8px}
+.riga{flex-wrap:wrap}
+.riga>div{min-width:0;flex:1 1 220px}
+.hd{flex-wrap:wrap}
+#t-ed{grid-template-columns:minmax(0,1fr) minmax(260px,340px)!important}
+.lbl{overflow-wrap:anywhere}
+aside{width:230px;flex:0 0 230px}
+.dst{flex-wrap:wrap}.dst>span:nth-child(2){flex:1 1 160px;min-width:0;overflow-wrap:anywhere}.dst .az2{flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:1100px){.hero{grid-template-columns:1fr}.gwrap{grid-template-columns:1fr}.det{position:static}#t-ed{grid-template-columns:1fr!important}}
+@media (max-width:900px){aside{width:200px;flex:0 0 200px}main{padding:20px 22px}.soon{display:none}}
 </style></head><body>
 <div class="app">
  <aside>
@@ -210,6 +235,7 @@ body.solo-riquadro .menu{right:544px;bottom:8px}
       <div class="muted small" id="k-stato" style="margin-top:8px"></div></div>
      <div class="card"><div class="hd"><h2 data-t="imp_dest"></h2><button class="btn acc sm" id="i-add">+ <span data-t="aggiungi"></span></button></div><div id="i-dest"></div><p class="muted small" style="margin:10px 0 0;line-height:1.5" data-t="add_cifrato"></p></div>
      <div class="card"><div class="hd"><h2 data-t="lingua"></h2></div><div class="lingue" id="i-lingue" style="margin-top:12px"></div></div>
+     <div class="card"><div class="hd"><h2 data-t="imp_x"></h2></div><p class="muted small" style="margin:6px 0 0" data-t="imp_x_sotto"></p><div class="scelte" id="i-x" style="grid-template-columns:repeat(3,1fr)"></div></div>
      <div class="card"><div class="hd"><h2 data-t="esci"></h2><button class="btn ghost sm" id="i-esci" data-t="esci"></button></div><p class="muted small" style="margin:8px 0 0" data-t="esci_sotto"></p><p class="muted small" id="i-ver"></p></div>
     </div></div>
   </section>
@@ -217,6 +243,9 @@ body.solo-riquadro .menu{right:544px;bottom:8px}
 </div>
 <div class="menu" id="menu" style="display:none"></div>
 <div class="pop" id="pop" style="display:none"></div>
+<div class="modale" id="m-chiudi"><div class="box"><h2 data-t="ch_titolo"></h2><p style="margin:0;line-height:1.5;color:var(--soft)" data-t="ch_testo"></p>
+ <label class="row small" style="gap:10px;cursor:pointer"><input type="checkbox" id="ch-ricorda"><span data-t="ch_ricorda"></span></label>
+ <div class="row" style="justify-content:flex-end;gap:8px;flex-wrap:wrap"><button class="btn ghost sm" id="ch-chiudi" data-t="ch_chiudi"></button><button class="btn acc sm" id="ch-fondo" data-t="ch_fondo"></button></div></div></div>
 <div class="modale" id="m-add"><div class="box"><h2 data-t="add_titolo"></h2>
  <label class="small muted" data-t="add_nome"></label><input class="campo-t" id="a-nome" maxlength="40" data-ph="add_nome_es">
  <label class="small muted" data-t="add_webhook"></label><input class="campo-t mono" id="a-wh" placeholder="https://discord.com/api/webhooks/…">
@@ -479,6 +508,8 @@ function aggTaglio() {
  const d = inTaglio.dur, ia = a / 1000 * d, ib = b / 1000 * d;
  $('#t-sel').style.left = (a / 10) + '%'; $('#t-sel').style.width = ((b - a) / 10) + '%';
  $('#t-ei').style.left = (a / 10) + '%'; $('#t-ef').style.left = (b / 10) + '%';
+ // le etichette restano dentro la linea: all'inizio sporgono a destra, alla fine a sinistra
+ $('#t-ei').style.transform = 'translateX(-' + (a / 10) + '%)'; $('#t-ef').style.transform = 'translateX(-' + (b / 10) + '%)';
  $('#t-ei').textContent = T('tg_inizio') + ' ' + mmss(ia); $('#t-ef').textContent = T('tg_fine') + ' ' + mmss(ib);
  $('#t-vi').textContent = mmss(ia); $('#t-vf').textContent = mmss(ib); $('#t-vn').textContent = mmss(ib - ia);
 }
@@ -515,6 +546,8 @@ function impostazioni() {
  $$('[data-togli]').forEach(b => b.onclick = async () => { await window.goDestTogli(b.dataset.togli); S.dest = await window.goDestinazioni(); impostazioni(); sottoDiscord(); });
  $('#i-lingue').innerHTML = S.lingue.map(l => `<button class="${l === S.lingua ? 'on' : ''}" data-l="${l}">${l.toUpperCase()}</button>`).join('');
  $$('#i-lingue button').forEach(b => b.onclick = async () => { S.lingua = await window.goLingua(b.dataset.l); testi(); carica(); });
+ $('#i-x').innerHTML = [['', 'x_chiedi'], ['fondo', 'ch_fondo'], ['chiudi', 'ch_chiudi']].map(([v, k]) => `<button class="scelta ${(im.chiusura || '') === v ? 'on' : ''}" data-x="${v}"><b style="font-size:14px">${esc(T(k))}</b></button>`).join('');
+ $$('#i-x .scelta').forEach(b => b.onclick = () => salvaImp({chiusura: b.dataset.x}));
  const occ = S.tastiOccupati || [];
  $('#k-stato').textContent = occ.length ? T('k_occupato') : T('k_libero');
  $('#k-stato').style.color = occ.length ? 'var(--rec)' : 'var(--ok)';
@@ -522,6 +555,8 @@ function impostazioni() {
 $('#i-cambia').onclick = async () => { const c = await window.goScegliCartella(); if (c) { S.cartella = c; S.imp = await window.goImp(Object.assign(S.imp, {cartella: c})); testi(); carica(); } };
 $('#i-apri').onclick = () => window.goApri(S.cartella);
 $('#i-esci').onclick = () => window.goEsci();
+$('#ch-fondo').onclick = () => { $('#m-chiudi').classList.remove('on'); window.goChiusura('fondo', $('#ch-ricorda').checked); };
+$('#ch-chiudi').onclick = () => { $('#m-chiudi').classList.remove('on'); window.goChiusura('chiudi', $('#ch-ricorda').checked); };
 function aggiungi() { $('#a-nome').value = ''; $('#a-wh').value = ''; $('#a-err').textContent = ''; $('#m-add').classList.add('on'); $('#a-nome').focus(); }
 $('#i-add').onclick = aggiungi;
 $('#a-no').onclick = () => $('#m-add').classList.remove('on');
@@ -553,6 +588,7 @@ $('#b-reg').onclick = () => window.goRegistra();
 window.tc = {
  stato: s => { stato(s); },
  clipSpente: () => avvisoClip(),
+ chiediChiusura: () => { $('#ch-ricorda').checked = false; $('#m-chiudi').classList.add('on'); },
  salvato: r => { if (S.imp.riquadro || !SOLO_RIQUADRO) riquadro(r); if (!SOLO_RIQUADRO) carica(); },
  errore: c => errore(c),
  mostra: (p, percorso) => { vai(p === 'taglio' ? 'galleria' : p); setTimeout(() => { const v = G.find(x => x.percorso === percorso); if (v) { scegli(v); if (p === 'taglio') apriTaglio(v); } }, 300); },

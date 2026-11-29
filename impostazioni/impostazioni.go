@@ -36,6 +36,7 @@ type Imp struct {
 	TettoGB       int    `json:"tettoGB"`            // 0 = senza tetto
 	Riquadro      bool   `json:"riquadro"`           // riquadro dopo foto e clip
 	Monitor       int    `json:"monitor"`            // 0 = principale
+	Chiusura      string `json:"chiusura,omitempty"` // la X con le clip accese: "" chiedi, "fondo", "chiudi"
 }
 
 // Base: i valori di partenza.
@@ -64,6 +65,9 @@ func (s *Imp) Sistema() {
 	}
 	if s.TettoGB < 0 || s.TettoGB > 100000 {
 		s.TettoGB = 0
+	}
+	if s.Chiusura != "fondo" && s.Chiusura != "chiudi" {
+		s.Chiusura = ""
 	}
 	if s.Monitor < 0 || s.Monitor > 16 {
 		s.Monitor = 0

@@ -1,4 +1,4 @@
-TASSO CATTURA 1.0.1 - foto e clip dei tuoi giochi
+TASSO CATTURA 1.0.2 - foto e clip dei tuoi giochi
 ================================================
 
 Cosa fa
@@ -22,8 +22,9 @@ Giochi e anti-cheat
   Windows) e l'audio dalle uscite di Windows. Non entra nei giochi e non modifica nessun file.
 - Con i giochi a "schermo intero esclusivo" la cattura può non funzionare: usa "Finestra senza bordi".
 
-La X della finestra la riduce a icona: i tasti rapidi restano accesi. Per spegnere del tutto:
-Impostazioni > Esci da Tasso Cattura.
+Chiusura: Alt+F4 e "Chiudi finestra" chiudono sempre. La X chiude se le clip retroattive sono spente;
+se sono accese chiede se continuare vicino all'orologio (icona con menu Apri, Clip, Foto, Esci). Per spegnere del tutto:
+Esci (icona vicino all'orologio o Impostazioni).
 
 Tasso Cattura (c) 2026 Sergio Tassoni - licenza GNU GPL versione 3 (file LICENSE).
 Componenti usati e loro licenze: LICENZE.txt.

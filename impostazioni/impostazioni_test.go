@@ -11,9 +11,9 @@ func TestBaseESistema(t *testing.T) {
 	if s.Tema != "tasso" || s.Durata != 30 || s.Microfono || !s.SuonoPC || s.Clip {
 		t.Fatalf("%+v", s)
 	}
-	s = Imp{Tema: "lava", Durata: 31, Qualita: "ultra", PuliziaGiorni: -1, Cartella: "relativa"}
+	s = Imp{Chiusura: "boh", Tema: "lava", Durata: 31, Qualita: "ultra", PuliziaGiorni: -1, Cartella: "relativa"}
 	s.Sistema()
-	if s.Tema != "tasso" || s.Durata != 30 || s.Qualita != "alta" || s.PuliziaGiorni != 30 || s.Cartella != "" {
+	if s.Chiusura != "" || s.Tema != "tasso" || s.Durata != 30 || s.Qualita != "alta" || s.PuliziaGiorni != 30 || s.Cartella != "" {
 		t.Fatalf("%+v", s)
 	}
 }
