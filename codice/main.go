@@ -652,7 +652,7 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goAnalyze", func(riusa ...bool) string { analyze(len(riusa) > 0 && riusa[0]); return "ok" })
 	_ = w.Bind("goHardware", func(riusa ...bool) string { hardwareInfo(len(riusa) > 0 && riusa[0]); return "ok" })
 	_ = w.Bind("goLive", func() map[string]interface{} { return liveStats() })
-	_ = w.Bind("goHwWatch", func() map[string]interface{} { return hwWatch() })
+	_ = w.Bind("goHwWatch", func(view string) map[string]interface{} { return hwWatch(view) })
 	// fine: "acceso" / "riavvia" / "spegni" (Quando ha finito; dalla 3.1 arrivava un vero/falso =
 	// spegni sì/no, e va ancora bene). wu (facoltativo, di base sì): "Aggiorna anche Windows".
 	_ = w.Bind("goStartLevel", func(level int, fine interface{}, wu ...bool) string {

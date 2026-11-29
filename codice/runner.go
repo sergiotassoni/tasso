@@ -112,6 +112,11 @@ func writeScript(script string) (string, error) {
 	if strings.Contains(script, "$TassoGpuTemp") {
 		auto += "\n$TassoGpuTemp = " + gpuTempPerScript()
 	}
+	// $TassoCpuTemp e $TassoCpuFonte: la temperatura del processore letta da Tasso (HWiNFO con la
+	// memoria condivisa, o l'ultima lettura di LibreHardwareMonitor/OpenHardwareMonitor), vedi temp_cpu.go.
+	if strings.Contains(script, "$TassoCpuTemp") {
+		auto += "\n" + cpuTempPerScript()
+	}
 	// Le cartelle vere vanno per prime (fuori dalla traduzione: sono percorsi, non frasi).
 	body := "\uFEFF" + strings.ReplaceAll(psCartelle()+"\n"+trPS(psPrelude+"\n"+auto+"\n"+script), "\n", "\r\n")
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)

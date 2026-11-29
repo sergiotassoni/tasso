@@ -14,6 +14,8 @@ import (
 	"time"
 	"unsafe"
 
+	"tasso/tempcpu"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -457,81 +459,125 @@ func overlayShow(show bool) string {
 	return "ok"
 }
 
-// cpuTempLoop legge la temperatura del processore: ogni minuto mentre il pannellino è visibile,
-// ogni 15 secondi mentre la pagina Hardware è davanti (Tasso in primo piano, mai durante un gioco).
-// Windows non la dà sempre: se c'è LibreHardwareMonitor aperto uso quella (l'unica che è davvero il
-// processore); altrimenti il sensore ACPI, che di solito è la scheda madre: la pagina Hardware la mostra
-// come "Sensore scheda madre", il pannellino no. Dopo 3 letture vuote (o ACPI sempre uguale) smetto per
-// tutta la sessione: riprovo solo se si apre LibreHardwareMonitor (controllo i processi, senza PowerShell).
+// cpuTempLoop legge la temperatura del processore mentre il pannellino è visibile o una pagina che
+// la mostra è davanti (Hardware, Home, Giochi: Tasso in primo piano, mai durante un gioco).
+// Fonti (tempcpu): prima HWiNFO con la memoria condivisa (in Go, ogni 2-5 secondi, niente PowerShell);
+// poi, con PowerShell, LibreHardwareMonitor e OpenHardwareMonitor; per ultima la zona termica ACPI,
+// che spesso è la scheda madre: la finestra la mostra come "zona termica (stima)", il pannellino no.
+// PowerShell: ogni 15 secondi sulla pagina Hardware, ogni minuto altrove (più spesso darebbe piccoli
+// scatti nel gioco). Dopo 3 letture vuote (o zona termica sempre uguale) PowerShell si ferma per
+// tutta la sessione: riprovo solo se si apre LibreHardwareMonitor o OpenHardwareMonitor (controllo i
+// processi, senza PowerShell). HWiNFO si controlla sempre: aprire la memoria condivisa non costa niente.
 func cpuTempLoop() {
-	var last, lhmCheck time.Time
+	var last, lastH, procCheck, gameCheck time.Time
+	inGioco := false
 	var acpiLast float64
 	acpiSame, empty := 0, 0
 	stopped := false
-	lhmWas := false
+	progWas := false
 	src := ""
+	hOK := false
+	metti := func(v float64, s string) {
+		ovMu.Lock()
+		ovCPUTemp, hwCPUTemp, hwCPUTempSrc = -1, -1, ""
+		if v > 0 {
+			hwCPUTemp, hwCPUTempSrc = v, s
+			if s != tempcpu.FonteZona {
+				ovCPUTemp = v // la stima della zona termica non va nel pannellino (non c'è posto per dirlo)
+			}
+		}
+		ovCPUTempAt = time.Now()
+		ovMu.Unlock()
+	}
 	for {
 		ovMu.Lock()
 		shown := ovShown
 		watch := time.Since(hwWatchAt) < 30*time.Second && !ovInGame
+		hwPage := hwWatchView == "hw"
 		ovMu.Unlock()
-		if stopped || src == "A" {
-			// niente letture inutili: controllo solo (ogni 10 secondi) se è comparso LibreHardwareMonitor
-			if time.Since(lhmCheck) >= 10*time.Second {
-				lhmCheck = time.Now()
-				lhm := exeRunning([]string{"LibreHardwareMonitor.exe"})
-				if lhm && !lhmWas {
+		if watch && !shown {
+			// un gioco è aperto: niente letture per le pagine di Tasso (controllo ogni 15 secondi)
+			if time.Since(gameCheck) >= 15*time.Second {
+				gameCheck = time.Now()
+				bMu.Lock()
+				partita := bGame != ""
+				bMu.Unlock()
+				inGioco = partita || runningGame() != ""
+			}
+			if inGioco {
+				watch = false
+			}
+		}
+		if watch && wv != nil {
+			if fg, _, _ := pGetFgWindow.Call(); fg != uintptr(wv.Window()) {
+				watch = false // Tasso non è in primo piano: nessuno guarda la pagina
+			}
+		}
+		if !shown && !watch {
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		if shown && !watch && !ovItems()["cputemp"] {
+			time.Sleep(2 * time.Second) // il pannellino non mostra la temperatura
+			continue
+		}
+		// 1) HWiNFO: ogni 2 secondi con una pagina davanti, ogni 5 col pannellino
+		everyH := 5 * time.Second
+		if watch {
+			everyH = 2 * time.Second
+		}
+		if time.Since(lastH) >= everyH {
+			lastH = time.Now()
+			if l, ok := leggiHWiNFO(); ok {
+				hOK, src = true, tempcpu.FonteHWiNFO
+				ovMu.Lock()
+				cpuTempProvato = false
+				ovMu.Unlock()
+				metti(l.Gradi, src)
+				time.Sleep(2 * time.Second)
+				continue
+			}
+			if hOK { // HWiNFO chiuso adesso: provo subito le altre fonti
+				hOK, src, last = false, "", time.Time{}
+				metti(-1, "")
+			}
+		}
+		if hOK {
+			time.Sleep(2 * time.Second)
+			continue
+		}
+		// 2) e 3) con PowerShell
+		if stopped || src == tempcpu.FonteZona {
+			// niente letture inutili: controllo solo (ogni 10 secondi) se è comparso un programma di monitoraggio
+			if time.Since(procCheck) >= 10*time.Second {
+				procCheck = time.Now()
+				prog := exeRunning(programmiMonitor)
+				if prog && !progWas {
 					stopped, empty, acpiSame, acpiLast, src = false, 0, 0, 0, ""
 					last = time.Time{}
 				}
-				lhmWas = lhm
+				progWas = prog
 			}
 			if stopped {
 				time.Sleep(2 * time.Second)
 				continue
 			}
 		}
-		if watch && !shown && time.Since(last) >= 15*time.Second {
-			bMu.Lock()
-			partita := bGame != ""
-			bMu.Unlock()
-			if partita || runningGame() != "" {
-				watch = false // un gioco è aperto: niente PowerShell per la pagina Hardware
-			}
-		}
-		if watch && wv != nil {
-			if fg, _, _ := pGetFgWindow.Call(); fg != uintptr(wv.Window()) {
-				watch = false // Tasso non è in primo piano: nessuno guarda la pagina Hardware
-			}
-		}
-		if shown && !watch && (!ovItems()["cputemp"] || src == "A") {
-			// il pannellino non mostra la temperatura (o c'è solo il sensore della scheda madre,
-			// che lì non mostro come CPU): niente PowerShell
-			time.Sleep(2 * time.Second)
+		if shown && !watch && src == tempcpu.FonteZona {
+			time.Sleep(2 * time.Second) // solo la stima della zona termica, che il pannellino non mostra
 			continue
 		}
-		// Nel gioco ogni minuto (lanciare PowerShell più spesso darebbe piccoli scatti);
-		// sulla pagina Hardware ogni 15 secondi, così vedi la temperatura dal vivo.
 		every := 60 * time.Second
-		if watch {
+		if watch && hwPage {
 			every = 15 * time.Second // la pagina Hardware è davanti: lettura fresca anche col pannellino acceso
 		}
-		if (shown || watch) && time.Since(last) >= every {
+		if time.Since(last) >= every {
 			last = time.Now()
 			r := runPS(cpuTempScript, 30*time.Second, nil)
-			v := -1.0
-			raw := strings.TrimSpace(r.JSON)
-			s := ""
-			if strings.HasPrefix(raw, "A") || strings.HasPrefix(raw, "L") {
-				s = raw[:1]
-			}
-			raw = strings.TrimLeft(raw, "AL")
-			if f, err := strconv.ParseFloat(raw, 64); err == nil && f > 15 && f < 115 {
-				v = f
-			}
-			// il sensore ACPI su molti PC è la scheda madre e dà sempre lo stesso numero:
-			// se resta identico per 3 letture di fila non è un sensore vero, non lo mostro
-			if s == "A" && v > 0 {
+			v, s := cpuTempDaScript(r.JSON)
+			// la zona termica su molti PC dà sempre lo stesso numero: se resta identico per 3 letture
+			// di fila non è un sensore vero, non lo mostro
+			if s == tempcpu.FonteZona && v > 0 {
 				if v == acpiLast {
 					acpiSame++
 				} else {
@@ -548,75 +594,98 @@ func cpuTempLoop() {
 				src = s
 			} else {
 				empty++
-				src = ""
+				src, s = "", ""
 				if empty >= 3 || acpiSame >= 3 {
 					stopped = true // 3 letture vuote o ferme: per questa sessione basta PowerShell
-					lhmWas = exeRunning([]string{"LibreHardwareMonitor.exe"})
-					lhmCheck = time.Now()
+					progWas = exeRunning(programmiMonitor)
+					procCheck = time.Now()
 				}
 			}
 			ovMu.Lock()
-			ovCPUTemp = -1
-			ovCPUTempSrc = s
-			if s == "L" {
-				ovCPUTemp = v // solo LibreHardwareMonitor è davvero il processore
-			}
-			hwBoardTemp = -1
-			if s == "A" {
-				hwBoardTemp = v
-			}
-			ovCPUTempAt = time.Now()
+			cpuTempProvato = v <= 0
 			ovMu.Unlock()
+			metti(v, s)
 		}
 		time.Sleep(2 * time.Second)
 	}
 }
 
-// hwWatchAt: l'ultima volta che la pagina Hardware era aperta (per leggere la temperatura del processore).
-var hwWatchAt time.Time
+// cpuTempDaScript legge la riga di cpuTempScript: una lettera della fonte e i gradi ("L63.5").
+// -1 se manca o non è plausibile.
+func cpuTempDaScript(out string) (float64, string) {
+	raw := strings.TrimSpace(out)
+	if raw == "" {
+		return -1, ""
+	}
+	s := raw[:1]
+	f, err := strconv.ParseFloat(raw[1:], 64)
+	if err != nil || (s != tempcpu.FonteLHM && s != tempcpu.FonteOHM && s != tempcpu.FonteZona) || !tempcpu.Plausibile(s, f) {
+		return -1, ""
+	}
+	return f, s
+}
 
-// ovCPUTempAt: quando è stata letta ovCPUTemp (una lettura vecchia non si mostra come attuale).
-var ovCPUTempAt time.Time
-
-// ovCPUTempSrc: da dove viene l'ultima lettura ("L" LibreHardwareMonitor, "A" sensore ACPI, "" nessuna).
-// hwBoardTemp: la temperatura del sensore ACPI (di solito la scheda madre, non il processore).
+// hwWatchAt: l'ultima volta che una pagina con la temperatura del processore era aperta;
+// hwWatchView: quale ("hw" Hardware, "home", "games").
 var (
-	ovCPUTempSrc string
-	hwBoardTemp  float64 = -1
+	hwWatchAt   time.Time
+	hwWatchView string
 )
 
-// hwWatch: la pagina Hardware è aperta, quindi leggo anche la temperatura del processore.
-// cpuTemp c'è solo se viene da LibreHardwareMonitor; il sensore ACPI arriva come boardTemp.
-func hwWatch() map[string]interface{} {
+// ovCPUTempAt: quando è stata letta la temperatura (una lettura vecchia non si mostra come attuale).
+var ovCPUTempAt time.Time
+
+// hwCPUTemp: l'ultima temperatura del processore per la finestra (anche la stima della zona termica),
+// hwCPUTempSrc la sua fonte (lettera di tempcpu). cpuTempProvato: l'ultima prova non ha trovato
+// nessuna fonte (la finestra spiega come vederla).
+var (
+	hwCPUTemp      float64 = -1
+	hwCPUTempSrc   string
+	cpuTempProvato bool
+)
+
+// hwWatch: una pagina che mostra la temperatura del processore è aperta, quindi la leggo.
+// Restituisce cpuTemp e src (lettera della fonte) se c'è una lettura di adesso, oppure
+// cpuTempNone se nessuna fonte è disponibile.
+func hwWatch(view string) map[string]interface{} {
+	if view != "hw" && view != "home" && view != "games" {
+		view = "hw"
+	}
 	ovMu.Lock()
-	hwWatchAt = time.Now()
-	t, b, src := ovCPUTemp, hwBoardTemp, ovCPUTempSrc
-	if time.Since(ovCPUTempAt) > 25*time.Second {
-		t, b, src = -1, -1, ""
+	hwWatchAt, hwWatchView = time.Now(), view
+	t, src, none := hwCPUTemp, hwCPUTempSrc, cpuTempProvato
+	if time.Since(ovCPUTempAt) > 25*time.Second && !(view != "hw" && time.Since(ovCPUTempAt) < 75*time.Second) {
+		t, src = -1, "" // fuori dalla pagina Hardware PowerShell legge ogni minuto: vale fino a 75 secondi
 	}
 	ovMu.Unlock()
 	ovTempStart.Do(func() { go cpuTempLoop() })
 	out := map[string]interface{}{}
-	if t > 0 && src == "L" {
+	if t > 0 && src != "" {
 		out["cpuTemp"] = t
-		out["src"] = "L"
-	} else if b > 0 && src == "A" {
-		out["boardTemp"] = b
-		out["src"] = "A"
+		out["src"] = src
+	} else if none {
+		out["cpuTempNone"] = true
 	}
 	return out
 }
 
+// cpuTempScript: LibreHardwareMonitor, poi OpenHardwareMonitor (stessa classe Sensor, SensorType
+// 'Temperature'), poi la zona termica ACPI solo tra 20 e 110 °C. Scrive la fonte e i gradi.
 const cpuTempScript = `
-$t = $null
-try {
-  $s = Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' -and ($_.Name -match 'CPU Package|Core \(Tctl|Tctl|Tdie|CPU Total') } | Select-Object -First 1
-  if ($s) { $t = [double]$s.Value; $src = 'L' }
-} catch {}
+$t = $null; $src = ''
+foreach ($ns in @(@('root/LibreHardwareMonitor', 'L'), @('root/OpenHardwareMonitor', 'O'))) {
+  if ($t) { break }
+  try {
+    $all = @(Get-CimInstance -Namespace $ns[0] -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' })
+    $s = $null
+    foreach ($re in @('Core \(Tctl/Tdie\)|^CPU \(Tctl/Tdie\)', 'CPU Package', 'Tctl|Tdie', 'Core Max', 'CPU Total|CPU Core$|Core Average')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
+    if ($s -and [double]$s.Value -ge 10 -and [double]$s.Value -le 125) { $t = [double]$s.Value; $src = $ns[1] }
+  } catch {}
+}
 if (-not $t) {
   try {
     $z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Sort-Object -Property CurrentTemperature -Descending | Select-Object -First 1
-    if ($z) { $c = ([double]$z.CurrentTemperature / 10) - 273.15; if ($c -gt 28 -or $c -lt 27) { $t = $c; $src = 'A' } }
+    if ($z) { $c = ([double]$z.CurrentTemperature / 10) - 273.15; if ($c -ge 20 -and $c -le 110 -and ($c -gt 28 -or $c -lt 27)) { $t = $c; $src = 'A' } }
   } catch {}
 }
 if ($t) { [Console]::Out.WriteLine('JSON ' + $src + ([math]::Round($t, 1)).ToString([Globalization.CultureInfo]::InvariantCulture)) }
