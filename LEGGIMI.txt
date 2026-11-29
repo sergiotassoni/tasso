@@ -1,9 +1,12 @@
-TASSO CATTURA 1.0 - foto e clip dei tuoi giochi
+TASSO CATTURA 1.0.1 - foto e clip dei tuoi giochi
 ================================================
 
 Cosa fa
-- Tiene sempre in memoria gli ultimi secondi del gioco (30 s di base; 15, 30, 45 s, 1, 2 o 5 minuti).
-- Ctrl+Alt+C salva la clip, Ctrl+Alt+F fa la foto, Ctrl+Alt+R avvia o ferma la registrazione.
+- Clip retroattive (spente al primo avvio, le accendi tu): tiene in memoria gli ultimi secondi del
+  gioco (30 s di base; 15, 30, 45 s, 1, 2 o 5 minuti) e non salva niente finché non premi Ctrl+Alt+C.
+  Si accendono e spengono dalla finestra o con Ctrl+Alt+B; Tasso ricorda la scelta.
+- Ctrl+Alt+C salva la clip, Ctrl+Alt+F fa la foto, Ctrl+Alt+R avvia o ferma la registrazione (foto e registrazione funzionano
+  anche con le clip retroattive spente).
 - Dopo foto e clip compare un riquadro: Invia su Discord, Invia su WhatsApp, Copia, Apri cartella,
   Taglia, Galleria.
 - 6 temi (Tasso, Viola, Nero, Azzurro, Bianco, Grigio), 7 lingue.

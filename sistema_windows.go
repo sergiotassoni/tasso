@@ -278,7 +278,7 @@ func messaggio(testo, titolo string) {
 	pMessageBoxW.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
 }
 
-// ---- tasti rapidi: Ctrl+Alt+C, Ctrl+Alt+F, Ctrl+Alt+R ----
+// ---- tasti rapidi: Ctrl+Alt+C, Ctrl+Alt+F, Ctrl+Alt+R, Ctrl+Alt+B (clip retroattive sì/no) ----
 
 type tasto struct {
 	id   int
@@ -287,7 +287,7 @@ type tasto struct {
 	nome string
 }
 
-var tastiRapidi = []tasto{{1, 0x2 | 0x1, 'C', "clip"}, {2, 0x2 | 0x1, 'F', "foto"}, {3, 0x2 | 0x1, 'R', "registra"}}
+var tastiRapidi = []tasto{{1, 0x2 | 0x1, 'C', "clip"}, {2, 0x2 | 0x1, 'F', "foto"}, {3, 0x2 | 0x1, 'R', "registra"}, {4, 0x2 | 0x1, 'B', "accendi"}}
 
 // ascoltaTasti registra i tasti in un filo suo e chiama premuto(nome). occupati: quelli che un
 // altro programma usa già (la pagina lo dice all'utente).

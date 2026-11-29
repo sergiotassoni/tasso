@@ -37,7 +37,7 @@ import (
 )
 
 // Versione di Tasso Cattura.
-const Versione = "1.0.0"
+const Versione = "1.0.1"
 
 //go:embed ui/index.html
 var paginaHTML string
@@ -111,7 +111,7 @@ func config() motore.Config {
 	muImp.Lock()
 	s := imp
 	muImp.Unlock()
-	return motore.Config{Monitor: s.Monitor, Qualita: s.Qualita, Durata: s.DurataClip(), SuonoPC: s.SuonoPC, Microfono: s.Microfono,
+	return motore.Config{Clip: s.Clip, Monitor: s.Monitor, Qualita: s.Qualita, Durata: s.DurataClip(), SuonoPC: s.SuonoPC, Microfono: s.Microfono,
 		MaxByte: impostazioni.MemoriaClip(s.Durata, s.Qualita) * 2, Bitrate: impostazioni.Bitrate(s.Qualita)}
 }
 
@@ -318,10 +318,30 @@ func tastoPremuto(n string) {
 	m := motoreOra()
 	c := cartellaClip()
 	switch n {
+	case "accendi":
+		muImp.Lock()
+		on := !imp.Clip
+		muImp.Unlock()
+		impostaClip(on)
+		if on {
+			bip()
+		}
 	case "clip":
 		muImp.Lock()
-		d := imp.DurataClip()
+		d, on := imp.DurataClip(), imp.Clip
 		muImp.Unlock()
+		if !on {
+			// clip spente: avviso con il pulsante per accenderle (nella finestra o sopra il gioco)
+			if finestraDavanti() {
+				manda(finestra, "clipSpente")
+			} else {
+				manda(riquadroW, "clipSpente")
+				if riquadroW != nil {
+					riquadroW.Dispatch(mostraRiquadro)
+				}
+			}
+			return
+		}
 		p, err := m.SalvaClip(c, gioco, d)
 		if err != nil {
 			registraErrore("clip: %v", err)
@@ -361,6 +381,22 @@ func tastoPremuto(n string) {
 			bip()
 		}
 	}
+}
+
+// impostaClip accende o spegne le clip retroattive, ricorda la scelta e avvisa le due pagine.
+func impostaClip(on bool) {
+	muImp.Lock()
+	imp.Clip = on
+	s := imp
+	muImp.Unlock()
+	if err := impostazioni.Scrivi(fileImp(), s); err != nil {
+		registraErrore("impostazioni: %v", err)
+	}
+	muMot.Lock()
+	mot = mot.Riconfigura(config())
+	muMot.Unlock()
+	manda(finestra, "ricarica")
+	manda(riquadroW, "ricarica")
 }
 
 // pulizia automatica: all'avvio e poi ogni 6 ore
@@ -453,6 +489,7 @@ func collega(w webview2.WebView, soloRiquadro bool) {
 		return l
 	})
 	_ = w.Bind("goClip", func() string { go tastoPremuto("clip"); return "ok" })
+	_ = w.Bind("goClipRetro", func(on bool) string { go impostaClip(on); return "ok" })
 	_ = w.Bind("goFoto", func() string { go tastoPremuto("foto"); return "ok" })
 	_ = w.Bind("goRegistra", func() string { go tastoPremuto("registra"); return "ok" })
 	_ = w.Bind("goGalleria", func() map[string]interface{} {

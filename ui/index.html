@@ -11,8 +11,20 @@ main{overflow-y:auto}
 .hero h1{font-size:58px;line-height:1}
 .hero h1 em{font-style:normal;color:var(--brand)}
 .stato{display:inline-flex;align-items:center;gap:10px;font-family:var(--mono);font-size:13px;letter-spacing:.2em;color:var(--ok);text-transform:uppercase;margin-bottom:14px}
+.stato.spento{color:var(--muted)}.stato.spento .dot{background:var(--muted);box-shadow:none}
 .stato.err{color:var(--rec)}.stato.err .dot{background:var(--rec);box-shadow:none}
-.mem{border-radius:16px;border:1px solid var(--line);background:var(--panel);padding:18px}
+.mem{border-radius:16px;border:2px solid var(--line);background:var(--panel);padding:18px;display:flex;flex-direction:column;gap:10px}
+.mem.on{border-color:var(--ok)}
+.mem .testa{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.mem .testa b{font-size:16px}
+.mem .sw{transform:scale(1.25);transform-origin:right center}
+.pallino{width:14px;height:14px;border-radius:99px;background:var(--muted);flex:0 0 14px;display:inline-block}
+.mem.on .pallino,.power.on .pallino{background:var(--ok);box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent);animation:pulsa 1.6s infinite}
+@keyframes pulsa{0%{box-shadow:0 0 0 0 color-mix(in srgb,var(--ok) 60%,transparent)}70%{box-shadow:0 0 0 10px transparent}100%{box-shadow:0 0 0 0 transparent}}
+.mem .eti{font-family:var(--mono);font-size:13px;letter-spacing:.14em;text-transform:uppercase;font-weight:700}
+.mem.on .eti{color:var(--ok)}.mem .eti{color:var(--muted)}
+.power{cursor:pointer}.power .sw{margin-left:auto;transform:scale(.8)}
+@media (prefers-reduced-motion:reduce){.pallino{animation:none!important}}
 .mem .meter{margin-top:10px}
 .tre{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .az{position:relative;overflow:hidden;border-radius:18px;padding:20px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px;min-height:220px}
@@ -101,7 +113,7 @@ body.solo-riquadro .menu{right:544px;bottom:8px}
  <aside>
   <div class="brand"><img id="logo" alt=""><div><b>TASSO</b><small data-t="app_sotto"></small></div></div>
   <nav id="nav"></nav>
-  <div class="power"><span class="dot" id="pdot"></span><div><b id="ptit"></b><span id="psot"></span></div></div>
+  <div class="power" id="power"><span class="pallino"></span><div><b id="ptit"></b><span id="psot"></span></div><button class="sw" id="sw-clip2" role="switch"><i></i></button></div>
  </aside>
  <main>
   <!-- CATTURA -->
@@ -111,8 +123,10 @@ body.solo-riquadro .menu{right:544px;bottom:8px}
     <div><div class="stato" id="stato"><span class="dot"></span><span id="stato-t"></span></div>
      <h1><span data-t="titolo1"></span><br><em data-t="titolo2"></em></h1>
      <p class="sub" style="font-size:17px;max-width:640px" id="pronto"></p></div>
-    <div class="mem"><div class="row" style="justify-content:space-between"><b id="mem-t"></b><span class="mono" id="mem-n"></span></div><div class="meter"><i id="mem-b" style="width:0;background:var(--brand)"></i></div>
-     <p class="muted small" style="margin:10px 0 0" data-t="privato"></p></div>
+    <div class="mem" id="mem"><div class="testa"><span class="row" style="gap:10px"><span class="pallino"></span><b id="mem-tit"></b></span><button class="sw" id="sw-clip" role="switch"><i></i></button></div>
+     <span class="eti" id="mem-eti"></span>
+     <p class="small" style="margin:0;line-height:1.5;color:var(--soft)" id="mem-testo"></p>
+     <div id="mem-on"><div class="row" style="justify-content:space-between"><span class="muted small" id="mem-t"></span><span class="mono small" id="mem-n"></span></div><div class="meter" style="margin-top:6px"><i id="mem-b" style="width:0;background:var(--brand)"></i></div></div></div>
    </div>
    <div class="tre">
     <div class="az main" style="--c:var(--brand)"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 8v4l3 2"/><path d="M3.05 11a9 9 0 1 1 .5 4"/><path d="M3 4v5h5"/></svg></div>
@@ -192,6 +206,7 @@ body.solo-riquadro .menu{right:544px;bottom:8px}
       <div class="riga"><div><b data-t="k_clip"></b><div class="muted" id="k-clip-s"></div></div><span class="kk" data-k="C"></span></div>
       <div class="riga"><div><b data-t="k_foto"></b><div class="muted" data-t="foto_desc"></div></div><span class="kk" data-k="F"></span></div>
       <div class="riga"><div><b data-t="k_reg"></b><div class="muted" data-t="k_reg_sotto"></div></div><span class="kk" data-k="R"></span></div>
+      <div class="riga"><div><b data-t="k_toggle"></b><div class="muted" data-t="k_toggle_sotto"></div></div><span class="kk" data-k="B"></span></div>
       <div class="muted small" id="k-stato" style="margin-top:8px"></div></div>
      <div class="card"><div class="hd"><h2 data-t="imp_dest"></h2><button class="btn acc sm" id="i-add">+ <span data-t="aggiungi"></span></button></div><div id="i-dest"></div><p class="muted small" style="margin:10px 0 0;line-height:1.5" data-t="add_cifrato"></p></div>
      <div class="card"><div class="hd"><h2 data-t="lingua"></h2></div><div class="lingue" id="i-lingue" style="margin-top:12px"></div></div>
@@ -282,12 +297,25 @@ document.addEventListener('click', e => { const v = e.target.closest('[data-vai]
 // ---------- stato del motore ----------
 function stato(s) {
  S.stato = s;
- const ok = s.acceso && !s.errore;
- $('#stato').classList.toggle('err', !ok);
- $('#stato-t').textContent = ok ? T('stato_ok') : (s.errore ? T('spento') : T('stato_attesa'));
- $('#ptit').textContent = ok ? T('acceso') : T('spento');
- $('#psot').textContent = ok ? T('acceso_sotto') : (s.errore ? T('err_cattura') : T('stato_attesa'));
- $('#pdot').style.background = ok ? 'var(--ok)' : 'var(--rec)';
+ const clip = !!S.imp.clip, err = s.cattura && s.errore;
+ const ok = !err;
+ $('#stato').classList.toggle('err', !!err);
+ $('#stato-t').textContent = err ? T('spento') : (clip ? (s.acceso ? T('stato_ok') : T('stato_attesa')) : T('clip_spente'));
+ $('#ptit').textContent = clip ? T('clip_accese') : T('clip_spente');
+ $('#psot').textContent = err ? T('err_cattura') : T('acceso_sotto');
+ $('#power').classList.toggle('on', clip);
+ $('#mem').classList.toggle('on', clip);
+ $('#sw-clip').classList.toggle('on', clip); $('#sw-clip2').classList.toggle('on', clip);
+ $('#sw-clip').setAttribute('aria-checked', clip); $('#sw-clip2').setAttribute('aria-checked', clip);
+ $('#mem-tit').textContent = F('clip_retro', {s: durTesto(S.imp.durata)});
+ $('#mem-eti').textContent = clip ? T('acceso_t') : T('spento_t');
+ $('#mem-testo').innerHTML = clip ? esc(F('clip_on_testo', {s: durTesto(S.imp.durata), k: '\u0002'})).replace('\u0002', K('C')) : esc(T('clip_off_testo'));
+ $('#mem-on').style.display = clip ? '' : 'none';
+ $('#b-clip').textContent = clip ? T('clip_btn') : T('accendi');
+ $('#pronto').style.display = clip ? '' : 'none';
+ $('#stato').classList.toggle('spento', !clip && !err);
+ $('#pill-sch').style.display = s.larg ? '' : 'none';
+ $('#pill-cod').style.display = s.larg ? '' : 'none';
  $('#pill-sch').textContent = s.larg ? (s.larg + '×' + s.alt + ' · ' + s.fps + ' fps') : '—';
  $('#pill-cod').textContent = s.hardware ? T('cod_hw') : T('cod_sw');
  $('#i-cod').textContent = s.larg ? (s.hardware ? T('cod_hw') : T('cod_sw')) : '';
@@ -504,13 +532,27 @@ $('#a-si').onclick = async () => {
 };
 
 // ---------- pulsanti di cattura ----------
-$('#b-clip').onclick = () => window.goClip();
+$('#b-clip').onclick = () => S.imp.clip ? window.goClip() : clipRetro(true);
+function clipRetro(on) { S.imp.clip = on; stato(S.stato || {}); window.goClipRetro(on); }
+$('#sw-clip').onclick = () => clipRetro(!S.imp.clip);
+$('#sw-clip2').onclick = e => { e.stopPropagation(); clipRetro(!S.imp.clip); };
+function avvisoClip() {
+ const p = $('#pop');
+ p.innerHTML = `<div class="ph"><div class="l"><img src="${$('#logo').src}" alt=""><div><b>${esc(T('clip_spente'))}</b></div></div><button class="x" id="rq-x">✕</button></div>
+  <p style="margin:0;line-height:1.5;color:var(--soft)">${esc(F('clip_avviso', {s: durTesto(S.imp.durata)}))}</p>
+  <p class="muted small" style="margin:0">${esc(T('clip_off_testo'))}</p>
+  <div class="row" style="justify-content:flex-end;gap:8px"><button class="btn ghost sm" id="av-no">${esc(T('annulla'))}</button><button class="btn acc" id="av-si">${esc(T('accendi'))}</button></div>`;
+ p.style.display = 'flex';
+ $('#rq-x').onclick = chiudiRiquadro; $('#av-no').onclick = chiudiRiquadro;
+ $('#av-si').onclick = () => { clipRetro(true); chiudiRiquadro(); };
+}
 $('#b-foto').onclick = () => window.goFoto();
 $('#b-reg').onclick = () => window.goRegistra();
 
 // ---------- messaggi dal programma ----------
 window.tc = {
  stato: s => { stato(s); },
+ clipSpente: () => avvisoClip(),
  salvato: r => { if (S.imp.riquadro || !SOLO_RIQUADRO) riquadro(r); if (!SOLO_RIQUADRO) carica(); },
  errore: c => errore(c),
  mostra: (p, percorso) => { vai(p === 'taglio' ? 'galleria' : p); setTimeout(() => { const v = G.find(x => x.percorso === percorso); if (v) { scegli(v); if (p === 'taglio') apriTaglio(v); } }, 300); },

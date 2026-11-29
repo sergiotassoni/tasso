@@ -8,7 +8,7 @@ import (
 
 func TestBaseESistema(t *testing.T) {
 	s := Base()
-	if s.Tema != "tasso" || s.Durata != 30 || s.Microfono || !s.SuonoPC {
+	if s.Tema != "tasso" || s.Durata != 30 || s.Microfono || !s.SuonoPC || s.Clip {
 		t.Fatalf("%+v", s)
 	}
 	s = Imp{Tema: "lava", Durata: 31, Qualita: "ultra", PuliziaGiorni: -1, Cartella: "relativa"}
@@ -24,7 +24,7 @@ func TestLeggiScrivi(t *testing.T) {
 		t.Fatal("senza file: valori di base")
 	}
 	s := Base()
-	s.Tema, s.Durata, s.Microfono = "viola", 120, true
+	s.Tema, s.Durata, s.Microfono, s.Clip = "viola", 120, true, true
 	if err := Scrivi(f, s); err != nil {
 		t.Fatal(err)
 	}

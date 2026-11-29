@@ -26,6 +26,7 @@ type Config struct {
 	Qualita   string // normale | alta | massima
 	Durata    time.Duration
 	MaxByte   int64
+	Clip      bool // clip retroattive accese (buffer degli ultimi secondi)
 	SuonoPC   bool
 	Microfono bool
 	Bitrate   int
@@ -44,14 +45,19 @@ type Stato struct {
 	Registra bool    `json:"registra"`
 	RegSec   float64 `json:"regSec"`
 	Audio    string  `json:"audio,omitempty"` // errore audio (la clip si salva lo stesso)
+	Clip     bool    `json:"clip"`            // clip retroattive accese
+	Cattura  bool    `json:"cattura"`         // la cattura sta girando
 }
 
-// Motore: cattura continua in un filo suo.
+// Motore: la cattura gira solo quando serve: con le clip retroattive accese (buffer degli
+// ultimi secondi) oppure durante una registrazione. Con le clip spente e senza registrazione non
+// cattura niente: la foto apre lo schermo solo per un istante.
 type Motore struct {
 	Clip      *Clip
 	cfg       atomic.Pointer[Config]
-	ferma     chan struct{}
-	fatto     sync.WaitGroup
+	muSess    sync.Mutex
+	ferma     chan struct{} // nil = cattura spenta
+	fatto     *sync.WaitGroup
 	richieste chan func(*Schermo)
 	t0        time.Time
 	mu        sync.Mutex
@@ -61,38 +67,87 @@ type Motore struct {
 	mescMu    sync.Mutex
 }
 
-// Avvia accende la cattura.
+// Avvia prepara il motore; cattura subito solo se le clip retroattive sono accese.
 func Avvia(c Config) *Motore {
-	m := &Motore{Clip: NuovaClip(c.Durata, c.MaxByte), ferma: make(chan struct{}), richieste: make(chan func(*Schermo), 4), t0: time.Now()}
+	m := &Motore{Clip: NuovaClip(c.Durata, c.MaxByte), richieste: make(chan func(*Schermo), 4), t0: time.Now()}
 	m.cfg.Store(&c)
-	m.fatto.Add(1)
-	go m.video()
-	m.avviaAudio(c)
+	if c.Clip {
+		m.accendi()
+	}
 	return m
 }
 
-// Riconfigura cambia durata e memoria al volo; qualità, monitor e audio riavviano la cattura.
-func (m *Motore) Riconfigura(c Config) *Motore {
-	v := m.cfg.Load()
-	if v.Qualita == c.Qualita && v.Monitor == c.Monitor && v.SuonoPC == c.SuonoPC && v.Microfono == c.Microfono {
-		m.cfg.Store(&c)
-		m.Clip.Video.Imposta(c.Durata, c.MaxByte)
-		m.Clip.Audio.Imposta(c.Durata, 0)
-		return m
+func (m *Motore) accendi() {
+	m.muSess.Lock()
+	defer m.muSess.Unlock()
+	if m.ferma != nil {
+		return
 	}
-	m.Ferma()
-	return Avvia(c)
+	c := *m.cfg.Load()
+	m.ferma, m.fatto = make(chan struct{}), &sync.WaitGroup{}
+	m.mu.Lock()
+	m.stato = Stato{}
+	m.mu.Unlock()
+	m.fatto.Add(1)
+	go m.video(m.ferma, m.fatto)
+	m.avviaAudio(c, m.ferma, m.fatto)
 }
 
-// Ferma spegne tutto (una registrazione in corso viene salvata da chi chiama prima di questo).
-func (m *Motore) Ferma() {
-	select {
-	case <-m.ferma:
-	default:
-		close(m.ferma)
+func (m *Motore) spegni() {
+	m.muSess.Lock()
+	defer m.muSess.Unlock()
+	if m.ferma == nil {
+		return
 	}
+	close(m.ferma)
 	m.fatto.Wait()
+	m.ferma, m.fatto = nil, nil
+	m.Clip.Video.Svuota()
+	m.Clip.Audio.Svuota()
+	m.mu.Lock()
+	m.stato = Stato{}
+	m.mu.Unlock()
 }
+
+func (m *Motore) acceso() bool {
+	m.muSess.Lock()
+	defer m.muSess.Unlock()
+	return m.ferma != nil
+}
+
+// Riconfigura applica le impostazioni. Durata e memoria cambiano al volo; accendere o spegnere
+// le clip accende o spegne la cattura (se non si sta registrando); qualità, monitor e audio
+// riavviano la cattura.
+func (m *Motore) Riconfigura(c Config) *Motore {
+	v := *m.cfg.Load()
+	m.cfg.Store(&c)
+	m.Clip.Video.Imposta(c.Durata, c.MaxByte)
+	m.Clip.Audio.Imposta(c.Durata, 0)
+	m.mu.Lock()
+	reg := m.reg != nil
+	m.mu.Unlock()
+	if v.Qualita != c.Qualita || v.Monitor != c.Monitor || v.SuonoPC != c.SuonoPC || v.Microfono != c.Microfono {
+		if m.acceso() {
+			m.spegni()
+			if c.Clip || reg {
+				m.accendi()
+			}
+		}
+	}
+	switch {
+	case c.Clip:
+		m.accendi()
+	case !reg:
+		m.spegni()
+	default: // clip spente durante una registrazione: la cattura resta per la registrazione
+		m.Clip.Video.Svuota()
+		m.Clip.Audio.Svuota()
+	}
+	return m
+}
+
+// Ferma spegne tutto.
+func (m *Motore) Ferma() { m.spegni() }
 
 func (m *Motore) errore(e string) {
 	m.mu.Lock()
@@ -109,6 +164,8 @@ func (m *Motore) Stato() Stato {
 		s.Registra, s.RegSec = true, m.reg.Durata().Seconds()
 	}
 	m.mu.Unlock()
+	s.Clip = m.cfg.Load().Clip
+	s.Cattura = m.acceso()
 	s.Coperto = m.Clip.Video.Coperto().Seconds()
 	s.MemoriaB = m.Clip.Video.Byte() + m.Clip.Audio.Byte()
 	return s
@@ -116,26 +173,26 @@ func (m *Motore) Stato() Stato {
 
 func (m *Motore) ora() time.Duration { return time.Since(m.t0) }
 
-func (m *Motore) video() {
-	defer m.fatto.Done()
+func (m *Motore) video(ferma chan struct{}, fatto *sync.WaitGroup) {
+	defer fatto.Done()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	defer conCOM()()
 	attesa := 500 * time.Millisecond
 	for {
 		select {
-		case <-m.ferma:
+		case <-ferma:
 			return
 		default:
 		}
-		err := m.giro()
+		err := m.giro(ferma)
 		if err == nil {
 			return
 		}
 		m.errore(err.Error())
 		// cambio di schermo intero o di risoluzione: riprovo presto, poi sempre più piano
 		select {
-		case <-m.ferma:
+		case <-ferma:
 			return
 		case <-time.After(attesa):
 		}
@@ -148,7 +205,7 @@ func (m *Motore) video() {
 }
 
 // giro: una sessione di cattura; finisce con errore (da riprovare) o nil quando si spegne.
-func (m *Motore) giro() error {
+func (m *Motore) giro(ferma chan struct{}) error {
 	c := m.cfg.Load()
 	s, err := ApriSchermo(c.Monitor)
 	if err != nil {
@@ -167,7 +224,7 @@ func (m *Motore) giro() error {
 			break
 		}
 		select {
-		case <-m.ferma:
+		case <-ferma:
 			return nil
 		default:
 		}
@@ -188,7 +245,7 @@ func (m *Motore) giro() error {
 	prossimo := m.ora()
 	for {
 		select {
-		case <-m.ferma:
+		case <-ferma:
 			return nil
 		case f := <-m.richieste: // foto: legge lo schermo a piena risoluzione in questo filo
 			f(s)
@@ -221,7 +278,9 @@ func (m *Motore) giro() error {
 		}
 		for _, u := range out {
 			tp := time.Duration(u.tempo) * 100
-			m.Clip.Video.Aggiungi(anello.Pacchetto{Tempo: tp, Durata: passo, Dati: u.dati, Chiave: u.chiave})
+			if m.cfg.Load().Clip {
+				m.Clip.Video.Aggiungi(anello.Pacchetto{Tempo: tp, Durata: passo, Dati: u.dati, Chiave: u.chiave})
+			}
 			m.mu.Lock()
 			if m.reg != nil {
 				m.reg.Video(tp, passo, u.dati, u.chiave)
@@ -231,13 +290,13 @@ func (m *Motore) giro() error {
 	}
 }
 
-func (m *Motore) avviaAudio(c Config) {
+func (m *Motore) avviaAudio(c Config, ferma chan struct{}, fatto *sync.WaitGroup) {
 	if c.Microfono {
-		m.fatto.Add(1)
+		fatto.Add(1)
 		go func() {
-			defer m.fatto.Done()
+			defer fatto.Done()
 			var r Ricampionatore
-			_ = ascolta(false, m.ferma, func(s []float32, canali, freq int) {
+			_ = ascolta(false, ferma, func(s []float32, canali, freq int) {
 				st := r.Converti(s, canali, freq)
 				m.mescMu.Lock()
 				m.mesc.Microfono(st)
@@ -245,11 +304,11 @@ func (m *Motore) avviaAudio(c Config) {
 			})
 		}()
 	}
-	m.fatto.Add(1)
+	fatto.Add(1)
 	go func() {
-		defer m.fatto.Done()
+		defer fatto.Done()
 		var r Ricampionatore
-		err := ascolta(true, m.ferma, func(s []float32, canali, freq int) {
+		err := ascolta(true, ferma, func(s []float32, canali, freq int) {
 			st := r.Converti(s, canali, freq)
 			if !c.SuonoPC { // solo microfono: il PC dà il ritmo, ma muto
 				for i := range st {
@@ -262,7 +321,9 @@ func (m *Motore) avviaAudio(c Config) {
 			pcm := A16(st)
 			d := time.Duration(len(pcm)/Canali) * time.Second / Freq
 			t := m.ora() - d
-			m.Clip.Audio.Aggiungi(anello.Pacchetto{Tempo: t, Durata: d, Dati: PCMInByte(pcm), Chiave: true})
+			if m.cfg.Load().Clip {
+				m.Clip.Audio.Aggiungi(anello.Pacchetto{Tempo: t, Durata: d, Dati: PCMInByte(pcm), Chiave: true})
+			}
 			m.mu.Lock()
 			if m.reg != nil {
 				m.reg.Audio(pcm)
@@ -284,6 +345,9 @@ func (m *Motore) SalvaClip(cartella, gioco string, d time.Duration) (string, err
 
 // copiaSchermo copia i pixel dell'ultimo fotogramma (nel filo della cattura solo la copia).
 func (m *Motore) copiaSchermo() ([]byte, int, int, int, error) {
+	if !m.acceso() {
+		return fotoAlVolo(m.cfg.Load().Monitor)
+	}
 	fatto := make(chan error, 1)
 	var copia []byte
 	var larg, alt, passo int
@@ -339,10 +403,24 @@ var ErrSpento = errors.New("cattura spenta")
 func (m *Motore) Registra(cartella, gioco string) (bool, string, error) {
 	m.mu.Lock()
 	r := m.reg
+	m.mu.Unlock()
 	if r == nil {
-		st := m.stato
-		m.mu.Unlock()
-		if !st.Acceso {
+		m.accendi()
+		// aspetto che la cattura sappia la misura dello schermo (al massimo 5 s)
+		var st Stato
+		for i := 0; i < 50; i++ {
+			m.mu.Lock()
+			st = m.stato
+			m.mu.Unlock()
+			if st.Acceso && st.Larg > 0 {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		if !st.Acceso || st.Larg == 0 {
+			if !m.cfg.Load().Clip {
+				m.spegni()
+			}
 			return false, "", ErrSpento
 		}
 		nr, err := IniziaRegistrazione(cartella, st.Larg, st.Alt)
@@ -354,8 +432,56 @@ func (m *Motore) Registra(cartella, gioco string) (bool, string, error) {
 		m.mu.Unlock()
 		return true, "", nil
 	}
+	m.mu.Lock()
 	m.reg = nil
 	m.mu.Unlock()
 	pth, err := r.Ferma(cartella, gioco, time.Now())
+	if !m.cfg.Load().Clip {
+		m.spegni()
+	}
 	return false, pth, err
+}
+
+// fotoAlVolo: con la cattura spenta apre la duplicazione solo per prendere un fotogramma.
+func fotoAlVolo(monitor int) ([]byte, int, int, int, error) {
+	type ris struct {
+		px               []byte
+		larg, alt, passo int
+		err              error
+	}
+	ch := make(chan ris, 1)
+	go func() {
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		defer conCOM()()
+		s, err := ApriSchermo(monitor)
+		if err != nil {
+			ch <- ris{err: err}
+			return
+		}
+		defer s.Chiudi()
+		// il primo fotogramma arriva subito dopo l'apertura (Windows manda l'immagine intera)
+		for i := 0; i < 20; i++ {
+			nuovo, err := s.Prendi(50)
+			if err != nil {
+				ch <- ris{err: err}
+				return
+			}
+			if nuovo {
+				break
+			}
+		}
+		var r ris
+		r.err = s.Leggi(func(px []byte, pa int) {
+			r.px = append([]byte(nil), px...)
+			r.larg, r.alt, r.passo = s.Larg, s.Alt, pa
+		})
+		ch <- r
+	}()
+	select {
+	case r := <-ch:
+		return r.px, r.larg, r.alt, r.passo, r.err
+	case <-time.After(5 * time.Second):
+		return nil, 0, 0, 0, ErrSchermo
+	}
 }
