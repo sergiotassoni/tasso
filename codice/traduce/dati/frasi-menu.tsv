@@ -247,7 +247,7 @@ Repair	Ripara
 Equip	Equipaggia
 Unequip	Rimuovi
 Use	Usa
-Drop	Getta
+Drop	Lascia
 Discard	Scarta
 Examine	Esamina
 Inspect	Esamina
@@ -557,7 +557,7 @@ Ultra	Ultra
 Epic	Epico
 Cinematic	Cinematografico
 Off	Disattivato
-On	Attivato
+On	Attivo
 Enabled	Attivo
 Disabled	Disattivo
 Auto	Automatico
@@ -763,11 +763,11 @@ Left Stick Dead Zone	Zona morta levetta sinistra
 Right Stick Dead Zone	Zona morta levetta destra
 Aim Assist	Assistenza alla mira
 Auto Aim	Mira automatica
-Toggle Aim	Alterna mira
+Toggle Aim	Mira (alterna)
 Hold to Aim	Tieni premuto per mirare
-Toggle Crouch	Alterna accovacciamento
+Toggle Crouch	Accovacciati (alterna)
 Hold to Crouch	Tieni premuto per accovacciarti
-Toggle Sprint	Alterna scatto
+Toggle Sprint	Scatto (alterna)
 Hold to Sprint	Tieni premuto per scattare
 Press to Sprint	Premi per scattare
 Click to Sprint	Fai clic per scattare
@@ -778,7 +778,7 @@ Hold Sprint	Tieni premuto per scattare
 Release to stop sprinting	Rilascia per smettere di scattare
 Auto Sprint	Scatto automatico
 Auto Run	Corsa automatica
-Toggle Walk	Alterna camminata
+Toggle Walk	Camminata (alterna)
 Double Tap	Doppio tocco
 Move Forward	Avanti
 Move Backward	Indietro
@@ -2988,7 +2988,7 @@ NVIDIA Reflex	NVIDIA Reflex
 NVIDIA Reflex Low Latency	NVIDIA Reflex bassa latenza
 Reflex	Reflex
 Enabled + Boost	Attivo + Boost
-On + Boost	Attivato + Boost
+On + Boost	Attivo + Boost
 Anti-Lag	Anti-Lag
 Latency Reduction	Riduzione della latenza
 Low Latency	Bassa latenza
@@ -3433,10 +3433,10 @@ Press	Premi
 Double Press	Doppia pressione
 Long Press	Pressione prolungata
 Hold Duration	Durata della pressione
-Toggle Run	Alterna corsa
-Toggle Prone	Alterna posizione prona
-Toggle ADS	Alterna mira
-Toggle Zoom	Alterna zoom
+Toggle Run	Corsa (alterna)
+Toggle Prone	Prono (alterna)
+Toggle ADS	Mira (alterna)
+Toggle Zoom	Zoom (alterna)
 Hold to Zoom	Tieni premuto per lo zoom
 Hold to Run	Tieni premuto per correre
 Hold to Walk	Tieni premuto per camminare
@@ -8293,7 +8293,7 @@ Bring Lunka back	Riporta indietro Lunka
 Activation Charges	Cariche di attivazione
 Activation Charge	Carica di attivazione
 Health Segment	Tacca di salute
-Toggle Target Lock	Alterna blocco del bersaglio
+Toggle Target Lock	Blocco bersaglio (alterna)
 Directional Block	Blocco direzionale
 King Raven	King Raven
 Raven	Raven

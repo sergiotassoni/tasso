@@ -111,6 +111,7 @@ type sceltaGenere struct {
 // indizi diversi minimi per decidere dal testo (e almeno il doppio del secondo genere)
 const (
 	puntiGenere     = 3
+	puntiGenereSolo = 2 // indizi diversi che bastano se nessun altro genere ne ha
 	maxScritteViste = 4000
 )
 
@@ -162,7 +163,9 @@ func (s *sceltaGenere) osserva(gioco string, scritte []string) string {
 	}
 	// deciso: abbastanza indizi e almeno il doppio del secondo. Una volta scelto, cambia solo se un
 	// altro genere lo supera nettamente (niente salti avanti e indietro a metà partita)
-	if p := s.punti[primo]; p >= puntiGenere && p >= 2*secondo {
+	// Un po' meno prudente (prova dei menu del 29/11: inventario con Quest, Equip, Consumables e
+	// genere "nessuno"): bastano anche due indizi diversi se nessun altro genere ne ha.
+	if p := s.punti[primo]; (p >= puntiGenere && p >= 2*secondo) || (p >= puntiGenereSolo && secondo == 0) {
 		if s.scelto == "" || p >= 2*s.punti[s.scelto] {
 			s.scelto = primo
 		}

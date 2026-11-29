@@ -217,7 +217,7 @@ gdr	Potions	Pozioni
 gdr	Scroll	Pergamena
 gdr	Scrolls	Pergamene
 gdr	Fast Travel	Viaggio rapido
-indizio	gdr	quest, quests, side quest, spell, spells, mana, journal, potion, potions, dexterity, charisma, wisdom, intelligence, enchant, enchanting, alchemy, merchant, companion, companions, level up, skill tree, perk, perks, dungeon, sword, lockpick, pickpocket, fast travel, barter
+indizio	gdr	quest, quests, equip, unequip, equipped, consumables, side quest, spell, spells, mana, journal, potion, potions, dexterity, charisma, wisdom, intelligence, enchant, enchanting, alchemy, merchant, companion, companions, level up, skill tree, perk, perks, dungeon, sword, lockpick, pickpocket, fast travel, barter
 titolo	gdr	elder scrolls, oblivion, skyrim, morrowind, witcher, baldur, dragon age, mass effect, final fantasy, diablo, path of exile, elden ring, dark souls, cyberpunk, starfield, divinity, pillars of eternity, persona, trails, chrono, kingdom come, avowed, fallout, crimson desert, dragon's dogma, monster hunter, lies of p, black myth
 
 # --- strategia

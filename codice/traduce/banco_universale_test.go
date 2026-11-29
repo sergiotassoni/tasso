@@ -179,7 +179,7 @@ func TestFrecceSelettore(t *testing.T) {
 		t.Error("i numeri non si traducono")
 	}
 	tr := NuovoTraduttore(filepath.Join(t.TempDir(), "mem.json"), glossarioBase())
-	for en, it := range map[string]string{"Off": "Disattivato", "On": "Attivato", "English": "Inglese", "High": "Alto", "No": "No"} {
+	for en, it := range map[string]string{"Off": "Disattivato", "On": "Attivo", "English": "Inglese", "High": "Alto", "No": "No"} {
 		if r := tr.TraduciScritta(context.Background(), en); r.Tradotto != it {
 			t.Errorf("%q -> %q (%s), atteso %q", en, r.Tradotto, r.Motore, it)
 		}

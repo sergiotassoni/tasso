@@ -44,6 +44,21 @@ func TestGenereDalTesto(t *testing.T) {
 	if g != "sparatutto" {
 		t.Fatalf("HUD da sparatutto: genere %q (punti %v)", g, s.punti)
 	}
+	// inventario di un gioco di ruolo (prova dei menu del 29/11): Quest, Equip, Consumables bastano
+	// anche con Ammo e Craft sullo schermo
+	var s4 sceltaGenere
+	if g := s4.osserva("Ashen Tide", []string{"Quest Log", "Inventory", "Weapons", "Consumables", "Quest Items", "Equip", "Drop", "Craft", "Health", "Ammo"}); g != "gdr" {
+		t.Fatalf("inventario da gioco di ruolo: genere %q (punti %v)", g, s4.punti)
+	}
+	// due indizi senza rivali bastano; due contro uno no
+	var s5 sceltaGenere
+	if g := s5.osserva("Y", []string{"Quest Log", "Equip"}); g != "gdr" {
+		t.Fatalf("due indizi senza rivali: %q (%v)", g, s5.punti)
+	}
+	var s6 sceltaGenere
+	if g := s6.osserva("Z", []string{"Quest Log", "Equip", "Ammo"}); g != "" {
+		t.Fatalf("due contro uno: deciso %q (%v)", g, s6.punti)
+	}
 	// la stessa scritta vista mille volte conta una volta
 	var s2 sceltaGenere
 	for i := 0; i < 50; i++ {
