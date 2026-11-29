@@ -235,14 +235,42 @@ func (t *Traduttore) cacheCambiataLocked() {
 		return
 	}
 	t.salvaInArrivo = true
-	time.AfterFunc(ritardoSalvaCache, func() {
-		defer func() { _ = recover() }()
-		t.mu.Lock()
-		t.salvaInArrivo = false
-		t.mu.Unlock()
-		t.salvaCache()
-	})
+	r := &salvaRitardato{t: t}
+	f := func() { r.esegui() } // preparata fuori da muSalvaRitardati: la esegue un altro filo
+	salvaRitardati.Add(1)
+	muSalvaRitardati.Lock()
+	r.tm = time.AfterFunc(ritardoSalvaCache, f)
+	timerSalva[r] = true
+	muSalvaRitardati.Unlock()
 }
+
+// salvaRitardato: un salvataggio della memoria in arrivo (cacheCambiataLocked).
+type salvaRitardato struct {
+	t  *Traduttore
+	tm *time.Timer // scritto e letto con muSalvaRitardati preso
+}
+
+func (r *salvaRitardato) esegui() {
+	defer salvaRitardati.Add(-1)
+	defer func() { _ = recover() }()
+	muSalvaRitardati.Lock() // aspetta anche che cacheCambiataLocked abbia finito di segnarlo
+	delete(timerSalva, r)
+	muSalvaRitardati.Unlock()
+	r.t.mu.Lock()
+	r.t.salvaInArrivo = false
+	r.t.mu.Unlock()
+	r.t.salvaCache()
+}
+
+// I salvataggi della memoria che partiranno tra qualche secondo (cacheCambiataLocked). Servono
+// ai test: fermaSalvataggiRitardati li toglie (e aspetta quelli già partiti) prima che un test
+// cambi dirApp, così un salvataggio di un test finito non legge dirApp mentre un altro la cambia
+// (REVISIONE-33 B2, go test -race). Nel programma dirApp non cambia dopo l'avvio.
+var (
+	muSalvaRitardati sync.Mutex
+	timerSalva       = map[*salvaRitardato]bool{}
+	salvaRitardati   atomic.Int64 // in arrivo o in corso
+)
 
 // mettiInLibreriaLocked: una frase nella libreria del gioco (anche nell'indice del "quasi uguale").
 // Da chiamare con t.mu preso e t.libreria != nil.

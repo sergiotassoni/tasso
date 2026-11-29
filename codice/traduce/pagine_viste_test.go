@@ -148,3 +148,53 @@ func TestBancoPagineViste(t *testing.T) {
 			tot, viste, 100*float64(viste)/float64(max(1, tot)), msViste/max(1, viste), msTutte/max(1, tot))
 	}
 }
+
+// REVISIONE-33 M7: in memoria solo l'impronta e i pixel sotto le scritte, mai la schermata intera,
+// e mai più di maxByteViste in tutto (anche con 12 schermate 4K piene di scritte).
+func TestPagineVisteMemoria(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 3840, 2160))
+	for i := range img.Pix {
+		img.Pix[i] = uint8(i * 7)
+	}
+	z := Zona{W: 3840, H: 2160}
+	var p pagineViste
+	// una scritta piccola: pochi KB invece di 33 MB
+	p.ricorda(z, img, calcolaImpronta(img), []Blocco{{X: 100, Y: 100, W: 400, H: 30, Tradotto: "ciao"}})
+	if m := p.memoria(); m != 402*32*3 {
+		t.Fatalf("memoria %d", m)
+	}
+	if got, ok := p.cerca(z, img, calcolaImpronta(img)); !ok || got[0].Tradotto != "ciao" {
+		t.Fatal("schermata non ritrovata dai ritagli")
+	}
+	// una pagina piena di testo (più di maxBytePagina): non si ricorda
+	var p2 pagineViste
+	p2.ricorda(z, img, calcolaImpronta(img), []Blocco{{X: 0, Y: 0, W: 3840, H: 1000, Tradotto: "x"}})
+	if p2.memoria() != 0 || len(p2.l) != 0 {
+		t.Fatal("pagina enorme ricordata")
+	}
+	// tante schermate diverse con scritte grandi: il tetto in byte tiene
+	var p3 pagineViste
+	for k := 0; k < 30; k++ {
+		im := image.NewRGBA(image.Rect(0, 0, 3840, 2160))
+		for i := range im.Pix {
+			im.Pix[i] = uint8(k * 37)
+		}
+		p3.ricorda(z, im, calcolaImpronta(im), []Blocco{{X: 0, Y: 0, W: 3000, H: 600, Tradotto: "y"}})
+		if m := p3.memoria(); m > maxByteViste || len(p3.l) > maxPagineViste {
+			t.Fatalf("giro %d: %d byte, %d schermate", k, m, len(p3.l))
+		}
+	}
+	if len(p3.l) == 0 {
+		t.Fatal("niente in memoria")
+	}
+	// la memoria contata è quella vera
+	tot := 0
+	for _, v := range p3.l {
+		for _, r := range v.ritagli {
+			tot += len(r.pix)
+		}
+	}
+	if tot != p3.memoria() {
+		t.Fatalf("contati %d, veri %d", p3.memoria(), tot)
+	}
+}

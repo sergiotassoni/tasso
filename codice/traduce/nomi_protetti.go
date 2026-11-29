@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 )
 
 //go:embed dati/non-tradurre.txt
@@ -91,6 +92,12 @@ func dimenticaNomiProtetti() {
 	muNomiProt.Unlock()
 }
 
+// LibreriaCambiata: da chiamare quando la libreria di Tasso cambia (gioco aggiunto, tolto, rinominato
+// dalla scansione): il gioco nuovo diventa subito un nome da non tradurre, senza aspettare i 30
+// secondi della cache. Va chiamata senza lucchetti della libreria presi (nomiProtetti prende
+// muNomiProt e poi, con Ospite.VociLibreria, il lucchetto della libreria).
+func LibreriaCambiata() { dimenticaNomiProtetti() }
+
 // senzaLauncher: "Hytale Launcher" → "Hytale"; "Launcher di Hytale" → "Hytale". Resta uguale se
 // non c'è la parola o se senza non resta niente.
 func senzaLauncher(n string) string {
@@ -134,15 +141,15 @@ func dividiProtetti(s string, nomi []string) []pezzoScritta {
 			segnati[i] = true
 		}
 	}
-	basso := strings.ToLower(s)
 	for _, n := range nomi {
-		nb := strings.ToLower(n)
+		if n == "" {
+			continue
+		}
 		for i := 0; ; {
-			j := strings.Index(basso[i:], nb)
-			if j < 0 {
+			a, z := indiceSenzaCaso(s, n, i)
+			if a < 0 {
 				break
 			}
-			a, z := i+j, i+j+len(nb)
 			if confineParola(s, a, z) && !segnati[a] && formaGiusta(s[a:z], n) {
 				segna(a, z)
 			}
@@ -322,9 +329,56 @@ func rimettiNomiProtetti(en, it string, nomi []string, tradotti func(string) str
 		if v == "" || strings.EqualFold(v, n) {
 			continue
 		}
-		if i := strings.Index(strings.ToLower(it), strings.ToLower(v)); i >= 0 && confineParola(it, i, i+len(v)) {
-			it = it[:i] + n + it[i+len(v):]
+		if i, z := indiceSenzaCaso(it, v, 0); i >= 0 && confineParola(it, i, z) {
+			it = it[:i] + n + it[z:]
 		}
 	}
 	return it
+}
+
+// indiceSenzaCaso: dove compare sub in s da from in poi, senza badare a maiuscole e minuscole;
+// a e z sono indici in s (non in strings.ToLower(s): con "Ⱥ", "Ⱦ", "İ" o il segno del Kelvin la
+// minuscola ha un'altra lunghezza in UTF-8, e gli indici di quella non valgono per s).
+// a=-1 se non c'è.
+func indiceSenzaCaso(s, sub string, from int) (a, z int) {
+	if sub == "" {
+		return -1, -1
+	}
+	for i := from; i < len(s); {
+		if j, ok := combaciaSenzaCaso(s, i, sub); ok {
+			return i, j
+		}
+		_, w := utf8.DecodeRuneInString(s[i:])
+		i += w
+	}
+	return -1, -1
+}
+
+// combaciaSenzaCaso: s da i comincia con sub (lettera per lettera, senza badare al caso); j è
+// dove finisce in s.
+func combaciaSenzaCaso(s string, i int, sub string) (int, bool) {
+	j := i
+	for _, rs := range sub {
+		if j >= len(s) {
+			return 0, false
+		}
+		r, w := utf8.DecodeRuneInString(s[j:])
+		if !stessaLettera(r, rs) {
+			return 0, false
+		}
+		j += w
+	}
+	return j, true
+}
+
+func stessaLettera(a, b rune) bool {
+	if a == b || unicode.ToLower(a) == unicode.ToLower(b) {
+		return true
+	}
+	for f := unicode.SimpleFold(a); f != a; f = unicode.SimpleFold(f) {
+		if f == b {
+			return true
+		}
+	}
+	return false
 }

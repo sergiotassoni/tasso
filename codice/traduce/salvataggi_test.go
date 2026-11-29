@@ -249,10 +249,11 @@ func TestMessaggiChatNonSalvati(t *testing.T) {
 
 func TestImprontaRicordataSuDisco(t *testing.T) {
 	vecchia, vecchiaP := dirApp, Ospite.CartellaProtetta
+	fermaSalvataggiRitardati()
 	dirApp = t.TempDir()
 	protetta := t.TempDir() // F20-7: i controlli si ricordano solo nella cartella protetta
 	Ospite.CartellaProtetta = func() string { return protetta }
-	defer func() { dirApp, Ospite.CartellaProtetta = vecchia, vecchiaP }()
+	defer func() { fermaSalvataggiRitardati(); dirApp, Ospite.CartellaProtetta = vecchia, vecchiaP }()
 	azzera := func() {
 		muVerificati.Lock()
 		verificati, verificatiDisco = map[string]bool{}, map[string]bool{}
@@ -297,8 +298,9 @@ func TestImprontaRicordataSuDisco(t *testing.T) {
 // vale, e senza cartella protetta niente si ricorda su disco.
 func TestImpronteInAppDataIgnorate(t *testing.T) {
 	vecchia, vecchiaP := dirApp, Ospite.CartellaProtetta
+	fermaSalvataggiRitardati()
 	dirApp = t.TempDir()
-	defer func() { dirApp, Ospite.CartellaProtetta = vecchia, vecchiaP }()
+	defer func() { fermaSalvataggiRitardati(); dirApp, Ospite.CartellaProtetta = vecchia, vecchiaP }()
 	azzera := func() {
 		muVerificati.Lock()
 		verificati, verificatiDisco = map[string]bool{}, map[string]bool{}
@@ -427,8 +429,9 @@ func TestLibreriaPienaNonCresce(t *testing.T) {
 
 func TestImpronteProgrammiSempreControllate(t *testing.T) {
 	vecchia := dirApp
+	fermaSalvataggiRitardati()
 	dirApp = t.TempDir()
-	defer func() { dirApp = vecchia }()
+	defer func() { fermaSalvataggiRitardati(); dirApp = vecchia }()
 	azzera := func() {
 		muVerificati.Lock()
 		verificati, verificatiDisco = map[string]bool{}, map[string]bool{}

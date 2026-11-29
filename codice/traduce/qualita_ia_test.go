@@ -131,6 +131,7 @@ func TestQualita(t *testing.T) {
 	if base == "" || modello == "" {
 		t.Skip()
 	}
+	fermaSalvataggiRitardati()
 	dirApp = t.TempDir()
 	_ = os.MkdirAll(filepath.Join(dirApp, "logs"), 0o755)
 	b, err := os.ReadFile(base)

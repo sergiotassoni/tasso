@@ -167,6 +167,9 @@ func TestPiccolaSiStringe(t *testing.T) {
 
 func TestCorrezioniDaParteColCorrettoreSpento(t *testing.T) {
 	tr := NuovoTraduttore("", Glossario{}, mozFinto{})
+	// niente filo che lavora la coda (la svuota il test): prima, con -race, il filo prendeva la
+	// frase prima del test e "<-tr.corr.coda" aspettava per sempre (REVISIONE-33 B2)
+	tr.corr.avvio.Do(func() {})
 	ia := &correttoreSpento{}
 	tr.ImpostaCorrettore(ia, func() bool { return true }) // in pausa: la coda non si svuota da sola
 	tr.accodaCorrezione("\x00Yes.", "Yes.", "Sì.", nil, nil)
