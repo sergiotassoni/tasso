@@ -80,6 +80,19 @@ type Blocco struct {
 	// Riquadro: sfondo troppo pieno di dettagli o che si muove: la traduzione va nel riquadro
 	// classico (rettangolo scuro, lettere chiare) invece che sopra il testo (riquadro_classico.go)
 	Riquadro bool
+	// Spazio vero attorno alla scritta (spazio_menu.go, prova dei menu del 29/11), misurato sui
+	// pixel fino alla prima cosa disegnata dal gioco (lettere, frecce, bordi) o alla scritta
+	// vicina. LiberoDx: larghezza totale possibile da X (0 = non misurato); LiberoSx: pixel liberi
+	// a sinistra di X. CosaDx/CosaSx: lì c'è una cosa disegnata (bordo, freccia), non solo il limite.
+	LiberoDx, LiberoSx int
+	CosaDx, CosaSx     bool
+	// AllDestra: scritta allineata a destra (contro il bordo dello schermo o della colonna):
+	// l'italiano cresce verso sinistra
+	AllDestra bool
+	// OmbraMorbida: l'ombra del gioco sotto le lettere è sfumata (OmbraD pixel in basso a destra,
+	// sfumata di OmbraSf pixel); il colore è OmbraGioco
+	OmbraMorbida    bool
+	OmbraD, OmbraSf int
 	// Tenuta: in questo fotogramma la scritta si traduce solo grazie alla decisione tenuta (non
 	// conta come conferma, vedi confermeDecisione)
 	Tenuta bool
@@ -1069,6 +1082,7 @@ func armonizza(b []Blocco) {
 		// ombra e bordino uguali per tutte le voci: o tutte o nessuna (decide la maggioranza)
 		var tot, om, co int
 		var omC, coC color.RGBA
+		var morb *Blocco // una voce con l'ombra sfumata: le altre la copiano uguale
 		for i := range b {
 			if gruppo[i] != k {
 				continue
@@ -1077,6 +1091,9 @@ func armonizza(b []Blocco) {
 			if b[i].HaOmbraG {
 				om++
 				omC = b[i].OmbraGioco
+				if b[i].OmbraMorbida && morb == nil {
+					morb = &b[i]
+				}
 			}
 			if b[i].HaContorno {
 				co++
@@ -1091,6 +1108,12 @@ func armonizza(b []Blocco) {
 				b[i].HaOmbraG = om*2 > tot
 				if b[i].HaOmbraG && b[i].OmbraGioco.A == 0 {
 					b[i].OmbraGioco = omC
+				}
+				if b[i].HaOmbraG && morb != nil && !b[i].OmbraMorbida {
+					b[i].OmbraMorbida, b[i].OmbraD, b[i].OmbraSf, b[i].OmbraGioco = true, morb.OmbraD, morb.OmbraSf, morb.OmbraGioco
+				}
+				if !b[i].HaOmbraG {
+					b[i].OmbraMorbida = false
 				}
 				b[i].HaContorno = co*2 > tot
 				if b[i].HaContorno && b[i].Contorno.A == 0 {
@@ -1668,13 +1691,19 @@ func fondoPreciso(b Blocco, x0, y0, x1, y1 int) (*image.RGBA, int, int) {
 	// che il pixel sia un po' diverso dal fondo
 	if lettereChiare {
 		vicino := make([]bool, w*h)
+		ra, rb := -3, 3 // ombra sfumata: fino a dove arriva, in basso a destra
+		sogliaVicino := soglia / 2
+		if b.OmbraMorbida {
+			rb = max(3, b.OmbraD+2*b.OmbraSf)
+			sogliaVicino = soglia / 3
+		}
 		for y := 0; y < h; y++ {
 			for x := 0; x < w; x++ {
 				if !mask[y*w+x] {
 					continue
 				}
-				for dy := -3; dy <= 3; dy++ {
-					for dx := -3; dx <= 3; dx++ {
+				for dy := ra; dy <= rb; dy++ {
+					for dx := ra; dx <= rb; dx++ {
 						if xx, yy := x+dx, y+dy; xx >= 0 && yy >= 0 && xx < w && yy < h {
 							vicino[yy*w+xx] = true
 						}
@@ -1688,7 +1717,7 @@ func fondoPreciso(b Blocco, x0, y0, x1, y1 int) (*image.RGBA, int, int) {
 				if ox < 0 || oy < 0 || ox >= w || oy >= h || mask[oy*w+ox] || !vicino[oy*w+ox] {
 					continue
 				}
-				if distanza(out.RGBAAt(ox, oy), stima.RGBAAt(x, y)) > soglia/2 {
+				if distanza(out.RGBAAt(ox, oy), stima.RGBAAt(x, y)) > sogliaVicino {
 					mask[oy*w+ox] = true
 				}
 			}
@@ -2043,6 +2072,9 @@ func lineaDiBase(b Blocco) int {
 // lettere tagliate dall'OCR, senza arrivare alle scritte vicine (altri = tutte le scritte lette).
 func margineToppa(b Blocco, altri []Blocco) int {
 	m := max(2, int(b.Em*0.2+0.5))
+	if b.OmbraMorbida { // anche l'ombra sfumata dell'inglese va cancellata
+		m = max(m, b.OmbraD+2*b.OmbraSf+2)
+	}
 	for _, o := range altri {
 		if o.X == b.X && o.Y == b.Y && o.W == b.W && o.H == b.H {
 			continue
@@ -2147,6 +2179,8 @@ func componiTesto(b Blocco, r image.Rectangle, alfa []uint8, sp int, anteprima b
 			}
 			if b.Ombra {
 				as = max(at(x-1, y-1), at(x-2, y-2)*3/4, at(x+1, y-1)/2, at(x-1, y+1)/2) * 3 / 4
+			} else if b.HaOmbraG && b.OmbraMorbida {
+				as = alfaOmbraMorbida(at, x, y, b.OmbraD, b.OmbraSf)
 			} else if b.HaOmbraG {
 				d := max(1, int(b.Em/14+0.5))
 				as = max(at(x-d, y-d), at(x-d-1, y-d-1)/2)
@@ -2170,7 +2204,9 @@ func componiTesto(b Blocco, r image.Rectangle, alfa []uint8, sp int, anteprima b
 				c[1] = (c[1]*(255-a) + int(col.G)*a) / 255
 				c[2] = (c[2]*(255-a) + int(col.B)*a) / 255
 			}
-			if b.HaOmbraG && !b.Ombra {
+			if b.HaOmbraG && b.OmbraMorbida && !b.Ombra {
+				mescola(b.OmbraGioco, as) // il colore letto è già quello dell'ombra sul fondo
+			} else if b.HaOmbraG && !b.Ombra {
 				mescola(b.OmbraGioco, as/2)
 			} else {
 				mescola(ombra, as)

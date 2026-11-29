@@ -1,0 +1,36 @@
+# Forme corte delle voci di menu (Tasso Traduce, GPL-3.0, scritte per Tasso, nessuna fonte esterna).
+# Si usano solo quando la traduzione intera non ci sta nello spazio della voce nemmeno all'85%
+# della grandezza del gioco (spazio_menu.go). Formato: traduzione intera<TAB>forma corta.
+# Le maiuscole si adattano da sole ("RICONOSCIMENTI" -> "CREDITI").
+Riconoscimenti	Crediti
+Diario delle missioni	Missioni
+Registro missioni	Missioni
+Registro delle missioni	Missioni
+Sfocatura di movimento	Sfocatura movimento
+Intensità sfocatura di movimento	Intensità sfocatura
+Qualità sfocatura di movimento	Qualità sfocatura
+Dimensione sottotitoli	Dim. sottotitoli
+Dimensione dei sottotitoli	Dim. sottotitoli
+Dimensione del testo	Dim. testo
+Oggetti della missione	Oggetti missione
+Oggetti delle missioni	Oggetti missione
+Vibrazione del controller	Vibrazione controller
+Sensibilità del mouse	Sensibilità mouse
+Volume della musica	Volume musica
+Volume delle voci	Volume voci
+Volume dei dialoghi	Volume dialoghi
+Volume degli effetti	Volume effetti
+Ripristina predefiniti	Ripristina
+Ripristina impostazioni predefinite	Ripristina
+Assegnazione tasti	Tasti
+Limite di fotogrammi	Limite FPS
+Limite fotogrammi	Limite FPS
+Modalità schermo	Schermo
+Modalità di visualizzazione	Schermo
+Qualità delle ombre	Qualità ombre
+Qualità delle texture	Qualità texture
+Premi Invio per selezionare	Invio: seleziona
+Esci al desktop	Esci
+Torna al menu principale	Menu principale
+Impostazioni	Opzioni
+Munizioni	Colpi

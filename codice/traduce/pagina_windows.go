@@ -193,6 +193,9 @@ type impaginazione struct {
 	rt             rect            // rettangolo della scritta (DrawText non esce mai da qui)
 	fl             uintptr
 	zona           image.Rectangle // tutto quello che questa scritta può toccare sulla finestra
+	// testo: il testo da disegnare, se diverso da b.Tradotto (la forma corta della voce di menu,
+	// forme-corte.tsv); "" = b.Tradotto
+	testo string
 	// salta: la traduzione non ci sta nemmeno alla grandezza più piccola (finirebbe con i
 	// puntini "…" o tagliata): non si disegna niente, resta l'inglese del gioco. Una traduzione
 	// mozzata dice meno dell'originale (regola del 25/11, banco sui video).
@@ -304,6 +307,11 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 		// riquadro, nemmeno centrato (riquadro.go). Se non ci sta, salta: resta l'inglese
 		maxLarg = min(maxLarg, int32(limiteComando(b)))
 	}
+	if b.Img != nil && righe == 1 {
+		// scritta del gioco su una riga: lo spazio vero attorno, secondo l'allineamento
+		// (spazio_menu.go: a sinistra, a destra, centrata tra le frecce o nel pulsante)
+		maxLarg = int32(largRiga(b))
+	}
 	maxLarg = max(maxLarg, 8)
 	minPx = min(minPx, px)
 	// sotto questa grandezza non si legge più: meglio i puntini o l'ultima riga tagliata
@@ -331,6 +339,7 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 	var w, h int32
 	var font uintptr
 	ellissi, aCapo, parolaLunga := false, false, false
+	scritto := b.Tradotto // la forma corta, se serve (spazio_menu.go)
 	limH := int32(0)
 	if righe == 1 && b.Img == nil {
 		// avviso di Tasso (non una scritta del gioco): un po' più piccolo, poi va a capo come
@@ -348,17 +357,20 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 		}
 	} else if righe == 1 {
 		trovato := false
-		// stessa grandezza del gioco; se l'italiano è più lungo uso lo spazio libero a destra
-		// (solo dentro il riquadro), poi rimpicciolisco un po', poi lettere più strette
-		for f := fam; f < len(famiglieFont) && !trovato; f++ {
-			for prova := px; prova >= minPx; prova-- {
-				font = fontPaginaF(prova, peso, f)
-				w, h = misuraTesto(hdc, font, b.Tradotto, 0, false)
-				if w <= maxLarg {
-					trovato = true
-					break
-				}
-			}
+		// stessa grandezza del gioco; se l'italiano è più lungo uso lo spazio libero vero
+		// attorno, poi rimpicciolisco fino all'85%, poi lettere più strette, poi la forma
+		// corta del glossario (spazio_menu.go)
+		misura := func(s string, p int32, f int) int32 {
+			ww, _ := misuraTesto(hdc, fontPaginaF(p, peso, f), s, 0, false)
+			return ww
+		}
+		usa := func(s sceltaRiga) {
+			trovato, scritto = true, s.testo
+			font = fontPaginaF(s.px, peso, s.fam)
+			w, h = misuraTesto(hdc, font, s.testo, 0, false)
+		}
+		if s := scegliRigaMenu(b.Tradotto, px, minPx, fam, len(famiglieFont), maxLarg, misura); s.ok {
+			usa(s)
 		}
 		if !trovato && b.Img != nil && paroleFrase(b.Testo) && b.AltMax >= 2*b.H {
 			// frase lunga (sottotitolo, battuta) con spazio libero sotto: va a capo su due righe
@@ -370,6 +382,12 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 					trovato, aCapo = true, true
 					break
 				}
+			}
+		}
+		if !trovato {
+			// come prima: più piccola, fino al 62% circa
+			if s := scegliRigaUltima(b.Tradotto, px, minPx, fam, len(famiglieFont), maxLarg, misura); s.ok {
+				usa(s)
 			}
 		}
 		if !trovato {
@@ -413,7 +431,8 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 	if b.Centro && righe == 1 {
 		tx = int32(b.X+b.W/2) - w/2
 	} else if righe == 1 && !aCapo {
-		tx = int32(inizioConIcona(b, int(w))) // icona del tasto a destra: cresce verso sinistra
+		// allineata a destra: cresce verso sinistra; icona del tasto a destra: anche
+		tx = int32(inizioRiga(b, int(w)))
 	}
 	if b.Img != nil { // mai fuori dallo schermo
 		tx = max(4, min(tx, imgW-w-4))
@@ -475,15 +494,23 @@ func impagina(hdc uintptr, b Blocco) impaginazione {
 		fl |= dtWordEllipsis
 		rt.Right = min(rt.Right, int32(b.X)+larg)
 	}
-	marg := 8 // bordino, ombra e margine della scritta composta
+	marg := max(8, estensioneOmbra(b)+3) // bordino, ombra e margine della scritta composta
 	zona := toppa.Union(image.Rect(int(rt.Left)-marg, int(rt.Top)-marg, int(rt.Right)+marg, int(rt.Bottom)+marg))
 	l = impaginazione{font: font, px: px, w: w, h: h, tx: tx, ty: ty, m: m, x0: x0, y0: y0, x1: x1, y1: y1,
-		toppa: toppa, rt: rt, fl: fl, zona: zona.Inset(-2), salta: b.Img != nil && (ellissi || parolaLunga)}
+		toppa: toppa, rt: rt, fl: fl, zona: zona.Inset(-2), testo: scritto, salta: b.Img != nil && (ellissi || parolaLunga)}
 	if b.Riquadro {
 		l.piastra = piastraClassica(b, image.Rect(int(tx), int(ty), int(tx+w), int(ty+h)), int(px))
 		l.zona = l.zona.Union(l.piastra.Inset(-2))
 	}
 	return l
+}
+
+// daScrivere: il testo da disegnare (la forma corta scelta da impagina, se c'è).
+func (l impaginazione) daScrivere(b Blocco) string {
+	if l.testo != "" {
+		return l.testo
+	}
+	return b.Tradotto
 }
 
 // fase 0: sfondo, fase 1: scritta. Prima tutti gli sfondi, poi tutte le scritte, così uno
@@ -502,7 +529,7 @@ func disegnaBlocco(hdc uintptr, b Blocco, fase int) {
 			return
 		}
 		pSelectObject.Call(hdc, l.font)
-		t := testoW(b.Tradotto)
+		t := testoW(l.daScrivere(b))
 		rt := l.rt
 		ink := inchiostroNelRiquadro(b.Inchiostro)
 		pSetTextColor.Call(hdc, colore([3]uint8{ink.R, ink.G, ink.B}))
@@ -518,7 +545,7 @@ func disegnaBlocco(hdc uintptr, b Blocco, fase int) {
 		return
 	}
 	pSelectObject.Call(hdc, l.font)
-	t := testoW(b.Tradotto)
+	t := testoW(l.daScrivere(b))
 	rt, fl := l.rt, l.fl
 	if b.Pulita != nil {
 		sp := 1
@@ -1082,7 +1109,7 @@ func disegnaTestoComposto(hdc, font uintptr, b Blocco, t []uint16, rt rect, fl u
 	if b.Img == nil {
 		return
 	}
-	marg := int32(sp + 3)
+	marg := int32(sp + 3 + estensioneOmbra(b)) // anche l'ombra sfumata
 	r := image.Rect(int(rt.Left-marg), int(rt.Top-marg), int(rt.Right+marg), int(rt.Bottom+marg)).Intersect(b.Pulita.Bounds()).Intersect(b.Img.Bounds())
 	w, h := int32(r.Dx()), int32(r.Dy())
 	if w <= 0 || h <= 0 {

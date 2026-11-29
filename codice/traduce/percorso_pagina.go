@@ -390,6 +390,9 @@ func rifinisciPagina(img *image.RGBA, pronti, tutte []Blocco) {
 			pronti[i].Centro = true
 		}
 	}
+	// allineate a destra, centrate tra le frecce o nel pulsante, o a sinistra con la colonna
+	// (anche se il centro cade a metà schermo): l'italiano cresce dal lato giusto
+	allineaScritte(img.Bounds().Dx(), pronti, tutte)
 	for i := range pronti { // dopo armonizza: le scritte centrate hanno bisogno di sfondo dai due lati
 		pronti[i].FondoX, _ = margineFondo(pronti[i])
 		pronti[i].Fondo = fondoRicostruito(img, pronti[i])
@@ -413,6 +416,7 @@ func preparaScritta(img, primaImg *image.RGBA, b Blocco, r Risultato) Blocco {
 	b.Img = img
 	contornoLettere(img, &b)
 	ombraLettere(img, &b)
+	ombraMorbida(img, &b)
 	if x := iconaAccanto(img, b); x > 0 && (b.IconaDx <= b.X || x < b.IconaDx) {
 		b.IconaDx = x // icona del tasto non letta dall'OCR: la traduzione si ferma prima
 	}
@@ -420,6 +424,7 @@ func preparaScritta(img, primaImg *image.RGBA, b Blocco, r Risultato) Blocco {
 		b.LargMax = min(b.LargMax, max(b.W, b.IconaDx-b.X-max(4, b.H/4)))
 	}
 	b.LargMax, b.Bordo = liberoFinoAlBordoB(img, b)
+	misuraSpazio(img, &b) // spazio libero vero, fino alla prima cosa disegnata (spazio_menu.go)
 	b.Tradotto = rifinisci(b.Testo, r.Tradotto)
 	return b
 }
@@ -529,7 +534,14 @@ func riprovaFile(ctx context.Context, tr *Traduttore, img *image.RGBA, da []Bloc
 // soloParoleVuote: la scritta è fatta solo di parole che da sole non dicono niente ("the", "to a",
 // "and"): è un pezzo di una frase letta male. Tradotta da sola ("il") sarebbe un frammento sullo
 // schermo, quindi resta com'è.
+//
+// "On" e "ON" da soli no: sono il valore di un'impostazione (accanto a "Off"), non un pezzo di
+// frase ("on" minuscolo, da solo, resta un pezzo). Prova dei menu del 29/11: "V-Sync On" restava
+// in inglese mentre "Off" diventava "Disattivato".
 func soloParoleVuote(s string) bool {
+	if t := strings.TrimSpace(s); t == "On" || t == "ON" {
+		return false
+	}
 	parole := strings.Fields(strings.ToLower(s))
 	if len(parole) == 0 || len(parole) > 3 {
 		return false

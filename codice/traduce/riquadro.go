@@ -69,7 +69,14 @@ func limiteComando(b Blocco) int {
 	if b.Bordo {
 		return largConsentita(b)
 	}
-	return min(largConsentita(b), b.W+max(3, b.W/10))
+	l := min(largConsentita(b), b.W+max(3, b.W/10))
+	if b.LiberoDx > 0 && !conIcona(b) {
+		// spazio misurato sui pixel fino alla prima cosa disegnata (il bordo del pulsante, la
+		// freccia, la scritta vicina): lì la traduzione può arrivare ("TOGGLE CROUCH" in un menu
+		// di impostazioni, con mezzo schermo libero, restava in inglese)
+		l = max(l, largLibera(b))
+	}
+	return l
 }
 
 // scalaMinimaComando: la grandezza più piccola che si legge ancora, rispetto a quella del gioco.
