@@ -168,14 +168,26 @@ func eseguiAggiornamento(piano *installa.PianoAggiornamento, riapri bool, avanza
 	}
 	// Tasso Zip, Tasso PDF e Tasso Cattura aperti: potrebbero avere lavoro non salvato (un archivio a
 	// metà, un PDF modificato, una registrazione in corso). Non li chiudo a forza: lo dico, e si riprova quando li hai chiusi.
+	// (Tasso, prima di avviarmi, chiude da sé Tasso Cattura se non registra, e lo riapre dopo.)
+	zipPdf, cattura := false, false
 	for _, a := range programmiAperti(base, o.Componenti) {
 		if a.nome != "Tasso" {
 			installa.Diario("%s è aperto: non aggiorno", a.nome)
-			if tassoAperto {
-				riapriTasso(base)
+			if a.nome == "Tasso Cattura" {
+				cattura = true
+			} else {
+				zipPdf = true
 			}
+		}
+	}
+	if zipPdf || cattura {
+		if tassoAperto {
+			riapriTasso(base)
+		}
+		if zipPdf {
 			return installa.UscitaErrore, testi.T(L(), "aggs_aperti")
 		}
+		return installa.UscitaErrore, testi.T(L(), "aggs_cattura")
 	}
 	if len(programmiAperti(base, o.Componenti)) > 0 && !chiudiProgrammi(base, o.Componenti) {
 		// Tasso sta facendo una pulizia (rifiuta --chiudi) o un programma non si chiude: non tocco niente

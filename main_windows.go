@@ -696,7 +696,28 @@ func installaInFondo(ctx context.Context, o installa.Opzioni) {
 	}
 	var apribili []installa.Programma
 	apribili = append(apribili, installa.ProgrammiPer(o.Componenti)...)
-	manda("finito", map[string]any{"ok": true, "avvisoCollegamenti": avviso != nil, "apribili": apribili})
+	riaperta := riapriCattura(o.Base, apribili)
+	manda("finito", map[string]any{"ok": true, "avvisoCollegamenti": avviso != nil, "apribili": apribili, "catturaRiaperta": riaperta})
+}
+
+// riapriCattura: Tasso Cattura era aperto e l'ho chiuso per installare (chiudiProgrammi): lo
+// riapro come utente normale, così clip retroattive e tasti rapidi tornano accesi.
+func riapriCattura(base string, installati []installa.Programma) bool {
+	if !catturaChiusa.Swap(false) {
+		return false
+	}
+	for _, p := range installati {
+		if p == installa.ProgCattura {
+			exe := filepath.Join(installa.CartellaDi(base, installa.ProgCattura), "TassoCattura.exe")
+			if fi, err := os.Lstat(exe); err != nil || !fi.Mode().IsRegular() {
+				return false
+			}
+			installa.Diario("riapro Tasso Cattura (era aperto prima dell'installazione)")
+			apri(exe, true)
+			return true
+		}
+	}
+	return false
 }
 
 // protezioneAvvio: l'installatore gira come amministratore (come Tasso, vedi codice/main.go

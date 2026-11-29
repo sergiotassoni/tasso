@@ -132,9 +132,10 @@ func cartellaDatiProgramma(p Programma) string {
 		// Tasso PDF non serve più a niente e non deve restare sul PC di chi ha tolto il programma
 		return "Tasso PDF"
 	case ProgCattura:
-		// impostazioni, galleria (preferite, miniature) e i webhook di Discord cifrati con DPAPI: senza
-		// Tasso Cattura non servono più. Foto e clip NON sono qui: stanno in Video\Tasso Cattura (o nella
-		// cartella scelta dall'utente) e la disinstallazione non le tocca mai.
+		// impostazioni e i webhook di Discord cifrati con DPAPI: senza Tasso Cattura non servono più.
+		// Foto e clip NON sono qui: stanno in Video\Tasso Cattura (o nella cartella scelta dall'utente)
+		// e la disinstallazione non le tocca mai. Anche preferite e miniature della galleria non sono
+		// qui: stanno accanto alle clip, in <cartella delle clip>\.tasso (galleria.go), e restano.
 		return "Tasso Cattura"
 	}
 	return ""

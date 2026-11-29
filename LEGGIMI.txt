@@ -42,7 +42,8 @@ COME FUNZIONA L'INSTALLAZIONE (atomica)
   (codice 0), oppure rifiuta se sta facendo una pulizia o un aggiornamento (codice 1: allora
   NON lo chiudo a forza e chiedo di riprovare). Un Tasso vecchio senza --chiudi lo
   avvisa come allo spegnimento di Windows (così salva), poi lo chiude; Zip, PDF e Cattura
-  ricevono WM_CLOSE (come la X) e non si chiudono mai a forza.
+  ricevono WM_CLOSE (come la X) e non si chiudono mai a forza. Tasso Cattura, se era aperto,
+  alla fine si riapre da solo (come utente normale).
 
 AGGIORNAMENTO SILENZIOSO (lo usa Tasso: Impostazioni > Aggiornamenti)
   TassoSetup.exe --aggiorna-silenzioso [--riapri-tasso] [--solo-controlla]
@@ -84,7 +85,8 @@ DISINSTALLAZIONE ("Programmi e funzionalità" > Tasso > Disinstalla)
   copia di Zip o PDF restano solo se quella copia c'è ancora.
   Tasso Cattura non scrive niente nel registro: va via la sua cartella dei dati
   (%LOCALAPPDATA%\Tasso Cattura: impostazioni e webhook di Discord cifrati). Foto e clip in
-  Video\Tasso Cattura (o nella cartella scelta) restano sempre.
+  Video\Tasso Cattura (o nella cartella scelta) restano sempre, e con loro la cartella .tasso
+  accanto alle clip (preferite e miniature della galleria).
 
 AMMINISTRATORE
   TassoSetup.exe e il disinstallatore: requireAdministrator (scrivono in Programmi e HKLM).

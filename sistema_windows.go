@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf16"
@@ -427,6 +428,10 @@ func ancoraAperto(pid uint32) bool {
 //
 // Dopo, chiude anche quello che Tasso aveva avviato e che tiene occupati i file (la sua WebView2,
 // llama-server, whisper-server, PresentMon): vedi chiudiAiutanti.
+// catturaChiusa: chiudiProgrammi ha chiuso Tasso Cattura (di solito era vicino all'orologio con le
+// clip retroattive): finita l'installazione lo riapro come utente normale (REVISIONE-33 B14).
+var catturaChiusa atomic.Bool
+
 func chiudiProgrammi(base string, cc []installa.Componente) bool {
 	aperti := programmiAperti(base, cc)
 	// la fotografia PRIMA di chiudere: dopo, i figli di Tasso non si riconoscono più dal padre
@@ -489,12 +494,17 @@ func chiudiProgrammi(base string, cc []installa.Componente) bool {
 	for _, a := range gentili {
 		h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, a.pid)
 		if err != nil {
+			if a.nome == "Tasso Cattura" {
+				catturaChiusa.Store(true)
+			}
 			continue // già chiuso
 		}
 		// c'è il tempo di rispondere a "Chiudere senza salvare?"
 		if ev, _ := windows.WaitForSingleObject(h, 120000); ev != windows.WAIT_OBJECT_0 {
 			installa.Diario("%s (pid %d) non si è chiuso (lavoro non salvato o \"Annulla\"): non lo chiudo a forza", a.nome, a.pid)
 			ok = false
+		} else if a.nome == "Tasso Cattura" {
+			catturaChiusa.Store(true)
 		}
 		windows.CloseHandle(h)
 	}
