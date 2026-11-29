@@ -163,6 +163,14 @@ func startDock() {
 func dockFinestraLoop() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
+	// WebView2 vuole COM "a filo singolo" sul filo che crea la finestra. go-webview2 lo prepara
+	// solo sul filo principale (init in pkg/edge): senza questo l'ambiente non si crea
+	// (0x800401F0, CO_E_NOTINITIALIZED).
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {
+		defer windows.CoUninitialize()
+	} else {
+		scriviAvvio("Tasso Dock: CoInitializeEx: " + err.Error())
+	}
 	for tentativi := 0; tentativi < 3; tentativi++ {
 		w := webview2.NewWithOptions(webview2.WebViewOptions{
 			DataPath:      filepath.Join(appDir, "WebView2"),
