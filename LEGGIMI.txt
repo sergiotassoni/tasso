@@ -1,0 +1,26 @@
+TASSO CATTURA 1.0 - foto e clip dei tuoi giochi
+================================================
+
+Cosa fa
+- Tiene sempre in memoria gli ultimi secondi del gioco (30 s di base; 15, 30, 45 s, 1, 2 o 5 minuti).
+- Ctrl+Alt+C salva la clip, Ctrl+Alt+F fa la foto, Ctrl+Alt+R avvia o ferma la registrazione.
+- Dopo foto e clip compare un riquadro: Invia su Discord, Invia su WhatsApp, Copia, Apri cartella,
+  Taglia, Galleria.
+- 6 temi (Tasso, Viola, Nero, Azzurro, Bianco, Grigio), 7 lingue.
+
+Privacy
+- Foto e clip restano sul tuo PC (cartella Video\Tasso Cattura) finché non scegli di inviarle.
+- I collegamenti (webhook) dei canali Discord si salvano cifrati con Windows, solo su questo PC.
+- WhatsApp: Tasso apre il pannello Condividi di Windows; la persona la scegli tu in WhatsApp.
+  Nessuna automazione dentro WhatsApp.
+
+Giochi e anti-cheat
+- Tasso Cattura legge l'immagine del monitor dalla scheda video (duplicazione del desktop di
+  Windows) e l'audio dalle uscite di Windows. Non entra nei giochi e non modifica nessun file.
+- Con i giochi a "schermo intero esclusivo" la cattura può non funzionare: usa "Finestra senza bordi".
+
+La X della finestra la riduce a icona: i tasti rapidi restano accesi. Per spegnere del tutto:
+Impostazioni > Esci da Tasso Cattura.
+
+Tasso Cattura (c) 2026 Sergio Tassoni - licenza GNU GPL versione 3 (file LICENSE).
+Componenti usati e loro licenze: LICENZE.txt.

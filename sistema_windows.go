@@ -104,9 +104,9 @@ func copiaFile(percorso string) error {
 		pGlobalFree.Call(h)
 		return errors.New("memoria")
 	}
-	m := unsafe.Slice((*byte)(unsafe.Pointer(ptr)), n)
-	*(*uint32)(unsafe.Pointer(&m[0])) = 20 // pFiles
-	*(*uint32)(unsafe.Pointer(&m[16])) = 1 // fWide
+	m := unsafe.Slice((*byte)(*(*unsafe.Pointer)(unsafe.Pointer(&ptr))), n) // memoria di Windows, non di Go
+	*(*uint32)(unsafe.Pointer(&m[0])) = 20                                  // pFiles
+	*(*uint32)(unsafe.Pointer(&m[16])) = 1                                  // fWide
 	for i, c := range u {
 		*(*uint16)(unsafe.Pointer(&m[20+2*i])) = c
 	}
@@ -178,8 +178,7 @@ func condividi(percorso string, hwnd uintptr) error {
 	defer pDestroyMenu.Call(hm)
 	comChiama(menu, 3, hm, 0, 1, 0x7FFF, 0x100 /*CMF_EXTENDEDVERBS*/)
 	verbo := append([]byte("Windows.ModernShare"), 0)
-	ci := cmInvoke{fMask: 0x4000 /*CMIC_MASK_UNICODE no: verbo ANSI*/, hwnd: hwnd, lpVerb: uintptr(unsafe.Pointer(&verbo[0])), nShow: 1}
-	ci.fMask = 0
+	ci := cmInvoke{hwnd: hwnd, lpVerb: uintptr(unsafe.Pointer(&verbo[0])), nShow: 1} // verbo ANSI
 	ci.cbSize = uint32(unsafe.Sizeof(ci))
 	if r := comChiama(menu, 4, uintptr(unsafe.Pointer(&ci))); r != 0 {
 		return errors.New("condividi non disponibile")
