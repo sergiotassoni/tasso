@@ -286,7 +286,9 @@ func traduciTutteFisse(ctx context.Context, tr *Traduttore, da []Blocco, veloce 
 	if veloce {
 		ctx = soloVeloce(ctx)
 	}
-	for i := range da {
+	w, h := grandezzaSchermo(ctx)
+	// prima sottotitoli e dialoghi, poi le scritte più grandi (tipo_scritta.go)
+	for _, i := range ordineTraduzione(da, w, h) {
 		if fatte[i] {
 			continue
 		}

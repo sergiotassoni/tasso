@@ -707,7 +707,7 @@ func preparaPaginaCon(area Zona, img, primaImg *image.RGBA, giro int64, annulla 
 	if fermato() { // ultima occasione prima di tradurre: lo schermo si muove ancora
 		return nil, letturaAnnullata
 	}
-	ctx := conLotto(context.Background())
+	ctx := conSchermo(conLotto(context.Background()), img.Bounds())
 	// primo giro: solo frasi pronte e memoria (subito); poi il traduttore per le altre
 	risultati := traduciTutteFisse(ctx, traduttore, da, true, fissePagina)
 	var daMotore []int
