@@ -1435,7 +1435,7 @@ function Get-OldTempSize([string]$p, [double]$hours) {
 $junk = [long]0
 # Tasso 3.1.1: anche i byte per passaggio (chiavi = id dei passaggi), così la finestra di conferma
 # somma solo quello che il livello scelto tocca davvero. junk resta il totale (Home e voto).
-$cat = [ordered]@{ temp_user = [long]0; temp_win = [long]0; recycle = [long]0; thumbs = [long]0; browser = [long]0; wu_cache = [long]0; driver_leftovers = [long]0; extra_junk = [long]0 }
+$cat = [ordered]@{ temp_user = [long]0; temp_win = [long]0; recycle = [long]0; thumbs = [long]0; browser = [long]0; wu_cache = [long]0; driver_leftovers = [long]0; extra_junk = [long]0; app_cache = [long]0; game_cache = [long]0; cleanmgr = [long]0 }
 $cat.temp_user = Get-OldTempSize $TassoTempUtente 24
 if ($TassoTempOriginale) { $cat.temp_user += Get-OldTempSize $TassoTempOriginale 24 }
 $cat.temp_win = Get-OldTempSize (Join-Path $TassoWin 'Temp') 24
@@ -1474,6 +1474,53 @@ $junk += $cat.driver_leftovers
 # LiveKernelReports: la pulizia toglie solo i rapporti più vecchi di 3 giorni, quindi conto solo quelli.
 try { $old = (Get-Date).AddHours(-72); $cat.extra_junk = [long](@(Get-ChildItem -LiteralPath (Join-Path $TassoWin 'LiveKernelReports') -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $old }) | Measure-Object Length -Sum).Sum } catch {}
 $junk += $cat.extra_junk
+# Tasso 3.3: anche quello che toglie la pulizia Media (la consigliata), con le stesse regole dei
+# passaggi, così "Da liberare" nella Home non resta a pochi KB mentre la pulizia libera centinaia di MB.
+# Questi numeri vanno solo nella cifra per passaggio ($cat), non in junk (il voto resta come prima).
+# Le liste sono le stesse dei passaggi app_cache, game_cache, cleanmgr ed extra_junk: se cambi una, cambia anche l'altra.
+foreach ($p in @((Join-Path $TassoWin 'ServiceProfiles\LocalService\AppData\Local\Temp'), (Join-Path $TassoWin 'ServiceProfiles\NetworkService\AppData\Local\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\IE'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\Low'))) { $cat.extra_junk += Get-OldTempSize $p 24 }
+# Cache delle app: un'app aperta la pulizia la salta, quindi non la conto.
+$cat.app_cache = [long]0
+foreach ($a in @(
+  @{ Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
+  @{ Proc = 'steamwebhelper';    Paths = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Code Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\GPUCache')) },
+  @{ Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
+  @{ Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
+)) {
+  if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { continue }
+  foreach ($p in $a.Paths) { $cat.app_cache += Get-FolderSize $p }
+}
+# Cache di launcher e app (game_cache): stesse cartelle e stesse età del passaggio.
+$cat.game_cache = [long]0
+$gcSteam = ''
+try { $gcSteam = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath; $gcSteam = $gcSteam -replace '/', '\' } catch {}
+$gcPf86 = ${env:ProgramFiles(x86)}
+$gcApps = @(
+  @{ Proc = 'Battle.net';   Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Battle.net\Cache'), (Join-Path $env:LOCALAPPDATA 'Battle.net\BrowserCaches')) },
+  @{ Proc = 'EADesktop';    Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Electronic Arts\EA Desktop\CEF\BrowserCache')) },
+  @{ Proc = @('UbisoftConnect', 'upc'); Age = 0; Paths = @($(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\http' }), $(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\assets' })) },
+  @{ Proc = 'GalaxyClient'; Age = 0;  Paths = @((Join-Path $env:ProgramData 'GOG.com\Galaxy\webcache')) },
+  @{ Proc = '';             Age = 48; Paths = @((Join-Path $env:LOCALAPPDATA 'Riot Games\Riot Client\Logs')) },
+  @{ Proc = 'Spotify';      Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data')) }
+)
+if ($gcSteam) {
+  $gcApps += @{ Proc = '';      Age = 168; Paths = @((Join-Path $gcSteam 'dumps'), (Join-Path $gcSteam 'logs')) }
+  $gcApps += @{ Proc = 'steam'; Age = 0;   Paths = @((Join-Path $gcSteam 'appcache\httpcache')) }
+}
+foreach ($a in $gcApps) {
+  if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) { continue }
+  foreach ($p in @($a.Paths | Where-Object { $_ })) { if ($a.Age -gt 0) { $cat.game_cache += Get-OldTempSize $p $a.Age } else { $cat.game_cache += Get-FolderSize $p } }
+}
+# Pulizia file di sistema (cleanmgr): rapporti errori e dump, minidump e log più vecchi di 14 giorni.
+$cat.cleanmgr = [long]0
+foreach ($p in @((Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportArchive'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportQueue'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'))) { $cat.cleanmgr += Get-FolderSize $p }
+$cat.cleanmgr += Get-OldTempSize (Join-Path $TassoWin 'Minidump') 336
+try { $dmp = Get-Item -LiteralPath (Join-Path $TassoWin 'MEMORY.DMP') -Force -ErrorAction Stop; if ($dmp.LastWriteTime -lt (Get-Date).AddDays(-14)) { $cat.cleanmgr += [long]$dmp.Length } } catch {}
+$cmOld = (Get-Date).AddDays(-14)
+foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DISM'), (Join-Path $TassoWin 'Logs\WindowsUpdate'), (Join-Path $TassoWin 'Panther'))) {
+  if (-not (Test-Path -LiteralPath $d)) { continue }
+  foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue)) { if ($f.LastWriteTime -lt $cmOld -and $f.Extension -in @('.log','.cab','.etl','.txt')) { $cat.cleanmgr += [long]$f.Length } }
+}
 # Miniature (passaggio thumbs): solo nella cifra per passaggio, non in junk (la Home e il voto restano come prima).
 # Quelle che Esplora file tiene aperte la pulizia non le toglie: le salto con la stessa prova "in uso".
 foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer') -Filter 'thumbcache_*.db' -Force -File -ErrorAction SilentlyContinue)) {

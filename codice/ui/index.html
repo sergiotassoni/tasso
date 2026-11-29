@@ -2131,6 +2131,7 @@ function show(v){ prepPages(); const prevView = CURVIEW; CURVIEW=v;
   if (v === 'settings') themeCols(); // la larghezza dei temi si misura solo con la pagina visibile
   if (v === 'fix' && !loaded.drv) { loaded.drv = 1; $('#btnDrvScan').click(); }
   if (v === 'home' || v === 'hw') { LAST_SENS=''; LAST_HW=''; paintLive(); }
+  if (v === 'home') anFresca();
   if (v === 'games' && !isOffice()) call('goAutoClickArm').then(ok => { AC_KEY_OK = ok !== false; paintAcKey(); });
   if (v === 'games' && !loaded.games) { loaded.games = 1; call('goLibrary'); paintOverlay(); }
   if (v === 'games') paintGaming().then(profileRefresh);
@@ -2474,11 +2475,11 @@ window.tasso = {
     const ultima = $('#doneLog').textContent.trim().split('\n').pop();
     if (meetHome) { show('home'); toast(ultima || _t('Finito.'), 'var(--a3)'); }
     else toast(p.cancelled ? _t('Interrotto.') : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
-    paintLast(); call('goAnalyze');
+    paintLast(); call('goAnalyze'); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
     try { if (!lvl0) fbAskOnce(p); } catch (e) {} // la domanda sulla prima pulizia solo dopo una pulizia vera
   },
   onOfficeStati(p){ OF_STATI = p || {}; paintStati(); },
-  onAnalysis(a){ AN = a || {}; paintHero(); hwHealthAlert(); },
+  onAnalysis(a){ AN = a || {}; AN_AT = Date.now(); paintHero(); hwHealthAlert(); },
   onHardware(h){ HW = h || {}; HW.at = Date.now(); HW_LOADING = false; paintHardware(); statsHW(HW); hwHealthAlert(); },
   onPerf(d){ PERF = d || {}; paintPerf(); },
   onPerfMsgs(p){ PERF_MSGS = (p && p.msgs) || []; },
@@ -2566,6 +2567,32 @@ function paintLast(){
   if (lc && lc.date) { const d = lc.date.split('-'); return d[2] + '/' + d[1]; }
   return '';
 }
+// "Da liberare" (Home Ufficio e Gaming): quanto toglierebbe adesso la pulizia consigliata, con le stesse
+// regole dei passaggi (AN.cat), più la cache dei browser aperti (basta chiuderli). Prima era solo AN.junk,
+// che lascia fuori miniature, cache delle app, dei launcher e file di sistema: dopo una pulizia restava a
+// 1 KB anche quando la pulizia dopo liberava centinaia di MB. null = analisi non arrivata o non riuscita.
+function daLiberare(){
+  if (!AN || typeof AN.junk !== 'number') return null;
+  const cat = (AN.cat && typeof AN.cat === 'object') ? AN.cat : null;
+  if (!cat) return AN.junk;
+  let ids = levelSteps(RECOMMENDED).map(s => s.id);
+  if (!ids.length) ids = Object.keys(cat); // passaggi non ancora arrivati: conto tutto quello misurato
+  let t = ids.reduce((a, id) => a + (cat[id] > 0 ? Number(cat[id]) : 0), 0);
+  if (ids.includes('browser') && AN.browserOpen > 0) t += Number(AN.browserOpen);
+  return t;
+}
+// L'analisi si rifaceva solo all'avvio e dopo una pulizia: con Tasso sempre acceso il numero restava
+// quello di subito dopo la pulizia per giorni. Ora si rifà (con la Salute del PC) quando torni sulla Home,
+// al massimo ogni 10 minuti.
+let AN_AT = Date.now();
+function anFresca(){
+  if (CURVIEW !== 'home' || document.visibilityState === 'hidden') return;
+  if (Date.now() - AN_AT < 600000) return;
+  if (typeof BST === 'object' && BST && BST.game) return; // mai mentre giochi
+  AN_AT = Date.now(); call('goAnalyze'); call('goHealth'); // anche il voto della Salute del PC
+}
+window.addEventListener('focus', () => anFresca());
+document.addEventListener('visibilitychange', () => anFresca());
 function daysSince(dt){ if (!dt) return 999; return Math.floor((Date.now() - new Date(dt + 'T12:00:00').getTime()) / 86400000); }
 function paintHero(){
   if (!AN) return;
@@ -2596,13 +2623,14 @@ function paintHero(){
   $('#scoreArc').setAttribute('stroke', col);
   // Lo stesso voto si scrive dappertutto allo stesso modo: 72/100 (come in Gaming e nella scheda Salute).
   $('#heroTitle').innerHTML = _t('Salute del PC: ') + '<span style="color:' + col + '">' + score + '/100</span>.<br>' + (score >= 95 ? _t('In forma perfetta.') : _t('Portiamolo al 100.'));
-  const bits = okJunk ? [fmtBytes(junk) + _t(' di file inutili')] : [];
+  const lib = daLiberare();
+  const bits = lib !== null ? [fmtBytes(lib) + _t(' di file inutili')] : [];
   if (st > 5) bits.push(st + _t(' programmi che rallentano l\'avvio'));
   if (AN.badDevices > 0) bits.push(AN.badDevices + (AN.badDevices === 1 ? _t(' periferica con problemi') : _t(' periferiche con problemi')));
   if (AN.diskWarnings > 0) bits.push(_t('un disco da tenere d\'occhio'));
   if (ds > 30) bits.push(ds >= 999 ? _t('nessuna pulizia fatta finora') : _t('ultima pulizia {0} giorni fa').replace('{0}', ds));
   $('#heroSub').textContent = bits.length ? bits.join(', ') + '.' : '';
-  $('#fJunk').textContent = okJunk ? fmtBytes(junk) : '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? st : '—';
+  $('#fJunk').textContent = lib !== null ? fmtBytes(lib) : '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? st : '—';
   paintGHome(score);
 }
 // Home Gaming (3.1): voto, numeri e stato. Colori fissi buono/medio/cattivo (non quelli del tema:
@@ -2624,7 +2652,7 @@ function paintGHome(score){
   const light = document.documentElement.style.colorScheme === 'light';
   const col = score >= 80 ? (light ? '#0E8F62' : '#2FF3A6') : score >= 60 ? (light ? '#A86400' : '#FFB020') : (light ? '#C8243F' : '#FF4D6D');
   g('gScore').textContent = score + '/100'; g('gScore').style.color = col;
-  g('gJunk').textContent = okJunk ? fmtBytes(AN.junk) : '…';
+  g('gJunk').textContent = okJunk ? fmtBytes(daLiberare()) : '…';
   g('gStart').textContent = AN && typeof AN.startup === 'number' ? AN.startup : '…';
   g('gDot').style.background = col; g('gDot').style.boxShadow = '0 0 12px ' + col;
   g('gState').textContent = score >= 80 ? _t('PC in forma') : score >= 60 ? _t('PC da sistemare un po\'') : _t('Il PC ha bisogno di una mano');
