@@ -19,12 +19,26 @@ foreach ($smi in @((Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'), (Join-
 }
 `
 
-// cpuTempPS: temperatura del processore (stesso metodo del pannellino), in $ct.
+// cpuTempPS: temperatura del processore, in $ct, e il nome della fonte in $ctNome (vedi temp_cpu.go).
+// Per prima quella che Tasso ha già letto ($TassoCpuTemp: HWiNFO con la memoria condivisa, o
+// LibreHardwareMonitor/OpenHardwareMonitor); poi i due programmi direttamente; per ultima la zona
+// termica ACPI, solo tra 20 e 110 °C e detta "zona termica (stima)". Nessun driver installato.
 const cpuTempPS = `
-$ct = $null; $ctAcpi = $false
-try { $s = Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' -and ($_.Name -match 'CPU Package|Core \(Tctl|Tctl|Tdie|CPU Total') } | Select-Object -First 1; if ($s) { $ct = [double]$s.Value } } catch {}
-if (-not $ct) { try { $z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Sort-Object -Property CurrentTemperature -Descending | Select-Object -First 1; if ($z) { $c = ([double]$z.CurrentTemperature / 10) - 273.15; if ($c -gt 28 -or $c -lt 27) { $ct = $c; $ctAcpi = $true } } } catch {} }
-if ($ct -and ($ct -lt 15 -or $ct -gt 115)) { $ct = $null }
+$ct = $null; $ctFonte = ''
+if ($TassoCpuTemp) { $ct = [double]$TassoCpuTemp; $ctFonte = [string]$TassoCpuFonte }
+foreach ($ns in @(@('root/LibreHardwareMonitor', 'L'), @('root/OpenHardwareMonitor', 'O'))) {
+  if ($ct) { break }
+  try {
+    $all = @(Get-CimInstance -Namespace $ns[0] -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' })
+    $s = $null
+    foreach ($re in @('Core \(Tctl/Tdie\)|^CPU \(Tctl/Tdie\)', 'CPU Package', 'Tctl|Tdie', 'Core Max', 'CPU Total|CPU Core$|Core Average')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
+    if ($s -and [double]$s.Value -ge 10 -and [double]$s.Value -le 125) { $ct = [double]$s.Value; $ctFonte = $ns[1] }
+  } catch {}
+}
+if (-not $ct) { try { $z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Sort-Object -Property CurrentTemperature -Descending | Select-Object -First 1; if ($z) { $c = ([double]$z.CurrentTemperature / 10) - 273.15; if ($c -ge 20 -and $c -le 110 -and ($c -gt 28 -or $c -lt 27)) { $ct = $c; $ctFonte = 'A' } } } catch {} }
+if ($ct -and ($ct -lt 10 -or $ct -gt 125)) { $ct = $null; $ctFonte = '' }
+$ctNome = ''
+if ($ctFonte -eq 'H') { $ctNome = 'HWiNFO' } elseif ($ctFonte -eq 'L') { $ctNome = 'LibreHardwareMonitor' } elseif ($ctFonte -eq 'O') { $ctNome = 'OpenHardwareMonitor' } elseif ($ctFonte -eq 'A') { $ctNome = 'zona termica (stima)' }
 `
 
 // steamLibsPS: cartelle delle librerie di Steam, in $libs.
@@ -100,10 +114,9 @@ Say 'Cosa fare, in ordine: 1) aggiorna il driver video da Risolvi un problema > 
 `)},
 	{ID: "fix_game_heat", Name: "Il PC si scalda troppo quando gioco", Desc: "Legge le temperature di processore e scheda video, controlla se il PC sta già rallentando per il caldo e ti dice cosa fare. Non tocca le ventole.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(cpuTempPS + gpuTempPS + `
 $any = $false
-if ($ct -and $ctAcpi) { $any = $true; Say ('Sensore di temperatura della scheda madre: ' + [math]::Round($ct) + '°C. Su molti PC non è il processore: per la temperatura vera del processore, se hai installato il programma gratuito LibreHardwareMonitor aprilo e rifai il controllo.') }
-elseif ($ct) { $any = $true; $r = [math]::Round($ct); if ($r -ge 90) { Say ('Processore: ' + $r + '°C adesso. Troppo caldo: oltre 90°C rallenta da solo per proteggersi.') } elseif ($r -ge 75) { if ($TassoUfficio) { Say ('Processore: ' + $r + '°C adesso. Caldo: succede con programmi pesanti o tante schede aperte; a PC fermo dovrebbe stare sotto i 60°C.') } else { Say ('Processore: ' + $r + '°C adesso. Caldo, ma è normale se stai giocando; a PC fermo dovrebbe stare sotto i 60°C.') } } else { Say ('Processore: ' + $r + '°C adesso: va bene.') } }
+if ($ct) { $any = $true; $r = [math]::Round($ct); $fx = ' (fonte: ' + $ctNome + ')'; if ($ct -gt 90) { Say ('Processore: ' + $r + '°C adesso. Troppo caldo: oltre 90°C rallenta da solo per proteggersi.' + $fx) } elseif ($ct -gt 80) { if ($TassoUfficio) { Say ('Processore: ' + $r + '°C adesso. Caldo: succede con programmi pesanti o tante schede aperte; a PC fermo dovrebbe stare sotto i 60°C.' + $fx) } else { Say ('Processore: ' + $r + '°C adesso. Caldo, ma è normale se stai giocando; a PC fermo dovrebbe stare sotto i 60°C.' + $fx) } } else { Say ('Processore: ' + $r + '°C adesso: va bene.' + $fx) } }
+else { Say 'Per vedere la temperatura del processore apri HWiNFO (con Memoria condivisa attiva) o LibreHardwareMonitor: Tasso la legge da lì, senza installare niente.' }
 if ($gt) { $any = $true; if ($gt -ge 87) { Say ('Scheda video: ' + $gt + '°C adesso. Troppo calda: oltre 85-90°C rallenta.') } elseif ($gt -ge 75) { if ($TassoUfficio) { Say ('Scheda video: ' + $gt + '°C adesso. Calda: per il lavoro d''ufficio è tanto, guarda se un programma la sta usando molto.') } else { Say ('Scheda video: ' + $gt + '°C adesso. Calda, normale mentre giochi.') } } else { Say ('Scheda video: ' + $gt + '°C adesso: va bene.') } }
-if (-not $any) { if ($TassoUfficio) { Say 'Su questo PC Windows non mi dà le temperature. Per vederle, prova la pagina Hardware di Tasso mentre il PC lavora.' } else { Say 'Su questo PC Windows non mi dà le temperature. Per vederle, prova la pagina Hardware di Tasso mentre giochi.' } }
 try { $thr = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Processor-Power'; Id = 37; StartTime = (Get-Date).AddDays(-7) } -ErrorAction Stop); if ($thr.Count) { Say ('Negli ultimi 7 giorni il processore è stato rallentato dal sistema ' + $thr.Count + ' volte (di solito per il caldo o per il caricatore).') } } catch {}
 $lap = $false; try { $lap = [bool](Get-CimInstance Win32_Battery -ErrorAction Stop) } catch {}
 if ($lap) { Say 'È un portatile: tienilo su un piano rigido (non sul letto o sul cuscino), con le griglie di sotto libere. Una base con ventole aiuta molto.' }
