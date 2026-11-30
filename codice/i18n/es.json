@@ -1633,7 +1633,11 @@
   "Traduzione attiva · ": "Traducción activa · ",
   "Traduzione spenta": "Traducción apagada",
   "Qui non c'è un gioco": "Aquí no hay ningún juego",
-  "● Automatico": "● Automático"
+  "● Automatico": "● Automático",
+  "(stima)": "(estimación)",
+  "temperatura non disponibile": "temperatura no disponible",
+  "stato non letto": "estado no leído",
+  "Non sono riuscito ad annullare: salva subito il tuo lavoro.": "No he podido cancelarlo: guarda tu trabajo ahora mismo."
  },
  "ps": {
   "Windows non mi lascia cambiare questa voce.": "Windows no me deja cambiar esta entrada.",
@@ -3344,7 +3348,20 @@
   "Tasso - documenti recuperati\\": "Tasso - documentos recuperados\\",
   "Tasso - allegati di Outlook\\": "Tasso - adjuntos de Outlook\\",
   "OneDrive - file doppi.txt": "OneDrive - archivos duplicados.txt",
-  "Teams sta usando il microfono: sembra che tu sia in una chiamata, e chiudendolo la perderesti. Non lo chiudo: finisci la chiamata e premi di nuovo. Se non sei in chiamata, esci tu da Teams (tasto destro sulla sua icona vicino all'orologio > Esci) e premi di nuovo.": "Teams está usando el micrófono: parece que estás en una llamada y, si lo cierro, la perderías. No lo cierro: termina la llamada y pulsa otra vez. Si no estás en una llamada, sal tú de Teams (clic derecho en su icono junto al reloj > Salir) y pulsa otra vez."
+  "Teams sta usando il microfono: sembra che tu sia in una chiamata, e chiudendolo la perderesti. Non lo chiudo: finisci la chiamata e premi di nuovo. Se non sei in chiamata, esci tu da Teams (tasto destro sulla sua icona vicino all'orologio > Esci) e premi di nuovo.": "Teams está usando el micrófono: parece que estás en una llamada y, si lo cierro, la perderías. No lo cierro: termina la llamada y pulsa otra vez. Si no estás en una llamada, sal tú de Teams (clic derecho en su icono junto al reloj > Salir) y pulsa otra vez.",
+  "Lo screensaver era stato cambiato da Windows dopo Tasso: tengo la tua scelta come punto di partenza.": "El salvapantallas se cambió desde Windows después de Tasso: mantengo tu elección como punto de partida.",
+  "Nessun antivirus attivo": "Ningún antivirus activo",
+  "Riaccendi Microsoft Defender da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.": "Vuelve a activar Microsoft Defender desde Seguridad de Windows, o comprueba que tu antivirus funcione.",
+  "Antivirus: non riesco a controllarlo": "Antivirus: no consigo comprobarlo",
+  "Guarda in Sicurezza di Windows > Protezione da virus e minacce.": "Mira en Seguridad de Windows > Protección antivirus y contra amenazas.",
+  "Firewall spento (il servizio Windows Firewall è fermo)": "Firewall apagado (el servicio Firewall de Windows está detenido)",
+  "Firewall: non riesco a controllarlo": "Firewall: no consigo comprobarlo",
+  "Guarda in Sicurezza di Windows > Firewall e protezione rete.": "Mira en Seguridad de Windows > Firewall y protección de red.",
+  "Fatto, liberati ": "Hecho, liberados ",
+  "DISM non è riuscito a finire la pulizia dei componenti (codice ": "DISM no pudo terminar la limpieza de componentes (código ",
+  ". Riprova dopo un riavvio.": ". Inténtalo de nuevo después de reiniciar.",
+  ": ottimizzato.": ": optimizado.",
+  ": l'ottimizzazione non è riuscita (codice ": ": la optimización no se completó (código "
  },
  "ui": {
   "{0} ogni {1} alle {2}": "{0} cada {1} a las {2}",
@@ -6288,6 +6305,19 @@
   ": il traduttore riconosce i giochi che partono da un launcher, non traduce mai le finestre di Tasso né le pagine del browser, lascia stare i nomi e le righe lette male, e il riquadro è pieno e ben leggibile, con la X per chiuderlo. In libreria i launcher aggiunti a mano si vedono senza la parola \"Launcher\".": ": el traductor reconoce los juegos que se abren desde un launcher, nunca traduce las ventanas de Tasso ni las páginas del navegador, deja en paz los nombres y las líneas mal leídas, y el recuadro es opaco y se lee bien, con la X para cerrarlo. En la biblioteca, los launchers añadidos a mano se ven sin la palabra \"Launcher\".",
   "<b>Traduttore dei giochi migliorato</b>: come se il gioco fosse nato in italiano, con la scritta sopra il testo, un glossario per tipo di gioco, le stesse voci tradotte sempre uguali e più velocità": "<b>Traductor de juegos mejorado</b>: como si el juego hubiera nacido en tu idioma, con el texto escrito encima del original, un glosario por tipo de juego, las mismas entradas traducidas siempre igual y más velocidad",
   "<b>Temperatura del processore</b> da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor, senza installare niente, con la fonte scritta in piccolo": "<b>Temperatura del procesador</b> de HWiNFO, LibreHardwareMonitor u OpenHardwareMonitor, sin instalar nada, con la fuente en letra pequeña",
-  "<b>Correzioni dopo la prova su Hytale</b>: riconosciuti i giochi che partono da un launcher, mai tradotte le finestre di Tasso o il browser, riquadro pieno con la X": "<b>Correcciones tras la prueba en Hytale</b>: se reconocen los juegos que se abren desde un launcher, nunca se traducen las ventanas de Tasso ni el navegador, recuadro opaco con la X"
+  "<b>Correzioni dopo la prova su Hytale</b>: riconosciuti i giochi che partono da un launcher, mai tradotte le finestre di Tasso o il browser, riquadro pieno con la X": "<b>Correcciones tras la prueba en Hytale</b>: se reconocen los juegos que se abren desde un launcher, nunca se traducen las ventanas de Tasso ni el navegador, recuadro opaco con la X",
+  "Saltato": "Omitido",
+  "Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.": "Terminado, pero {0} pasos no han funcionado: mira el registro de abajo.",
+  "Non ho cambiato niente.": "No he cambiado nada.",
+  "1 modifica non è riuscita: Windows non l'ha accettata, resta com'era.": "1 cambio no ha funcionado: Windows no lo ha aceptado, se queda como estaba.",
+  "{0} modifiche non sono riuscite: Windows non le ha accettate, restano com'erano.": "{0} cambios no han funcionado: Windows no los ha aceptado, se quedan como estaban.",
+  "1 modifica saltata: resta com'era.": "1 cambio omitido: se queda como estaba.",
+  "{0} modifiche saltate: restano com'erano.": "{0} cambios omitidos: se quedan como estaban.",
+  "Nessun server ha risposto: controlla la connessione a internet.": "Ningún servidor ha respondido: comprueba la conexión a internet.",
+  "1 passaggio saltato o non riuscito: ": "1 paso omitido o fallido: ",
+  "{0} passaggi saltati o non riusciti: ": "{0} pasos omitidos o fallidos: ",
+  "La pulizia dei file inutili è fatta solo in parte: un passaggio non è arrivato alla fine. La puoi rifare da Pulisci.": "La limpieza de archivos inútiles se hizo solo en parte: un paso no llegó al final. Puedes repetirla desde Limpiar.",
+  "Pulizia finita, ma con dei passaggi non riusciti.": "Limpieza terminada, pero algunos pasos no salieron bien.",
+  "Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.": "Terminado, pero 1 paso no salió bien: mira el registro abajo."
  }
 }

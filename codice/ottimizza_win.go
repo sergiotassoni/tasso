@@ -571,6 +571,19 @@ func (p pulVero) Pulisci(id string) (int64, error) {
 	if r.TooSlow {
 		return r.Freed, errors.New("troppo lento")
 	}
+	// Mai "Fatto" se il passaggio non è partito, è stato fermato o si è saltato da solo.
+	if p.ctx.Err() != nil {
+		return r.Freed, errors.New("fermato")
+	}
+	if r.Skipped {
+		return r.Freed, errors.New("saltato")
+	}
+	if r.Err != nil && r.Freed == 0 {
+		return 0, r.Err
+	}
+	if r.Failed {
+		return r.Freed, errors.New("non riuscito")
+	}
 	return r.Freed, nil
 }
 

@@ -64,6 +64,9 @@ type Risultato struct {
 	Fatte       int          `json:"fatte"`  // cambiate e si rimettono com'erano
 	Pulite      int          `json:"pulite"` // pulizie fatte (non si rimettono)
 	Totale      int          `json:"totale"`
+	NonRiuscite int          `json:"nonRiuscite,omitempty"` // Windows non le ha accettate (restano com'erano)
+	Parziali    int          `json:"parziali,omitempty"`    // pulizie fatte solo in parte (contate anche in Pulite)
+	Saltate     int          `json:"saltate,omitempty"`     // saltate (da te o perché non si potevano fare)
 	AccInAttesa bool         `json:"accInAttesa,omitempty"` // Ufficio: l'accensione "dopo" arriva alla prossima riaccensione
 	Fermato     bool         `json:"fermato,omitempty"`
 }
@@ -207,6 +210,12 @@ func pulisciRisultato(r *Risultato) *Risultato {
 	}
 	if r.Fatte >= 0 && r.Fatte <= 50 && r.Totale >= 0 && r.Totale <= 50 && r.Pulite >= 0 && r.Pulite <= 10 {
 		out.Fatte, out.Totale, out.Pulite = r.Fatte, r.Totale, r.Pulite
+	}
+	if r.NonRiuscite >= 0 && r.NonRiuscite <= 50 && r.Saltate >= 0 && r.Saltate <= 50 {
+		out.NonRiuscite, out.Saltate = r.NonRiuscite, r.Saltate
+	}
+	if r.Parziali >= 0 && r.Parziali <= out.Pulite {
+		out.Parziali = r.Parziali
 	}
 	for i, c := range r.Componenti {
 		if i >= 8 {

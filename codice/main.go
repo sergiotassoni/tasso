@@ -318,8 +318,9 @@ func main() {
 	applicaIconeTema() // icone_tema.go: finestra, collegamenti e (subito dopo) tray col tema salvato
 	startTray()
 	defer trayStop()
-	ascoltaChiudi()       // ecosistema.go: Tasso.exe --chiudi
-	ascoltaControllaAgg() // ecoupdate.go: Tasso.exe --controlla-aggiornamenti con Tasso già aperto
+	togliRimettiAlProssimoAccesso() // Tasso è aperto: rimette da sé quello che serve (Boost, modalità di gioco)
+	ascoltaChiudi()                 // ecosistema.go: Tasso.exe --chiudi
+	ascoltaControllaAgg()           // ecoupdate.go: Tasso.exe --controlla-aggiornamenti con Tasso già aperto
 	if profiloInstallatore != "" || modalitaCambiata {
 		go func() {
 			defer guard("profilo-installatore")
@@ -551,6 +552,50 @@ func salvaAlloSpegnimento() {
 		time.Sleep(50 * time.Millisecond)
 	}
 	traduce.SalvaAdesso()
+	// Al massimo 1 secondo (i lucchetti del Boost potrebbero essere presi da un lavoro in corso).
+	fatto := make(chan struct{})
+	go func() { defer close(fatto); rimettiAlProssimoAccesso() }()
+	select {
+	case <-fatto:
+	case <-time.After(time.Second):
+	}
+}
+
+// rimettiAlProssimoAccesso: se Windows si spegne con il Boost acceso (o con la modalità messa per una
+// partita), al prossimo accesso Tasso deve ripartire ridotto a icona per rimettere tutto com'era
+// (piano energetico, notifiche, comandi del Boost): senza "Avvio con Windows" nessuno lo farebbe.
+// Una voce RunOnce si scrive in un attimo anche durante lo spegnimento e Windows la toglie da sola.
+// Solo per il Tasso installato in Programmi (cartella protetta).
+func rimettiAlProssimoAccesso() {
+	defer guard("rimettiAlProssimoAccesso")
+	setMu.Lock()
+	auto, back := settings.Autostart, settings.ModeBeforeGame
+	setMu.Unlock()
+	if auto || (back == "" && !boostDaRimettereAlRiavvio()) {
+		togliRimettiAlProssimoAccesso() // niente da rimettere: nessun avvio in più al prossimo accesso
+		return
+	}
+	pf := programFilesDir()
+	if pf == "" || exePath == "" || !strings.HasPrefix(strings.ToLower(exePath), strings.ToLower(strings.TrimRight(pf, `\`)+`\`)) {
+		return
+	}
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\RunOnce`, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	_ = k.SetStringValue("TassoRimettiBoost", `"`+exePath+`" --min`)
+}
+
+// togliRimettiAlProssimoAccesso: toglie la voce RunOnce (spegnimento annullato, Tasso chiuso dopo
+// aver rimesso tutto, o Tasso già aperto che farà da sé).
+func togliRimettiAlProssimoAccesso() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\RunOnce`, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	_ = k.DeleteValue("TassoRimettiBoost")
 }
 
 // chiudiTasso: la chiusura vera, da "Chiudi Tasso" delle Impostazioni e dall'icona vicino all'orologio.
@@ -566,6 +611,7 @@ func chiudiTasso() {
 		modalitaGiocoPerUscita()
 		ottNotificheFine() // Ottimizza tutto: notifiche in pausa per una partita in corso
 		screenHzUndo(false)
+		rimettiAlProssimoAccesso() // dopo aver rimesso: scrive la voce solo se qualcosa è rimasto da rimettere, se no la toglie
 		trayStop()
 		wv.Dispatch(func() { wv.Terminate() })
 	}()

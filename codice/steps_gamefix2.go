@@ -48,7 +48,7 @@ Say 'Fatto. Per vedere quale server di gioco ti risponde più veloce usa Interne
 `},
 	{ID: "fix_game_launcher", Name: "Steam, Epic o altri launcher non si aprono", Desc: "Chiude i launcher bloccati (Steam, Epic, EA, Battle.net, Riot, Ubisoft, GOG) e svuota le loro pagine salvate, la causa più comune delle schermate bianche o nere. Giochi, account e salvataggi non vengono toccati.", Level: 0, Minutes: 0.4, Timeout: 5 * time.Minute, Script: `
 $names = 'steam','steamwebhelper','EpicGamesLauncher','EpicWebHelper','EADesktop','EABackgroundService','Battle.net','RiotClientServices','RiotClientUx','UbisoftConnect','upc','GalaxyClient'
-$open = @(Get-Process -Name $names -ErrorAction SilentlyContinue)
+$open = @(Get-MyProcess $names)
 if ($open.Count) { Say 'Chiudo i launcher aperti o bloccati...'; $open | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
 $steam = ''; try { $steam = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction Stop).SteamPath } catch {}
 $dirs = @()
@@ -103,7 +103,7 @@ Say 'Fatto. Altri consigli: nel gioco abbassa "Ombre" e "Risoluzione di renderin
 `},
 	{ID: "fix_game_xbox", Name: "App Xbox e Game Pass non funzionano", Desc: "Riavvia i servizi Xbox di Windows e ripara l'app Xbox e lo Store. Utile quando i giochi Game Pass non si installano, non partono o chiedono sempre l'accesso.", Level: 0, Minutes: 1, Timeout: 10 * time.Minute, Script: undoCmdPS + `
 Say 'Chiudo l''app Xbox e lo Store...'
-Get-Process -Name XboxPcApp,XboxApp,WinStore.App -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess XboxPcApp,XboxApp,WinStore.App | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'Riavvio i servizi Xbox di Windows (accesso, rete e Gaming Services)...'
 $xs = 'XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc','GamingServices','GamingServicesNet','InstallService'
 # Prima di riaccendere i servizi spenti del tutto salvo com'erano: con un doppio clic si rispengono.
@@ -135,7 +135,7 @@ Say 'Ripasso l''app Xbox e i suoi componenti...'
 foreach ($n in 'Microsoft.GamingApp','Microsoft.XboxIdentityProvider','Microsoft.Xbox.TCUI','Microsoft.XboxGamingOverlay','Microsoft.WindowsStore') {
   Get-AppxPackage -Name $n -ErrorAction SilentlyContinue | ForEach-Object { Add-AppxPackage -DisableDevelopmentMode -Register (Join-Path $_.InstallLocation 'AppXManifest.xml') -ErrorAction SilentlyContinue }
 }
-try { Start-Process -FilePath 'wsreset.exe' -WindowStyle Hidden -ErrorAction Stop; Start-Sleep -Seconds 4; Get-Process -Name WinStore.App -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue } catch {}
+try { Start-Process -FilePath 'wsreset.exe' -WindowStyle Hidden -ErrorAction Stop; Start-Sleep -Seconds 4; Get-MyProcess WinStore.App | Stop-Process -Force -ErrorAction SilentlyContinue } catch {}
 Say ('Controlla anche data e ora del PC (ora segna ' + (Get-Date).ToString('dd/MM/yyyy HH:mm') + '): se sono sbagliate l''accesso a Xbox non funziona.')
 Say 'Fatto. Riapri l''app Xbox e rifai l''accesso se te lo chiede. Se un gioco non si installa ancora, riavvia il PC.'
 `},
@@ -183,7 +183,7 @@ if ($found -eq 0) { Say 'Su questo PC non ho trovato anti-cheat installati: il g
 Say 'Se l''errore resta: ripara il gioco dal suo launcher (Steam: Verifica integrità dei file; Epic: Verifica; Riot: reinstalla Vanguard). Tasso non tocca mai i file dell''anti-cheat, per non rischiare il ban.'
 `},
 	{ID: "fix_discord", Name: "Discord non si apre, non si aggiorna o non ti sentono", Desc: "Chiude Discord bloccato, svuota la sua cache (non i messaggi né l'accesso) e controlla che il microfono non sia bloccato da Windows.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
-$p = @(Get-Process -Name Discord,DiscordPTB,DiscordCanary,Update -ErrorAction SilentlyContinue | Where-Object { $_.Path -match 'Discord' })
+$p = @(Get-MyProcess Discord,DiscordPTB,DiscordCanary,Update | Where-Object { $_.Path -match 'Discord' })
 if ($p.Count) { Say 'Chiudo Discord bloccato...'; $p | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
 $f = [long]0
 foreach ($v in 'discord','discordptb','discordcanary') {

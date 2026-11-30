@@ -1856,7 +1856,7 @@ function novitaOn(){ const f = BOOT.novitaFino || '', d = new Date(), oggi = d.g
 function paintNovita(){ const b = document.body, on = novitaOn(); if (b.classList.contains('novita-on') === on) return; b.classList.toggle('novita-on', on); [paintIndex, paintOffice].forEach(f => { try { f(); } catch (e) { console.error(e); } }); }
 document.body.classList.toggle('novita-on', novitaOn()); setInterval(paintNovita, 3600000);
 if (EN && BOOT.steps) BOOT.steps = tx(BOOT.steps);
-let HEALTH = null;
+let HEALTH = null, HEALTH_FAIL = false;
 let LOG_NOMI = {}; // nel registro del passaggio: nome di Go -> nome adatto alla modalità ("» Il PC si scalda")
 let LOG_RAF = 0;
 const STEPS = BOOT.steps || [];
@@ -1904,7 +1904,7 @@ async function spegnimentoInCorso(){ try { const r = await call('goSpegnimentoIn
 // RST_GEN/FINE_GEN: una risposta arrivata tardi da un controllo vecchio (annullato o sostituito) non fa niente.
 let RST_GEN = 0, FINE_GEN = 0;
 function rstControlla(n, g){ spegnimentoInCorso().then(si => { if (g !== RST_GEN || si === null) return; if (si && n < 20) RST_T = setTimeout(() => rstControlla(n + 1, g), 15000); else restartFailed(_t('Il riavvio non è partito.')); }); }
-function restartToast(){ clearTimeout(RST_T); const g = ++RST_GEN; RST_T = setTimeout(() => rstControlla(0, g), 45000); toast(_t('Il PC si riavvia tra 15 secondi.'), 'var(--a4)', {label:_t('Annulla'), fn: async () => { clearTimeout(RST_T); RST_GEN++; await call('goCancelShutdown'); toast(_t('Riavvio annullato.')); }}); }
+function restartToast(){ clearTimeout(RST_T); const g = ++RST_GEN; RST_T = setTimeout(() => rstControlla(0, g), 45000); toast(_t('Il PC si riavvia tra 15 secondi.'), 'var(--a4)', {label:_t('Annulla'), fn: async () => { clearTimeout(RST_T); RST_GEN++; const r = await call('goCancelShutdown'); toast(r === 'ok' ? _t('Riavvio annullato.') : (r || _t('Tasso non ha risposto: riprova.')), r === 'ok' ? undefined : 'var(--a4)'); }}); }
 async function doRestart(){ const r = await call('goRestart'); if (r === 'ok') restartToast(); else restartFailed(_t('Windows non ha accettato il riavvio: premi Riavvia adesso')); }
 function restartFailed(msg){ modal('<h2>' + esc(msg) + '</h2><p class="muted" style="margin:0">' + _t('Salva il lavoro aperto prima di riavviare.') + '</p>', [{label:_t('Annulla')}, {label:_t('Riavvia adesso'), cls:'warn', fn: () => { endNow('riavvia'); }}]); }
 async function endNow(kind){ const r = await call('goEndNow', kind); if (r !== 'ok') toast(kind === 'spegni' ? _t('Windows non ha accettato lo spegnimento: spegni dal menu Start.') : _t('Windows non ha accettato il riavvio: riavvia dal menu Start.'), 'var(--a4)'); }
@@ -2131,6 +2131,7 @@ function show(v){ prepPages(); const prevView = CURVIEW; CURVIEW=v;
   if (v === 'settings') themeCols(); // la larghezza dei temi si misura solo con la pagina visibile
   if (v === 'fix' && !loaded.drv) { loaded.drv = 1; $('#btnDrvScan').click(); }
   if (v === 'home' || v === 'hw') { LAST_SENS=''; LAST_HW=''; paintLive(); }
+  if (v === 'home') anFresca();
   if (v === 'games' && !isOffice()) call('goAutoClickArm').then(ok => { AC_KEY_OK = ok !== false; paintAcKey(); });
   if (v === 'games' && !loaded.games) { loaded.games = 1; call('goLibrary'); paintOverlay(); }
   if (v === 'games') paintGaming().then(profileRefresh);
@@ -2410,16 +2411,18 @@ function paintRun(){
   const box = $('#runSteps'); box.innerHTML = '';
   RUN.steps.forEach((st, i) => {
     let ic = '<span class="ic"><span class="wait"></span></span>', cls = 'p';
-    if (i < RUN.cur) { ic = '<span class="ic ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--a1)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>'; cls = ''; }
+    if (i < RUN.cur && RUN.statoBy[i] && RUN.statoBy[i] !== 'ok') { ic = '<span class="ic" title="' + esc(RUN.statoBy[i] === 'errore' ? _t('Non riuscito') : _t('Saltato')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--a4)" stroke-width="3" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg></span>'; cls = ''; }
+    else if (i < RUN.cur) { ic = '<span class="ic ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--a1)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>'; cls = ''; }
     else if (i === RUN.cur) { ic = '<span class="ic"><svg class="spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--a2)" stroke-width="2.6" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-9-9"/></svg></span>'; cls = ''; }
     const fr = RUN.freedBy[i] ? fmtBytes(RUN.freedBy[i]) : '';
     // 3.1.1: accanto al passaggio in corso la sua percentuale e, se il passaggio la dà, una riga sotto
     // (es. "Installo 3 aggiornamenti: 2 di 3 fatti").
     let extra = '';
     if (i === RUN.cur) {
+      // La percentuale accanto al passaggio solo se è vera (il passaggio la manda, es. DISM): niente stime.
       const sp = Math.min(99, Math.round(RUN.creep * 100));
-      extra = ' <b class="stPct" style="margin-left:8px;padding:2px 8px;border-radius:8px;font-size:12px;background:color-mix(in srgb,var(--a2) 22%,var(--panel));color:var(--a2)">' + sp + '%</b>';
-      if (RUN.info) extra += '<span style="display:block;margin-top:6px"><span style="display:block;height:5px;border-radius:4px;background:var(--line);overflow:hidden;max-width:300px"><i style="display:block;height:100%;width:' + sp + '%;background:var(--a2)"></i></span><span class="muted" style="font-size:12px;font-weight:400">' + esc(RUN.info) + '</span></span>';
+      if (RUN.prog) extra = ' <b class="stPct" style="margin-left:8px;padding:2px 8px;border-radius:8px;font-size:12px;background:color-mix(in srgb,var(--a2) 22%,var(--panel));color:var(--a2)">' + sp + '%</b>';
+      if (RUN.info) extra += '<span style="display:block;margin-top:6px">' + (RUN.prog ? '<span style="display:block;height:5px;border-radius:4px;background:var(--line);overflow:hidden;max-width:300px"><i style="display:block;height:100%;width:' + sp + '%;background:var(--a2)"></i></span>' : '') + '<span class="muted" style="font-size:12px;font-weight:400">' + esc(RUN.info) + '</span></span>';
     }
     box.appendChild(el('div', {class: cls}, ic + '<span>' + esc(st.name) + extra + '</span><span class="fr">' + fr + '</span>'));
   });
@@ -2431,7 +2434,7 @@ window.tasso = {
     // Un Risolvi da solo ha il nome della sua scheda (come la conferma); nelle pulizie il nome del passaggio.
     const st = (p.steps || []).map(s => { const x = s && s.id && STEP[s.id] ? (p.level || (p.steps || []).length > 1 ? stepTxt(s.id) : schedaTxt(s.id)) : null; return x ? Object.assign({}, s, {name: x.name}) : s; });
     LOG_NOMI = {}; (p.steps || []).forEach((s, i) => { if (s && s.name && st[i] && st[i].name !== s.name) LOG_NOMI['» ' + s.name] = '» ' + st[i].name; });
-    RUN = {level:p.level, steps:st, cur:0, creep:0, freed:0, freedBy:{}, end:p.end || 'acceso', info:'', bk:false}; RIPARA = [];
+    RUN = {level:p.level, steps:st, cur:0, creep:0, freed:0, freedBy:{}, statoBy:{}, end:p.end || 'acceso', info:'', bk:false}; RIPARA = [];
     $('#runTitle').textContent = lv ? _t('Pulizia ') + lv.name + _t(' in corso') : (RUN.steps.length === 1 ? RUN.steps[0].name : _t('Passaggi in corso'));
     $('#runSub').textContent = isOffice() ? (RUN.end === 'riavvia' ? _t('Quando ha finito: Riavvia. Puoi alzarti e lasciarlo lavorare, faccio tutto io.') : RUN.end === 'spegni' ? _t('Quando ha finito: Spegni. Puoi alzarti e lasciarlo lavorare, faccio tutto io.') : _t('Puoi lasciare il PC acceso e andare a fare altro.')) : RUN.end === 'riavvia' ? _t('Quando ha finito: Riavvia. Puoi uscire di casa, faccio tutto io.') : RUN.end === 'spegni' ? _t('Quando ha finito: Spegni. Puoi uscire di casa, faccio tutto io.') : _t('Puoi lasciare il PC acceso e andare a fare altro.');
     runHost(RUN_FIX_NEXT && !p.level); RUN_FIX_NEXT = false;
@@ -2444,15 +2447,16 @@ window.tasso = {
   onStepInfo(p){ if (!RUN || p.index !== RUN.cur) return; RUN.info = String(p.text || ''); paintRun(); },
   // Avanzamento vero del passaggio lungo (es. DISM 37%): la barra segue quello invece della stima.
   onStepProgress(p){ if (!RUN || p.index !== RUN.cur) return; const f = Number(p.frac); if (!(f >= 0)) return; RUN.prog = true; RUN.creep = Math.max(RUN.creep, Math.min(0.99, f)); paintRun(); },
-  onStepDone(p){ if (!RUN) return; RUN.freed += p.freed || 0; RUN.freedBy[p.index] = p.freed || 0; RUN.cur = p.index + 1; RUN.creep = 0; RUN.prog = false; RUN.info = ''; paintRun(); },
+  onStepDone(p){ if (!RUN) return; RUN.freed += p.freed || 0; RUN.freedBy[p.index] = p.freed || 0; RUN.statoBy[p.index] = p.stato || 'ok'; RUN.cur = p.index + 1; RUN.creep = 0; RUN.prog = false; RUN.info = ''; paintRun(); },
   // Una riga in più senza riscrivere tutto il registro (con migliaia di righe la finestra si bloccava); al massimo 4000 righe a schermo, il registro completo resta nel file.
   onLog(t){ if (LOG_NOMI[t]) t = LOG_NOMI[t]; if (RUN && RUN.steps[RUN.cur] && RUN.steps[RUN.cur].id === 'backup') { const tt = String(t).trim(); if (BK_OK.some(k => tt.startsWith(TG[k] || k))) RUN.bk = true; if (tt === (TG[SR_ON] || SR_ON)) RUN.srOn = tt; } const rm = /\s*\[ripara:([a-z_,]+)\]\s*$/.exec(t); if (rm) { RIPARA = rm[1].split(',').filter(x => STEP[x]); t = t.slice(0, rm.index); } const l = $('#runLog'); l.appendChild(document.createTextNode(t + '\n')); while (l.childNodes.length > 4000) l.removeChild(l.firstChild); if (!LOG_RAF) LOG_RAF = requestAnimationFrame(() => { LOG_RAF = 0; l.scrollTop = l.scrollHeight; }); },
   onRunDone(p){
     clearInterval(msgTimer); clearInterval(creepTimer);
     if (p.settings) S = p.settings;
     const box = $('#lastResult'); box.style.display = 'block';
-    const lvl0 = !(RUN && RUN.level); const title = p.cancelled ? _t('Interrotto') : lvl0 ? _t('Finito: qui sotto cosa ho trovato e cosa ho fatto') : _t('Fatto! Il tuo PC è più in forma');
-    box.innerHTML = '<div class="row wrap" style="justify-content:space-between;gap:16px"><div><h2 style="font-size:22px;color:var(--a1t)">' + title + _t('</h2><p class="sub">Passaggi completati: ') + (Number(p.done) || 0) + _t(' di ') + (Number(p.total) || 0) + _t(' · durata ') + fmtMin(p.seconds / 60) + '</p></div>' +
+    const lvl0 = !(RUN && RUN.level); const prob = Number(p.problemi) || 0;
+    const title = p.cancelled ? _t('Interrotto') : prob === 1 ? _t('Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.') : prob > 0 ? _t('Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.').replace('{0}', prob) : lvl0 ? _t('Finito: qui sotto cosa ho trovato e cosa ho fatto') : _t('Fatto! Il tuo PC è più in forma');
+    box.innerHTML = '<div class="row wrap" style="justify-content:space-between;gap:16px"><div><h2 style="font-size:22px;color:' + (prob && !p.cancelled ? 'var(--a4)' : 'var(--a1t)') + '">' + title + _t('</h2><p class="sub">Passaggi completati: ') + Math.max(0, (Number(p.done) || 0) - prob) + _t(' di ') + (Number(p.total) || 0) + _t(' · durata ') + fmtMin(p.seconds / 60) + '</p></div>' +
       '<div class="row" style="gap:10px">' + ((lvl0 && !(p.freed > 0)) ? '' : _t('<div class="stat" style="text-align:right"><div class="k">Spazio liberato</div><div class="v" style="color:var(--a1t)">') + fmtBytes(p.freed) + '</div></div>') + ((LIVE && LIVE.diskFree) ? _t('<div class="stat" style="text-align:right"><div class="k">Spazio libero ora</div><div class="v">') + fmtBytes(LIVE.diskFree) + '</div></div>' : '') + '</div></div>' +
       '<div class="log" id="doneLog" style="margin-top:14px;height:180px"></div>' +
       (p.reboot && !p.shutdown && !p.restart ? _t('<div class="note" style="margin-top:14px">Per completare aggiornamenti e riparazioni serve un riavvio.</div>') : '') +
@@ -2463,27 +2467,29 @@ window.tasso = {
     // Modalità riunione premuta dalla Home: resto sulla Home e il risultato lo dice un avviso (F11-10)
     const meetHome = MEET_HOME && !p.cancelled && RUN && RUN.steps && RUN.steps.length === 1 && RUN.steps[0].id === 'of_new_meeting'; MEET_HOME = false;
     runUI(false); RUN = null;
-    if (p.restart || p.shutdown) fineBanner(p.restart ? 'riavvia' : 'spegni', Number(p.endSecs) || 60, p.updates > 0 ? 'upd' : p.reboot ? 'rip' : '');
+    if (p.restart || p.shutdown) fineBanner(p.restart ? 'riavvia' : 'spegni', Number(p.endSecs) || 60, p.updates > 0 ? 'upd' : p.reboot ? 'rip' : '', false, prob);
     else if (p.endErr) fineBanner(p.end === 'spegni' ? 'spegni' : 'riavvia', 0, false, true);
     else fineHide();
     const rb = $('#btnReboot'); if (rb) rb.onclick = rebootChiedi;
     $('#btnLogs2').onclick = () => call('goOpenLogs');
     if (RIPARA.length && !p.cancelled) { const ids = RIPARA.slice(), rp = el('button', {class:'btn primary'}, _t('Ripara adesso')); rp.onclick = () => { const ss = ids.map(i => STEP[i]); runSteps(ids, ss.map(s => s.name).join(' + '), ss.map(s => s.desc).join(' '), ss.reduce((a, s) => a + s.minutes, 0)); }; $('#btnLogs2').before(rp); }
     RIPARA = []; ofStati();
-    const nf = !p.cancelled && nomeOra() ? (lvl0 ? _t('Finito, {0}: qui sotto cosa ho trovato.') : _t('Fatto, {0}: il tuo PC è pronto.')).replace('{0}', nomeOra()) : ''; // 3.2 "Il tuo nome": "pronto" solo dopo una pulizia
+    const nf = !p.cancelled && !prob && nomeOra() ? (lvl0 ? _t('Finito, {0}: qui sotto cosa ho trovato.') : _t('Fatto, {0}: il tuo PC è pronto.')).replace('{0}', nomeOra()) : ''; // 3.2 "Il tuo nome": "pronto" solo dopo una pulizia
     const ultima = $('#doneLog').textContent.trim().split('\n').pop();
     if (meetHome) { show('home'); toast(ultima || _t('Finito.'), 'var(--a3)'); }
-    else toast(p.cancelled ? _t('Interrotto.') : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
-    paintLast(); call('goAnalyze');
+    else toast(p.cancelled ? _t('Interrotto.') : prob ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
+    paintLast(); call('goAnalyze'); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
     try { if (!lvl0) fbAskOnce(p); } catch (e) {} // la domanda sulla prima pulizia solo dopo una pulizia vera
   },
   onOfficeStati(p){ OF_STATI = p || {}; paintStati(); },
-  onAnalysis(a){ AN = a || {}; paintHero(); hwHealthAlert(); },
+  onAnalysis(a){ AN = a || {}; AN_AT = Date.now(); paintHero(); hwHealthAlert(); },
   onHardware(h){ HW = h || {}; HW.at = Date.now(); HW_LOADING = false; paintHardware(); statsHW(HW); hwHealthAlert(); },
   onPerf(d){ PERF = d || {}; paintPerf(); },
   onPerfMsgs(p){ PERF_MSGS = (p && p.msgs) || []; },
   onModeDone(p){ if (p.settings) S = p.settings; paintModes(); (p.msgs || []).forEach(m => toast(m, 'var(--a3)')); if (p.ok === false && !(p.msgs || []).length) toast(_t('Non sono riuscito a cambiare modalità, riprova.'), 'var(--a4)'); },
-  onStartupSet(p){ const n = STARTUP_PEND[p.key]; delete STARTUP_PEND[p.key]; if (!p.ok) toast(p.msg, 'var(--a4)'); else if (n != null) toast((p.enable ? _t('Attivato: ') : _t('Disattivato: ')) + n); },
+  // Il numero in Home lo aggiorna onStartup (Go rimanda l'elenco vero dopo ogni cambio, paintStartup);
+  // AN_AT = 0: tornando in Home si rifanno anche analisi e Salute del PC, che contano gli stessi programmi.
+  onStartupSet(p){ const n = STARTUP_PEND[p.key]; delete STARTUP_PEND[p.key]; if (p.ok) AN_AT = 0; if (!p.ok) toast(p.msg, 'var(--a4)'); else if (n != null) toast((p.enable ? _t('Attivato: ') : _t('Disattivato: ')) + n); },
   onStartup(p){ STARTUP = p.items || []; STARTUP_ERR = p.error || ''; paintStartup(); (alertOn('startup') ? (p.fresh || []) : []).forEach(n => alertSmart(_t('Nuovo programma all\'avvio: ') + n, {label:_t('Vedi'), fn: () => show('speed')})); },
   onPrograms(list){ PROGS_ERR = (list && !Array.isArray(list) && list.error) || ''; PROGS = Array.isArray(list) ? list : []; paintPrograms(); },
   onUninstallDone(p){ uninstallDone(p); },
@@ -2523,20 +2529,20 @@ function finePromemoria(){ const lg = $('#btnLogs2'); if (!lg || $('#btnReboot')
 function fineHide(){ FINE_GEN++; clearInterval(FINE_T); FINE_T = null; $('#offBanner').classList.remove('on'); fineSposta(); }
 // F07-2: il banner del riavvio/spegnimento si vede da qualsiasi pagina: in Pulisci al suo posto, altrove in cima alla pagina.
 function fineSposta(){ const o = $('#offBanner'), g = $('#fineGlob'), ci = $('#cleanIdle'); if (!o || !g || !ci) return; if (CURVIEW === 'clean' || !o.classList.contains('on')) { if (o.parentNode !== ci) ci.firstElementChild.after(o); g.hidden = true; } else { if (o.parentNode !== g) g.appendChild(o); g.hidden = false; } }
-function fineBanner(kind, secs, wu, failed){
+function fineBanner(kind, secs, wu, failed, prob){
   const o = $('#offBanner'), rv = kind === 'riavvia', end = Date.now() + secs * 1000;
   clearInterval(FINE_T); FINE_T = null;
   o.innerHTML = '<span><b class="fbT"></b> <span class="muted fbS"></span></span><span class="row" style="gap:8px"><button class="btn primary fbNow"></button><button class="btn ghost fbNo">' + _t('Annulla') + '</button></span>';
   o.querySelector('.fbNow').textContent = rv ? _t('Riavvia adesso') : _t('Spegni adesso');
   o.querySelector('.fbNow').onclick = () => { endNow(kind); };
-  o.querySelector('.fbNo').onclick = async () => { await call('goCancelShutdown'); fineHide(); if (wu) finePromemoria(); toast(rv ? _t('Riavvio annullato.') : _t('Spegnimento annullato.')); };
+  o.querySelector('.fbNo').onclick = async () => { const r = await call('goCancelShutdown'); if (r !== 'ok') { toast(r || _t('Tasso non ha risposto: riprova.'), 'var(--a4)'); return; } fineHide(); if (wu) finePromemoria(); toast(rv ? _t('Riavvio annullato.') : _t('Spegnimento annullato.')); };
   const T = o.querySelector('.fbT'), S2 = o.querySelector('.fbS');
   const g = ++FINE_GEN;
   let attesa = 30000, guardo = false; // dopo lo zero: 30 s, poi altri 15 s alla volta (massimo 20) se Windows si sta già spegnendo
   const fail = (msg) => { clearInterval(FINE_T); FINE_T = null; T.textContent = msg; S2.textContent = _t('Salva quello che hai aperto.'); o.querySelector('.fbNo').textContent = _t('Chiudi'); };
   const draw = () => {
     const now = Date.now(), left = Math.ceil((end - now) / 1000);
-    if (left > 0) { T.textContent = _t('Pulizia finita ✓') + ' ' + (rv ? _t('Il PC si riavvia tra {0} secondi') : _t('Il PC si spegne tra {0} secondi')).replace('{0}', left); S2.textContent = (rv && wu ? (wu === 'rip' ? _t('per completare le riparazioni.') : _t('per finire gli aggiornamenti di Windows.')) + ' ' : '') + _t('Salva quello che hai aperto.'); }
+    if (left > 0) { T.textContent = (prob > 0 ? _t('Pulizia finita, ma con dei passaggi non riusciti.') : _t('Pulizia finita ✓')) + ' ' + (rv ? _t('Il PC si riavvia tra {0} secondi') : _t('Il PC si spegne tra {0} secondi')).replace('{0}', left); S2.textContent = (rv && wu ? (wu === 'rip' ? _t('per completare le riparazioni.') : _t('per finire gli aggiornamenti di Windows.')) + ' ' : '') + _t('Salva quello che hai aperto.'); }
     else if (now < end + attesa || guardo) { T.textContent = rv ? _t('Riavvio in corso…') : _t('Spegnimento in corso…'); S2.textContent = ''; }
     else { guardo = true; spegnimentoInCorso().then(si => { guardo = false; if (g !== FINE_GEN || FINE_T === null) return; if (si === null) { fineHide(); return; } if (si && attesa < 330000) attesa += 15000; else fail(rv ? _t('Il riavvio non è partito.') : _t('Lo spegnimento non è partito.')); }); }
   };
@@ -2556,7 +2562,7 @@ function showBentornato(b){
   modal('<h2>' + esc(nb ? (skipped.length ? _t('Ciao di nuovo, {0}! Ho finito') : _t('Ciao di nuovo, {0}! È tutto fatto ✓')).replace('{0}', nb) : (skipped.length ? _t('Ciao di nuovo! Ho finito') : _t('Ciao di nuovo! È tutto fatto ✓'))) + '</h2><span class="muted">' + esc(head) + '</span>' +
     '<div class="row wrap" style="gap:36px;margin:14px 0">' + stat(_t('Spazio liberato'), fmtBytes(b.freed || 0), 'var(--a1t)') + (up > 0 ? stat(_t('Aggiornamenti'), up) : '') + stat(_t('Passaggi'), ok + '/' + (Number(b.total) || 0) + (skipped.length ? '' : ' ✓')) + '</div>' + rows +
     (b.others > 0 ? '<div class="muted" style="padding-top:6px">' + esc(_t('… e altri {0} passaggi ✓').replace('{0}', b.others)) + '</div>' : '') +
-    (skipped.length ? '<div class="note" style="margin-top:10px;border-color:color-mix(in srgb,var(--a4) 55%,var(--line))">' + esc((skipped.length === 1 ? _t('1 passaggio saltato: ') : _t('{0} passaggi saltati: ').replace('{0}', skipped.length)) + skipped.join(', ')) + '</div>' : ''),
+    (skipped.length ? '<div class="note" style="margin-top:10px;border-color:color-mix(in srgb,var(--a4) 55%,var(--line))">' + esc((skipped.length === 1 ? _t('1 passaggio saltato o non riuscito: ') : _t('{0} passaggi saltati o non riusciti: ').replace('{0}', skipped.length)) + skipped.join(', ')) + '</div>' : ''),
     [{label:_t('Perfetto'), cls:'primary'}]);
 }
 
@@ -2566,6 +2572,33 @@ function paintLast(){
   if (lc && lc.date) { const d = lc.date.split('-'); return d[2] + '/' + d[1]; }
   return '';
 }
+// "Da liberare" (Home Ufficio e Gaming): quanto toglierebbe adesso la pulizia consigliata, con le stesse
+// regole dei passaggi (AN.cat). Senza la cache dei browser aperti (la pulizia li salta). Prima era solo AN.junk,
+// che lascia fuori miniature, cache delle app, dei launcher e file di sistema: dopo una pulizia restava a
+// 1 KB anche quando la pulizia dopo liberava centinaia di MB. null = analisi non arrivata o non riuscita.
+function daLiberare(){
+  if (!AN || typeof AN.junk !== 'number') return null;
+  const cat = (AN.cat && typeof AN.cat === 'object') ? AN.cat : null;
+  if (!cat) return AN.junk;
+  let ids = levelSteps(RECOMMENDED).map(s => s.id);
+  if (!ids.length) ids = Object.keys(cat); // passaggi non ancora arrivati: conto tutto quello misurato
+  let t = ids.reduce((a, id) => a + (cat[id] > 0 ? Number(cat[id]) : 0), 0);
+  // La cache dei browser aperti NON si conta: la pulizia li salta, il numero resterebbe fermo dopo la pulizia.
+  return t;
+}
+// L'analisi si rifaceva solo all'avvio e dopo una pulizia: con Tasso sempre acceso il numero restava
+// quello di subito dopo la pulizia per giorni. Ora si rifà (con la Salute del PC) quando torni sulla Home,
+// al massimo ogni 10 minuti.
+let AN_AT = Date.now();
+function anFresca(){
+  if (CURVIEW !== 'home' || document.visibilityState === 'hidden') return;
+  if (Date.now() - AN_AT < 600000) return;
+  if (typeof BST === 'object' && BST && (BST.game || BST.on)) return; // mai mentre giochi (Boost automatico o acceso a mano)
+  if (RUN || (typeof OTT === 'object' && OTT && OTT.info && OTT.info.inCorso)) return; // né durante una pulizia o le misure di Ottimizza tutto
+  AN_AT = Date.now(); call('goAnalyze'); call('goHealth'); // anche il voto della Salute del PC
+}
+window.addEventListener('focus', () => anFresca());
+document.addEventListener('visibilitychange', () => anFresca());
 function daysSince(dt){ if (!dt) return 999; return Math.floor((Date.now() - new Date(dt + 'T12:00:00').getTime()) / 86400000); }
 function paintHero(){
   if (!AN) return;
@@ -2581,28 +2614,24 @@ function paintHero(){
     return;
   }
   const junk = AN.junk || 0, st = AN.startup || 0;
-  let score = 100;
-  if (junk > 5e9) score -= 15; else if (junk > 2e9) score -= 10; else if (junk > 5e8) score -= 5;
-  if (LIVE && LIVE.diskTotal) { const fr = LIVE.diskFree / LIVE.diskTotal; if (fr < 0.1) score -= 18; else if (fr < 0.2) score -= 9; }
-  if (st > 8) score -= 8; else if (st > 5) score -= 4;
-  if (AN.badDevices > 0) score -= 6;
-  if (AN.diskWarnings > 0) score -= 15;
-  const ds = daysSince(S.lastClean && S.lastClean.date); if (ds > 30) score -= 8; else if (ds > 7) score -= 3;
-  score = Math.max(35, Math.min(100, score));
-  // Un solo voto in tutta la Home: quando c'è il controllo Salute del PC, vale quello.
-  if (HEALTH && HEALTH.score != null) score = Math.max(1, Math.min(100, Number(HEALTH.score) || 0));
-  const col = score >= 80 ? 'var(--a1)' : score >= 60 ? 'var(--a4)' : 'var(--red)';
-  $('#scoreArc').setAttribute('stroke-dasharray', (641 * score / 100).toFixed(0) + ' 641');
+  const ds = daysSince(S.lastClean && S.lastClean.date);
+  // Il voto è SOLO quello vero del controllo Salute del PC: niente voto calcolato a occhio.
+  // Finché non arriva si vede "…", se non riesce "—".
+  const score = okHealth ? Math.max(1, Math.min(100, Number(HEALTH.score) || 0)) : null;
+  const col = score === null ? 'var(--muted)' : score >= 80 ? 'var(--a1)' : score >= 60 ? 'var(--a4)' : 'var(--red)';
+  $('#scoreArc').setAttribute('stroke-dasharray', score === null ? '641 641' : (641 * score / 100).toFixed(0) + ' 641');
   $('#scoreArc').setAttribute('stroke', col);
   // Lo stesso voto si scrive dappertutto allo stesso modo: 72/100 (come in Gaming e nella scheda Salute).
-  $('#heroTitle').innerHTML = _t('Salute del PC: ') + '<span style="color:' + col + '">' + score + '/100</span>.<br>' + (score >= 95 ? _t('In forma perfetta.') : _t('Portiamolo al 100.'));
-  const bits = okJunk ? [fmtBytes(junk) + _t(' di file inutili')] : [];
-  if (st > 5) bits.push(st + _t(' programmi che rallentano l\'avvio'));
+  if (score === null) $('#heroTitle').innerHTML = _t('Salute del PC: ') + (HEALTH_FAIL ? '—.<br>' + _t('Controllo non riuscito: riprova tra poco.') : '…');
+  else $('#heroTitle').innerHTML = _t('Salute del PC: ') + '<span style="color:' + col + '">' + score + '/100</span>.<br>' + (score >= 95 ? _t('In forma perfetta.') : _t('Portiamolo al 100.'));
+  const lib = daLiberare();
+  const bits = lib !== null ? [fmtBytes(lib) + _t(' di file inutili')] : [];
+  if (st > 6) bits.push(st + _t(' programmi che rallentano l\'avvio')); // stessa soglia della Salute del PC
   if (AN.badDevices > 0) bits.push(AN.badDevices + (AN.badDevices === 1 ? _t(' periferica con problemi') : _t(' periferiche con problemi')));
   if (AN.diskWarnings > 0) bits.push(_t('un disco da tenere d\'occhio'));
   if (ds > 30) bits.push(ds >= 999 ? _t('nessuna pulizia fatta finora') : _t('ultima pulizia {0} giorni fa').replace('{0}', ds));
   $('#heroSub').textContent = bits.length ? bits.join(', ') + '.' : '';
-  $('#fJunk').textContent = okJunk ? fmtBytes(junk) : '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? st : '—';
+  $('#fJunk').textContent = lib !== null ? fmtBytes(lib) : '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? st : '—';
   paintGHome(score);
 }
 // Home Gaming (3.1): voto, numeri e stato. Colori fissi buono/medio/cattivo (non quelli del tema:
@@ -2621,11 +2650,21 @@ function paintGHome(score){
     return;
   }
   gStateRiprova(false);
+  if (score === null) {
+    // Analisi arrivata ma voto della Salute non ancora (o non riuscito): niente voto inventato.
+    g('gScore').textContent = HEALTH_FAIL ? '—' : '…'; g('gScore').style.color = '';
+    g('gJunk').textContent = okJunk && daLiberare() !== null ? fmtBytes(daLiberare()) : '—';
+    g('gStart').textContent = AN && typeof AN.startup === 'number' ? AN.startup : '—';
+    g('gDot').style.background = 'var(--muted)'; g('gDot').style.boxShadow = 'none';
+    g('gState').textContent = HEALTH_FAIL ? _t('Controllo non riuscito') + ' · ' + _t('Controlla di nuovo') : _t('Controllo il PC…');
+    gStateRiprova(HEALTH_FAIL);
+    return;
+  }
   const light = document.documentElement.style.colorScheme === 'light';
   const col = score >= 80 ? (light ? '#0E8F62' : '#2FF3A6') : score >= 60 ? (light ? '#A86400' : '#FFB020') : (light ? '#C8243F' : '#FF4D6D');
   g('gScore').textContent = score + '/100'; g('gScore').style.color = col;
-  g('gJunk').textContent = okJunk ? fmtBytes(AN.junk) : '…';
-  g('gStart').textContent = AN && typeof AN.startup === 'number' ? AN.startup : '…';
+  g('gJunk').textContent = okJunk && daLiberare() !== null ? fmtBytes(daLiberare()) : '—';
+  g('gStart').textContent = AN && typeof AN.startup === 'number' ? AN.startup : '—';
   g('gDot').style.background = col; g('gDot').style.boxShadow = '0 0 12px ' + col;
   g('gState').textContent = score >= 80 ? _t('PC in forma') : score >= 60 ? _t('PC da sistemare un po\'') : _t('Il PC ha bisogno di una mano');
 }
@@ -2715,6 +2754,7 @@ function paintLive(){
   const hwNew = hwFresh();
   if (HW && HW.disks) HW.disks.forEach(d => { const dt = Number(d.temp) || 0; if (dt) hw += hwNew ? sensorTile(_t('Temperatura ') + esc(d.name), dt + '°C', dt, diskColor(d, dt)) : sensorTile(_t('Temperatura ') + esc(d.name), dt + '°C · ' + _t('letta alle ') + hhmm(HW.at), dt, 'var(--muted)'); });
   if (CURVIEW === 'hw' && hw !== LAST_HW) { LAST_HW = hw; $('#hwLive').innerHTML = hw; }
+  if (CURVIEW === 'games') gpLivePaint(); // pagina del gioco: "Scheda video adesso" e "Processore adesso"
   if (CURVIEW === 'home' && AN) paintHero();
   if (alertOn('disk') && !diskAlerted && LIVE.diskTotal && LIVE.diskFree / LIVE.diskTotal < 0.1) { if (alertSmart(_t('Il disco è quasi pieno: restano ') + fmtBytes(LIVE.diskFree) + '.', {label:_t('Pulisci ora'), fn: () => confirmLevel(3)})) diskAlerted = true; }
   // Dischi: solo con una lettura di meno di 5 minuti fa, un avviso per disco per tutta la sessione.
@@ -3589,7 +3629,7 @@ function paintHealth(){
   issues.slice(0, 5).forEach(it => {
     const a = (isOffice() && it.action === 'turbo') ? null : H_ACTIONS[it.action];
     const tip = (isOffice() && it.action === 'turbo') ? _t('Chiudi i programmi che non usi.') : it.tip; // in Ufficio niente Boost
-    const row = el('div', {class:'li'}, '<span style="flex:1"><b>' + esc(it.title) + '</b><br><span class="small muted">' + esc(tip) + '</span></span><span class="small muted" style="margin-right:10px">−' + esc(it.pts) + '</span>');
+    const row = el('div', {class:'li'}, '<span style="flex:1"><b>' + esc(it.title) + '</b><br><span class="small muted">' + esc(tip) + '</span></span>' + (Number(it.pts) > 0 ? '<span class="small muted" style="margin-right:10px">−' + esc(it.pts) + '</span>' : ''));
     if (a) { const b = el('button', {class:'btn ghost'}, a[0]); b.onclick = a[1]; row.appendChild(b); }
     box.appendChild(row);
   });
@@ -4026,7 +4066,9 @@ const OTT_RIGHE = {fps: _t('Scena di prova · FPS medi'), fps1: _t('Scena di pro
 // La differenza in percentuale (+0,2%), quella che conta per la scena di prova.
 function ottPct(a, b){ a = Number(a) || 0; b = Number(b) || 0; if (a <= 0) return ''; let d = (b - a) / a * 100; if (Math.abs(d) < 0.05) d = 0; return (d > 0 ? '+' : d < 0 ? '−' : '') + Math.abs(d).toFixed(1).replace('.', DEC) + '%'; }
 // Quante modifiche, con singolare e plurale (F04-6, F05-3). La frase sulla pulizia solo se c'è stata.
-function ottQuante(fatte, pulite){
+function ottQuante(fatte, pulite, nr, sa){
+  // Mai "era già a posto" se qualcosa non è riuscito o è stato saltato.
+  if (fatte === 0 && !(pulite > 0) && (nr > 0 || sa > 0)) return _t('Non ho cambiato niente.');
   if (pulite > 0) return fatte === 0 ? _t('Nessuna impostazione da cambiare; la pulizia dei file inutili è fatta e non si rimette com\'era.') : fatte === 1 ? _t('1 modifica si rimette com\'era con un interruttore; la pulizia dei file inutili no.') : fatte + _t(' modifiche si rimettono com\'era con un interruttore; la pulizia dei file inutili no.');
   return fatte === 0 ? _t('Non c\'era niente da cambiare: il tuo PC era già a posto.') : fatte === 1 ? _t('1 modifica sicura. Si rimette com\'era con un interruttore.') : fatte + _t(' modifiche sicure. Ognuna si rimette com\'era con un interruttore.');
 }
@@ -4034,6 +4076,7 @@ function ottQuante(fatte, pulite){
 function ottRis(){
   const R = ottRisultato(); if (!R) return ottInizio();
   const r = R.risultato || {}, off = r.modo === 'ufficio', righe = R.righe || [];
+  const nr = Number(r.nonRiuscite) || 0, sa = Number(r.saltate) || 0, pz = Number(r.parziali) || 0;
   const fatte = Number(r.fatte) || 0, pulite = Number(r.pulite) || (off ? ((OTT.info && OTT.info.voci) || []).filter(v => v.stato === 'pulita').length : 0); // risultati vecchi senza "pulite"
   const tab = righe.length ? '<div class="r2tab"><div class="r2h"><span></span><span>' + _t('Prima') + '</span><span></span><span>' + _t('Dopo') + '</span></div>' + righe.map(x =>
     '<div class="r2r"><span>' + (OTT_RIGHE[x.chiave] || '') + '</span><span>' + ottNum(x.prima, x.decimali) + '</span><span class="ar">→</span><span class="af' + (x.meglio ? ' up' : '') + '">' + (x.haDopo ? ottNum(x.dopo, x.decimali) : '…') + '<small>' + esc(x.unita) + '</small>' + (x.haDopo && /^fps/.test(x.chiave) ? '<small class="pc">' + ottPct(x.prima, x.dopo) + '</small>' : '') + '</span></div>').join('') + '</div>' : '';
@@ -4046,11 +4089,14 @@ function ottRis(){
   else if (!off && r.dopo && !r.dopo.fpsOk && r.dopo.fpsMotivo) note.push(r.dopo.fpsMotivo); // F04-12: la scena non è partita solo nella seconda misura
   ottView(ottHead(3, '<span></span>') +
     '<div class="opt-body r2"><div class="r2logo">' + ottStemma(112) + '</div>' +
-    '<div class="r2k">' + _t('Fatto') + '</div>' +
+    '<div class="r2k">' + (nr + pz > 0 ? (fatte === 0 && !(pulite > 0) ? '' : _t('Fatto in parte')) : _t('Fatto')) + '</div>' +
     // P4: se la misura non mostra un miglioramento (anche con numeri un po' più bassi) lo dice, senza "pronto"
-    '<h1 class="r2t" tabindex="-1">' + (R.piccolo ? _t('Nessuna differenza misurabile') : off ? _t('Il tuo PC è pronto per lavorare') : _t('Il tuo PC è pronto per giocare')) + '</h1>' +
-    (R.piccolo ? '<p class="r2s" style="color:var(--text)">' + _t('Le modifiche sono fatte, ma la misura non mostra una differenza: il PC era già messo bene. Tra una misura e l\'altra piccoli aumenti o cali sono normali.') + '</p>' : '') +
-    '<p class="r2s">' + ottQuante(fatte, pulite) + '</p>' + tab +
+    '<h1 class="r2t" tabindex="-1">' + (nr > 0 && fatte === 0 && !(pulite > 0) ? _t('Non è riuscito') : R.piccolo ? _t('Nessuna differenza misurabile') : off ? _t('Il tuo PC è pronto per lavorare') : _t('Il tuo PC è pronto per giocare')) + '</h1>' +
+    (R.piccolo && fatte > 0 ? '<p class="r2s" style="color:var(--text)">' + _t('Le modifiche sono fatte, ma la misura non mostra una differenza: il PC era già messo bene. Tra una misura e l\'altra piccoli aumenti o cali sono normali.') + '</p>' : '') +
+    '<p class="r2s">' + ottQuante(fatte, pulite - pz, nr + pz, sa) + '</p>' +
+    (pz > 0 ? '<p class="r2s" style="color:var(--a4)">' + _t('La pulizia dei file inutili è fatta solo in parte: un passaggio non è arrivato alla fine. La puoi rifare da Pulisci.') + '</p>' : '') +
+    (nr > 0 ? '<p class="r2s" style="color:var(--a4)">' + (nr === 1 ? _t('1 modifica non è riuscita: Windows non l\'ha accettata, resta com\'era.') : _t('{0} modifiche non sono riuscite: Windows non le ha accettate, restano com\'erano.').replace('{0}', nr)) + '</p>' : '') +
+    (sa > 0 ? '<p class="r2s">' + (sa === 1 ? _t('1 modifica saltata: resta com\'era.') : _t('{0} modifiche saltate: restano com\'erano.').replace('{0}', sa)) + '</p>' : '') + tab +
     note.map(n => '<p class="r2fn">' + esc(n) + '</p>').join('') +
     '<div class="opt-btns"><button class="btn primary" id="ottShare">' + _t('Condividi il risultato') + '</button><button class="btn ghost" id="ottBack">' + _t('Rimetti com\'era') + '</button></div>' +
     '<button class="opt-link" id="ottAgain">' + _t('Rifai Ottimizza tutto') + '</button></div>');
@@ -4113,7 +4159,7 @@ Object.assign(window.tasso, {
     if (p.fase === 'misura') { OTT.fase = 'misura'; OTT.fpsNo = ''; OTT.accNo = ''; OTT.mis = {prima: true, pct: 0, valori: {}, componenti: []}; }
     if (p.fase === 'sistemo') { OTT.fase = 'sistemo'; OTT.totale = p.totale || 0; OTT.fatti = 0; OTT.passi = {}; OTT.avvio = null; OTT.cat = OTT_CATS[ottModo()][0][0]; }
     if (p.fase === 'dopo') { OTT.fase = 'dopo'; OTT.fpsNo = ''; OTT.mis = {prima: false, pct: 0, valori: {}, componenti: (OTT.mis && OTT.mis.componenti) || []}; }
-    if (p.fase === 'fine') { OTT.fase = ''; OTT.ferma = false; if (p.info) OTT.info = p.info; OTT.vista = 'risultato'; if (CURVIEW !== 'opt') toast(_t('Ottimizza tutto ha finito: guarda il risultato.'), 'var(--a1)', {label: _t('Vedi'), fn: () => show('opt')}); }
+    if (p.fase === 'fine') { OTT.fase = ''; OTT.ferma = false; if (p.info) OTT.info = p.info; if (OTT.info) OTT.info.inCorso = false; /* il giro è finito (l'info arriva un attimo prima che Go lo segni) */ AN_AT = Date.now(); call('goAnalyze'); call('goHealth'); /* Da liberare e voto dopo la pulizia di Ottimizza */ OTT.vista = 'risultato'; if (CURVIEW !== 'opt') toast(_t('Ottimizza tutto ha finito: guarda il risultato.'), 'var(--a1)', {label: _t('Vedi'), fn: () => show('opt')}); }
     ottDisegna();
   },
   onOttMisura(m){ if (!m) return; OTT.mis = m; if (OTT.fase !== 'misura' && OTT.fase !== 'dopo') OTT.fase = m.prima ? 'misura' : 'dopo'; ottDisegna(); },
@@ -4468,7 +4514,7 @@ async function copyText(t){ try { await navigator.clipboard.writeText(t); toast(
 Object.assign(window.tasso, {
   onDetectProgress(m){ if (DET_RUN && typeof m === 'string') $('#detStatus').textContent = m; },
   onDetect(r){ DET_RUN = false; DET = r || {error:_t('Il controllo non è riuscito: riprova tra poco.')}; const d = new Date(); DET.when = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); paintDetect(); if (CURVIEW !== 'scan') toast(_t('Controllo finito: guarda in Salute e problemi.')); },
-  onHealth(h){ if (!h || typeof h.score !== 'number') { $('#hSub').textContent = _t('Controllo non riuscito: riprova tra poco.'); return; } HEALTH = h; paintHealth(); paintHero(); },
+  onHealth(h){ if (!h || typeof h.score !== 'number') { HEALTH = null; HEALTH_FAIL = true; $('#hScore').textContent = '—'; $('#hScore').style.color = ''; if ($('#hIssues')) $('#hIssues').innerHTML = ''; if ($('#hGood')) $('#hGood').innerHTML = ''; $('#hSub').textContent = _t('Controllo non riuscito: riprova tra poco.'); paintHero(); return; } HEALTH = h; HEALTH_FAIL = false; paintHealth(); paintHero(); },
   onSpeedProgress(m){ $('#spMsg').textContent = m; },
   onPingProgress(m){ $('#pgMsg').textContent = m; },
   onAutoRun(l){ if (RUN) return; toast(_t('È l\'ora della pulizia programmata: parto.'), 'var(--a3)'); startLevel(l, 'acceso', true); },
@@ -4495,7 +4541,7 @@ Object.assign(window.tasso, {
   onUpdatesDone(r){ (r.msgs || []).slice(-3).forEach(m => toast(m, 'var(--a3)')); },
   onPing(r){
     $('#btnPing').disabled = false;
-    $('#pgMsg').textContent = _t('Fatto. In partita il ping di solito è uguale o cambia di pochi ms.');
+    $('#pgMsg').textContent = (r.results || []).some(x => x.ok) ? _t('Fatto. In partita il ping di solito è uguale o cambia di pochi ms.') : _t('Nessun server ha risposto: controlla la connessione a internet.');
     const out = $('#pgOut'); out.innerHTML = '';
     (r.tips || []).forEach(t => out.appendChild(el('div', {class:'note', style:'margin-bottom:8px'}, esc(t))));
     (r.groups || []).forEach(g => {
@@ -5174,7 +5220,9 @@ Object.assign(window.tasso, {
       drivers: () => en('#btnDrvScan'), drvcheck: () => en('#btnDrvCheck'), net: () => en('#btnNet'),
       updates: () => { UPD_BUSY = false; en('#btnUpdCheck'); },
       detect: () => { DET_RUN = false; DET = {error:_t('Il controllo non è riuscito: riprova tra poco.')}; paintDetect(); },
-      files: () => { const sp = $('#filesStatus'); if (sp) sp.style.display = 'none'; }}[k] || (() => {}))();
+      files: () => { const sp = $('#filesStatus'); if (sp) sp.style.display = 'none'; },
+      health: () => window.tasso.onHealth(null), // mai "…" per sempre: "Controllo non riuscito" con Riprova
+      ottimizza: () => { if (typeof OTT === 'object' && OTT) { if (OTT.info) OTT.info.inCorso = false; OTT.fase = ''; OTT.ferma = false; if (typeof ottDisegna === 'function') ottDisegna(); } }}[k] || (() => {}))();
     toast((p && p.msg) || _t('Qualcosa non è andato: riprova.'), 'var(--red)');
   },
   onProfileCheck(p){ if (!isOffice()) (p.fixed || []).forEach(m => toast(_t('Profilo gioco: ') + m, 'var(--a1)')); profileRefresh(); }
@@ -5981,19 +6029,30 @@ function gpTrCard(g){
       (can ? '<button class="btn ghost" data-act="wiz">' + esc(i.tradotto ? _t('Lingue e passaggi') : _t('Traduci')) + '</button>' : '') +
       (i && i.tradotto ? '<button class="btn ghost" data-act="trstop">' + esc(_t('Togli la traduzione')) + '</button>' : '') + '</div></div>';
 }
+function gpLiveVals(){
+  return {gpu: LIVE && LIVE.gpu && LIVE.gpu.temp != null ? Math.round(LIVE.gpu.temp) + '°C' : '—',
+    cpu: LIVE && LIVE.cpuTemp ? Math.round(LIVE.cpuTemp) + '°C' : '—',
+    src: LIVE && LIVE.cpuTemp ? _t('fonte: ') + cpuSrcName(LIVE.cpuSrc) : ''};
+}
+function gpLivePaint(){
+  const a = document.getElementById('gpGpuNow'), b = document.getElementById('gpCpuNow'); if (!a || !b) return;
+  const v = gpLiveVals();
+  a.querySelector('b').textContent = v.gpu;
+  b.querySelector('b').textContent = v.cpu; b.querySelector('small').textContent = v.src; if (v.src) b.title = v.src; else b.removeAttribute('title');
+}
 function paintGame(g){
   const box = $('#gamePage'), m = S.gameMemo && S.gameMemo[g.id], i = GPI;
   const pw = gamePow(g.id);
   // il negozio è già scritto sopra il titolo: qui niente doppione
   const pills = (i && i.anticheat ? '<span class="pill warn">' + esc(_t('Anti-cheat')) + '</span>' : '') + (i && i.unity ? '<span class="pill">Unity</span>' : '') + (i && i.tradotto ? '<span class="pill ok">' + esc(_t('Tradotto')) + '</span>' : '');
-  const live = LIVE && LIVE.gpu && LIVE.gpu.temp != null ? Math.round(LIVE.gpu.temp) + '°C' : '—';
-  const stats = [[i && i.traduzioni ? Number(i.traduzioni).toLocaleString(LOC) : '0', _t('Frasi già tradotte')], [pw ? POW[pw] : autoAll() ? _t('Alta (Boost automatico)') : POW[''], _t('Potenza quando giochi')], [live, _t('Scheda video adesso')]];
-  if (LIVE && LIVE.cpuTemp) stats.push([Math.round(LIVE.cpuTemp) + '°C', _t('Processore adesso'), _t('fonte: ') + cpuSrcName(LIVE.cpuSrc)]);
+  // "adesso": si aggiornano con le letture dal vivo (paintLive → gpLivePaint), "—" se non c'è una lettura.
+  const gl = gpLiveVals();
+  const stats = [[i && i.traduzioni ? Number(i.traduzioni).toLocaleString(LOC) : '0', _t('Frasi già tradotte')], [pw ? POW[pw] : autoAll() ? _t('Alta (Boost automatico)') : POW[''], _t('Potenza quando giochi')], [gl.gpu, _t('Scheda video adesso'), '', 'gpGpuNow'], [gl.cpu, _t('Processore adesso'), gl.src, 'gpCpuNow']];
   box.innerHTML = '<div class="gp"><div><button class="btn ghost" id="gpBack">← ' + esc(_t('Tutti i giochi')) + '</button></div>' +
     '<div class="card gp-hero"><div class="cover gp-cv"></div><div class="gp-tit"><div class="gp-store">' + esc(storeName(g.store)) + '</div><h2 tabindex="-1">' + esc(g.name) + '</h2><div>' + pills + '</div></div></div>' +
     '<div class="gp-grid"><div class="gp-main">' +
       (m && memoTxt(m) ? '<div class="mem"><div><b>🧠 ' + esc(_t('Tasso si ricorda')) + '</b><span>' + esc(m.when ? _t('Ultima volta ({0}): ').replace('{0}', fmtDay(m.when)) : _t('Ultima volta: ')) + esc(memoTxt(m)) + '. ' + esc(_t('Premi GIOCA e uso le stesse impostazioni.')) + '</span></div><button class="btn ghost" data-act="wiz">' + esc(_t('Cambia')) + '</button></div>' : '') +
-      '<div class="gp-stats' + (stats.length > 3 ? ' q' : '') + '">' + stats.map(s => '<div' + (s[2] ? ' title="' + esc(s[2]) + '"' : '') + '><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span>' + (s[2] ? '<small class="src">' + esc(s[2]) + '</small>' : '') + '</div>').join('') + '</div>' +
+      '<div class="gp-stats' + (stats.length > 3 ? ' q' : '') + '">' + stats.map(s => '<div' + (s[2] ? ' title="' + esc(s[2]) + '"' : '') + (s[3] ? ' id="' + s[3] + '"' : '') + '><b>' + esc(s[0]) + '</b><span>' + esc(s[1]) + '</span>' + (s[3] || s[2] ? '<small class="src">' + esc(s[2] || '') + '</small>' : '') + '</div>').join('') + '</div>' +
       gpTrCard(g) +
       '<div class="gp-acts"><button class="gp-big gplay" data-act="play"><b>▶ ' + esc(_t('GIOCA')) + '</b><span>' + esc(pw ? (pw === 'max' ? _t('Con la massima potenza. A fine partita rimetto tutto com\'era.') : _t('Con la potenza alta. A fine partita rimetto tutto com\'era.')) : (BST && BST.on) ? _t('Il Boost è acceso: il PC è già pronto per giocare.') : autoAll() ? _t('Con il Boost automatico. A fine partita riapro i programmi chiusi e rimetto mouse e modalità; le regolazioni di Windows per giocare restano finché premi "Rimetti com\'era".') : _t('Apre il gioco dal suo negozio.')) + '</span></button>' +
       '<button class="gp-big gprep" data-act="wiz"><b>⚙ ' + esc(_t('PREPARA A PASSI')) + '</b><span>' + esc(_t('Traduzione, potenza e impostazioni consigliate, una cosa alla volta.')) + '</span></button></div>' +

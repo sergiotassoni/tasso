@@ -94,6 +94,7 @@ func giroOtt(modo string) {
 	a := ambienteOtt(ctx, logf)
 	var fatteOra []string
 	fatte, pulite, fatti := 0, 0, 0
+	nonRiuscite, saltate, parziali := 0, 0, 0
 	for _, c := range ottimizza.Categorie(modo) {
 		if ottStop.Load() {
 			break
@@ -114,6 +115,7 @@ func giroOtt(modo string) {
 			if ottSkip.Load() {
 				e := ottimizza.Esito{ID: m.ID, Stato: ottimizza.VoceSaltata, Motivo: "Saltata da te: resta com'era."}
 				fatti++
+				saltate++
 				emit("onOttPasso", map[string]interface{}{"id": m.ID, "cat": c.ID, "fase": "fine", "esito": e, "fatti": fatti, "totale": len(elenco)})
 				continue
 			}
@@ -136,6 +138,15 @@ func giroOtt(modo string) {
 			}
 			if e.Stato == ottimizza.VocePulita {
 				pulite++
+				if e.Motivo == ottimizza.MsgPuliziaErrore {
+					parziali++
+				}
+			}
+			if e.Stato == ottimizza.VoceErrore {
+				nonRiuscite++
+			}
+			if e.Stato == ottimizza.VoceSaltata {
+				saltate++
 			}
 			fatti++
 			emit("onOttPasso", map[string]interface{}{"id": m.ID, "cat": c.ID, "fase": "fine", "esito": e, "fatti": fatti, "totale": len(elenco),
@@ -178,7 +189,7 @@ func giroOtt(modo string) {
 	if len(comp2) > 0 {
 		comp = comp2
 	}
-	r := &ottimizza.Risultato{Modo: modo, Quando: time.Now().Format(time.RFC3339), Prima: prima, Dopo: &dopo, Componenti: comp, Fatte: fatte, Pulite: pulite, Totale: len(elenco)}
+	r := &ottimizza.Risultato{Modo: modo, Quando: time.Now().Format(time.RFC3339), Prima: prima, Dopo: &dopo, Componenti: comp, Fatte: fatte, Pulite: pulite, Totale: len(elenco), NonRiuscite: nonRiuscite, Saltate: saltate, Parziali: parziali}
 	if modo == ottimizza.ModoUfficio && prima.Accensione > 0 {
 		r.AccInAttesa = true // l'accensione "dopo" si misura alla prossima riaccensione del PC
 	}

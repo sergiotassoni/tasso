@@ -205,7 +205,7 @@ if (-not $ok2) {
   return
 }
 Remove-Item -LiteralPath $mark -Force -ErrorAction SilentlyContinue
-Get-Process -Name MSOSYNC, MSOUC, CSISYNCCLIENT -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess MSOSYNC, MSOUC, CSISYNCCLIENT | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 $old = $c + '_vecchia_' + (Get-Date -Format 'yyyyMMdd_HHmm')
 try { Rename-Item -LiteralPath $c -NewName (Split-Path $old -Leaf) -ErrorAction Stop } catch { Say 'Un programma di Office la sta ancora usando: riavvia il PC e premi di nuovo Risolvi.'; return }
@@ -224,12 +224,13 @@ Say 'Se la barra è ROSSA o parla di macro bloccate: non sbloccare se non sei si
 Say 'Tasso non spegne questa protezione per tutti i file: è una delle difese più utili contro i virus nelle email.'
 `)},
 	{ID: "of_excel_locked", Name: "Il file è \"bloccato da un altro utente\"", Desc: "Chiude le copie di Word, Excel e PowerPoint rimaste aperte in sottofondo senza finestra (spesso l'\"altro utente\" sei tu) e ti spiega cosa fare se il file è aperto davvero da un collega.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
-$ghost = @(Get-Process -Name WINWORD, EXCEL, POWERPNT -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 -and $_.StartTime -lt (Get-Date).AddMinutes(-2) })
-$vis = @(Get-Process -Name WINWORD, EXCEL, POWERPNT -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName.ToUpper() })
+$ghost = @(Get-MyProcess WINWORD, EXCEL, POWERPNT | Where-Object { $_.MainWindowHandle -eq 0 -and $_.StartTime -lt (Get-Date).AddMinutes(-2) })
+$vis = @(Get-MyProcess WINWORD, EXCEL, POWERPNT | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName.ToUpper() })
 $closed = @()
 foreach ($p in $ghost) {
   $n = $p.ProcessName.ToUpper()
-  if ($n -eq 'WINWORD' -and $vis -contains $n) { continue }
+  # Se dello stesso programma c'è una finestra aperta, la copia nascosta può essere sua (dati non salvati): non la chiudo.
+  if ($vis -contains $n) { continue }
   try { $p | Stop-Process -Force -ErrorAction Stop; $closed += $OfficeNames[$n] } catch {}
 }
 if ($closed.Count) { Say ('Chiuse le copie di ' + (($closed | Select-Object -Unique) -join ', ') + ' rimaste aperte in sottofondo senza finestra: erano loro a tenere il file. Riprova ad aprirlo.') }
@@ -277,9 +278,9 @@ Say 'Chiudi e riapri Excel per vedere i formati nuovi (se non cambiano, esci e r
 $exe = Get-AppPath 'Acrobat.exe'; if (-not $exe) { $exe = Get-AppPath 'AcroRd32.exe' }
 $prod = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } | Where-Object { [string]$_.DisplayName -match '^Adobe Acrobat' })
 if (-not $exe -and -not $prod.Count) { Say 'Adobe Acrobat Reader non è installato. I PDF si possono aprire con Microsoft Edge (è già nel PC): tasto destro sul PDF > Apri con > Microsoft Edge. Se ti serve Acrobat, scaricalo solo da get.adobe.com/it/reader (attento alle caselle di programmi in più).'; return }
-$run = @(Get-Process -Name Acrobat, AcroRd32, AcroCEF, RdrCEF -ErrorAction SilentlyContinue)
+$run = @(Get-MyProcess Acrobat, AcroRd32, AcroCEF, RdrCEF)
 $hung = @($run | Where-Object { $_.MainWindowHandle -ne 0 -and -not $_.Responding })
-if ($hung.Count) { Say 'Acrobat non risponde: lo chiudo.'; Get-Process -Name Acrobat, AcroRd32, AcroCEF, RdrCEF -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+if ($hung.Count) { Say 'Acrobat non risponde: lo chiudo.'; Get-MyProcess Acrobat, AcroRd32, AcroCEF, RdrCEF | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
 elseif (@($run | Where-Object { $_.MainWindowHandle -ne 0 }).Count) { Say 'Acrobat è aperto: se stai compilando un modulo PDF salvalo, chiudi Acrobat e premi di nuovo Risolvi.'; return }
 else { $run | Stop-Process -Force -ErrorAction SilentlyContinue }
 $moved = 0
@@ -322,7 +323,7 @@ else { Say '1) accorcia i nomi delle cartelle (es. "Foto e video delle vacanze i
 	{ID: "of_file_locked", Name: "Non posso cancellare o rinominare un file (\"è aperto in un altro programma\")", Desc: "Chiude l'anteprima di Esplora file e riavvia Esplora file, che spesso tengono il file occupato. Le finestre delle cartelle si chiudono: se stai copiando file, aspetta che finisca.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
 $o = Get-OpenOffice
 if ($o.Count) { Say ('Sono aperti: ' + ($o -join ', ') + '. Se il file è un documento di Office, chiudilo lì: è quasi sempre lui a tenerlo.') }
-Get-Process -Name prevhost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess prevhost | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'Chiusa l''anteprima dei file e riavvio Esplora file...'
 Restart-Explorer
 Say 'Riprova adesso. Se ancora non va:'
@@ -494,7 +495,7 @@ $k = 'HKCU\Software\Microsoft\Office\16.0\Outlook\Preferences'
 if ((Get-RegValue $k 'UseNewOutlook') -ne 1) { Say 'Outlook classico è già quello predefinito: lo apro. Nel menu Start cercalo come "Outlook (classic)", non "Outlook (new)".'; Open-User $ol; return }
 $u = Save-Undo $k @('UseNewOutlook') 'outlook-classico'
 Set-RegValue $k 'UseNewOutlook' 0 'DWord'
-Get-Process -Name olk -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess olk | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'Fatto: Outlook classico è di nuovo quello predefinito. Lo apro.'
 Open-User $ol
 Say 'Nel menu Start cercalo come "Outlook (classic)". Se in alto a destra vedi l''interruttore "Nuovo Outlook", lascialo spento.'
@@ -749,7 +750,7 @@ Open-User 'ms-settings:display'
 if ((Get-RegValue 'HKLM\SOFTWARE\Policies\Microsoft\TabletPC' 'DisableSnippingTool') -eq 1) { Say 'Lo Strumento di cattura è stato spento dall''ufficio: non si può riaccendere dal PC. Chiedi all''assistenza.'; return }
 $pk = @(Get-AppxPackage -Name 'Microsoft.ScreenSketch' -ErrorAction SilentlyContinue)
 if (-not $pk.Count) { Say 'Lo Strumento di cattura non è installato: te lo apro nel Microsoft Store (è gratis, di Microsoft). Installalo e riprova.'; Open-User 'ms-windows-store://pdp/?productid=9MZ95KL8MR0L'; return }
-Get-Process -Name ScreenSketch, SnippingTool, ScreenClippingHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess ScreenSketch, SnippingTool, ScreenClippingHost | Stop-Process -Force -ErrorAction SilentlyContinue
 $man = Join-Path $pk[0].InstallLocation 'AppxManifest.xml'
 if (Test-Path -LiteralPath $man) { try { Add-AppxPackage -DisableDevelopmentMode -Register $man -ErrorAction Stop; Say 'Strumento di cattura rimesso a posto.' } catch {} }
 $k = 'HKCU\Control Panel\Keyboard'
