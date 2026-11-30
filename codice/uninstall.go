@@ -3,7 +3,9 @@ package main
 // "Togli Tasso dal PC" (3.1): toglie tutto quello che Tasso ha messo e lascia stare i file della
 // persona. Ordine: prima le cose che si possono ancora annullare (impostazioni, giochi); se un gioco
 // tradotto è aperto mi fermo PRIMA di cancellare qualcosa. Alla fine le cartelle di Tasso e il
-// suo file si cancellano dopo che Tasso si è chiuso (mentre è aperto i file sono in uso).
+// suo file si cancellano dopo che Tasso si è chiuso (mentre è aperto i file sono in uso): lo fa una
+// copia di Tasso stesso, senza script (vedi argTogliDopo). Il file di Tasso in Programmi, che quella
+// copia usa mentre lavora, lo cancella Windows al prossimo riavvio, e la finestra lo dice.
 //
 // Con l'Ecosistema Tasso (installatore Tasso Setup, ecosistema.go) nella cartella di Tasso ci sono
 // anche Tasso Zip e Tasso PDF, che qui non si toccano MAI:
@@ -26,6 +28,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -191,22 +194,63 @@ func togliTasso(rimetti bool, passo func(int, string)) string {
 		}
 	}()
 	// 5. cartelle e file di Tasso: dopo la chiusura
-	if err := cancellaDopoLaChiusura(piano); err != nil {
+	esito, exe, err := cancellaDopoLaChiusura(piano)
+	if err != nil {
 		// il prefisso tradotto qui: con un percorso dentro, la finestra non traduce i pezzi
 		return trGo("Ho tolto tutto tranne le cartelle di Tasso: ") + err.Error()
 	}
-	if piano.disinst != "" {
+	switch {
+	case piano.disinst != "":
 		disinstAllaChiusura.Store(piano.disinst) // ecosistema.go: si apre quando la finestra si chiude
 		passo(3, "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma (Tasso Zip e Tasso PDF restano se non li spunti)")
-	} else if piano.eco {
+	case esito != fileNiente && piano.eco:
+		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)",
+			"Tasso's folders are deleted as soon as Tasso closes (Tasso Zip and Tasso PDF stay)"))
+	case esito != fileNiente:
+		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude",
+			"Tasso's folders are deleted as soon as Tasso closes"))
+	case piano.eco:
 		passo(3, "Le cartelle e il file di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)")
-	} else {
+	default:
 		passo(3, "Le cartelle e il file di Tasso si cancellano appena Tasso si chiude")
+	}
+	// il file da cui gira Tasso non si può cancellare mentre gira: lo dico com'è (mai "fatto" se non è vero)
+	switch esito {
+	case fileAlRiavvio:
+		passo(3, testoTogli("Il file di Tasso è in uso fino all'ultimo: alla chiusura esce dalla cartella di Tasso e Windows lo cancella del tutto al prossimo riavvio del PC",
+			"Tasso's file is in use until the very end: when Tasso closes it leaves Tasso's folder and Windows deletes it completely the next time the PC restarts"))
+	case fileAMano:
+		passo(3, avvisoTogli+testoTogliCon("Tasso non può cancellare il file da cui è partito: dopo la chiusura cancellalo tu (per esempio trascinandolo nel Cestino): ",
+			"Tasso can't delete the file it was started from: after it closes, delete it yourself (for example by dragging it to the Recycle Bin): ", exe))
 	}
 	trayStop() // tray.go: via l'icona vicino all'orologio (e da qui la X chiude davvero)
 	togliFinito.Store(true)
 	*fatto = true
 	return ""
+}
+
+// testoTogli: un testo nuovo della 3.3 per la finestra di "Togli Tasso dal PC". Finché i dizionari
+// (i18n/*.json) non hanno la sua traduzione, in un'altra lingua si vede l'inglese, mai l'italiano.
+func testoTogli(it, en string) string {
+	if !traduciTasso() {
+		return it
+	}
+	if d := curDiz(); d != nil && d.Go[it] != "" {
+		return it // la finestra lo traduce con il dizionario
+	}
+	return en
+}
+
+// testoTogliCon: come testoTogli, con un percorso in fondo (già tradotto qui: con un percorso
+// dentro, la finestra non traduce i pezzi).
+func testoTogliCon(it, en, percorso string) string {
+	if !traduciTasso() {
+		return it + percorso
+	}
+	if d := curDiz(); d != nil && d.Go[it] != "" {
+		return d.Go[it] + percorso
+	}
+	return en + percorso
 }
 
 // avvisoTogli: davanti al testo di un passo che è un avviso (non una cosa riuscita): la finestra lo
@@ -745,7 +789,525 @@ if (Test-Path -LiteralPath $lnk) {
 }`, map[string]interface{}{"exe": exe}, time.Minute, nil)
 }
 
-@@NUOVO@@
+// ---------------- dopo la chiusura: Tasso.exe --togli-dopo-chiusura ----------------
+//
+// Mentre Tasso è aperto le sue cartelle sono in uso (la WebView2 in %LOCALAPPDATA%\Tasso, il suo
+// file). Fino alla 3.2 un file .cmd nascosto aspettava la chiusura con tasklist e ping, cancellava
+// con rmdir e del e poi si cancellava da solo: è lo schema dei programmi cattivi che si
+// autocancellano, e gli antivirus lo guardano. Adesso niente script: Tasso avvia una seconda copia
+// di sé stesso (lo stesso Tasso.exe, firmato) con argTogliDopo. Quella copia:
+//   - lavora solo se l'ha avviata proprio il Tasso che si chiude (il suo padre è quel processo e
+//     gira dallo stesso file), altrimenti esce senza toccare niente;
+//   - riceve i percorsi già controllati da controllaPiano e li ricontrolla tutti con le stesse regole;
+//   - aspetta la chiusura di Tasso sulla maniglia del processo (al massimo attesaChiusura): se Tasso
+//     non si chiude non cancella niente;
+//   - cancella con la cancellazione sicura (cancella_sicura.go): ogni cartella si apre partendo da
+//     quella sopra, senza mai seguire giunzioni o collegamenti;
+//   - il suo stesso file non si può cancellare mentre gira: dentro Programmi lo sposta fuori dalla
+//     cartella di Tasso con un nome unico e lo fa cancellare a Windows al prossimo riavvio
+//     (MoveFileEx, come ogni installatore). Fuori da Programmi non lo fa mai (lì un programma
+//     qualsiasi potrebbe preparare una giunzione e far cancellare a Windows un altro file): il file
+//     resta, e la finestra di Tasso lo dice prima di chiudersi (fileAMano);
+//   - se qualcosa resta lo dice con una finestra di Windows (Tasso ormai è chiuso).
+
+const argTogliDopo = "--togli-dopo-chiusura"
+
+// attesaChiusura: quanto la copia aspetta che Tasso si chiuda. Con degli avvisi da leggere la
+// finestra resta aperta al massimo 10 minuti (F14-6), poi Tasso esce comunque.
+const attesaChiusura = 16 * time.Minute
+
+// init: la copia che cancella parte prima di main (niente finestra, niente copia unica, niente
+// impostazioni: le sta per cancellare). Dall'attività \Tasso\Apri Tasso il primo argomento è sempre
+// apertura.ArgDaAttivita, quindi da lì questa strada non si apre mai.
+func init() {
+	if len(os.Args) > 2 && os.Args[1] == argTogliDopo {
+		os.Exit(togliDopoLaChiusura(os.Args[2:]))
+	}
+}
+
+// percorsoStrano: va bene solo un percorso completo e pulito su un disco con la lettera (niente
+// rete, niente \\?\, niente flussi nascosti), più lungo di "C:\" e senza caratteri strani.
+func percorsoStrano(p string) bool {
+	q, ok := percorsoLocale(p)
+	return !ok || q != p || len(p) <= 3 || strings.ContainsAny(p, "\"%&|<>^\r\n")
+}
+
+// controllaPiano: le regole di sempre per ogni percorso del piano. Cartelle intere solo con un nome
+// di Tasso (nomeCartellaTasso) e mai con dentro Tasso Zip, Tasso PDF o Tasso Studio; file solo con
+// i nomi di fileTasso. tieni: copie di sicurezza non messe in Documenti (copieNonSalvate): la
+// cartella che le contiene resta. Un percorso strano ferma tutto (non si cancella niente).
+func controllaPiano(piano pianoTogli, tieni []string) (pianoTogli, error) {
+	v := pianoTogli{disinst: piano.disinst, eco: piano.eco, zipPdf: piano.zipPdf, studio: piano.studio}
+	for _, d := range piano.intere {
+		salta := false
+		for _, c := range tieni {
+			if r, e := filepath.Rel(d, c); e == nil && r != ".." && !strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+				salta = true
+			}
+		}
+		if salta {
+			continue // dentro ci sono copie di sicurezza non salvate in Documenti
+		}
+		if percorsoStrano(d) || !nomeCartellaTasso(d) {
+			return pianoTogli{}, fmt.Errorf("percorso strano: %s", d)
+		}
+		// mai le cartelle di Tasso Zip, Tasso PDF e Tasso Studio (o Tasso Cattura) né una cartella che le contiene
+		if contieneAltroProgramma(d) {
+			return pianoTogli{}, fmt.Errorf("dentro ci sono Tasso Zip, Tasso PDF o Tasso Studio: %s", d)
+		}
+		v.intere = append(v.intere, d)
+	}
+	for _, f := range piano.file {
+		if percorsoStrano(f) || !fileTasso(filepath.Base(f)) {
+			return pianoTogli{}, fmt.Errorf("percorso strano: %s", f)
+		}
+		v.file = append(v.file, f)
+	}
+	for _, d := range piano.seVuote {
+		if percorsoStrano(d) {
+			return pianoTogli{}, fmt.Errorf("percorso strano: %s", d)
+		}
+		v.seVuote = append(v.seVuote, d)
+	}
+	return v, nil
+}
+
+// argomentiTogli: gli argomenti della copia che cancella (piano già controllato).
+func argomentiTogli(v pianoTogli, pid int, lingua string) []string {
+	a := []string{argTogliDopo, strconv.Itoa(pid), "lingua=" + lingua}
+	for _, d := range v.intere {
+		a = append(a, "intera="+d)
+	}
+	for _, f := range v.file {
+		a = append(a, "file="+f)
+	}
+	for _, d := range v.seVuote {
+		a = append(a, "sevuota="+d)
+	}
+	return a
+}
+
+// scriptCancellazione: cosa farà la copia che cancella, in chiaro (lo scrive Tasso-collaudo.exe
+// --prova-togli, zz_passo_collaudo.go). Nessuno script: è la riga di comando della copia.
+func scriptCancellazione(piano pianoTogli) (string, error) {
+	v, err := controllaPiano(piano, copieNonSalvate)
+	if err != nil {
+		return "", err
+	}
+	exe, _ := os.Executable()
+	return "\"" + exe + "\" " + strings.Join(argomentiTogli(v, os.Getpid(), "it"), "\r\n  ") + "\r\n", nil
+}
+
+// tocca: p è uno dei file del piano o sta dentro una delle cartelle intere.
+func tocca(v pianoTogli, p string) bool {
+	for _, f := range v.file {
+		if strings.EqualFold(f, p) {
+			return true
+		}
+	}
+	for _, d := range v.intere {
+		if dentroDi(p, d) {
+			return true
+		}
+	}
+	return false
+}
+
+// exeSiSposta: il file di Tasso che gira si può spostare fuori dalla sua cartella e far cancellare a
+// Windows al riavvio: solo dentro Programmi (lì scrivono solo gli amministratori), sullo stesso
+// disco della cartella Programmi (dove va col suo nome unico) e con Tasso da amministratore (senza,
+// Windows non accetta né lo spostamento né la cancellazione al riavvio).
+func exeSiSposta(exe string) bool {
+	return dentroProgrammi(exe) && strings.EqualFold(filepath.VolumeName(exe), filepath.VolumeName(programFilesDir())) &&
+		windows.GetCurrentProcessToken().IsElevated()
+}
+
+// esitoFile: che fine fa il file da cui gira Tasso (per dirlo nella finestra).
+type esitoFile int
+
+const (
+	fileNiente    esitoFile = iota // non è nel piano (lo toglie il disinstallatore, o è già via)
+	fileAlRiavvio                  // alla chiusura esce dalla cartella di Tasso, Windows lo cancella al prossimo riavvio
+	fileAMano                      // resta dov'è (fuori da Programmi): lo cancella la persona
+)
+
+// cancellaDopoLaChiusura: controlla il piano e avvia la copia che cancella dopo la chiusura.
+// Restituisce che fine fa il file di Tasso (e il suo percorso). Errore = non parte niente.
+func cancellaDopoLaChiusura(piano pianoTogli) (esitoFile, string, error) {
+	v, err := controllaPiano(piano, copieNonSalvate)
+	if err != nil {
+		return fileNiente, "", err
+	}
+	exe, err := os.Executable()
+	if _, ok := percorsoLocale(exe); err != nil || !ok {
+		return fileNiente, "", fmt.Errorf("non trovo il file di Tasso (%v)", err)
+	}
+	args := argomentiTogli(v, os.Getpid(), curLang())
+	const nuovoGruppo, fuoriDalJob = 0x00000200, 0x01000000 // CREATE_NEW_PROCESS_GROUP, CREATE_BREAKAWAY_FROM_JOB
+	avvia := func(flag uint32) (*exec.Cmd, error) {
+		c := exec.Command(exe, args...)
+		c.Dir = sistema32()
+		c.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flag}
+		return c, c.Start()
+	}
+	// fuori dal "job" di Tasso (per esempio quello dell'Utilità di pianificazione): chiudendosi, Tasso
+	// non deve portarsi dietro la copia che aspetta
+	c, err := avvia(nuovoGruppo | fuoriDalJob)
+	if err != nil {
+		// il job non lascia uscire: va bene solo se non chiude i suoi processi insieme a Tasso
+		if jobChiudeTutto() {
+			return fileNiente, "", fmt.Errorf("la copia che cancella si chiuderebbe insieme a Tasso (%v)", err)
+		}
+		if c, err = avvia(nuovoGruppo); err != nil {
+			return fileNiente, "", err
+		}
+	}
+	_ = c.Process.Release()
+	esito := fileNiente
+	if tocca(v, exe) {
+		esito = fileAMano
+		if exeSiSposta(exe) {
+			esito = fileAlRiavvio
+		}
+	}
+	return esito, exe, nil
+}
+
+var pIsProcessInJob = kernel32.NewProc("IsProcessInJob")
+
+// jobChiudeTutto: Tasso gira dentro un job di Windows che chiude tutti i suoi processi quando si
+// chiude l'ultima maniglia (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE). Nel dubbio: sì.
+func jobChiudeTutto() bool {
+	var dentro int32
+	if r, _, _ := pIsProcessInJob.Call(uintptr(windows.CurrentProcess()), 0, uintptr(unsafe.Pointer(&dentro))); r == 0 {
+		return true
+	}
+	if dentro == 0 {
+		return false // non è in un job: niente lo chiude insieme a Tasso
+	}
+	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	if err := windows.QueryInformationJobObject(0, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), nil); err != nil {
+		return true
+	}
+	return info.BasicLimitInformation.LimitFlags&windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE != 0
+}
+
+// togliDopoLaChiusura: il lavoro della copia (Tasso.exe --togli-dopo-chiusura <pid> ...). Codice
+// d'uscita: 0 tutto cancellato, 2 rifiutato (argomenti o padre non giusti), 3 Tasso non si è chiuso
+// in tempo (non ho cancellato niente), 4 qualcosa è rimasto (detto con una finestra).
+func togliDopoLaChiusura(args []string) (codice int) {
+	defer func() {
+		if r := recover(); r != nil {
+			codice = 1
+		}
+	}()
+	pid, err := strconv.ParseUint(args[0], 10, 32)
+	if err != nil || pid == 0 {
+		return 2
+	}
+	var piano pianoTogli
+	lingua := "it"
+	for _, a := range args[1:] {
+		k, val, ok := strings.Cut(a, "=")
+		if !ok {
+			return 2
+		}
+		switch k {
+		case "intera":
+			piano.intere = append(piano.intere, val)
+		case "file":
+			piano.file = append(piano.file, val)
+		case "sevuota":
+			piano.seVuote = append(piano.seVuote, val)
+		case "lingua":
+			lingua = val
+		default:
+			return 2
+		}
+	}
+	v, err := controllaPiano(piano, nil)
+	if err != nil {
+		return 2
+	}
+	padre, ok := apriPadre(uint32(pid))
+	if !ok {
+		return 2
+	}
+	hardenProcess() // come main: DLL solo da System32, cartelle vere di Windows (cartelleVere, per apriRadice)
+	ev, _ := windows.WaitForSingleObject(padre, uint32(attesaChiusura/time.Millisecond))
+	_ = windows.CloseHandle(padre)
+	if ev != windows.WAIT_OBJECT_0 {
+		return 3 // Tasso è ancora aperto: i file sarebbero in uso, non cancello niente
+	}
+	rimasti, alRiavvio := eseguiPianoTogli(v)
+	if len(rimasti)+len(alRiavvio) > 0 {
+		avvisaRimasti(lingua, rimasti, alRiavvio)
+		return 4
+	}
+	return 0
+}
+
+// apriPadre: la maniglia del Tasso che si sta chiudendo, solo se è proprio il processo che ha avviato
+// questa copia e gira dallo stesso file. Un altro programma non può far partire la cancellazione.
+func apriPadre(pid uint32) (windows.Handle, bool) {
+	io, err := os.Executable()
+	if err != nil || io == "" {
+		return 0, false
+	}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return 0, false
+	}
+	defer windows.CloseHandle(snap)
+	mio := windows.GetCurrentProcessId()
+	figlio := false
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		if pe.ProcessID == mio {
+			figlio = pe.ParentProcessID == pid
+			break
+		}
+	}
+	if !figlio {
+		return 0, false
+	}
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return 0, false
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil ||
+		!strings.EqualFold(filepath.Clean(windows.UTF16ToString(buf[:n])), filepath.Clean(io)) {
+		_ = windows.CloseHandle(h)
+		return 0, false
+	}
+	return h, true
+}
+
+// eseguiPianoTogli: cancella il piano (Tasso è già chiuso). La WebView2 e gli altri processi di Tasso
+// escono qualche secondo dopo: riprovo per al massimo 30 secondi. rimasti: quello che resta;
+// alRiavvio: quello che resta in Programmi e che Windows cancella al prossimo riavvio.
+func eseguiPianoTogli(v pianoTogli) (rimasti, alRiavvio []string) {
+	io, _ := os.Executable()
+	sposta := io != "" && tocca(v, io) && exeSiSposta(io)
+	spostato := false
+	fine := time.Now().Add(30 * time.Second)
+	var resto []string
+	for {
+		if sposta && !spostato {
+			spostato = spostaFileTasso(io)
+		}
+		resto = resto[:0]
+		for _, d := range v.intere {
+			if !togliSicuro(d, true) {
+				resto = append(resto, d)
+			}
+		}
+		for _, f := range v.file {
+			if strings.EqualFold(f, io) && !spostato {
+				continue // il file da cui gira questa copia: non si cancella mentre gira (vedi sotto)
+			}
+			if !togliSicuro(f, false) {
+				resto = append(resto, f)
+			}
+		}
+		if len(resto) == 0 || time.Now().After(fine) {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+	for _, d := range v.seVuote {
+		togliSeVuota(d)
+	}
+	for _, p := range resto {
+		// in Programmi scrivono solo gli amministratori: lì Windows può cancellare al riavvio senza
+		// rischi. Altrove no (una giunzione preparata da un altro programma porterebbe altrove).
+		if dentroProgrammi(p) && alRiavvioWin(p) {
+			alRiavvio = append(alRiavvio, p)
+			continue
+		}
+		rimasti = append(rimasti, p)
+	}
+	dentroResto := false
+	for _, p := range resto {
+		dentroResto = dentroResto || dentroDi(io, p)
+	}
+	if sposta && !spostato && !dentroResto {
+		// non si è potuto spostare: Windows lo cancella al riavvio lì dov'è (in Programmi; se sta in
+		// una cartella rimasta, l'ha già messo in fila alRiavvioWin con lei)
+		if alRiavvioWin(io) {
+			alRiavvio = append(alRiavvio, io)
+		} else {
+			rimasti = append(rimasti, io)
+		}
+	}
+	return rimasti, alRiavvio
+}
+
+// spostaFileTasso: il file da cui gira questa copia (in Programmi) esce dalla cartella di Tasso con
+// un nome unico nella cartella Programmi (Windows permette di rinominare un programma aperto) e
+// Windows lo cancella al prossimo riavvio. Così la cartella di Tasso si toglie subito per intero.
+func spostaFileTasso(io string) bool {
+	da, err := windows.UTF16PtrFromString(io)
+	if err != nil {
+		return false
+	}
+	pf := programFilesDir()
+	for i := 0; i < 20; i++ {
+		dst := filepath.Join(pf, fmt.Sprintf("tasso-togli-%d-%d.tmp", os.Getpid(), i))
+		a, err := windows.UTF16PtrFromString(dst)
+		if err != nil {
+			return false
+		}
+		if windows.MoveFileEx(da, a, 0) != nil { // 0: mai sopra un file che c'è già
+			continue
+		}
+		if alRiavvioWin(dst) {
+			return true
+		}
+		// Windows non lo cancellerebbe mai: lo rimetto al suo posto (poi si riprova al riavvio lì)
+		_ = windows.MoveFileEx(a, da, 0)
+		return false
+	}
+	return false
+}
+
+// alRiavvioWin: Windows cancella p al prossimo riavvio (una cartella con tutto quello che c'è
+// dentro: prima i file, poi le cartelle dalla più interna). Solo per percorsi in Programmi.
+func alRiavvioWin(p string) bool {
+	if !dentroProgrammi(p) {
+		return false
+	}
+	var file, cartelle []string
+	_ = filepath.WalkDir(p, func(q string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			cartelle = append(cartelle, q)
+		} else {
+			file = append(file, q) // anche un collegamento: si cancella lui, mai quello a cui porta
+		}
+		return nil
+	})
+	for i := len(cartelle) - 1; i >= 0; i-- {
+		file = append(file, cartelle[i])
+	}
+	if len(file) == 0 {
+		return false
+	}
+	ok := true
+	for _, f := range file {
+		u, err := windows.UTF16PtrFromString(f)
+		if err != nil || windows.MoveFileEx(u, nil, windows.MOVEFILE_DELAY_UNTIL_REBOOT) != nil {
+			ok = false
+		}
+	}
+	return ok
+}
+
+// togliSicuro: toglie p (una cartella con tutto dentro, o un file) senza seguire giunzioni o
+// collegamenti: la cartella sopra si apre e si controlla (apriRadice), p si apre partendo da lei.
+// cartella=false: se p è una cartella vera non la tocco. true = p non c'è più.
+func togliSicuro(p string, cartella bool) bool {
+	padre, nome := filepath.Dir(p), filepath.Base(p)
+	if !nomeValido(nome) {
+		return false
+	}
+	hp, _, err := apriRadice(padre)
+	if err != nil {
+		return nonTrovato(err) // non c'è nemmeno la cartella sopra: p non c'è
+	}
+	defer windows.CloseHandle(hp)
+	c := esisteSotto(hp, nome)
+	if c < 0 {
+		return true
+	}
+	if c == 2 && !cartella {
+		return false
+	}
+	(&cancellatore{}).togli(hp, nome, 0)
+	return esisteSotto(hp, nome) < 0
+}
+
+// esisteSotto: -1 non c'è (o sta per sparire), 1 file o collegamento, 2 cartella vera.
+func esisteSotto(dir windows.Handle, nome string) int {
+	h, err := apriSotto(dir, nome, windows.FILE_READ_ATTRIBUTES, 0)
+	if err != nil {
+		if nonTrovato(err) || err == windows.STATUS_DELETE_PENDING {
+			return -1
+		}
+		return 1
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return 1
+	}
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 && fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return 2
+	}
+	return 1
+}
+
+// togliSeVuota: toglie la cartella d solo se è vuota (Windows rifiuta di cancellare una cartella
+// piena) e solo se è una cartella vera, mai una giunzione.
+func togliSeVuota(d string) {
+	padre, nome := filepath.Dir(d), filepath.Base(d)
+	if !nomeValido(nome) {
+		return
+	}
+	hp, _, err := apriRadice(padre)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(hp)
+	acc := uint32(windows.DELETE | windows.FILE_READ_ATTRIBUTES)
+	h, err := apriSotto(hp, nome, acc, windows.FILE_DIRECTORY_FILE)
+	if err != nil {
+		return
+	}
+	defer windows.CloseHandle(h)
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil || fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		return
+	}
+	_ = cancellaAperto(h, fi.FileAttributes, acc)
+}
+
+// avvisaRimasti: Tasso è già chiuso, quindi quello che non si è potuto cancellare lo dico con una
+// finestra di Windows (mai un "fatto" che non è vero).
+func avvisaRimasti(lingua string, rimasti, alRiavvio []string) {
+	tr := func(it, en string) string {
+		if lingua == "it" {
+			return it
+		}
+		if d := dizLingua(lingua); d != nil {
+			if t := d.Go[it]; t != "" {
+				return t
+			}
+			if t := d.UI[it]; t != "" {
+				return t
+			}
+		}
+		return en
+	}
+	var b strings.Builder
+	b.WriteString(tr("Non sono riuscito a cancellare tutte le cose di Tasso.", "I couldn't delete all of Tasso's things."))
+	if len(rimasti) > 0 {
+		b.WriteString("\n\n" + tr("Sono rimaste qui (puoi cancellarle tu):", "They are still here (you can delete them yourself):") + "\n" + strings.Join(rimasti, "\n"))
+	}
+	if len(alRiavvio) > 0 {
+		b.WriteString("\n\n" + tr("Queste le cancella Windows al prossimo riavvio del PC:", "Windows deletes these the next time the PC restarts:") + "\n" + strings.Join(alRiavvio, "\n"))
+	}
+	testo, _ := windows.UTF16PtrFromString(b.String())
+	titolo, _ := windows.UTF16PtrFromString(tr("Togli Tasso dal PC", "Remove Tasso from this PC"))
+	_, _ = windows.MessageBox(0, testo, titolo, windows.MB_OK|windows.MB_ICONWARNING|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
+}
+
 // fileTasso: i soli nomi di file che "Togli Tasso" cancella.
 func fileTasso(n string) bool {
 	switch strings.ToLower(n) {

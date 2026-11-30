@@ -783,11 +783,11 @@ func bindAll(w webview2.WebView) {
 			if err == "" {
 				attesa := 10 * time.Second
 				if avvisi {
-					attesa = 10 * time.Minute // si chiude con "Chiudi adesso" (il comando che cancella aspetta 15 minuti)
+					attesa = 10 * time.Minute // si chiude con "Chiudi adesso" (la copia di Tasso che cancella aspetta 16 minuti)
 				}
 				time.Sleep(attesa)
 				wv.Dispatch(func() { wv.Terminate() })
-				// se la finestra non si chiude, il comando che cancella aspetterebbe invano: esco comunque
+				// se la finestra non si chiude, la copia di Tasso che cancella aspetterebbe invano: esco comunque
 				time.Sleep(20 * time.Second)
 				apriDisinstallatoreSeServe()
 				os.Exit(0)
