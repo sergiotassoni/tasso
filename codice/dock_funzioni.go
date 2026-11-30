@@ -1,0 +1,975 @@
+package main
+
+// Tasso Dock: le funzioni in più dell'isola (Gaming e Ufficio).
+//
+// Regola: l'isola dice solo cose vere. Ogni numero viene da una lettura di adesso (sensori,
+// registro di Windows, appunti, file di Steam); se una lettura manca, quel pezzo non si vede.
+// Niente è inventato e niente esce dal PC, tranne le due richieste ai negozi (giochi gratis di
+// Epic e prezzi della lista desideri di Steam), che si possono spegnere.
+//
+// Un solo filo controlla tutto una volta al secondo (costa pochissimo); le letture più pesanti
+// (batteria delle cuffie, negozi, Outlook) hanno i loro tempi, molto più lunghi.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf16"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+
+	"tasso/dock"
+	"tasso/traduce"
+)
+
+// soglie del caldo (gradi): sopra per 10 secondi di fila l'isola si colora d'arancione
+const (
+	fzCaldoGPU   = 85.0
+	fzCaldoCPU   = 90.0
+	fzPausaDopo  = 2 * time.Hour
+	fzMinPartita = 2 * time.Minute // partite più corte non hanno riepilogo
+)
+
+type fzPartita struct {
+	Nome    string  `json:"nome"`
+	Inizio  int64   `json:"inizio"`
+	Fine    int64   `json:"fine,omitempty"`
+	FpsMed  float64 `json:"fpsMed,omitempty"`
+	FpsMin  float64 `json:"fpsMin,omitempty"`
+	GpuMax  float64 `json:"gpuMax,omitempty"`
+	CpuMax  float64 `json:"cpuMax,omitempty"`
+	fpsSum  float64
+	fpsN    int
+	pausaAt time.Time
+	salvato int64 // fin qui le ore sono già nel file
+}
+
+type fzPomodoro struct {
+	Fase   string `json:"fase"` // "lavoro", "pausa" ("" = spento)
+	Fine   int64  `json:"fine"` // unix
+	Durata int64  `json:"durata"`
+	Giri   int    `json:"giri"`
+}
+
+type fzAudioUso struct {
+	Mic   bool   `json:"mic"`
+	Cam   bool   `json:"cam"`
+	MicDa string `json:"micDa,omitempty"` // il programma che usa il microfono
+	CamDa string `json:"camDa,omitempty"`
+}
+
+type fzRiunione struct {
+	App string `json:"app"`
+	Da  int64  `json:"da"`
+}
+
+type fzStato struct {
+	mu          sync.Mutex
+	partita     *fzPartita
+	ultima      *fzPartita // l'ultima partita finita (riepilogo)
+	caldo       string     // "" o "gpu"/"cpu"
+	caldoGradi  float64
+	caldoDa     time.Time
+	caldoVisto  time.Time
+	pomodoro    fzPomodoro
+	uso         fzAudioUso
+	riunione    *fzRiunione
+	appunti     []string
+	appSeq      uint32
+	batteria    map[string]interface{}
+	evento      map[string]interface{} // l'ultima cosa mostrata allargando l'isola
+	coloreGioco string
+}
+
+var fz = &fzStato{}
+
+// dockFunzioniLoop: parte con il Dock e gira finché Tasso è acceso.
+func dockFunzioniLoop() {
+	defer guard("dock:funzioni")
+	go dockNegoziLoop()
+	go dockAgendaLoop()
+	go dockCuffieLoop()
+	var giro int
+	for !dockChiusura.Load() {
+		time.Sleep(time.Second)
+		giro++
+		im := dockImp()
+		dockFzPartita(im)
+		dockFzPomodoro()
+		dockFzPromemoria(im)
+		if giro%2 == 0 {
+			dockFzUso(im)
+		}
+		dockFzAppunti()
+		if giro%30 == 1 {
+			dockFzBatteria()
+		}
+		if giro%10 == 0 {
+			dockFzDownload(im)
+		}
+	}
+}
+
+// ------------------------------------------------------------------ partita
+
+func dockFzPartita(im dock.Impostazioni) {
+	gioco, _ := dkGiocoNome.Load().(string)
+	ora := time.Now()
+	fz.mu.Lock()
+	p := fz.partita
+	cambiato := (p == nil && gioco != "") || (p != nil && !strings.EqualFold(p.Nome, gioco))
+	var finita *fzPartita
+	if cambiato {
+		if p != nil {
+			p.Fine = ora.Unix()
+			if p.fpsN > 0 {
+				p.FpsMed = p.fpsSum / float64(p.fpsN)
+			}
+			finita = p
+			fz.ultima = p
+		}
+		fz.partita = nil
+		if gioco != "" {
+			fz.partita = &fzPartita{Nome: gioco, Inizio: ora.Unix(), pausaAt: ora, salvato: ora.Unix()}
+		}
+		fz.caldo, fz.caldoDa = "", time.Time{}
+	}
+	p = fz.partita
+	fz.mu.Unlock()
+	if cambiato {
+		dockFzColoreGioco(im)
+		if finita != nil {
+			durata := time.Duration(finita.Fine-finita.Inizio) * time.Second
+			oreAggiungi(finita.Nome, time.Unix(finita.salvato, 0), time.Unix(finita.Fine, 0))
+			if im.Fa("riepilogo") && durata >= fzMinPartita {
+				dockEvento("riepilogo", finita, 12*time.Second, false)
+			}
+		}
+	}
+	if p == nil {
+		dockFzCaldo(im, false)
+		return
+	}
+	// i numeri della partita: FPS (se PresentMon li legge) e temperature massime
+	dockFpsAvvia()
+	f := dockFpsOra()
+	ls := liveStats()
+	gt := 0.0
+	if g, ok := ls["gpu"].(map[string]interface{}); ok && g != nil {
+		gt, _ = g["temp"].(float64)
+	}
+	ct, _ := dockTempCPU()
+	fz.mu.Lock()
+	if f > 0 {
+		p.fpsSum += f
+		p.fpsN++
+		if p.FpsMin == 0 || f < p.FpsMin {
+			p.FpsMin = f
+		}
+	}
+	if gt > p.GpuMax {
+		p.GpuMax = gt
+	}
+	if ct > p.CpuMax {
+		p.CpuMax = ct
+	}
+	pausa := im.Fa("pausa") && ora.Sub(p.pausaAt) >= fzPausaDopo
+	if pausa {
+		p.pausaAt = ora
+	}
+	da := p.Inizio
+	nome := p.Nome
+	fz.mu.Unlock()
+	if pausa {
+		dockEvento("pausa", map[string]interface{}{"nome": nome, "da": da}, 10*time.Second, false)
+	}
+	// ore di gioco: salvo ogni 5 minuti anche durante la partita (se Tasso si chiudesse male)
+	fz.mu.Lock()
+	var daSalvare int64
+	if fz.partita != nil && ora.Unix()-fz.partita.salvato >= 300 {
+		daSalvare = fz.partita.salvato
+		fz.partita.salvato = ora.Unix()
+	}
+	fz.mu.Unlock()
+	if daSalvare > 0 {
+		oreAggiungi(nome, time.Unix(daSalvare, 0), ora)
+	}
+	dockFzCaldoLettura(im, gt, ct)
+}
+
+func dockFzCaldoLettura(im dock.Impostazioni, gt, ct float64) {
+	cosa, gradi := "", 0.0
+	switch {
+	case gt >= fzCaldoGPU:
+		cosa, gradi = "gpu", gt
+	case ct >= fzCaldoCPU:
+		cosa, gradi = "cpu", ct
+	}
+	fz.mu.Lock()
+	if cosa == "" {
+		fz.caldoDa = time.Time{}
+		fz.mu.Unlock()
+		dockFzCaldo(im, false)
+		return
+	}
+	if fz.caldoDa.IsZero() {
+		fz.caldoDa = time.Now()
+	}
+	lungo := time.Since(fz.caldoDa) >= 10*time.Second
+	fz.caldoGradi = gradi
+	if lungo {
+		fz.caldo = cosa
+	}
+	avvisa := lungo && im.Fa("caldo") && time.Since(fz.caldoVisto) > 15*time.Minute
+	if avvisa {
+		fz.caldoVisto = time.Now()
+	}
+	fz.mu.Unlock()
+	if avvisa {
+		dockEvento("caldo", map[string]interface{}{"cosa": cosa, "gradi": gradi}, 6*time.Second, false)
+	}
+}
+
+func dockFzCaldo(im dock.Impostazioni, on bool) {
+	if on {
+		return
+	}
+	fz.mu.Lock()
+	fz.caldo = ""
+	fz.mu.Unlock()
+}
+
+// dockFzColoreGioco: il colore dell'isola del profilo del gioco (se c'è) mentre giochi.
+func dockFzColoreGioco(im dock.Impostazioni) {
+	gioco, _ := dkGiocoNome.Load().(string)
+	c := ""
+	if gioco != "" {
+		c = im.Profili[strings.ToLower(gioco)].Colore
+	}
+	fz.mu.Lock()
+	cambia := fz.coloreGioco != c
+	fz.coloreGioco = c
+	fz.mu.Unlock()
+	if cambia {
+		dk.mu.Lock()
+		st := dk.stato
+		dk.mu.Unlock()
+		if st != dkNascosto {
+			dockVai(st)
+		}
+	}
+}
+
+// dockColoreIsola: il colore da usare adesso (quello del profilo del gioco vince in Gaming).
+func dockColoreIsola(b dock.Barra, ufficio bool) string {
+	if ufficio {
+		return b.Colore
+	}
+	fz.mu.Lock()
+	c := fz.coloreGioco
+	fz.mu.Unlock()
+	if c != "" {
+		return c
+	}
+	return b.Colore
+}
+
+// ------------------------------------------------------------------ eventi (isola allargata)
+
+// dockEvento: mostra qualcosa allargando l'isola (riepilogo, pausa, caldo, promemoria…).
+func dockEvento(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) {
+	ev := map[string]interface{}{"cosa": cosa, "dati": dati, "ora": time.Now().Unix()}
+	fz.mu.Lock()
+	fz.evento = ev
+	fz.mu.Unlock()
+	dockManda("evento", ev)
+	go dockAllarga("ev", durata, cosa == "promemoria" || cosa == "agenda", maiInGioco)
+}
+
+// ------------------------------------------------------------------ timer di concentrazione
+
+const (
+	fzLavoro = 25 * time.Minute
+	fzPausa  = 5 * time.Minute
+)
+
+func dockPomodoro(arg string) string {
+	fz.mu.Lock()
+	defer fz.mu.Unlock()
+	switch arg {
+	case "via":
+		fz.pomodoro = fzPomodoro{Fase: "lavoro", Fine: time.Now().Add(fzLavoro).Unix(), Durata: int64(fzLavoro / time.Second), Giri: 0}
+	case "stop":
+		fz.pomodoro = fzPomodoro{}
+	default:
+		return "no"
+	}
+	return "ok"
+}
+
+func dockFzPomodoro() {
+	fz.mu.Lock()
+	p := fz.pomodoro
+	if p.Fase == "" || time.Now().Unix() < p.Fine {
+		fz.mu.Unlock()
+		return
+	}
+	if p.Fase == "lavoro" {
+		p = fzPomodoro{Fase: "pausa", Fine: time.Now().Add(fzPausa).Unix(), Durata: int64(fzPausa / time.Second), Giri: p.Giri + 1}
+	} else {
+		p = fzPomodoro{Fase: "lavoro", Fine: time.Now().Add(fzLavoro).Unix(), Durata: int64(fzLavoro / time.Second), Giri: p.Giri}
+	}
+	fz.pomodoro = p
+	fz.mu.Unlock()
+	dockEvento("pomodoro", p, 8*time.Second, true)
+}
+
+// ------------------------------------------------------------------ promemoria
+
+func dockPromemoriaAggiungi(js string) string {
+	var p dock.Promemoria
+	if json.Unmarshal([]byte(js), &p) != nil || strings.TrimSpace(p.Testo) == "" {
+		return "Scrivi cosa ricordarti."
+	}
+	if p.Ora <= time.Now().Unix() {
+		return "Scegli un'ora che deve ancora arrivare."
+	}
+	if len(dockImp().Promemoria) >= dock.MaxPromemoria {
+		return "Ci sono già 20 promemoria: togline uno."
+	}
+	p.ID = time.Now().UnixNano()
+	prima := dockImp()
+	im := dockSalva(func(im *dock.Impostazioni) { im.Promemoria = append(im.Promemoria, p) })
+	dockDopoCambio(prima, im)
+	return "ok"
+}
+
+func dockPromemoriaTogli(id string) string {
+	prima := dockImp()
+	im := dockSalva(func(im *dock.Impostazioni) {
+		var l []dock.Promemoria
+		for _, p := range im.Promemoria {
+			if fmt.Sprint(p.ID) != id {
+				l = append(l, p)
+			}
+		}
+		im.Promemoria = l
+	})
+	dockDopoCambio(prima, im)
+	return "ok"
+}
+
+func dockFzPromemoria(im dock.Impostazioni) {
+	ora := time.Now().Unix()
+	var arrivati []dock.Promemoria
+	for _, p := range im.Promemoria {
+		if p.Ora <= ora {
+			arrivati = append(arrivati, p)
+		}
+	}
+	if len(arrivati) == 0 {
+		return
+	}
+	prima := dockImp()
+	nuove := dockSalva(func(im *dock.Impostazioni) {
+		var l []dock.Promemoria
+		for _, p := range im.Promemoria {
+			if p.Ora > ora {
+				l = append(l, p)
+			}
+		}
+		im.Promemoria = l
+	})
+	dockDopoCambio(prima, nuove)
+	for _, p := range arrivati {
+		dockEvento("promemoria", p, 20*time.Second, false)
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// ------------------------------------------------------------------ microfono, webcam, riunione
+
+// Windows segna nel registro (ConsentStore) quale programma sta usando microfono e webcam:
+// LastUsedTimeStop = 0 vuol dire "lo sta usando adesso". È quello che usa Windows per il
+// pallino nella barra delle applicazioni.
+func dockFzUso(im dock.Impostazioni) {
+	if !im.Fa("micCam") && !im.Fa("riunione") {
+		fz.mu.Lock()
+		fz.uso, fz.riunione = fzAudioUso{}, nil
+		fz.mu.Unlock()
+		return
+	}
+	micDa := inUsoDa("microphone")
+	camDa := inUsoDa("webcam")
+	u := fzAudioUso{Mic: micDa != "", Cam: camDa != "", MicDa: nomeProgramma(micDa), CamDa: nomeProgramma(camDa)}
+	var r *fzRiunione
+	if im.Fa("riunione") && micDa != "" && appRiunione(micDa) {
+		r = &fzRiunione{App: nomeRiunione(micDa)}
+	}
+	fz.mu.Lock()
+	fz.uso = u
+	if r == nil {
+		fz.riunione = nil
+	} else if fz.riunione == nil || fz.riunione.App != r.App {
+		r.Da = time.Now().Unix()
+		fz.riunione = r
+	}
+	fz.mu.Unlock()
+}
+
+// dockInRiunione: c'è una chiamata di lavoro (Teams, Zoom…): i messaggi non allargano l'isola.
+func dockInRiunione() bool {
+	fz.mu.Lock()
+	defer fz.mu.Unlock()
+	return fz.riunione != nil
+}
+
+// inUsoDa: il programma che sta usando quella cosa ("" = nessuno).
+func inUsoDa(cosa string) string {
+	base := `Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\` + cosa
+	trova := func(path string) string {
+		k, err := registry.OpenKey(registry.CURRENT_USER, path, registry.ENUMERATE_SUB_KEYS)
+		if err != nil {
+			return ""
+		}
+		nomi, _ := k.ReadSubKeyNames(400)
+		k.Close()
+		for _, n := range nomi {
+			if n == "NonPackaged" {
+				continue
+			}
+			s, err := registry.OpenKey(registry.CURRENT_USER, path+`\`+n, registry.QUERY_VALUE)
+			if err != nil {
+				continue
+			}
+			start, _, e1 := s.GetIntegerValue("LastUsedTimeStart")
+			stop, _, e2 := s.GetIntegerValue("LastUsedTimeStop")
+			s.Close()
+			if e1 == nil && e2 == nil && start > 0 && stop == 0 {
+				return n
+			}
+		}
+		return ""
+	}
+	if n := trova(base + `\NonPackaged`); n != "" {
+		return n
+	}
+	return trova(base)
+}
+
+// nomeProgramma: "C:#Program Files#Zoom#bin#Zoom.exe" -> "Zoom"; "MicrosoftTeams_8wek…" -> "MicrosoftTeams".
+func nomeProgramma(k string) string {
+	if k == "" {
+		return ""
+	}
+	k = strings.ReplaceAll(k, "#", `\`)
+	k = filepath.Base(k)
+	k = strings.TrimSuffix(k, filepath.Ext(k))
+	if i := strings.Index(k, "_"); i > 0 {
+		k = k[:i]
+	}
+	if i := strings.LastIndex(k, "."); i > 0 && i < len(k)-1 {
+		k = k[i+1:]
+	}
+	return k
+}
+
+var fzAppRiunione = []struct{ parola, nome string }{
+	{"teams", "Teams"}, {"zoom", "Zoom"}, {"webex", "Webex"}, {"skype", "Skype"}, {"slack", "Slack"},
+	{"discord", "Discord"}, {"gotomeeting", "GoTo"}, {"whatsapp", "WhatsApp"}, {"telegram", "Telegram"},
+	{"chrome", "browser"}, {"msedge", "browser"}, {"firefox", "browser"}, {"opera", "browser"}, {"brave", "browser"},
+}
+
+func appRiunione(k string) bool { return nomeRiunione(k) != "" }
+
+func nomeRiunione(k string) string {
+	l := strings.ToLower(k)
+	for _, a := range fzAppRiunione {
+		if strings.Contains(l, a.parola) {
+			return a.nome
+		}
+	}
+	return ""
+}
+
+// ------------------------------------------------------------------ appunti
+
+var (
+	pGetClipSeq      = user32.NewProc("GetClipboardSequenceNumber")
+	pRegClipFormat   = user32.NewProc("RegisterClipboardFormatW")
+	pIsClipFormat    = user32.NewProc("IsClipboardFormatAvailable")
+	fzFormatoEscludi uintptr
+	fzFormatoStoria  uintptr
+	fzFormatiOnce    sync.Once
+)
+
+// dockFzAppunti: gli ultimi testi copiati (solo in memoria, mai su disco). I gestori di password
+// segnano le password come "da non guardare": quelle non le tengo.
+func dockFzAppunti() {
+	seq, _, _ := pGetClipSeq.Call()
+	fz.mu.Lock()
+	uguale := uint32(seq) == fz.appSeq
+	fz.appSeq = uint32(seq)
+	fz.mu.Unlock()
+	if uguale || seq == 0 {
+		return
+	}
+	fzFormatiOnce.Do(func() {
+		a, _ := windows.UTF16PtrFromString("ExcludeClipboardContentFromMonitorProcessing")
+		b, _ := windows.UTF16PtrFromString("CanIncludeInClipboardHistory")
+		fzFormatoEscludi, _, _ = pRegClipFormat.Call(uintptr(unsafe.Pointer(a)))
+		fzFormatoStoria, _, _ = pRegClipFormat.Call(uintptr(unsafe.Pointer(b)))
+	})
+	if fzFormatoEscludi != 0 {
+		if r, _, _ := pIsClipFormat.Call(fzFormatoEscludi); r != 0 {
+			return
+		}
+	}
+	if fzFormatoStoria != 0 {
+		if r, _, _ := pIsClipFormat.Call(fzFormatoStoria); r != 0 {
+			return // l'app ha detto "non metterlo nella cronologia" (di solito una password)
+		}
+	}
+	t, err := leggiAppuntiTesto()
+	t = strings.TrimSpace(t)
+	if err != nil || t == "" {
+		return
+	}
+	if r := []rune(t); len(r) > 2000 {
+		t = string(r[:2000])
+	}
+	fz.mu.Lock()
+	l := []string{t}
+	for _, x := range fz.appunti {
+		if x != t && len(l) < 5 {
+			l = append(l, x)
+		}
+	}
+	fz.appunti = l
+	fz.mu.Unlock()
+}
+
+// dockAppuntiRimetti: rimette negli appunti uno dei testi copiati prima.
+func dockAppuntiRimetti(n int) string {
+	fz.mu.Lock()
+	if n < 0 || n >= len(fz.appunti) {
+		fz.mu.Unlock()
+		return "no"
+	}
+	t := fz.appunti[n]
+	fz.mu.Unlock()
+	if err := scriviAppuntiTesto(t); err != nil {
+		return "Non riesco a scrivere negli appunti."
+	}
+	return "ok"
+}
+
+// ------------------------------------------------------------------ batteria
+
+type sysPower struct {
+	ACLine, Flag, Percent, Saver uint8
+	LifeTime, FullLifeTime       uint32
+}
+
+func dockFzBatteria() {
+	var s sysPower
+	r, _, _ := pGetPowerStatus.Call(uintptr(unsafe.Pointer(&s)))
+	var b map[string]interface{}
+	// 128 = nessuna batteria, 255 = sconosciuto
+	if r != 0 && s.Flag != 128 && s.Flag != 255 && s.Percent <= 100 {
+		b = map[string]interface{}{"perc": int(s.Percent), "carica": s.ACLine == 1}
+		if s.ACLine != 1 && s.LifeTime != 0xFFFFFFFF {
+			b["minuti"] = int(s.LifeTime / 60)
+		}
+	}
+	fz.mu.Lock()
+	fz.batteria = b
+	fz.mu.Unlock()
+}
+
+// ------------------------------------------------------------------ dati per la pagina
+
+// dockFunzioniDati: tutto quello che serve all'isola (piccola = solo le cose dell'isola chiusa).
+func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} {
+	out := map[string]interface{}{}
+	fz.mu.Lock()
+	if fz.caldo != "" && im.Fa("caldo") {
+		out["caldo"] = map[string]interface{}{"cosa": fz.caldo, "gradi": fz.caldoGradi}
+	}
+	if fz.pomodoro.Fase != "" {
+		out["pomodoro"] = fz.pomodoro
+	}
+	if im.Fa("micCam") && (fz.uso.Mic || fz.uso.Cam) {
+		out["uso"] = fz.uso
+	}
+	if fz.riunione != nil {
+		out["riunione"] = fz.riunione
+	}
+	if fz.batteria != nil && im.Fa("batteria") {
+		out["batteria"] = fz.batteria
+	}
+	if fz.partita != nil {
+		out["partita"] = map[string]interface{}{"nome": fz.partita.Nome}
+	}
+	if aperto {
+		if len(fz.appunti) > 0 {
+			out["appunti"] = fz.appunti
+		}
+		if fz.ultima != nil {
+			out["ultima"] = fz.ultima
+		}
+	}
+	fz.mu.Unlock()
+	if d := dockDownloadOra(); d != nil && im.Fa("download") {
+		out["download"] = d
+	}
+	if aperto {
+		if c := dockCuffieOra(); len(c) > 0 && im.Fa("batteria") {
+			out["cuffie"] = c
+		}
+		out["ore"] = oreRiepilogo()
+		if g, s := dockNegoziOra(im); len(g)+len(s) > 0 {
+			out["negozi"] = map[string]interface{}{"gratis": g, "sconti": s}
+		}
+		if a := dockAgendaOra(); a != nil && im.Fa("agenda") {
+			out["agenda"] = a
+		}
+		out["clipPronta"] = dockClipPronta()
+	}
+	if im.Fa("ping") {
+		gioco, _ := dkGiocoNome.Load().(string)
+		if gioco != "" || aperto {
+			if p := dockPing(); p >= 0 {
+				out["ping"] = p
+			}
+		}
+	}
+	return out
+}
+
+// ------------------------------------------------------------------ appunti di Windows (testo)
+
+var (
+	pOpenClipFz    = user32.NewProc("OpenClipboard")
+	pCloseClipFz   = user32.NewProc("CloseClipboard")
+	pGetClipDataFz = user32.NewProc("GetClipboardData")
+	pEmptyClipFz   = user32.NewProc("EmptyClipboard")
+	pSetClipDataFz = user32.NewProc("SetClipboardData")
+	pGlobalAllocK  = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalAlloc")
+	pGlobalLockK   = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalLock")
+	pGlobalUnlockK = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalUnlock")
+	pGlobalSizeK   = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalSize")
+	pGlobalFreeK   = windows.NewLazySystemDLL("kernel32.dll").NewProc("GlobalFree")
+	fzAppuntiMu    sync.Mutex
+)
+
+func apriAppuntiFz() bool {
+	for i := 0; i < 10; i++ {
+		if r, _, _ := pOpenClipFz.Call(0); r != 0 {
+			return true
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	return false
+}
+
+func leggiAppuntiTesto() (string, error) {
+	fzAppuntiMu.Lock()
+	defer fzAppuntiMu.Unlock()
+	runtime.LockOSThread() // gli appunti aperti appartengono al filo che li apre
+	defer runtime.UnlockOSThread()
+	if r, _, _ := pIsClipFormat.Call(13); r == 0 { // CF_UNICODETEXT
+		return "", nil
+	}
+	if !apriAppuntiFz() {
+		return "", fmt.Errorf("appunti occupati")
+	}
+	defer pCloseClipFz.Call()
+	h, _, _ := pGetClipDataFz.Call(13)
+	if h == 0 {
+		return "", fmt.Errorf("niente testo")
+	}
+	p, _, _ := pGlobalLockK.Call(h)
+	if p == 0 {
+		return "", fmt.Errorf("memoria")
+	}
+	defer pGlobalUnlockK.Call(h)
+	n, _, _ := pGlobalSizeK.Call(h)
+	if n < 2 {
+		return "", nil
+	}
+	max := int(n / 2)
+	if max > 64*1024 {
+		max = 64 * 1024
+	}
+	u := unsafe.Slice((*uint16)(puntatore(p)), max)
+	for i, c := range u {
+		if c == 0 {
+			u = u[:i]
+			break
+		}
+	}
+	return string(utf16.Decode(u)), nil
+}
+
+func scriviAppuntiTesto(s string) error {
+	fzAppuntiMu.Lock()
+	defer fzAppuntiMu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	u := utf16.Encode([]rune(s + "\x00"))
+	h, _, _ := pGlobalAllocK.Call(0x0002, uintptr(len(u)*2))
+	if h == 0 {
+		return fmt.Errorf("memoria")
+	}
+	p, _, _ := pGlobalLockK.Call(h)
+	if p == 0 {
+		pGlobalFreeK.Call(h)
+		return fmt.Errorf("memoria")
+	}
+	copy(unsafe.Slice((*uint16)(puntatore(p)), len(u)), u)
+	pGlobalUnlockK.Call(h)
+	if !apriAppuntiFz() {
+		pGlobalFreeK.Call(h)
+		return fmt.Errorf("appunti occupati")
+	}
+	defer pCloseClipFz.Call()
+	pEmptyClipFz.Call()
+	if r, _, _ := pSetClipDataFz.Call(13, h); r == 0 {
+		pGlobalFreeK.Call(h)
+		return fmt.Errorf("appunti")
+	}
+	return nil
+}
+
+// ------------------------------------------------------------------ ore di gioco
+
+// Le ore di gioco: per ogni giorno e gioco i secondi giocati (ultimi 14 giorni), in un file
+// piccolo nella cartella di Tasso. Solo nomi dei giochi e secondi.
+var (
+	oreMu   sync.Mutex
+	oreDati map[string]map[string]int64 // "2006-01-02" -> gioco -> secondi
+)
+
+func orePath() string { return filepath.Join(appDir, "ore-gioco.json") }
+
+func oreCarica() {
+	if oreDati != nil {
+		return
+	}
+	oreDati = map[string]map[string]int64{}
+	if b, err := leggiFileApp(orePath()); err == nil && len(b) < 1<<20 {
+		_ = json.Unmarshal(b, &oreDati)
+	}
+	if oreDati == nil {
+		oreDati = map[string]map[string]int64{}
+	}
+}
+
+// oreAggiungi: aggiunge il tempo tra da e a (diviso per giorno se passa la mezzanotte).
+func oreAggiungi(gioco string, da, a time.Time) {
+	if gioco == "" || !a.After(da) || a.Sub(da) > 48*time.Hour {
+		return
+	}
+	oreMu.Lock()
+	defer oreMu.Unlock()
+	oreCarica()
+	for t := da; t.Before(a); {
+		fine := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location())
+		if fine.After(a) {
+			fine = a
+		}
+		g := t.Format("2006-01-02")
+		if oreDati[g] == nil {
+			oreDati[g] = map[string]int64{}
+		}
+		if len(oreDati[g]) < 200 {
+			oreDati[g][gioco] += int64(fine.Sub(t) / time.Second)
+		}
+		t = fine
+	}
+	limite := time.Now().AddDate(0, 0, -14).Format("2006-01-02")
+	for g := range oreDati {
+		if g < limite {
+			delete(oreDati, g)
+		}
+	}
+	if b, err := json.Marshal(oreDati); err == nil {
+		_ = scriviFileApp(orePath(), b, 0o644)
+	}
+}
+
+// oreRiepilogo: oggi e ultimi 7 giorni, per gioco (con la partita in corso).
+func oreRiepilogo() map[string]interface{} {
+	oreMu.Lock()
+	oreCarica()
+	oggi := time.Now().Format("2006-01-02")
+	sett := time.Now().AddDate(0, 0, -6).Format("2006-01-02")
+	og, se := map[string]int64{}, map[string]int64{}
+	for g, m := range oreDati {
+		for k, v := range m {
+			if g == oggi {
+				og[k] += v
+			}
+			if g >= sett {
+				se[k] += v
+			}
+		}
+	}
+	oreMu.Unlock()
+	fz.mu.Lock()
+	if p := fz.partita; p != nil {
+		n := time.Now().Unix() - p.salvato
+		if n > 0 {
+			og[p.Nome] += n
+			se[p.Nome] += n
+		}
+	}
+	fz.mu.Unlock()
+	lista := func(m map[string]int64) []map[string]interface{} {
+		var l []map[string]interface{}
+		for k, v := range m {
+			if v >= 60 {
+				l = append(l, map[string]interface{}{"nome": k, "sec": v})
+			}
+		}
+		sort.Slice(l, func(i, j int) bool { return l[i]["sec"].(int64) > l[j]["sec"].(int64) })
+		if len(l) > 5 {
+			l = l[:5]
+		}
+		return l
+	}
+	return map[string]interface{}{"oggi": lista(og), "settimana": lista(se)}
+}
+
+// ------------------------------------------------------------------ clip (Game Bar)
+
+// dockClipPronta: la registrazione in sottofondo di Windows è accesa (serve per "ultimi 30 secondi").
+func dockClipPronta() bool {
+	v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
+	a, okA := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureEnabled")
+	return ok && v == 1 && (!okA || a == 1)
+}
+
+// cartellaCatture: dove la Game Bar salva le clip.
+func cartellaCatture() string {
+	if v, ok := regString(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureFolder"); ok && v != "" {
+		return v
+	}
+	if p := cartellaNota(windows.FOLDERID_Videos); p != "" {
+		return filepath.Join(p, "Captures")
+	}
+	return ""
+}
+
+func regString(root registry.Key, path, name string) (string, bool) {
+	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(name)
+	return v, err == nil
+}
+
+var fzClipMu sync.Mutex
+
+// dockClip: "salva gli ultimi 30 secondi" della Game Bar (Win+Alt+G). Poi controllo che il file
+// sia arrivato davvero nella cartella delle clip: l'isola dice "salvata" solo se c'è.
+func dockClip() {
+	defer guard("dock:clip")
+	if !fzClipMu.TryLock() {
+		return
+	}
+	defer fzClipMu.Unlock()
+	if !dockImp().Fa("clip") {
+		return
+	}
+	if !dockClipPronta() {
+		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "spenta"}, 7*time.Second, false)
+		return
+	}
+	dir := cartellaCatture()
+	prima := map[string]bool{}
+	if es, err := os.ReadDir(dir); err == nil {
+		for _, e := range es {
+			prima[e.Name()] = true
+		}
+	}
+	inizio := time.Now()
+	// Win + Alt + G
+	dkKeybdEvent.Call(0x5B, 0, 0x1, 0)
+	dkKeybdEvent.Call(0x12, 0, 0, 0)
+	dkKeybdEvent.Call(0x47, 0, 0, 0)
+	dkKeybdEvent.Call(0x47, 0, 0x2, 0)
+	dkKeybdEvent.Call(0x12, 0, 0x2, 0)
+	dkKeybdEvent.Call(0x5B, 0, 0x1|0x2, 0)
+	for time.Since(inizio) < 12*time.Second {
+		time.Sleep(700 * time.Millisecond)
+		es, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range es {
+			if prima[e.Name()] || !strings.EqualFold(filepath.Ext(e.Name()), ".mp4") {
+				continue
+			}
+			if fi, err := e.Info(); err == nil && fi.ModTime().After(inizio.Add(-2*time.Second)) {
+				dockEvento("clip", map[string]interface{}{"ok": true, "nome": e.Name()}, 5*time.Second, false)
+				return
+			}
+		}
+	}
+	dockEvento("clip", map[string]interface{}{"ok": false, "perche": "nessunFile"}, 7*time.Second, false)
+}
+
+// dockApriCatture: apre la cartella delle clip.
+func dockApriCatture() string {
+	d := cartellaCatture()
+	if d == "" || !fileExists(d) {
+		return "La cartella delle clip non c'è ancora."
+	}
+	openUser(d, "")
+	return "ok"
+}
+
+// dockTraduciAppunto: traduce uno dei testi copiati (in italiano, o in inglese se è già italiano).
+func dockTraduciAppunto(n int) map[string]interface{} {
+	fz.mu.Lock()
+	if n < 0 || n >= len(fz.appunti) {
+		fz.mu.Unlock()
+		return map[string]interface{}{"errore": "Questo testo non c'è più."}
+	}
+	t := fz.appunti[n]
+	fz.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	tr, a, err := traduce.TraduciTesto(ctx, t)
+	if err != nil {
+		return map[string]interface{}{"errore": trGo(err.Error())}
+	}
+	return map[string]interface{}{"testo": tr, "a": a}
+}
+
+// dockMeteoPagina: il meteo del widget (se c'è e ha una città).
+func dockMeteoPagina() map[string]interface{} {
+	for _, w := range dockImp().Widget {
+		if w.Tipo == "meteo" {
+			m, err := dockMeteo(w)
+			if err != nil {
+				return map[string]interface{}{"errore": err.Error()}
+			}
+			return map[string]interface{}{"meteo": m}
+		}
+	}
+	return map[string]interface{}{"errore": "nessun meteo"}
+}

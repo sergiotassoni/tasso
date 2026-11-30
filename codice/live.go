@@ -152,7 +152,16 @@ func liveStats() map[string]interface{} {
 	_ = windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree)
 	liveMu.Lock()
 	defer liveMu.Unlock()
+	// FPS del gioco aperto (Gaming): li legge lo stesso lettore dell'isola, 0 = nessuna lettura vera.
+	fps, gioco := 0.0, ""
+	if !officeMode() && gamePid.Load() != 0 {
+		go dockFpsAvvia()
+		fps = dockFpsOra()
+		gioco, _ = dkGiocoNome.Load().(string)
+	}
 	return map[string]interface{}{
+		"fps":       fps,
+		"gioco":     gioco,
 		"cpu":       cpuPct,
 		"ramTotal":  m.TotalPhys,
 		"ramUsed":   m.TotalPhys - m.AvailPhys,

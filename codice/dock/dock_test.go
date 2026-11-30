@@ -202,3 +202,37 @@ func TestIsola(t *testing.T) {
 		t.Errorf("normalizza: %+v", b)
 	}
 }
+
+func TestFunzioniNuove(t *testing.T) {
+	im := Normalizza(Impostazioni{
+		Funzioni:   map[string]bool{"mirino": true, "inventata": true},
+		Mirino:     Mirino{Forma: "stella", Colore: "verde", Misura: 500},
+		Profili:    map[string]Profilo{" Gioco A ": {Colore: "VINO"}, "b": {Colore: "#zzzzzz"}},
+		Promemoria: []Promemoria{{ID: 1, Testo: "  ", Ora: 5}, {ID: 2, Testo: "Chiama Luca", Ora: 10}},
+		Widget:     []Widget{{Tipo: "meteo", Citta: "Milano", Lat: 45.4, Lon: 9.2}, {Tipo: "meteo"}, {Tipo: "virus"}, {Tipo: "note"}},
+	}, false)
+	if !im.Fa("mirino") || im.Fa("inventata") || !im.Fa("caldo") {
+		t.Fatalf("funzioni: %v", im.Funzioni)
+	}
+	if _, ok := im.Funzioni["inventata"]; ok {
+		t.Fatal("una funzione che non esiste è rimasta")
+	}
+	if im.Mirino.Forma != "croce-punto" || im.Mirino.Misura > 60 || im.Mirino.Misura < 8 {
+		t.Fatalf("mirino: %+v", im.Mirino)
+	}
+	if len(im.Profili) != 1 || im.Profili["gioco a"].Colore != "vino" {
+		t.Fatalf("profili: %+v", im.Profili)
+	}
+	if len(im.Promemoria) != 1 || im.Promemoria[0].Testo != "Chiama Luca" {
+		t.Fatalf("promemoria: %+v", im.Promemoria)
+	}
+	if len(im.Widget) != 2 || im.Widget[0].Tipo != "meteo" || im.Widget[1].Tipo != "note" {
+		t.Fatalf("widget: %+v", im.Widget)
+	}
+	if im.LivelloPulizia != LivelloPuliziaBase {
+		t.Fatalf("livello pulizia di base: %d", im.LivelloPulizia)
+	}
+	if Normalizza(Impostazioni{LivelloPulizia: 4}, false).LivelloPulizia != 4 || Normalizza(Impostazioni{LivelloPulizia: 9}, false).LivelloPulizia != LivelloPuliziaBase {
+		t.Fatal("livello pulizia fuori misura")
+	}
+}

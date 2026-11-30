@@ -1,0 +1,752 @@
+package main
+
+// Tasso Dock: download di Steam, giochi gratis di Epic, sconti della lista desideri di Steam,
+// prossimo appuntamento di Outlook, batteria delle cuffie Bluetooth e meteo.
+//
+// Tutto letto da fonti vere: i file di Steam sul PC, le pagine pubbliche di Epic e Steam,
+// Outlook aperto sul PC, Windows per le cuffie e Open-Meteo (senza account) per il meteo.
+// Se una fonte non risponde quel pezzo non si vede: niente numeri inventati.
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"tasso/dock"
+)
+
+// ------------------------------------------------------------------ download di Steam
+
+type fzDown struct {
+	nome      string
+	scaricati int64
+	totale    int64
+	visto     time.Time // l'ultima volta che i byte sono cresciuti
+}
+
+var (
+	fzDownMu  sync.Mutex
+	fzDowns   = map[string]*fzDown{} // file manifest -> stato
+	fzDownOra map[string]interface{}
+)
+
+// dockFzDownload: legge i file "appmanifest" di Steam. Un gioco è "in download" solo se i byte
+// scaricati sono cresciuti negli ultimi 30 secondi (un download in pausa non si mostra).
+func dockFzDownload(im dock.Impostazioni) {
+	if !im.Fa("download") {
+		fzDownMu.Lock()
+		fzDownOra = nil
+		fzDownMu.Unlock()
+		return
+	}
+	root := steamRoot()
+	if root == "" {
+		return
+	}
+	libs := []string{root}
+	if b, err := os.ReadFile(filepath.Join(root, "steamapps", "libraryfolders.vdf")); err == nil {
+		libs = append(libs, vdfValues(b, "path")...)
+	}
+	visti := map[string]bool{}
+	ora := time.Now()
+	var migliore *fzDown
+	fzDownMu.Lock()
+	defer fzDownMu.Unlock()
+	for _, l := range libs {
+		dir := filepath.Join(filepath.Clean(l), "steamapps")
+		if visti[strings.ToLower(dir)] {
+			continue
+		}
+		visti[strings.ToLower(dir)] = true
+		files, _ := filepath.Glob(filepath.Join(dir, "appmanifest_*.acf"))
+		for _, f := range files {
+			st, err := os.Stat(f)
+			if err != nil || st.Size() > 1<<20 {
+				continue
+			}
+			b, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			var tot, fatti int64
+			if v := vdfValues(b, "BytesToDownload"); len(v) > 0 {
+				tot, _ = strconv.ParseInt(v[0], 10, 64)
+			}
+			if v := vdfValues(b, "BytesDownloaded"); len(v) > 0 {
+				fatti, _ = strconv.ParseInt(v[0], 10, 64)
+			}
+			nome := ""
+			if v := vdfValues(b, "name"); len(v) > 0 {
+				nome = v[0]
+			}
+			k := strings.ToLower(f)
+			d := fzDowns[k]
+			if tot <= 0 || fatti >= tot {
+				delete(fzDowns, k)
+				continue
+			}
+			if d == nil {
+				d = &fzDown{nome: nome, scaricati: fatti, totale: tot}
+				fzDowns[k] = d
+				continue // la prima lettura non dice se sta scaricando
+			}
+			if fatti > d.scaricati {
+				d.visto = ora
+			}
+			d.nome, d.scaricati, d.totale = nome, fatti, tot
+			if !d.visto.IsZero() && ora.Sub(d.visto) < 30*time.Second {
+				if migliore == nil || d.visto.After(migliore.visto) {
+					migliore = d
+				}
+			}
+		}
+	}
+	if migliore == nil {
+		fzDownOra = nil
+		return
+	}
+	fzDownOra = map[string]interface{}{
+		"nome": migliore.nome, "fatti": migliore.scaricati, "totale": migliore.totale,
+		"perc": float64(migliore.scaricati) * 100 / float64(migliore.totale), "da": "Steam",
+	}
+}
+
+func dockDownloadOra() map[string]interface{} {
+	fzDownMu.Lock()
+	defer fzDownMu.Unlock()
+	return fzDownOra
+}
+
+// ------------------------------------------------------------------ negozi
+
+type fzOfferta struct {
+	ID     string `json:"id"`
+	Titolo string `json:"titolo"`
+	Fine   int64  `json:"fine,omitempty"`
+	URL    string `json:"url"`
+	Sconto int    `json:"sconto,omitempty"`
+	Prezzo string `json:"prezzo,omitempty"`
+	Prima  string `json:"prima,omitempty"`
+}
+
+var (
+	fzNegMu       sync.Mutex
+	fzGratis      []fzOfferta
+	fzSconti      []fzOfferta
+	fzNegVisti    map[string]bool
+	fzNegCaricati bool
+)
+
+func negVistiPath() string { return filepath.Join(appDir, "offerte-viste.json") }
+
+func dockNegoziOra(im dock.Impostazioni) ([]fzOfferta, []fzOfferta) {
+	fzNegMu.Lock()
+	defer fzNegMu.Unlock()
+	var g, s []fzOfferta
+	if im.Fa("gratis") {
+		g = append(g, fzGratis...)
+	}
+	if im.Fa("sconti") {
+		s = append(s, fzSconti...)
+	}
+	return g, s
+}
+
+// dockNegoziLoop: ogni 6 ore (la prima volta dopo 2 minuti) chiede ai negozi le offerte.
+func dockNegoziLoop() {
+	defer guard("dock:negozi")
+	time.Sleep(2 * time.Minute)
+	for !dockChiusura.Load() {
+		im := dockImp()
+		if im.Fa("gratis") {
+			if l, err := epicGratis(); err == nil {
+				fzNegMu.Lock()
+				fzGratis = l
+				fzNegMu.Unlock()
+				dockNegoziNuove("gratis", l)
+			}
+		}
+		if im.Fa("sconti") {
+			if l, err := steamSconti(); err == nil {
+				fzNegMu.Lock()
+				fzSconti = l
+				fzNegMu.Unlock()
+				dockNegoziNuove("sconto", l)
+			}
+		}
+		for i := 0; i < 6*60 && !dockChiusura.Load(); i++ {
+			time.Sleep(time.Minute)
+		}
+	}
+}
+
+// dockNegoziNuove: un'offerta mai vista allarga l'isola una volta sola (non sopra un gioco).
+func dockNegoziNuove(cosa string, l []fzOfferta) {
+	fzNegMu.Lock()
+	if !fzNegCaricati {
+		fzNegCaricati = true
+		fzNegVisti = map[string]bool{}
+		if b, err := leggiFileApp(negVistiPath()); err == nil && len(b) < 256<<10 {
+			var v []string
+			if json.Unmarshal(b, &v) == nil {
+				for _, x := range v {
+					fzNegVisti[x] = true
+				}
+			}
+		}
+	}
+	var nuove []fzOfferta
+	for _, o := range l {
+		k := cosa + ":" + o.ID
+		if !fzNegVisti[k] {
+			fzNegVisti[k] = true
+			nuove = append(nuove, o)
+		}
+	}
+	if len(nuove) > 0 {
+		var v []string
+		for k := range fzNegVisti {
+			v = append(v, k)
+		}
+		sort.Strings(v)
+		if len(v) > 500 {
+			v = v[len(v)-500:]
+		}
+		if b, err := json.Marshal(v); err == nil {
+			_ = scriviFileApp(negVistiPath(), b, 0o644)
+		}
+	}
+	fzNegMu.Unlock()
+	if len(nuove) > 0 {
+		dockEvento(cosa, map[string]interface{}{"lista": nuove}, 8*time.Second, true)
+	}
+}
+
+// epicGratis: i giochi gratis di adesso su Epic Games Store (pagina pubblica delle promozioni).
+func epicGratis() ([]fzOfferta, error) {
+	b, err := httpGet("https://store-site-backend-static-ipv4.ak.epicgames.com/freeGamesPromotions?locale=it&country=IT&allowCountries=IT", 4<<20, 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Data struct {
+			Catalog struct {
+				SearchStore struct {
+					Elements []struct {
+						ID          string `json:"id"`
+						Title       string `json:"title"`
+						ProductSlug string `json:"productSlug"`
+						URLSlug     string `json:"urlSlug"`
+						Mappings    []struct {
+							PageSlug string `json:"pageSlug"`
+						} `json:"catalogNs.mappings"`
+						OfferMappings []struct {
+							PageSlug string `json:"pageSlug"`
+						} `json:"offerMappings"`
+						Price struct {
+							TotalPrice struct {
+								DiscountPrice int `json:"discountPrice"`
+								OriginalPrice int `json:"originalPrice"`
+							} `json:"totalPrice"`
+						} `json:"price"`
+						Promotions *struct {
+							PromotionalOffers []struct {
+								PromotionalOffers []struct {
+									Start    string `json:"startDate"`
+									End      string `json:"endDate"`
+									Discount struct {
+										Percentage int `json:"discountPercentage"`
+									} `json:"discountSetting"`
+								} `json:"promotionalOffers"`
+							} `json:"promotionalOffers"`
+						} `json:"promotions"`
+					} `json:"elements"`
+				} `json:"searchStore"`
+			} `json:"Catalog"`
+		} `json:"data"`
+	}
+	// "catalogNs.mappings" non è un nome di campo valido per encoding/json con il punto dentro un
+	// tag? Lo è: il tag è il nome esatto della chiave.
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, err
+	}
+	ora := time.Now()
+	var out []fzOfferta
+	for _, e := range r.Data.Catalog.SearchStore.Elements {
+		if e.Promotions == nil || e.Price.TotalPrice.DiscountPrice != 0 || e.Price.TotalPrice.OriginalPrice == 0 {
+			continue
+		}
+		var fine time.Time
+		attiva := false
+		for _, g := range e.Promotions.PromotionalOffers {
+			for _, o := range g.PromotionalOffers {
+				s, e1 := time.Parse(time.RFC3339, o.Start)
+				f, e2 := time.Parse(time.RFC3339, o.End)
+				if e1 == nil && e2 == nil && !ora.Before(s) && ora.Before(f) && o.Discount.Percentage == 0 {
+					attiva, fine = true, f
+				}
+			}
+		}
+		if !attiva || strings.TrimSpace(e.Title) == "" {
+			continue
+		}
+		slug := ""
+		for _, m := range e.OfferMappings {
+			if m.PageSlug != "" {
+				slug = m.PageSlug
+				break
+			}
+		}
+		if slug == "" {
+			for _, m := range e.Mappings {
+				if m.PageSlug != "" {
+					slug = m.PageSlug
+					break
+				}
+			}
+		}
+		if slug == "" {
+			slug = e.ProductSlug
+		}
+		u := "https://store.epicgames.com/it/free-games"
+		if slug != "" && slugOk(slug) {
+			u = "https://store.epicgames.com/it/p/" + url.PathEscape(slug)
+		}
+		out = append(out, fzOfferta{ID: "epic:" + e.ID, Titolo: taglia(e.Title, 60), Fine: fine.Unix(), URL: u})
+		if len(out) >= 6 {
+			break
+		}
+	}
+	return out, nil
+}
+
+var slugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9\-]{0,120}$`)
+
+func slugOk(s string) bool { return slugRe.MatchString(s) }
+
+// steamIDRecente: l'account Steam usato per ultimo su questo PC (loginusers.vdf).
+func steamIDRecente() string {
+	root := steamRoot()
+	if root == "" {
+		return ""
+	}
+	b, err := os.ReadFile(filepath.Join(root, "config", "loginusers.vdf"))
+	if err != nil || len(b) > 1<<20 {
+		return ""
+	}
+	re := regexp.MustCompile(`"(7656\d{13})"\s*\{([^}]*)\}`)
+	primo := ""
+	for _, m := range re.FindAllSubmatch(b, -1) {
+		id := string(m[1])
+		if primo == "" {
+			primo = id
+		}
+		for _, v := range vdfValues(m[2], "MostRecent") {
+			if v == "1" {
+				return id
+			}
+		}
+	}
+	return primo
+}
+
+// steamSconti: i giochi della lista desideri di Steam che adesso sono scontati. Serve la lista
+// desideri pubblica (Steam non la dà a nessuno se è privata).
+func steamSconti() ([]fzOfferta, error) {
+	id := steamIDRecente()
+	if id == "" {
+		return nil, fmt.Errorf("steam non trovato")
+	}
+	b, err := httpGet("https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid="+id, 2<<20, 20*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var w struct {
+		Response struct {
+			Items []struct {
+				AppID int `json:"appid"`
+			} `json:"items"`
+		} `json:"response"`
+	}
+	if err := json.Unmarshal(b, &w); err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, it := range w.Response.Items {
+		if it.AppID > 0 && len(ids) < 200 {
+			ids = append(ids, strconv.Itoa(it.AppID))
+		}
+	}
+	var out []fzOfferta
+	for i := 0; i < len(ids); i += 50 {
+		j := i + 50
+		if j > len(ids) {
+			j = len(ids)
+		}
+		b, err := httpGet("https://store.steampowered.com/api/appdetails?filters=price_overview&appids="+strings.Join(ids[i:j], ","), 2<<20, 20*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		var m map[string]struct {
+			Success bool            `json:"success"`
+			Data    json.RawMessage `json:"data"`
+		}
+		if json.Unmarshal(b, &m) != nil {
+			continue
+		}
+		for app, v := range m {
+			if !v.Success {
+				continue
+			}
+			var d struct {
+				P struct {
+					Sconto int    `json:"discount_percent"`
+					Finale string `json:"final_formatted"`
+					Prima  string `json:"initial_formatted"`
+				} `json:"price_overview"`
+			}
+			if json.Unmarshal(v.Data, &d) != nil || d.P.Sconto <= 0 {
+				continue
+			}
+			out = append(out, fzOfferta{ID: "steam:" + app, Sconto: d.P.Sconto, Prezzo: d.P.Finale, Prima: d.P.Prima,
+				URL: "https://store.steampowered.com/app/" + app})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Sconto > out[j].Sconto })
+	if len(out) > 6 {
+		out = out[:6]
+	}
+	// i nomi: una richiesta per gioco scontato (sono pochi)
+	var conNome []fzOfferta
+	for _, o := range out {
+		app := strings.TrimPrefix(o.ID, "steam:")
+		b, err := httpGet("https://store.steampowered.com/api/appdetails?filters=basic&appids="+app, 2<<20, 20*time.Second)
+		if err != nil {
+			continue
+		}
+		var m map[string]struct {
+			Success bool `json:"success"`
+			Data    struct {
+				Name string `json:"name"`
+			} `json:"data"`
+		}
+		if json.Unmarshal(b, &m) != nil || !m[app].Success || strings.TrimSpace(m[app].Data.Name) == "" {
+			continue
+		}
+		o.Titolo = taglia(m[app].Data.Name, 60)
+		conNome = append(conNome, o)
+	}
+	return conNome, nil
+}
+
+// dockApriOfferta: apre la pagina del negozio (solo indirizzi di Epic e Steam).
+func dockApriOfferta(u string) string {
+	if !strings.HasPrefix(u, "https://store.epicgames.com/") && !strings.HasPrefix(u, "https://store.steampowered.com/app/") {
+		return "no"
+	}
+	if strings.ContainsAny(u, "\"\r\n ") {
+		return "no"
+	}
+	openURL(u)
+	return "ok"
+}
+
+// ------------------------------------------------------------------ Outlook
+
+// Outlook classico aperto: il prossimo appuntamento. Tasso gira da amministratore e da lì Windows
+// non lascia vedere Outlook: lo script parte come utente normale (collegamento aperto da Esplora
+// file, con conhost --headless: nessuna finestra) e scrive il risultato in un file di Tasso.
+const psAgenda = `
+$ErrorActionPreference = 'Stop'
+$out = Join-Path $PSScriptRoot 'agenda.json'
+function Scrivi($o) { $t = $out + '.tmp'; [IO.File]::WriteAllText($t, ($o | ConvertTo-Json -Compress -Depth 4), [Text.Encoding]::UTF8); Move-Item -Force $t $out }
+$ol = $null
+try { $ol = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { Scrivi @{ ok = $false; perche = 'chiuso'; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() }; exit }
+try {
+  $cal = $ol.GetNamespace('MAPI').GetDefaultFolder(9)
+  $it = $cal.Items
+  $it.Sort('[Start]')
+  $it.IncludeRecurrences = $true
+  $da = (Get-Date).AddMinutes(-1); $a = (Get-Date).AddDays(2)
+  $f = "[Start] <= '" + $a.ToString('g') + "' AND [End] >= '" + $da.ToString('g') + "'"
+  $l = @()
+  foreach ($i in $it.Restrict($f)) {
+    if ($i.End -le (Get-Date)) { continue }
+    $l += [ordered]@{ titolo = [string]$i.Subject; inizio = ([DateTimeOffset]$i.Start).ToUnixTimeSeconds(); fine = ([DateTimeOffset]$i.End).ToUnixTimeSeconds(); luogo = [string]$i.Location; tutto = [bool]$i.AllDayEvent }
+    if ($l.Count -ge 3) { break }
+  }
+  Scrivi @{ ok = $true; lista = $l; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() }
+} catch { Scrivi @{ ok = $false; perche = 'errore'; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() } }
+`
+
+type fzAppuntamento struct {
+	Titolo string `json:"titolo"`
+	Inizio int64  `json:"inizio"`
+	Fine   int64  `json:"fine"`
+	Luogo  string `json:"luogo"`
+	Tutto  bool   `json:"tutto"`
+}
+
+var (
+	fzAgMu       sync.Mutex
+	fzAgenda     []fzAppuntamento
+	fzAgOk       bool
+	fzAgAvvisati = map[string]bool{}
+)
+
+func dockAgendaOra() map[string]interface{} {
+	fzAgMu.Lock()
+	defer fzAgMu.Unlock()
+	if !fzAgOk {
+		return nil
+	}
+	ora := time.Now().Unix()
+	for _, a := range fzAgenda {
+		if a.Fine > ora && !a.Tutto {
+			return map[string]interface{}{"titolo": a.Titolo, "inizio": a.Inizio, "fine": a.Fine, "luogo": a.Luogo, "adesso": a.Inizio <= ora}
+		}
+	}
+	return map[string]interface{}{"vuota": true}
+}
+
+func dockAgendaLoop() {
+	defer guard("dock:agenda")
+	time.Sleep(90 * time.Second)
+	dir := filepath.Join(appDir, "agenda")
+	for !dockChiusura.Load() {
+		im := dockImp()
+		if im.Fa("agenda") && officeMode() {
+			dockAgendaLeggi(dir)
+		}
+		// avviso 10 minuti prima
+		fzAgMu.Lock()
+		ora := time.Now().Unix()
+		var prossimo *fzAppuntamento
+		for i, a := range fzAgenda {
+			k := fmt.Sprint(a.Inizio, a.Titolo)
+			if !a.Tutto && a.Inizio-ora <= 600 && a.Inizio-ora > 0 && !fzAgAvvisati[k] {
+				fzAgAvvisati[k] = true
+				prossimo = &fzAgenda[i]
+				break
+			}
+		}
+		fzAgMu.Unlock()
+		if prossimo != nil && im.Fa("agenda") {
+			dockEvento("agenda", *prossimo, 15*time.Second, false)
+		}
+		for i := 0; i < 5*60 && !dockChiusura.Load(); i += 30 {
+			time.Sleep(30 * time.Second)
+			if i%60 == 0 {
+				break // il controllo dei 10 minuti ogni minuto, la lettura di Outlook ogni 5
+			}
+		}
+	}
+}
+
+var fzAgUltima time.Time
+
+func dockAgendaLeggi(dir string) {
+	if time.Since(fzAgUltima) < 5*time.Minute {
+		return
+	}
+	fzAgUltima = time.Now()
+	if err := creaCartellaApp(dir); err != nil {
+		return
+	}
+	ps := filepath.Join(dir, "agenda.ps1")
+	if err := scriviFileApp(ps, append([]byte{0xEF, 0xBB, 0xBF}, []byte(psAgenda)...), 0o644); err != nil {
+		return
+	}
+	lnk := filepath.Join(dir, "agenda.lnk")
+	if !fileExists(lnk) {
+		conhost := filepath.Join(sistema32(), "conhost.exe")
+		args := `--headless "` + sysExe("powershell.exe") + `" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` + ps + `"`
+		runPSArgs(lnkScript, map[string]interface{}{"lnk": lnk, "t": conhost, "a": args, "w": dir}, time.Minute, nil)
+		if !fileExists(lnk) {
+			return
+		}
+	}
+	openPath(explorerExe(), "\""+lnk+"\"")
+	time.Sleep(20 * time.Second)
+	b, err := leggiFileApp(filepath.Join(dir, "agenda.json"))
+	if err != nil || len(b) > 64<<10 {
+		return
+	}
+	b = []byte(strings.TrimPrefix(string(b), "\ufeff"))
+	var r struct {
+		Ok    bool             `json:"ok"`
+		Lista []fzAppuntamento `json:"lista"`
+		T     int64            `json:"t"`
+	}
+	if json.Unmarshal(b, &r) != nil || time.Now().Unix()-r.T > 120 {
+		return // file vecchio: lo script non è partito
+	}
+	for i := range r.Lista {
+		r.Lista[i].Titolo = taglia(r.Lista[i].Titolo, 80)
+		r.Lista[i].Luogo = taglia(r.Lista[i].Luogo, 60)
+	}
+	fzAgMu.Lock()
+	fzAgOk, fzAgenda = r.Ok, r.Lista
+	fzAgMu.Unlock()
+}
+
+// ------------------------------------------------------------------ cuffie Bluetooth
+
+const psCuffie = `
+$ErrorActionPreference = 'SilentlyContinue'
+$l = @()
+foreach ($d in (Get-PnpDevice -Class Bluetooth -Status OK)) {
+  $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'
+  if ($p -and $p.Data -ne $null -and [int]$p.Data -ge 0 -and [int]$p.Data -le 100) { $l += [ordered]@{ nome = [string]$d.FriendlyName; perc = [int]$p.Data } }
+}
+[Console]::Out.WriteLine('INFO ' + (ConvertTo-Json -Compress -InputObject @($l)))
+`
+
+var (
+	fzCufMu sync.Mutex
+	fzCuf   []map[string]interface{}
+	fzCufAt time.Time
+)
+
+func dockCuffieOra() []map[string]interface{} {
+	fzCufMu.Lock()
+	defer fzCufMu.Unlock()
+	if time.Since(fzCufAt) > 10*time.Minute {
+		return nil
+	}
+	return fzCuf
+}
+
+func dockCuffieLoop() {
+	defer guard("dock:cuffie")
+	time.Sleep(60 * time.Second)
+	for !dockChiusura.Load() {
+		dk.mu.Lock()
+		visibile := dk.stato != dkNascosto
+		dk.mu.Unlock()
+		if visibile && dockImp().Fa("batteria") {
+			var l []struct {
+				Nome string `json:"nome"`
+				Perc int    `json:"perc"`
+			}
+			runPSInfo(context.Background(), psCuffie, time.Minute, nil, nil, func(s string) {
+				_ = json.Unmarshal([]byte(strings.TrimSpace(s)), &l)
+			}, false)
+			// la stessa cuffia compare più volte ("Cuffie", "Cuffie Hands-Free"): una sola
+			visti := map[string]bool{}
+			var out []map[string]interface{}
+			for _, c := range l {
+				n := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(c.Nome), "Hands-Free"))
+				n = strings.TrimSpace(strings.TrimSuffix(n, "Avrcp Transport"))
+				if n == "" || visti[strings.ToLower(n)] || len(out) >= 3 {
+					continue
+				}
+				visti[strings.ToLower(n)] = true
+				out = append(out, map[string]interface{}{"nome": taglia(n, 40), "perc": c.Perc})
+			}
+			fzCufMu.Lock()
+			fzCuf, fzCufAt = out, time.Now()
+			fzCufMu.Unlock()
+		}
+		time.Sleep(3 * time.Minute)
+	}
+}
+
+// ------------------------------------------------------------------ meteo (widget)
+
+// Il meteo di Open-Meteo (gratis, senza account). La città la scrivi tu nel widget; Tasso chiede
+// le coordinate a Open-Meteo e le tiene nelle impostazioni del widget.
+type fzMeteo struct {
+	Citta   string  `json:"citta"`
+	Gradi   float64 `json:"gradi"`
+	Min     float64 `json:"min"`
+	Max     float64 `json:"max"`
+	Codice  int     `json:"codice"`
+	Pioggia int     `json:"pioggia"`
+	T       int64   `json:"t"`
+}
+
+var (
+	fzMetMu     sync.Mutex
+	fzMet       *fzMeteo
+	fzMetChiave string
+)
+
+func dockMeteo(w dock.Widget) (*fzMeteo, error) {
+	if w.Lat == 0 && w.Lon == 0 {
+		return nil, fmt.Errorf("scegli la città")
+	}
+	k := fmt.Sprintf("%.3f,%.3f", w.Lat, w.Lon)
+	fzMetMu.Lock()
+	if fzMet != nil && fzMetChiave == k && time.Now().Unix()-fzMet.T < 20*60 {
+		m := *fzMet
+		fzMetMu.Unlock()
+		return &m, nil
+	}
+	fzMetMu.Unlock()
+	u := fmt.Sprintf("https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1", w.Lat, w.Lon)
+	b, err := httpGet(u, 256<<10, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Current struct {
+			T    float64 `json:"temperature_2m"`
+			Code int     `json:"weather_code"`
+		} `json:"current"`
+		Daily struct {
+			Max  []float64 `json:"temperature_2m_max"`
+			Min  []float64 `json:"temperature_2m_min"`
+			Piog []int     `json:"precipitation_probability_max"`
+		} `json:"daily"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil || len(r.Daily.Max) == 0 || len(r.Daily.Min) == 0 {
+		return nil, fmt.Errorf("risposta strana")
+	}
+	m := &fzMeteo{Citta: w.Citta, Gradi: r.Current.T, Codice: r.Current.Code, Max: r.Daily.Max[0], Min: r.Daily.Min[0], T: time.Now().Unix()}
+	if len(r.Daily.Piog) > 0 {
+		m.Pioggia = r.Daily.Piog[0]
+	}
+	fzMetMu.Lock()
+	fzMet, fzMetChiave = m, k
+	fzMetMu.Unlock()
+	return m, nil
+}
+
+// dockCercaCitta: le città con quel nome (Open-Meteo, geocoding).
+func dockCercaCitta(nome string) ([]map[string]interface{}, error) {
+	nome = strings.TrimSpace(nome)
+	if len([]rune(nome)) < 2 || len([]rune(nome)) > 60 {
+		return nil, fmt.Errorf("scrivi il nome della città")
+	}
+	b, err := httpGet("https://geocoding-api.open-meteo.com/v1/search?count=5&language=it&format=json&name="+url.QueryEscape(nome), 256<<10, 15*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var r struct {
+		Results []struct {
+			Name    string  `json:"name"`
+			Lat     float64 `json:"latitude"`
+			Lon     float64 `json:"longitude"`
+			Admin1  string  `json:"admin1"`
+			Country string  `json:"country"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return nil, err
+	}
+	var out []map[string]interface{}
+	for _, x := range r.Results {
+		out = append(out, map[string]interface{}{"nome": taglia(x.Name, 50), "zona": taglia(strings.Trim(x.Admin1+", "+x.Country, ", "), 60), "lat": x.Lat, "lon": x.Lon})
+	}
+	return out, nil
+}

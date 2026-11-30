@@ -96,6 +96,29 @@ func bindDockTasso(w webview2.WebView) {
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
 	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
+	_ = w.Bind("goDockVolumi", func() map[string]interface{} {
+		l, err := dockVolumi()
+		if err != nil {
+			return map[string]interface{}{"errore": err.Error()}
+		}
+		return map[string]interface{}{"lista": l}
+	})
+	_ = w.Bind("goDockMicro", func(arg string) map[string]interface{} {
+		m, err := dockMicrofono(arg)
+		if err != nil {
+			return map[string]interface{}{"errore": err.Error()}
+		}
+		return map[string]interface{}{"muto": m}
+	})
+	_ = w.Bind("goDockTraduci", func(n int) map[string]interface{} { return dockTraduciAppunto(n) })
+	_ = w.Bind("goDockMeteo", func() map[string]interface{} { return dockMeteoPagina() })
+	_ = w.Bind("goDockCitta", func(nome string) map[string]interface{} {
+		l, err := dockCercaCitta(nome)
+		if err != nil {
+			return map[string]interface{}{"errore": err.Error()}
+		}
+		return map[string]interface{}{"lista": l}
+	})
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
 	_ = w.Bind("goDockPermesso", func() string { return dockAzione("permessoAvvisi", "") })
 	_ = w.Bind("goDockMostra", func() string {
@@ -138,7 +161,7 @@ var (
 
 // dockDati: i numeri per la pagina. Da chiusa solo gli avvisi (costa niente).
 func dockDati(aperto bool) map[string]interface{} {
-	out := map[string]interface{}{"avvisi": dockAvvisiElenco(), "musica": dockMusica()}
+	out := map[string]interface{}{"avvisi": dockAvvisiElenco(), "musica": dockMusica(), "fz": dockFunzioniDati(dockImp(), aperto), "pulizia": dockPuliziaOra()}
 	ls := liveStats()
 	if !aperto {
 		// l'isola piccola: FPS e temperatura della scheda video (Gaming), processore (Ufficio)
@@ -420,7 +443,15 @@ func dockAzione(nome, arg string) string {
 		dockTastoMusica(arg)
 		return "ok"
 	case "pulisci":
+		return dockPulisci() // parte subito, l'isola mostra l'avanzamento
+	case "paginaPulizia":
 		dockApriTasso("", "clean")
+		return "ok"
+	case "fermaPulizia":
+		if isRunning() {
+			cancelReq.Store(true)
+			cancelRun()
+		}
 		return "ok"
 	case "impostazioni":
 		dockApriTasso("", "settings")
@@ -469,6 +500,47 @@ func dockAzione(nome, arg string) string {
 		dk.fisso = arg == "on"
 		dk.mu.Unlock()
 		return "ok"
+	case "pomodoro":
+		return dockPomodoro(arg)
+	case "promemoria":
+		return dockPromemoriaAggiungi(arg)
+	case "togliPromemoria":
+		return dockPromemoriaTogli(arg)
+	case "appunto":
+		n, err := strconv.Atoi(arg)
+		if err != nil {
+			return "no"
+		}
+		return dockAppuntiRimetti(n)
+	case "cattura":
+		openURL("ms-screenclip:") // la cattura di una zona di Windows: finisce negli appunti
+		return "ok"
+	case "calcolatrice":
+		openURL("calculator:")
+		return "ok"
+	case "gamedvr":
+		openURL("ms-settings:gaming-gamedvr") // per accendere la registrazione in sottofondo
+		return "ok"
+	case "copia":
+		if arg == "" || len(arg) > 64<<10 {
+			return "no"
+		}
+		if err := scriviAppuntiTesto(arg); err != nil {
+			return "Non riesco a scrivere negli appunti."
+		}
+		return "ok"
+	case "clip30":
+		if officeMode() {
+			return "no"
+		}
+		go dockClip()
+		return "ok"
+	case "catture":
+		return dockApriCatture()
+	case "offerta":
+		return dockApriOfferta(arg)
+	case "volume":
+		return dockVolume(arg)
 	case "permessoAvvisi":
 		openURL("ms-settings:privacy-notifications")
 		return "ok"

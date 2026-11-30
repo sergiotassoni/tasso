@@ -162,6 +162,11 @@ func startDock() {
 		time.Sleep(3 * time.Second)
 		dockControlloLoop()
 	}()
+	go func() {
+		time.Sleep(4 * time.Second)
+		dockFunzioniLoop()
+	}()
+	startMirino()
 }
 
 // dockFinestraLoop: il filo della finestra del Dock (WebView2 vuole un filo suo con i messaggi).
@@ -257,6 +262,8 @@ func dockBoot() map[string]interface{} {
 		"versione": appVersion,
 		"icone":    dockIcone(),
 		"mieApp":   dockMieApp(im),
+		// le app di Tasso installate (Zip, PDF, Cattura…): nell'isola compaiono solo queste
+		"eco": map[string]bool{"zip": ecoHa("zip"), "pdf": ecoHa("pdf"), "studio": ecoHa("studio")},
 	}
 }
 
@@ -693,7 +700,7 @@ func dockVai(stato string) {
 		dk.rett, dk.monitor = r, s.h
 		dk.mu.Unlock()
 	}
-	info := map[string]interface{}{"stato": stato, "lato": b.Posto, "posto": b.Posto, "colore": b.Colore, "ufficio": ufficio, "fisso": fisso, "prima": prima, "cosa": cosa}
+	info := map[string]interface{}{"stato": stato, "lato": b.Posto, "posto": b.Posto, "colore": dockColoreIsola(b, ufficio), "ufficio": ufficio, "fisso": fisso, "prima": prima, "cosa": cosa}
 	js, _ := json.Marshal(info)
 	metti := func() {
 		if stato == dkNascosto {
@@ -747,6 +754,9 @@ func dockMisura(larg, alt float64, stato string) {
 // dockMostraAvviso: un messaggio nuovo allarga l'isola piccola per qualche secondo (una chiamata
 // di più). Non se l'isola è aperta o nascosta, né in partita con Concentrazione (tranne le chiamate).
 func dockMostraAvviso(chiamata bool) {
+	if !chiamata && dockInRiunione() {
+		return // in riunione i messaggi aspettano (il puntino colorato resta)
+	}
 	durata := 4500 * time.Millisecond
 	if chiamata {
 		durata = 25 * time.Second
@@ -827,6 +837,7 @@ func dockTrascinaPallino() {
 	dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p0)))
 	dx, dy := p0.X-r.L, p0.Y-r.T
 	mosso := false
+	inizio := time.Now()
 	for i := 0; i < 4000; i++ { // al massimo 60 secondi
 		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 == 0 {
 			break
@@ -852,6 +863,11 @@ func dockTrascinaPallino() {
 		time.Sleep(15 * time.Millisecond)
 	}
 	if !mosso {
+		// tenuta premuta (più di 0,7 secondi senza muoverla) in Gaming: clip degli ultimi 30 secondi
+		if time.Since(inizio) >= 700*time.Millisecond && !officeMode() && dockImp().Fa("clip") {
+			go dockClip()
+			return
+		}
 		dockApri(true)
 		return
 	}

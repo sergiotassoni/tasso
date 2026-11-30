@@ -52,7 +52,81 @@ type Impostazioni struct {
 	// MieApp: i programmi che hai aggiunto tu alla barra (oltre alle app di Tasso), uguali per
 	// Gaming e Ufficio. Si aggiungono solo scegliendo il file dalla finestra di Windows.
 	MieApp []MiaApp `json:"mieApp,omitempty"`
+	// Funzioni: le funzioni in più dell'isola accese o spente (chi manca: FunzioniBase).
+	Funzioni map[string]bool `json:"funzioni,omitempty"`
+	// Mirino: il mirino sopra i giochi (solo se la funzione "mirino" è accesa).
+	Mirino Mirino `json:"mirino"`
+	// Profili: per ogni gioco (nome in minuscolo) il colore dell'isola mentre giochi.
+	Profili map[string]Profilo `json:"profili,omitempty"`
+	// Promemoria: "ricordami alle 15…", compaiono nell'isola all'ora giusta.
+	Promemoria []Promemoria `json:"promemoria,omitempty"`
+	// Widget: le cose aggiunte col "+" dell'isola (calcolatrice, meteo…), nell'ordine scelto.
+	Widget []Widget `json:"widget,omitempty"`
+	// Note: il testo del widget "Note" (solo sul PC, nel file delle impostazioni).
+	Note string `json:"note,omitempty"`
+	// LivelloPulizia: il livello che parte col tasto Pulisci dell'isola (1 Classica … 5 Eccezionale).
+	// 0 = di base: 2, Normale (circa 8 minuti).
+	LivelloPulizia int `json:"livelloPulizia,omitempty"`
 }
+
+// Widget: un pezzo aggiunto col "+". Tipo: uno di TipiWidget. Per il meteo la città scelta.
+type Widget struct {
+	Tipo  string  `json:"tipo"`
+	Citta string  `json:"citta,omitempty"`
+	Lat   float64 `json:"lat,omitempty"`
+	Lon   float64 `json:"lon,omitempty"`
+}
+
+// TipiWidget: quello che si può aggiungere col "+".
+var TipiWidget = []string{"calcolatrice", "meteo", "orologio", "note"}
+
+// MaxWidget: al massimo, se no il pannello diventa lunghissimo.
+const MaxWidget = 6
+
+// Mirino: forma ("croce", "punto", "cerchio", "croce-punto"), colore #rrggbb e grandezza in pixel.
+type Mirino struct {
+	Forma  string `json:"forma,omitempty"`
+	Colore string `json:"colore,omitempty"`
+	Misura int    `json:"misura,omitempty"`
+}
+
+// Profilo di un gioco: il colore dell'isola mentre quel gioco è aperto ("" = quello di sempre).
+// Il Boost automatico per gioco c'è già nella libreria di Tasso (memoria del gioco).
+type Profilo struct {
+	Colore string `json:"colore,omitempty"`
+}
+
+// Promemoria: testo e ora (unix).
+type Promemoria struct {
+	ID    int64  `json:"id"`
+	Testo string `json:"testo"`
+	Ora   int64  `json:"ora"`
+}
+
+// FunzioniBase: le funzioni in più e se sono accese di base. Il mirino è spento: alcuni giochi
+// competitivi non lo vogliono.
+var FunzioniBase = map[string]bool{
+	"caldo": true, "ping": true, "riepilogo": true, "pausa": true, "clip": true, "mirino": false,
+	"gratis": true, "sconti": true, "download": true,
+	"agenda": true, "micCam": true, "riunione": true, "batteria": true,
+}
+
+// Fa: la funzione k è accesa.
+func (im Impostazioni) Fa(k string) bool {
+	if v, ok := im.Funzioni[k]; ok {
+		return v
+	}
+	return FunzioniBase[k]
+}
+
+// FormeMirino: le forme del mirino.
+var FormeMirino = []string{"croce", "croce-punto", "punto", "cerchio"}
+
+// MaxPromemoria: oltre non servono (e il file resta piccolo).
+const MaxPromemoria = 20
+
+// LivelloPuliziaBase: Normale, la pulizia veloce di circa 8 minuti.
+const LivelloPuliziaBase = 2
 
 // MiaApp: un programma aggiunto alla barra: il nome da mostrare e il file (.exe, .lnk o .url).
 type MiaApp struct {
@@ -66,13 +140,15 @@ const MaxMieApp = 8
 // Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
 // di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
 var (
-	StrumentiGaming  = []string{"stato", "live", "azioni", "giochi", "amici", "avvisi", "musica", "trasparenza", "app"}
-	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiGaming  = []string{"stato", "live", "azioni", "profilo", "download", "volume", "giochi", "ore", "negozi", "amici", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "agenda", "pomodoro", "micro", "promemoria", "appunti", "batteria", "avvisi", "musica", "trasparenza", "app"}
 	// Tutti gli strumenti esistenti (quelli che si possono aggiungere a una barra o all'altra).
 	tuttiStrumenti = map[string]bool{
 		"stato": true, "live": true, "azioni": true, "giochi": true, "amici": true, "ventole": true,
 		"statoUfficio": true, "azioniUfficio": true,
 		"avvisi": true, "musica": true, "trasparenza": true, "app": true,
+		"profilo": true, "download": true, "volume": true, "ore": true, "negozi": true,
+		"agenda": true, "pomodoro": true, "micro": true, "promemoria": true, "appunti": true, "batteria": true,
 	}
 )
 
@@ -167,7 +243,89 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 	sort.Strings(sp)
 	im.AppSpente = sp
 	im.MieApp = normalizzaMieApp(im.MieApp)
+	fz := map[string]bool{}
+	for k, v := range im.Funzioni {
+		if _, ok := FunzioniBase[k]; ok {
+			fz[k] = v
+		}
+	}
+	im.Funzioni = fz
+	im.Mirino = normalizzaMirino(im.Mirino)
+	if im.LivelloPulizia < 1 || im.LivelloPulizia > 5 {
+		im.LivelloPulizia = LivelloPuliziaBase
+	}
+	pr := map[string]Profilo{}
+	for k, v := range im.Profili {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if r := []rune(k); len(r) > 80 {
+			k = string(r[:80])
+		}
+		v.Colore = strings.ToLower(v.Colore)
+		if k == "" || v.Colore == "" || !ColoreValido(v.Colore) || len(pr) >= 100 {
+			continue
+		}
+		pr[k] = v
+	}
+	im.Profili = pr
+	var pm []Promemoria
+	for _, p := range im.Promemoria {
+		p.Testo = strings.TrimSpace(p.Testo)
+		if r := []rune(p.Testo); len(r) > 120 {
+			p.Testo = string(r[:120])
+		}
+		if p.Testo == "" || p.Ora <= 0 || len(pm) >= MaxPromemoria {
+			continue
+		}
+		pm = append(pm, p)
+	}
+	sort.SliceStable(pm, func(i, j int) bool { return pm[i].Ora < pm[j].Ora })
+	im.Promemoria = pm
+	var wg []Widget
+	vistiW := map[string]bool{}
+	for _, w := range im.Widget {
+		ok := false
+		for _, t := range TipiWidget {
+			if w.Tipo == t {
+				ok = true
+			}
+		}
+		if !ok || vistiW[w.Tipo] || len(wg) >= MaxWidget {
+			continue
+		}
+		vistiW[w.Tipo] = true
+		if w.Tipo != "meteo" || math.IsNaN(w.Lat) || math.IsNaN(w.Lon) || w.Lat < -90 || w.Lat > 90 || w.Lon < -180 || w.Lon > 180 {
+			w.Citta, w.Lat, w.Lon = "", 0, 0
+		}
+		if r := []rune(strings.TrimSpace(w.Citta)); len(r) > 60 {
+			w.Citta = string(r[:60])
+		}
+		wg = append(wg, w)
+	}
+	im.Widget = wg
+	if r := []rune(im.Note); len(r) > 2000 {
+		im.Note = string(r[:2000])
+	}
 	return im
+}
+
+func normalizzaMirino(m Mirino) Mirino {
+	ok := false
+	for _, f := range FormeMirino {
+		if m.Forma == f {
+			ok = true
+		}
+	}
+	if !ok {
+		m.Forma = "croce-punto"
+	}
+	m.Colore = strings.ToLower(m.Colore)
+	if !strings.HasPrefix(m.Colore, "#") || !ColoreValido(m.Colore) {
+		m.Colore = "#39ff88"
+	}
+	if m.Misura < 8 || m.Misura > 60 {
+		m.Misura = 22
+	}
+	return m
 }
 
 // normalizzaMieApp: senza vuoti né doppioni (stesso file), nome corto, al massimo MaxMieApp.

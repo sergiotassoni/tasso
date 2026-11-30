@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"time"
+	"unicode"
 	"unicode/utf16"
 	"unsafe"
 
@@ -222,4 +223,56 @@ func scriviAppunti(s string) error {
 		return errors.New("appunti")
 	}
 	return nil
+}
+
+// paroleItaliane: parole molto comuni solo in italiano (per capire se il testo copiato è già italiano).
+var paroleItaliane = map[string]bool{"il": true, "che": true, "non": true, "per": true, "sono": true, "della": true,
+	"gli": true, "una": true, "questo": true, "anche": true, "perché": true, "ciao": true, "grazie": true, "come": true,
+	"nel": true, "alla": true, "degli": true, "delle": true, "dei": true, "sei": true, "hai": true, "cosa": true}
+
+// SembraItaliano: almeno 2 parole italiane comuni (o 1 su un testo cortissimo).
+func SembraItaliano(t string) bool {
+	n, tot := 0, 0
+	for _, w := range strings.FieldsFunc(strings.ToLower(t), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		tot++
+		if paroleItaliane[w] {
+			n++
+		}
+	}
+	return n >= 2 || (tot <= 3 && n >= 1)
+}
+
+// TraduciTesto: il testo copiato in italiano (o dall'italiano all'inglese se è già italiano), con
+// i traduttori di Tasso che girano sul PC (niente internet). a = lingua del risultato.
+func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err error) {
+	testo = strings.TrimSpace(testo)
+	if testo == "" {
+		return "", "", errors.New("non c'è niente da tradurre")
+	}
+	if len([]rune(testo)) > 2000 {
+		return "", "", errors.New("testo troppo lungo: al massimo 2000 lettere")
+	}
+	if SembraItaliano(testo) {
+		t, err := traduciChat(ctx, testo)
+		return t, "en", err
+	}
+	if !mozillaPresente() {
+		return "", "", errors.New("manca il traduttore: scaricalo in Tasso, Giochi, Traduttore")
+	}
+	if !mozOK.Load() {
+		go assicuraMotore()
+		for i := 0; i < 40 && !mozOK.Load(); i++ {
+			select {
+			case <-ctx.Done():
+				return "", "", ctx.Err()
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+	}
+	da := RilevaLingua([]string{testo})
+	if da == "" || da == "it" {
+		da = "en"
+	}
+	t, err := moz.traduciCoppia(ctx, testo, da, "it")
+	return t, "it", err
 }

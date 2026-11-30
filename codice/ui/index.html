@@ -2774,7 +2774,9 @@ function paintLive(){
   const diskPct = LIVE.diskTotal ? (1 - LIVE.diskFree / LIVE.diskTotal) * 100 : 0;
   $('#fFree').textContent = fmtBytes(LIVE.diskFree); if ($('#gFree')) $('#gFree').textContent = fmtBytes(LIVE.diskFree);
   const g = LIVE.gpu;
-  let tiles = sensorTile(_t('Processore in uso'), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', cpuSrcNote()) +
+  // 3.3: gli FPS del gioco aperto anche in Tasso (Gaming), solo con una lettura vera
+  const fpsT = !isOffice() && LIVE.fps > 0 ? sensorTile('FPS' + (LIVE.gioco ? ' · ' + esc(LIVE.gioco) : ''), String(Math.round(LIVE.fps)), Math.min(100, LIVE.fps / 240 * 100), LIVE.fps >= 60 ? 'var(--a1)' : LIVE.fps >= 30 ? 'var(--a4)' : 'var(--red)') : '';
+  let tiles = fpsT + sensorTile(_t('Processore in uso'), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', cpuSrcNote()) +
     sensorTile(_t('RAM in uso'), fmtBytes(LIVE.ramUsed) + ' / ' + fmtBytes(LIVE.ramTotal), ramPct, 'var(--a2)') +
     sensorTile(_t('Disco di sistema pieno al'), Math.round(diskPct) + '%', diskPct, diskPct > 90 ? 'var(--red)' : 'var(--a3)');
   if (g && g.temp != null) tiles += sensorTile(_t('Scheda video'), Math.round(g.temp) + '°C · ' + (g.util != null ? Math.round(g.util) + '%' : '—'), g.temp, tempColor(g.temp));
@@ -2784,7 +2786,7 @@ function paintLive(){
   const cpuName = HW && HW.cpu && HW.cpu.name ? String(HW.cpu.name).replace(/\s+/g, ' ').trim() : '';
   const gpuName = (g && g.name) ? String(g.name) : (HW && HW.gpus && HW.gpus.length === 1 && HW.gpus[0].name ? HW.gpus[0].name : '');
   // cpuTemp: da HWiNFO, LibreHardwareMonitor, OpenHardwareMonitor o (stima) la zona termica di Windows; la fonte si vede in piccolo.
-  let hw = sensorTile(_t('Processore') + (cpuName ? ' · ' + esc(cpuName) : ''), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', LIVE.cpuTemp ? cpuSrcNote() : LIVE.cpuTempNone ? esc(CPU_TEMP_HINT()) : '') +
+  let hw = fpsT + sensorTile(_t('Processore') + (cpuName ? ' · ' + esc(cpuName) : ''), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', LIVE.cpuTemp ? cpuSrcNote() : LIVE.cpuTempNone ? esc(CPU_TEMP_HINT()) : '') +
     (g && (g.temp != null || g.util != null) ? sensorTile(_t('Scheda video') + (gpuName ? ' · ' + esc(gpuName) : ''), (g.util != null ? Math.round(g.util) + '%' : '') + (g.temp != null ? (g.util != null ? ' · ' : '') + Math.round(g.temp) + '°C' : ''), g.util != null ? g.util : g.temp, g.temp != null ? tempColor(g.temp) : 'var(--a3)') : sensorTile(_t('Scheda video') + (gpuName ? ' · ' + esc(gpuName) : ''), HW ? _t('non leggibile') : '…', 0, 'var(--a3)')) +
     sensorTile(_t('RAM in uso'), fmtBytes(LIVE.ramUsed) + ' / ' + fmtBytes(LIVE.ramTotal), ramPct, 'var(--a2)') +
     sensorTile(_t('Disco di sistema pieno al'), Math.round(diskPct) + '%', diskPct, diskPct > 90 ? 'var(--red)' : 'var(--a3)');
@@ -4950,7 +4952,7 @@ function repaintLook(){ renderLevels(); paintModes(); paintTools(); paintIndex()
 function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffice() ? _t('Scrivi il problema: stampante, Word, PDF, zip, Wi-Fi, lento…') : _t('Scrivi il problema: Wi-Fi, audio, lento, mouse…'); }
 /* ---------- 3.3 Tasso Dock: la sezione delle Impostazioni (dock_finestra.go, dock/dock.go) ---------- */
 let DOCK = null, DOCK_TAB = null;
-const DOCK_STRUMENTI = {stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
+const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
 const DOCK_UFF_IN_GAMING = ['statoUfficio', 'azioniUfficio'];
 async function loadDock(){ const r = await call('goDockInfo'); if (r && typeof r === 'object') { DOCK = r; paintDock(); } }
 function dockSalvaImp(f){
@@ -4995,12 +4997,22 @@ function paintDock(){
   if (!uff) h += sw('soloTasto', b.soloTasto, 'Nei giochi solo il tasto', 'Sopra i giochi l\'isola non c\'è: si apre solo con Ctrl+Alt+B.');
   // Strumenti: quelli accesi nell'ordine della barra, poi gli altri. In Gaming anche i pezzi di Tasso Ufficio.
   const base = uff ? (DOCK.strumentiUfficio || []) : (DOCK.strumentiGaming || []);
-  const tutti = uff ? base.slice() : base.concat(['ventole'].filter(x => base.indexOf(x) < 0));
+  const tutti = base.concat((uff ? ['volume'] : ['ventole', 'batteria', 'micro']).filter(x => base.indexOf(x) < 0));
   const accesi = (b.strumenti && b.strumenti.length) ? b.strumenti : base;
   const chip = (id) => '<button class="chip' + (accesi.indexOf(id) >= 0 ? ' on' : '') + '" data-dkst="' + id + '">' + esc(_t(DOCK_STRUMENTI[id] || id)) + '</button>';
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Cosa c\'è nella barra')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. L\'ordine lo cambi dalla barra stessa (Aggiungi o togli strumenti).')) + '</span></div><div class="dkchips">' + tutti.map(chip).join('') +
     (uff ? '' : '<span class="dkgruppo">' + esc(_t('Pezzi di Tasso Ufficio anche nella barra Gaming:')) + '</span>' + DOCK_UFF_IN_GAMING.map(chip).join('')) +
     '<span style="flex-basis:100%;height:4px"></span><button class="btn ghost" data-dkbtn="stbase">' + esc(_t('Rimetti quelli di base')) + '</button></div></div>';
+  // Le funzioni dell'isola: qui le spiegazioni, nell'isola niente scritte.
+  const fz = im.funzioni || {}, fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
+  h += '<div class="dkriga" style="border-bottom:0;padding-bottom:0"><div class="dkt"><b>' + esc(_t('Funzioni dell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. Valgono subito.')) + '</span></div></div>';
+  h += riga('Tasto Pulisci', 'Il livello che parte subito premendo Pulisci nell\'isola, senza aprire Tasso. Normale dura circa 8 minuti; durante la pulizia l\'isola mostra la percentuale e alla fine quanto ha liberato.', seg('livello', im.livelloPulizia || 2, [[1, 'Classica'], [2, 'Normale'], [3, 'Media'], [4, 'Profonda'], [5, 'Eccezionale']]));
+  (uff ? DOCK_FUNZ_UFFICIO : DOCK_FUNZ_GAMING).forEach(k => { h += sw('fz:' + k, fa(k), DOCK_FUNZ[k][0], DOCK_FUNZ[k][1]); });
+  if (!uff && fa('mirino')) {
+    const m = im.mirino || {};
+    h += riga('Forma del mirino', '', seg('mirforma', m.forma || 'croce-punto', [['croce', 'Croce'], ['croce-punto', 'Croce e punto'], ['punto', 'Punto'], ['cerchio', 'Cerchio']]));
+    h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Colore e grandezza del mirino')) + '</b></div><div class="dkchips">' + ['#39ff88','#ff3b3b','#ffffff','#ffd23b','#3bd5ff','#ff4fd8'].map(c => '<button class="dkcol' + ((m.colore || '#39ff88').toLowerCase() === c ? ' on' : '') + '" data-dkmircol="' + c + '" aria-label="' + c + '" style="background:' + c + '"></button>').join('') + '</div><input type="range" min="8" max="60" step="2" value="' + (m.misura || 22) + '" id="dkMir" aria-label="' + esc(_t('Grandezza')) + '"></div>';
+  }
   // Le tue app (uguali per le due isole)
   const mie = DOCK.mieApp || [];
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('I programmi che usi di più (Spotify, Discord, Chrome…), accanto alle app di Tasso. Al massimo 8.')) + '</span></div>' +
@@ -5021,9 +5033,30 @@ function paintDock(){
   box.innerHTML = h;
   const r = $('#dkTr');
   if (r) { let t = 0; r.oninput = () => { $('#dkTrV').textContent = r.value + '%'; clearTimeout(t); t = setTimeout(() => dockSalvaImp(im => { (uff ? im.ufficio : im.gaming).trasparenza = Number(r.value); }), 250); }; }
+  const mr = $('#dkMir');
+  if (mr) mr.onchange = () => dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {misura: Number(mr.value)}); });
   const cm = $('#dkColMio');
   if (cm) { let t = 0; cm.oninput = () => { clearTimeout(t); t = setTimeout(() => dockSalvaImp(im => { (uff ? im.ufficio : im.gaming).colore = cm.value.toLowerCase(); }), 200); }; }
 }
+// le funzioni dell'isola: uguali a dock.FunzioniBase in Go (spiegazione per ognuna)
+const DOCK_FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:true, download:true, agenda:true, micCam:true, riunione:true, batteria:true};
+const DOCK_FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','batteria'];
+const DOCK_FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
+const DOCK_FUNZ = {
+  caldo:['Avviso di surriscaldamento', 'Se la scheda video supera 85 °C o il processore 90 °C per più di 10 secondi, l\'isola si colora di arancione e te lo dice.'],
+  ping:['Ping accanto agli FPS', 'Quanto risponde internet, in millisecondi: giallo da 60, rosso da 100.'],
+  riepilogo:['Riepilogo a fine partita', 'Quando chiudi un gioco dopo almeno 2 minuti: durata, FPS medi e temperature massime.'],
+  pausa:['Ricorda una pausa', 'Dopo 2 ore di gioco di fila l\'isola ti ricorda di fare una pausa.'],
+  clip:['Clip tenendo premuta l\'isola', 'In un gioco tieni premuta l\'isola per un secondo: la Game Bar di Windows salva gli ultimi 30 secondi. Serve la registrazione in sottofondo di Windows accesa.'],
+  mirino:['Mirino', 'Un mirino al centro dello schermo nei giochi in finestra o a schermo intero senza bordi. Non entra nel gioco e non si vede nelle catture.'],
+  gratis:['Giochi gratis di Epic', 'Ti avvisa una volta quando Epic regala un gioco.'],
+  sconti:['Sconti della lista desideri Steam', 'Ti avvisa quando un gioco della tua lista desideri è in sconto. Serve la lista desideri pubblica su Steam.'],
+  download:['Download di Steam', 'La percentuale dei giochi che Steam sta scaricando.'],
+  agenda:['Prossimo appuntamento di Outlook', 'Legge il calendario di Outlook classico mentre è aperto e ti avvisa 10 minuti prima.'],
+  micCam:['Microfono e webcam in uso', 'Un segno rosso nell\'isola quando un programma usa il microfono o la webcam.'],
+  riunione:['Riunione automatica', 'Quando Teams, Zoom, Meet o simili usano il microfono: l\'isola mostra da quanto sei in chiamata e i messaggi non la allargano.'],
+  batteria:['Batteria e cuffie', 'La carica del portatile e delle cuffie Bluetooth, se Windows la conosce.']
+};
 const DOCK_POSTI = {'su':'In alto al centro', 'su-sx':'In alto a sinistra', 'su-dx':'In alto a destra', 'sx':'A sinistra', 'dx':'A destra', 'giu':'In basso al centro', 'giu-sx':'In basso a sinistra', 'giu-dx':'In basso a destra'};
 // gli stessi colori di ui/dock.html (COLORI) e di dock/dock.go (ColoriIsola)
 const DOCK_COLORI = {nero:['#08090C','Nero'], grafite:['#2A2C31','Grafite'], notte:['#0E1A3A','Blu notte'], vino:['#3A0E1C','Vino'], bosco:['#0F2A1E','Bosco'], viola:['#26134A','Viola'], oceano:['#08303A','Oceano'], bianco:['#F4F5F8','Bianco']};
@@ -5036,6 +5069,10 @@ document.addEventListener('click', (e) => {
   if (d.dkposto) { dockSalvaImp(im => { bar(im).posto = d.dkposto; }); return; }
   if (d.dkcol !== undefined) { dockSalvaImp(im => { bar(im).colore = d.dkcol; }); return; }
   if (d.dktogli !== undefined) { const n = Number(d.dktogli); dockSalvaImp(im => { im.mieApp = (im.mieApp || []).filter((x, i) => i !== n); }); return; }
+  if (d.dkseg === 'livello') { dockSalvaImp(im => { im.livelloPulizia = Number(d.v); }); return; }
+  if (d.dkseg === 'mirforma') { dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {forma: d.v}); }); return; }
+  if (d.dkmircol) { dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {colore: d.dkmircol}); }); return; }
+  if (d.dk && d.dk.startsWith('fz:')) { const k = d.dk.slice(3); dockSalvaImp(im => { const f = Object.assign({}, im.funzioni || {}); f[k] = !(k in f ? f[k] : DOCK_FUNZ_BASE[k]); im.funzioni = f; }); return; }
   if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
   if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
   if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst); if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }

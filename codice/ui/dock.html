@@ -120,6 +120,8 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 .apps .a.persa{opacity:.45}
 .apps .div{width:1px;height:40px;background:rgba(127,127,127,.3);align-self:center;margin:0 4px 18px;flex:none}
 .apps .piu{border:1.5px dashed rgba(127,127,127,.55);font-size:22px;color:var(--muted)}
+.apps .calcIco{background:linear-gradient(160deg,#5B6475,#2E3340);color:#fff}
+.apps .calcIco svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .copertina{border-radius:12px;flex:none;object-fit:cover;background:conic-gradient(from 210deg,#FF6A88,#FFB86B,#6BE4FF,#9A7BFF,#FF6A88);position:relative;display:block}
 .av.conlogo{background:var(--tileb);box-shadow:0 0 0 2px var(--cav)}
 .av.conlogo img{width:72%;height:72%;object-fit:contain;display:block}
@@ -276,6 +278,12 @@ body.chiaro .scelta{background:rgba(20,30,60,.07)}
 .blocco{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:2px 12px}
 .blocco .opz{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid rgba(127,127,127,.16)}
 .blocco .opz:last-child{border-bottom:0}
+button.opz{width:100%;text-align:left;color:inherit;font:inherit;background:none;cursor:pointer}
+button.opz:hover .t1{color:var(--a1)}
+.opz .chev{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.opz .ico{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;opacity:.85}
+.blocco .opz .t1,.blocco .opz .t2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blocco .opz.appunto .t1{white-space:normal}
 .blocco .opz .tt{flex:1 1 auto;min-width:0}
 .blocco .opz .t1{font-weight:600;font-size:13px}
 .blocco .opz .t2{color:var(--muted);font-size:11.5px;margin-top:2px}
@@ -318,10 +326,90 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 #grande .giochi{gap:10px}
 .musica .comandi{flex:none}
 .av{background-size:cover}
+
+/* ---------- funzioni in più ---------- */
+body.caldoso:not(.colorata) #isola{border-color:#FF8A2A;box-shadow:0 0 0 1px #FF8A2A,0 0 18px rgba(255,138,42,.55),0 6px 14px rgba(0,0,0,.38)}
+#piccola .t.rosso{color:#FF6B6B}
+#piccola .t.giallo{color:#FBBF24}
+#piccola .rec{width:8px;height:8px;border-radius:50%;background:#F43F5E;box-shadow:0 0 8px #F43F5E;align-self:center;animation:rec 1.6s ease-in-out infinite}
+@keyframes rec{50%{opacity:.35}}
+#piccola .uso{display:flex;align-items:center;gap:3px;color:#FF6B6B}
+#piccola .uso svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#piccola .t svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;align-self:center}
+.anello{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4;opacity:0;transition:opacity .3s}
+body.conAnello .anello{opacity:1}
+.anello path{fill:none;stroke:var(--anello,#2FF3A6);stroke-width:3;stroke-linecap:round;filter:drop-shadow(0 0 4px var(--anello,#2FF3A6))}
+#sbircia .av.ev{background:var(--tileb)}
+#sbircia .av.ev svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#sbircia .av.ev.caldo{background:#FF8A2A;color:#1A0A00}
+#sbircia .av.ev.verde{background:#22C55E;color:#04140D}
+#sbircia .av.ev.blu{background:#3B82F6;color:#fff}
+#sbircia .av.ev.oro{background:#FBBF24;color:#241500}
+#sbircia .num{font-family:var(--display);font-weight:800;font-size:15px;flex:none;padding:0 6px;color:var(--a1)}
+.barraP{height:5px;border-radius:4px;background:rgba(127,127,127,.28);overflow:hidden;margin-top:6px}
+.barraP i{display:block;height:100%;border-radius:4px;background:var(--a1);transition:width 1s linear}
+.vol{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(127,127,127,.16)}
+.vol:last-child{border-bottom:0}
+.vol .t1{width:96px;flex:none;font-weight:600;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vol .t1 small{display:block;color:var(--a1);font-size:10px;font-weight:700;letter-spacing:.06em}
+.vol input{flex:1 1 auto;min-width:0;accent-color:var(--a1)}
+.vol .p{width:36px;text-align:right;font-family:var(--mono);font-size:11px;color:var(--muted);flex:none}
+.ore{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ore .blocco{padding:8px 12px}
+.ore .k{font-family:var(--mono);font-size:10px;letter-spacing:.12em;color:var(--muted);text-transform:uppercase}
+.ore .tot{font-family:var(--display);font-weight:800;font-size:22px;margin:2px 0 4px}
+.ore .g{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0}
+.ore .g span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.ore .g b{flex:none;font-weight:600}
+.badge{font-family:var(--mono);font-size:10px;font-weight:700;border-radius:6px;padding:3px 6px;flex:none;letter-spacing:.04em}
+.badge.gratis{background:#22C55E;color:#04140D}
+.badge.sconto{background:#FBBF24;color:#241500}
+.badge.su{background:rgba(127,127,127,.22);color:var(--text)}
+.mini{display:flex;gap:6px;flex:none}
+.mini .btn{padding:6px 10px;font-size:12px}
+.btn.acc{background:var(--a1);color:var(--ink)}
+.campo{display:flex;gap:6px;align-items:center}
+.campo input[type=text],.campo input[type=time],textarea.note{flex:1 1 auto;min-width:0;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.12);border-radius:10px;color:var(--text);padding:8px 10px;font:inherit;font-size:13px;outline:none}
+.campo input[type=time]{flex:0 0 96px;color-scheme:dark}
+body.chiaro .campo input,body.chiaro textarea.note{background:#fff;border-color:rgba(20,30,60,.15);color-scheme:light}
+.campo input:focus,textarea.note:focus{border-color:var(--a1)}
+textarea.note{width:100%;min-height:90px;resize:vertical;line-height:1.4}
+.appunto .t1{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-weight:600;font-size:12.5px}
+.appunto .tr{margin-top:6px;padding:8px 10px;border-radius:10px;background:rgba(0,0,0,.22);font-size:12.5px;line-height:1.4;white-space:pre-wrap;max-height:120px;overflow:auto}
+.calc{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.calc .schermo{grid-column:1/-1;text-align:right;font-family:var(--display);font-weight:700;font-size:24px;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:44px}
+.calc .schermo small{display:block;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:500;min-height:13px}
+.calc button{height:38px;border-radius:11px;background:var(--tile);font-weight:700;font-size:15px}
+.calc button:hover{background:var(--tileb)}
+.calc button.op{color:var(--a1)}
+.calc button.uguale{background:var(--a1);color:var(--ink)}
+.meteo{display:flex;align-items:center;gap:12px}
+.meteo .gr{font-family:var(--display);font-weight:800;font-size:34px;line-height:1}
+.meteo .ic{font-size:30px;line-height:1}
+.orologio{text-align:center;padding:6px 0}
+.orologio .h{font-family:var(--display);font-weight:800;font-size:38px;letter-spacing:.02em;line-height:1}
+.orologio .d{color:var(--muted);font-size:12.5px;margin-top:4px;text-transform:capitalize}
+.wid{position:relative}
+.wid .togli{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;opacity:0;transition:opacity .15s}
+.wid:hover .togli{opacity:.8}
+.wid .togli svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2.2}
+.tondo{width:22px;height:22px;border-radius:50%;flex:none;border:2px solid transparent}
+.tondo.on{border-color:var(--text)}
+.colori.piccoli{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.forme{display:flex;gap:6px;margin-top:6px}
+.forme button{width:34px;height:34px;border-radius:10px;background:var(--tile);display:grid;place-items:center}
+.forme button.on{box-shadow:inset 0 0 0 1.5px var(--a1)}
+.forme svg{width:20px;height:20px}
+.forme.livelli{flex-wrap:wrap}
+.corpo.aggiungi > .sez:first-child{margin-top:10px}
+.forme.livelli button{width:auto;height:30px;padding:0 10px;font-size:12px;font-weight:600}
+.aggiungi .opz img,.aggiungi .opz .ic{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;background:var(--tileb)}
+.aggiungi .opz .ic svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 </style>
 </head>
 <body class="p-su nascosta">
 <div id="isola" role="region" aria-label="Tasso Dock">
+  <svg class="anello" aria-hidden="true"><path pathLength="100" stroke-dasharray="0 100"></path></svg>
   <div id="piccola" class="strato su"></div>
   <div id="sbircia" class="strato" role="status" aria-live="polite"></div>
   <div id="grande" class="strato" role="dialog" aria-label="Tasso Dock"></div>
@@ -391,6 +479,14 @@ let AV = {stato:'spento', lista:[]};
 let MUS = {};            // la musica che suona
 const COP = {};          // copertine arrivate (id -> immagine)
 const LOGHI = {};        // icone vere delle app (chiave -> immagine), prese dal PC
+let PUL = null;          // la pulizia in corso (percentuale, passaggio), da Go
+let FZ = {};             // le funzioni in più (caldo, ping, timer, microfono, download…), da Go
+let EV = null;           // l'ultima cosa mostrata allargando l'isola (riepilogo, pausa, promemoria…)
+let COLORE_ORA = null;   // il colore che Go dice di usare adesso (profilo del gioco), null = quello della barra
+let VOLUMI = null, VOLERR = '';  // i programmi con l'audio aperto
+let MIC = null;          // microfono muto (true/false), null = non letto
+const TRAD = {};         // traduzioni degli appunti (testo -> risultato)
+let METEO = null, CITTE = null, CALC = {exp:'', ris:''};
 const STORIA = {fps:[], cpuTemp:[], gpuTemp:[], ping:[], cpu:[], gpu:[], ram:[]}; // ultimi 60 secondi
 const APPS = {}; (BOOT.app || []).forEach(a => { APPS[a.id] = a; });
 
@@ -405,7 +501,7 @@ function temaInUso(){
   return id;
 }
 function coloreIsola(){
-  const c = barra().colore || '';
+  const c = COLORE_ORA !== null ? COLORE_ORA : (barra().colore || '');
   if (COLORI[c]) return COLORI[c];
   if (/^#[0-9a-f]{6}$/i.test(c)) return c;
   return '';
@@ -464,7 +560,29 @@ const L = {
   elica:'<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-2 7M14 12c4 0 7 1 7 4s-5 2-7-2M12 14c0 4-1 7-4 7s-2-5 2-7M10 12c-4 0-7-1-7-4s5-2 7 2"/>',
   piu:'<path d="M12 5v14M5 12h14"/>',
   x:'<path d="M6 6l12 12M18 6L6 18"/>',
-  pallino:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'
+  pallino:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+  mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
+  micno:'<path d="M3 3l18 18"/><path d="M9 9v2a3 3 0 0 0 5.1 2.1M15 9.3V6a3 3 0 0 0-5.7-1.3"/><path d="M5 11a7 7 0 0 0 11.7 5.2M19 11a7 7 0 0 1-.6 2.8M12 18v3"/>',
+  cam:'<rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/>',
+  cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/>',
+  appunti:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
+  batt:'<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/>',
+  cuffie:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/>',
+  vol:'<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  giu:'<path d="M12 4v12M6 11l6 6 6-6M5 21h14"/>',
+  regalo:'<rect x="3" y="8" width="18" height="13" rx="1"/><path d="M12 8v13M3 12h18M12 8c-1.5-3-5-4-5-1.5S10 8 12 8zM12 8c1.5-3 5-4 5-1.5S14 8 12 8z"/>',
+  calc:'<rect x="5" y="2.5" width="14" height="19" rx="2.5"/><path d="M8 6.5h8M8.5 11h.01M12 11h.01M15.5 11h.01M8.5 14.5h.01M12 14.5h.01M15.5 14.5h.01M8.5 18h.01M12 18h.01M15.5 18h.01"/>',
+  meteo:'<circle cx="8" cy="9" r="3.5"/><path d="M8 2.5v1M2.5 9h1M4 5l.7.7M12 5l-.7.7"/><path d="M9 19h9a3.5 3.5 0 0 0 0-7 5 5 0 0 0-9.6 1.5A3 3 0 0 0 9 19z"/>',
+  orologio:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  note:'<path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8 12h8M8 16h6"/>',
+  forbici:'<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
+  pausa:'<path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M6 2v3M10 2v3M14 2v3"/>',
+  coppa:'<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  campanella:'<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>',
+  tag:'<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="7.5" cy="7.5" r="1.5"/>',
+  mirino:'<circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/>',
+  colore:'<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 0 0 18c1 0 1.5-.8 1.5-1.5 0-1.5-1-1.5-1-2.5s.8-1.5 2-1.5H17a4 4 0 0 0 4-4c0-4.4-4-8.5-9-8.5z"/>'
 };
 const lin = (n, cls) => '<svg class="' + (cls || 'lin') + '" viewBox="0 0 24 24" aria-hidden="true">' + L[n] + '</svg>';
 const PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>', PAUSA = '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>';
@@ -539,19 +657,83 @@ function disegnaPiccola(){
   const x = P, m = MUS;
   let h = '<img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '">';
   const pezzi = [];
+  if (FZ.riunione) pezzi.push('<span class="t" data-k="riun"><i class="rec"></i>' + esc(_t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione')) + ' <small>' + esc(mmss(Date.now() / 1000 - FZ.riunione.da)) + '</small></span>');
+  if (FZ.pomodoro) pezzi.push('<span class="t" data-k="pomo">' + lin('timer', '') + esc(mmss(FZ.pomodoro.fine - Date.now() / 1000)) + '<small>' + esc(FZ.pomodoro.fase === 'pausa' ? _t('PAUSA') : 'FOCUS') + '</small></span>');
   if (!UFF && x.fps) pezzi.push('<span class="t acc">' + Math.round(x.fps) + '<small>FPS</small></span>');
+  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '">' + Math.round(FZ.ping) + '<small>MS</small></span>');
   if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t">' + Math.round(x.gpuTemp) + '°<small>GPU</small></span>');
+  if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.floor(PUL.perc) + '%</span>');
   if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span>');
-  if (UFF && x.cpu != null) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
+  if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
+  if (FZ.download) pezzi.push('<span class="t" title="' + esc(FZ.download.nome) + '">' + lin('giu', '') + Math.floor(FZ.download.perc) + '%</span>');
+  const bt = FZ.batteria;
+  if (bt && !bt.carica && bt.perc <= 20) pezzi.push('<span class="t rosso">' + bt.perc + '%<small>' + esc(_t('BATT')) + '</small></span>');
   if (m.titolo) pezzi.push(onde(m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
   h += pezzi.join('<span class="sep"></span>');
+  const u = FZ.uso;
+  if (u && (u.mic || u.cam)) h += '<span class="uso" title="' + esc([u.mic ? _t('Microfono') + ': ' + (u.micDa || '') : '', u.cam ? _t('Webcam') + ': ' + (u.camDa || '') : ''].filter(Boolean).join(' · ')) + '">' + (u.mic ? lin('mic', '') : '') + (u.cam ? lin('cam', '') : '') + '</span>';
   const a = appColorata();
   if (a) { const lg = logoDi(a); h += lg ? '<img class="punto logo" alt="" title="' + esc(a.nomeApp) + '" src="' + esc(lg) + '">' : '<span class="punto" title="' + esc(a.nomeApp) + '"></span>'; }
   morph($('#piccola'), h);
 }
 
+function mmss(sec){ sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s2 = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s2).padStart(2, '0'); }
+function oreMin(sec){ sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; }
+const oraDi = (unix) => new Date(unix * 1000).toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'});
+const giornoDi = (unix) => new Date(unix * 1000).toLocaleDateString(LOC, {weekday:'long', day:'numeric', month:'long'});
+// l'anello del timer di concentrazione: gira intorno all'isola
+function anello(){
+  const p = FZ.pomodoro, b = document.body;
+  b.classList.toggle('conAnello', !!p && STATO !== 'aperto');
+  if (!p || STATO === 'aperto') return;
+  const r = document.querySelector('.anello path'), i = $('#isola');
+  // parte dal centro in alto e gira in senso orario lungo il bordo
+  const w = i.offsetWidth, h = i.offsetHeight, o = 1.5, W = w - o, H = h - o;
+  const k = Math.max(0, Math.min((parseFloat(getComputedStyle(i).borderRadius) || 20) - o, (W - o) / 2, (H - o) / 2));
+  r.setAttribute('d', 'M' + w / 2 + ' ' + o + 'H' + (W - k) + 'A' + k + ' ' + k + ' 0 0 1 ' + W + ' ' + (o + k) + 'V' + (H - k) + 'A' + k + ' ' + k + ' 0 0 1 ' + (W - k) + ' ' + H +
+    'H' + (o + k) + 'A' + k + ' ' + k + ' 0 0 1 ' + o + ' ' + (H - k) + 'V' + (o + k) + 'A' + k + ' ' + k + ' 0 0 1 ' + (o + k) + ' ' + o + 'Z');
+  const fatto = Math.max(0, Math.min(100, 100 - (p.fine - Date.now() / 1000) / p.durata * 100));
+  r.setAttribute('stroke-dasharray', fatto.toFixed(2) + ' 100');
+  b.style.setProperty('--anello', p.fase === 'pausa' ? '#60A5FA' : '#2FF3A6');
+}
+function sbirciaEvento(ev){
+  const d = ev.dati || {}, ico = (n, c) => '<span class="av ev ' + (c || '') + '">' + lin(n, '') + '</span>';
+  const riga = (av, t1, t2, dopo) => av + '<div class="tt"><div class="t1"><b>' + esc(t1) + '</b></div>' + (t2 ? '<div class="t2">' + esc(t2) + '</div>' : '') + '</div>' + (dopo || '');
+  switch (ev.cosa) {
+    case 'riepilogo': {
+      const pz = [oreMin(d.fine - d.inizio)];
+      if (d.fpsMed > 0) pz.push(Math.round(d.fpsMed) + ' ' + _t('FPS medi'));
+      if (d.gpuMax > 0) pz.push('GPU max ' + Math.round(d.gpuMax) + '°');
+      if (d.cpuMax > 0) pz.push('CPU max ' + Math.round(d.cpuMax) + '°');
+      return riga(ico('coppa', 'oro'), _t('Partita finita') + ' · ' + d.nome, pz.join(' · '));
+    }
+    case 'pausa': return riga(ico('pausa', 'blu'), _t('È ora di una pausa'), _t('Giochi da') + ' ' + oreMin(Date.now() / 1000 - d.da) + ' · ' + d.nome);
+    case 'caldo': return riga(ico('term', 'caldo'), d.cosa === 'gpu' ? _t('Scheda video molto calda') : _t('Processore molto caldo'), Math.round(d.gradi) + ' °C ' + _t('da più di 10 secondi'));
+    case 'pomodoro': return d.fase === 'pausa' ? riga(ico('pausa', 'blu'), _t('Pausa di 5 minuti'), _t('Hai lavorato 25 minuti')) : riga(ico('timer', 'verde'), _t('Si torna al lavoro'), _t('25 minuti di concentrazione'));
+    case 'pulizia':
+      if (d.annullata) return riga(ico('pulisci', 'caldo'), _t('Pulizia fermata'), d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : '');
+      return riga(ico('pulisci', 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + ' · ' + oreMin(Math.max(60, d.secondi)), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
+    case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora));
+    case 'agenda': return riga(ico('cal', 'blu'), d.titolo || _t('Appuntamento'), _t('Alle') + ' ' + oraDi(d.inizio) + (d.luogo ? ' · ' + d.luogo : ''));
+    case 'clip':
+      if (d.ok) return riga(ico('clip', 'verde'), _t('Clip salvata'), _t('Gli ultimi 30 secondi sono nella cartella Catture'), '<button class="btn" data-az="catture">' + esc(_t('Apri')) + '</button>');
+      if (d.perche === 'spenta') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('La registrazione in sottofondo è spenta'), '<button class="btn" data-az="gamedvr">' + esc(_t('Accendila')) + '</button>');
+      return riga(ico('clip', 'caldo'), _t('Clip non salvata'), _t('Windows non ha salvato nessun video'));
+    case 'gratis': {
+      const o = (d.lista || [])[0] || {};
+      return riga(ico('regalo', 'verde'), _t('Gratis su Epic') + ': ' + o.titolo, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+    }
+    case 'sconto': {
+      const o = (d.lista || [])[0] || {};
+      return riga(ico('tag', 'oro'), '-' + o.sconto + '% · ' + o.titolo, o.prezzo + (o.prima ? ' ' + _t('invece di') + ' ' + o.prima : '') + ' · Steam', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+    }
+  }
+  return '';
+}
+
 /* ---------- l'isola allargata: un messaggio o il brano nuovo ---------- */
 function disegnaSbircia(){
+  if (COSA === 'ev' && EV) { morph($('#sbircia'), sbirciaEvento(EV)); return; }
   let h = '';
   const n = avvisiNuovi();
   if (COSA === 'musica' && MUS.titolo) {
@@ -568,15 +750,17 @@ function disegnaSbircia(){
 }
 
 /* ---------- l'isola aperta ---------- */
+function appTasso(){ return APP_TASSO.filter(a => a.id === 'gaming' || a.id === 'ufficio' || D[a.id] === true || (D[a.id] === undefined && BOOT.eco && BOOT.eco[a.id])); }
 function filaApp(){
   let h = '<div class="apps" id="apps">';
-  APP_TASSO.forEach(a => { h += '<button class="a" data-app="' + a.id + '" data-k="t' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '"><img class="i" alt="" src="' + icona(a.id) + '"><span class="n">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</span></button>'; });
+  appTasso().forEach(a => { h += '<button class="a" data-app="' + a.id + '" data-k="t' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '"><img class="i" alt="" src="' + icona(a.id) + '"><span class="n">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</span></button>'; });
+  if (UFF) h += '<button class="a" data-az="calcolatrice" data-k="calc" title="' + esc(_t('Calcolatrice')) + '"><span class="i calcIco">' + lin('calc', '') + '</span><span class="n">' + esc(_t('Calcola')) + '</span></button>';
   h += '<span class="div"></span>';
   MIE.forEach(m => {
     const ic = m.icona ? '<img class="i" alt="" src="' + esc(m.icona) + '">' : '<span class="i mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>';
     h += '<button class="a' + (m.c === false ? ' persa' : '') + '" data-mia="' + m.n + '" data-k="m' + m.n + esc(m.nome) + '" title="' + esc(m.nome) + '">' + ic + '<span class="n">' + esc(m.nome) + '</span></button>';
   });
-  if (MIE.length < 8) h += '<button class="a" data-az="aggiungiApp" data-k="piu" title="' + esc(_t('Aggiungi un programma')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
+  h += '<button class="a" data-vista="aggiungi" data-k="piu" title="' + esc(_t('Aggiungi all\'isola')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
   return h + '</div>';
 }
 const vert = () => POSTO === 'sx' || POSTO === 'dx';
@@ -601,7 +785,7 @@ function testaIsola(){
     '<button class="ico' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Dock')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button></div>';
 }
 function vistaIn(){
-  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'amici' ? vistaAmici() : VISTA === 'strumenti' ? vistaStrumenti() : vistaHub();
+  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'amici' ? vistaAmici() : VISTA === 'strumenti' ? vistaStrumenti() : VISTA === 'aggiungi' ? vistaAggiungi() : vistaHub();
   return '<div class="vista" data-k="v' + VISTA + '">' + v + '</div>';
 }
 function disegnaGrande(){
@@ -707,7 +891,8 @@ const STRUMENTI = {
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button></div>',
   azioniUfficio: () => '<div class="azioni">' +
-    '<button class="az primo" data-az="pulisci">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>' +
+    (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.floor(PUL.perc) + '%<span class="lib">' + esc(_t('in corso')) + '</span></button>'
+      : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia') + ' ' + _t(NOMI_LIVELLI[livello() - 1])) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
     '<button class="az' + (D.zip === false ? ' spento' : '') + '" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' +
     '<button class="az' + (D.pdf === false ? ' spento' : '') + '" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' +
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-app="studio"><img alt="" src="' + icona('studio') + '">' + esc(_t('Cattura')) + '</button></div>',
@@ -738,19 +923,230 @@ const STRUMENTI = {
     const v = Number(b0(barra().trasparenza, UFF ? 20 : 35));
     return '<div class="riga cursore">' + lin('occhio', 'ico') + '<b style="font-size:13px">' + esc(_t('Trasparenza')) + '</b><input type="range" min="0" max="80" step="5" value="' + v + '" id="trRange" aria-label="' + esc(_t('Trasparenza')) + '"><span class="p" id="trVal">' + v + '%</span></div>';
   },
-  app: () => '<div class="riga appfila">' + APP_TASSO.map(a => '<button data-app="' + a.id + '"><img alt="" src="' + icona(a.id) + '">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</button>').join('') + '</div>',
+  app: () => '<div class="riga appfila">' + appTasso().map(a => '<button data-app="' + a.id + '"><img alt="" src="' + icona(a.id) + '">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</button>').join('') + '</div>',
+  profilo: () => {
+    const g = D.gioco || (FZ.partita && FZ.partita.nome); if (!g) return '';
+    const k = String(g).toLowerCase().trim(), c = ((IMP.profili || {})[k] || {}).colore || '';
+    return '<div class="riga">' + lin('colore', 'ico') + '<div class="tt"><div class="t1">' + esc(g) + '</div><div class="colori piccoli">' +
+      '<button class="tondo' + (!c ? ' on' : '') + '" data-profcol="" style="background:linear-gradient(135deg,' + TEMI[temaInUso()].panel + ' 50%,' + TEMI[temaInUso()].a1 + ' 50%)" title="' + esc(_t('Come il tema')) + '" aria-label="' + esc(_t('Come il tema')) + '"></button>' +
+      Object.keys(COLORI).map(x => '<button class="tondo' + (c === x ? ' on' : '') + '" data-profcol="' + x + '" style="background:' + COLORI[x] + '" title="' + esc(_t(NOMI_COLORI[x])) + '" aria-label="' + esc(_t(NOMI_COLORI[x])) + '"></button>').join('') + '</div></div></div>';
+  },
+  download: () => {
+    const d = FZ.download; if (!d) return '';
+    return '<div class="riga">' + lin('giu', 'ico') + '<div class="tt"><div class="t1">' + esc(d.nome) + '</div><div class="t2">' + Math.floor(d.perc) + '% · ' + esc(fmtByte(d.fatti)) + ' / ' + esc(fmtByte(d.totale)) + ' · Steam</div><div class="barraP"><i style="width:' + Math.min(100, d.perc).toFixed(1) + '%"></i></div></div></div>';
+  },
+  volume: () => {
+    if (VOLUMI === null && !VOLERR) caricaVolumi();
+    let h = '<div class="sez">' + esc(_t('Volume delle app')) + '</div><div class="blocco">';
+    if (VOLERR) h += '<div class="nota">' + esc(_t('Windows non ha dato i volumi delle app.')) + '</div>';
+    else if (!VOLUMI) h += '<div class="nota">…</div>';
+    else if (!VOLUMI.length) h += '<div class="nota">' + esc(_t('Nessun programma sta suonando.')) + '</div>';
+    else VOLUMI.slice(0, 8).forEach((v, i) => { const p = Math.round(v.vol * 100); h += '<div class="vol" data-voli="' + i + '"><div class="t1">' + esc(v.nome) + (v.gioco ? '<small>' + esc(_t('GIOCO')) + '</small>' : '') + '</div><input type="range" min="0" max="100" step="1" value="' + p + '" data-vol="' + i + '" aria-label="' + esc(_t('Volume') + ' ' + v.nome) + '"><span class="p">' + (v.muto ? esc(_t('muto')) : p + '%') + '</span></div>'; });
+    return h + '</div>';
+  },
+  ore: () => {
+    const o = FZ.ore; if (!o) return '';
+    const col = (titolo, l) => { const tot = (l || []).reduce((a, x) => a + x.sec, 0); return '<div class="blocco"><div class="k">' + esc(_t(titolo)) + '</div><div class="tot">' + esc(oreMin(tot)) + '</div>' + (l || []).slice(0, 3).map(x => '<div class="g"><span>' + esc(x.nome) + '</span><b>' + esc(oreMin(x.sec)) + '</b></div>').join('') + '</div>'; };
+    return '<div class="sez">' + esc(_t('Ore di gioco')) + '</div><div class="ore">' + col('Oggi', o.oggi) + col('7 giorni', o.settimana) + '</div>';
+  },
+  negozi: () => {
+    const n = FZ.negozi; if (!n) return '';
+    const g = n.gratis || [], sc = n.sconti || [];
+    let h = '<div class="sez">' + esc(_t('Giochi gratis e sconti')) + '</div><div class="blocco">';
+    g.slice(0, 3).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge gratis">' + esc(_t('GRATIS')) + '</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">Epic' + (o.fine ? ' · ' + esc(_t('fino a')) + ' ' + esc(giornoDi(o.fine)) : '') + '</div></div>' + lin('chev', 'chev') + '</button>'; });
+    sc.slice(0, 4).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge sconto">-' + o.sconto + '%</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">' + esc(o.prezzo) + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + ' · Steam</div></div>' + lin('chev', 'chev') + '</button>'; });
+    return h + '</div>';
+  },
+  agenda: () => {
+    const a = FZ.agenda;
+    if (!fa('agenda')) return '';
+    if (!a) return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(_t('Apri Outlook: qui vedrai il prossimo appuntamento')) + '</div></div></div>';
+    if (a.vuota) return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(_t('Nessun altro appuntamento oggi')) + '</div></div></div>';
+    return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(a.titolo || _t('Appuntamento')) + '</div><div class="t2">' + esc(oraDi(a.inizio) + '–' + oraDi(a.fine) + (a.luogo ? ' · ' + a.luogo : '')) + '</div></div>' + (a.adesso ? '<span class="badge gratis">' + esc(_t('ADESSO')) + '</span>' : '<span class="badge su">' + esc(fraQuanto(a.inizio)) + '</span>') + '</div>';
+  },
+  pomodoro: () => {
+    const p = FZ.pomodoro;
+    if (!p) return '<div class="riga">' + lin('timer', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Concentrazione 25 + 5')) + '</div><div class="t2">' + esc(_t('25 minuti di lavoro, 5 di pausa')) + '</div></div><button class="btn acc" data-pomo="via">' + esc(_t('Avvia')) + '</button></div>';
+    return '<div class="riga">' + lin(p.fase === 'pausa' ? 'pausa' : 'timer', 'ico') + '<div class="tt"><div class="t1">' + esc(mmss(p.fine - Date.now() / 1000)) + ' · ' + esc(p.fase === 'pausa' ? _t('Pausa') : _t('Concentrazione')) + '</div><div class="barraP"><i style="width:' + Math.max(0, Math.min(100, 100 - (p.fine - Date.now() / 1000) / p.durata * 100)).toFixed(1) + '%"></i></div></div><button class="btn" data-pomo="stop">' + esc(_t('Ferma')) + '</button></div>';
+  },
+  micro: () => {
+    if (MIC === null) caricaMic();
+    const u = FZ.uso || {};
+    const t2 = u.mic ? _t('In uso da') + ' ' + (u.micDa || '') : (MIC === 'errore' ? _t('Non trovo il microfono') : '');
+    return '<div class="riga">' + lin(MIC === true ? 'micno' : 'mic', 'ico') + '<div class="tt"><div class="t1">' + esc(MIC === true ? _t('Microfono spento') : _t('Microfono')) + '</div>' + (t2 ? '<div class="t2">' + esc(t2) + '</div>' : '') + '</div>' +
+      (MIC === 'errore' ? '' : '<button class="sw' + (MIC === false ? ' on' : '') + '" role="switch" aria-checked="' + (MIC === false) + '" data-mic="1" aria-label="' + esc(_t('Microfono')) + '"></button>') + '</div>';
+  },
+  promemoria: () => {
+    const l = IMP.promemoria || [];
+    let h = '<div class="sez">' + esc(_t('Promemoria')) + '</div><div class="blocco">';
+    l.forEach(x => { h += '<div class="opz">' + lin('campanella', 'ico') + '<div class="tt"><div class="t1">' + esc(x.testo) + '</div><div class="t2">' + esc(oraDi(x.ora) + (new Date(x.ora * 1000).toDateString() !== new Date().toDateString() ? ' · ' + giornoDi(x.ora) : '')) + '</div></div><button class="x" data-memotogli="' + x.id + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
+    if (l.length < 20) h += '<div class="opz campo"><input type="text" id="memoTesto" maxlength="120" placeholder="' + esc(_t('Cosa ricordarti?')) + '" aria-label="' + esc(_t('Cosa ricordarti?')) + '"><input type="time" id="memoOra" aria-label="' + esc(_t('Ora')) + '"><button class="btn acc" data-memo="1">' + esc(_t('Aggiungi')) + '</button></div>';
+    return h + '</div>';
+  },
+  appunti: () => {
+    const l = FZ.appunti || [];
+    let h = '<div class="sez">' + esc(_t('Testi copiati')) + '<button data-az="cattura">' + esc(_t('Cattura una zona')) + ' ›</button></div><div class="blocco">';
+    if (!l.length) h += '<div class="nota">' + esc(_t('Copia un testo (Ctrl+C): lo ritrovi qui.')) + '</div>';
+    l.slice(0, 5).forEach((t, i) => {
+      const tr = TRAD[t];
+      h += '<div class="opz appunto"><div class="tt"><div class="t1">' + esc(t) + '</div>' +
+        (tr ? (tr.attesa ? '<div class="tr">' + esc(_t('Traduco…')) + '</div>' : tr.errore ? '<div class="tr">' + esc(tr.errore) + '</div>' : '<div class="tr">' + esc(tr.testo) + '</div>') : '') + '</div><span class="mini">' +
+        '<button class="btn" data-rimetti="' + i + '" title="' + esc(_t('Rimetti negli appunti')) + '">' + esc(_t('Copia')) + '</button>' +
+        (tr && tr.testo ? '<button class="btn acc" data-copiatr="' + i + '">' + esc(_t('Copia traduzione')) + '</button>' : '<button class="btn" data-trad="' + i + '">' + esc(_t('Traduci')) + '</button>') + '</span></div>';
+    });
+    return h + '</div>';
+  },
+  batteria: () => {
+    const b = FZ.batteria, c = FZ.cuffie || [];
+    if (!b && !c.length) return '';
+    let h = '<div class="blocco">';
+    if (b) h += '<div class="opz">' + lin('batt', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Batteria')) + ' ' + b.perc + '%</div><div class="t2">' + esc(b.carica ? _t('In carica') : b.minuti ? _t('Circa') + ' ' + oreMin(b.minuti * 60) : _t('A batteria')) + '</div><div class="barraP"><i style="width:' + b.perc + '%;' + (b.perc <= 20 && !b.carica ? 'background:#FF6B6B' : '') + '"></i></div></div></div>';
+    c.forEach(x => { h += '<div class="opz">' + lin('cuffie', 'ico') + '<div class="tt"><div class="t1">' + esc(x.nome) + '</div><div class="barraP"><i style="width:' + x.perc + '%"></i></div></div><span class="p" style="font-family:var(--mono);font-size:12px">' + x.perc + '%</span></div>'; });
+    return h + '</div>';
+  },
   ventole: () => {
     const v = D.ventole || [];
     return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice(0, 4).map(f => '<div class="vent"><svg class="elica" viewBox="0 0 24 24" style="--vel:' + Math.max(0.25, 1200 / Math.max(f.giri, 1)).toFixed(2) + 's">' + L.elica + '</svg><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri) + '<small>' + esc(_t('giri/min')) + '</small></span></div>').join('')
       : '<div class="nota">' + esc(_t('Apri HWiNFO con "Shared Memory Support" acceso: Tasso legge le ventole da lì (solo in lettura).')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
-const ST_GAMING = ['stato','live','azioni','giochi','amici','ventole','avvisi','musica','trasparenza','app'];
+const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
+const ST_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','amici','ventole','avvisi','musica','batteria','micro','trasparenza','app'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
-const ST_UFFICIO = ['statoUfficio','azioniUfficio','avvisi','musica','trasparenza','app'];
-const DEF_GAMING = ['stato','live','azioni','giochi','amici','avvisi','musica','trasparenza','app'];
-const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s : (UFF ? ST_UFFICIO : DEF_GAMING); };
+const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','avvisi','musica','trasparenza','app'];
+// quelli di base: uguali a dock.StrumentiGaming / dock.StrumentiUfficio in Go
+const DEF_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','amici','avvisi','musica','trasparenza','app'];
+const DEF_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','avvisi','musica','trasparenza','app'];
+const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s : (UFF ? DEF_UFFICIO : DEF_GAMING); };
+// le funzioni dell'isola: uguali a dock.FunzioniBase in Go
+const FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:true, download:true, agenda:true, micCam:true, riunione:true, batteria:true};
+const fa = (k) => { const f = IMP.funzioni || {}; return k in f ? !!f[k] : !!FUNZ_BASE[k]; };
+function fraQuanto(unix){ const m = Math.round((unix - Date.now() / 1000) / 60); return m < 60 ? _t('tra') + ' ' + Math.max(1, m) + ' min' : oraDi(unix); }
+async function caricaVolumi(){
+  VOLUMI = VOLUMI || null; VOLERR = '';
+  const r = await call('goDockVolumi');
+  if (r && r.lista) VOLUMI = r.lista; else { VOLUMI = []; VOLERR = (r && r.errore) || 'errore'; }
+  disegnaTutto(); misura();
+}
+async function caricaMic(){ MIC = 'attesa'; const r = await call('goDockMicro', 'stato'); MIC = r && r.errore === undefined && r.muto !== undefined ? !!r.muto : 'errore'; disegnaTutto(); }
+
+/* ---------- widget: calcolatrice, meteo, orologio, note ---------- */
+const widget = () => IMP.widget || [];
+// calcolatrice: conti semplici, senza eval (+ − × ÷ e parentesi)
+function calcola(exp){
+  const t = String(exp).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/,/g, '.');
+  let i = 0;
+  const spazi = () => { while (t[i] === ' ') i++; };
+  function numero(){
+    spazi();
+    if (t[i] === '(') { i++; const v = somma(); spazi(); if (t[i] !== ')') throw 0; i++; return v; }
+    if (t[i] === '-') { i++; return -numero(); }
+    if (t[i] === '+') { i++; return numero(); }
+    const m = /^\d*\.?\d+|^\d+\.?/.exec(t.slice(i)); if (!m) throw 0;
+    i += m[0].length; return parseFloat(m[0]);
+  }
+  function prodotto(){ let v = numero(); for (;;) { spazi(); const o = t[i]; if (o !== '*' && o !== '/') return v; i++; const w = numero(); if (o === '/' && w === 0) throw 'zero'; v = o === '*' ? v * w : v / w; } }
+  function somma(){ let v = prodotto(); for (;;) { spazi(); const o = t[i]; if (o !== '+' && o !== '-') return v; i++; const w = prodotto(); v = o === '+' ? v + w : v - w; } }
+  const v = somma(); spazi(); if (i < t.length || !isFinite(v)) throw 0;
+  return parseFloat(v.toPrecision(12));
+}
+const numIt = (v) => v.toLocaleString(LOC, {maximumFractionDigits: 10});
+function tastoCalc(k){
+  if (k === 'C') { CALC = {exp:'', ris:''}; return; }
+  if (k === '⌫') { CALC.exp = CALC.exp.slice(0, -1); return; }
+  if (k === '=') {
+    if (!CALC.exp) return;
+    try { const v = calcola(CALC.exp); CALC = {exp: String(v).replace('.', ','), ris: CALC.exp + ' ='}; }
+    catch (e) { CALC.ris = e === 'zero' ? _t('Non si divide per zero') : _t('Conto non valido'); }
+    return;
+  }
+  if (CALC.exp.length < 40) CALC.exp += k;
+}
+const METEO_ICO = (c) => c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌧️' : c <= 86 ? '🌨️' : '⛈️';
+const METEO_NOME = (c) => c === 0 ? 'Sereno' : c <= 2 ? 'Poco nuvoloso' : c === 3 ? 'Nuvoloso' : c <= 48 ? 'Nebbia' : c <= 57 ? 'Pioviggine' : c <= 67 ? 'Pioggia' : c <= 77 ? 'Neve' : c <= 82 ? 'Rovesci' : c <= 86 ? 'Neve' : 'Temporale';
+let meteoT = 0;
+async function caricaMeteo(){
+  if (meteoT && Date.now() - meteoT < 60000) return; meteoT = Date.now();
+  const r = await call('goDockMeteo');
+  METEO = r && r.meteo ? r.meteo : {errore: (r && r.errore) || 'errore'};
+  disegnaTutto(); misura();
+}
+let noteT = 0;
+function disegnaWidget(w){
+  const togli = '<button class="togli" data-wtogli="' + w.tipo + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button>';
+  if (w.tipo === 'orologio') { const d = new Date(); return '<div class="blocco wid orologio" data-k="wor">' + togli + '<div class="h">' + d.toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit', second:'2-digit'}) + '</div><div class="d">' + esc(d.toLocaleDateString(LOC, {weekday:'long', day:'numeric', month:'long'})) + '</div></div>'; }
+  if (w.tipo === 'note') return '<div class="blocco wid" data-k="wno" style="padding:10px 12px">' + togli + '<div class="sez" style="margin:0 0 6px;padding:0">' + esc(_t('Note')) + '</div><textarea class="note" id="noteTa" maxlength="2000" placeholder="' + esc(_t('Scrivi qui…')) + '" aria-label="' + esc(_t('Note')) + '">' + esc(IMP.note || '') + '</textarea></div>';
+  if (w.tipo === 'calcolatrice') {
+    const t = ['C','(',')','÷','7','8','9','×','4','5','6','−','1','2','3','+','0',',','⌫','='];
+    return '<div class="blocco wid" data-k="wca" style="padding:10px 12px">' + togli + '<div class="calc"><div class="schermo"><small>' + esc(CALC.ris) + '</small>' + esc(CALC.exp || '0') + '</div>' +
+      t.map(k => '<button data-calc="' + k + '" class="' + (k === '=' ? 'uguale' : '÷×−+()C⌫'.indexOf(k) >= 0 ? 'op' : '') + '">' + k + '</button>').join('') + '</div></div>';
+  }
+  if (w.tipo === 'meteo') {
+    let h = '<div class="blocco wid" data-k="wme" style="padding:12px">' + togli;
+    if (!w.citta) {
+      h += '<div class="sez" style="margin:0 0 6px;padding:0">' + esc(_t('Meteo')) + '</div><div class="campo"><input type="text" id="cittaIn" maxlength="60" placeholder="' + esc(_t('Scrivi la tua città')) + '" aria-label="' + esc(_t('Città')) + '"><button class="btn acc" data-cerca="1">' + esc(_t('Cerca')) + '</button></div>';
+      if (CITTE && CITTE.errore) h += '<div class="nota">' + esc(CITTE.errore) + '</div>';
+      else if (CITTE && !CITTE.length) h += '<div class="nota">' + esc(_t('Nessuna città trovata')) + '</div>';
+      else if (CITTE) h += CITTE.map((c, i) => '<button class="opz" data-citta="' + i + '"><div class="tt"><div class="t1">' + esc(c.nome) + '</div><div class="t2">' + esc(c.zona) + '</div></div></button>').join('');
+      return h + '</div>';
+    }
+    if (!METEO || (METEO.citta !== w.citta && !METEO.errore)) caricaMeteo();
+    if (METEO && METEO.errore) return h + '<div class="t1">' + esc(w.citta) + '</div><div class="nota">' + esc(_t('Il meteo adesso non risponde: riprovo tra poco.')) + '</div></div>';
+    if (!METEO) return h + '<div class="t1">' + esc(w.citta) + '</div><div class="nota">…</div></div>';
+    return h + '<div class="meteo"><span class="ic">' + METEO_ICO(METEO.codice) + '</span><span class="gr">' + Math.round(METEO.gradi) + '°</span><div class="tt"><div class="t1">' + esc(w.citta) + '</div><div class="t2">' + esc(_t(METEO_NOME(METEO.codice))) + ' · ' + Math.round(METEO.min) + '° / ' + Math.round(METEO.max) + '° · ' + esc(_t('pioggia')) + ' ' + METEO.pioggia + '%</div></div></div></div>';
+  }
+  return '';
+}
+
+/* ---------- aggiungi all'isola: programmi e widget ---------- */
+const NOMI_WIDGET = {calcolatrice:'Calcolatrice', meteo:'Meteo', orologio:'Orologio', note:'Note'};
+const ICO_WIDGET = {calcolatrice:'calc', meteo:'meteo', orologio:'orologio', note:'note'};
+function vistaAggiungi(){
+  const w = widget().map(x => x.tipo);
+  let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('isola Ufficio') : _t('isola Gaming'), '', true) + '<div class="corpo aggiungi">';
+  h += '<div class="sez">' + esc(_t('Widget')) + '</div><div class="blocco">';
+  ['calcolatrice','meteo','orologio','note'].forEach(t => { const on = w.indexOf(t) >= 0; h += '<div class="opz"><span class="ic">' + lin(ICO_WIDGET[t], '') + '</span><div class="tt"><div class="t1">' + esc(_t(NOMI_WIDGET[t])) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-wid="' + t + '" aria-label="' + esc(_t(NOMI_WIDGET[t])) + '"></button></div>'; });
+  h += '</div><div class="sez">' + esc(_t('Programmi')) + '</div><div class="blocco">';
+  if (MIE.length < 8) h += '<button class="opz" data-az="aggiungiApp"><span class="ic">' + lin('piu', '') + '</span><div class="tt"><div class="t1">' + esc(_t('Aggiungi un programma')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  MIE.forEach(m => { h += '<div class="opz">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ic" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div></div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
+  h += '</div><button class="riga" data-vista="strumenti">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  return h + '</div>';
+}
+
+/* ---------- le funzioni dell'isola (nelle impostazioni) ---------- */
+const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping accanto agli FPS','Rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Clip tenendo premuta l\'isola','Salva gli ultimi 30 secondi con la Game Bar di Windows'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis di Epic','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom…: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
+const FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','batteria'];
+const FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
+const FORME = {'croce':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>', 'croce-punto':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', 'punto':'<circle cx="12" cy="12" r="2.5" fill="currentColor"/>', 'cerchio':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'};
+const COLORI_MIRINO = ['#39ff88','#ff3b3b','#ffffff','#ffd23b','#3bd5ff','#ff4fd8'];
+const NOMI_LIVELLI = ['Classica', 'Normale', 'Media', 'Profonda', 'Eccezionale'];
+const livello = () => (IMP.livelloPulizia >= 1 && IMP.livelloPulizia <= 5) ? IMP.livelloPulizia : 2;
+function rigaPulizia(){
+  if (!PUL) return '';
+  return '<div class="riga">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pulizia')) + ' ' + Math.floor(PUL.perc) + '%</div><div class="t2">' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</div><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div></div>' +
+    '<span class="mini"><button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button><button class="btn" data-az="fermaPulizia">' + esc(_t('Ferma')) + '</button></span></div>';
+}
+function bloccoPulizia(){
+  const l = livello();
+  return '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto Pulisci')) + '</div><div class="t2">' + esc(_t('Il livello che parte subito dall\'isola')) + '</div><div class="forme livelli">' +
+    NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div></div></div>';
+}
+function bloccoFunzioni(){
+  let h = '<div class="sez">' + esc(_t('Funzioni dell\'isola')) + '</div><div class="blocco">' + bloccoPulizia();
+  (UFF ? FUNZ_UFFICIO : FUNZ_GAMING).forEach(k => {
+    const on = fa(k);
+    h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_FUNZ[k][0])) + '</div><div class="t2">' + esc(_t(NOMI_FUNZ[k][1])) + '</div>';
+    if (k === 'clip' && on && FZ.clipPronta === false) h += '<button class="btn" style="margin-top:6px" data-az="gamedvr">' + esc(_t('Accendi la registrazione in sottofondo')) + '</button>';
+    if (k === 'mirino' && on) {
+      const m = IMP.mirino || {}, f = m.forma || 'croce-punto', c = (m.colore || '#39ff88').toLowerCase(), mis = m.misura || 22;
+      h += '<div class="forme">' + Object.keys(FORME).map(x => '<button class="' + (x === f ? 'on' : '') + '" data-mirforma="' + x + '" aria-label="' + esc(x) + '"><svg viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round" style="color:' + c + '">' + FORME[x] + '</svg></button>').join('') + '</div>' +
+        '<div class="colori piccoli">' + COLORI_MIRINO.map(x => '<button class="tondo' + (x === c ? ' on' : '') + '" data-mircol="' + x + '" style="background:' + x + '" aria-label="' + x + '"></button>').join('') + '</div>' +
+        '<div class="campo" style="margin-top:6px"><input type="range" min="8" max="60" step="2" value="' + mis + '" id="mirMis" aria-label="' + esc(_t('Grandezza')) + '" style="flex:1;accent-color:var(--a1)"></div>';
+    }
+    h += '</div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-fz="' + k + '" aria-label="' + esc(_t(NOMI_FUNZ[k][0])) + '"></button></div>';
+  });
+  return h + '</div>';
+}
 function logoDi(x){ const l = (x && x.loghi) || []; for (const k of l) if (LOGHI[k]) return LOGHI[k]; return ''; }
 // il tondo dell'app: la sua icona vera se Tasso l'ha trovata sul PC, se no colore + lettera
 function tondoApp(a, extra){
@@ -761,7 +1157,7 @@ function tondoApp(a, extra){
 function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : (p[0] || '')[1] || '')).toUpperCase(); }
 
 function vistaHub(){
-  return (vert() ? testa('Tasso', sottotitolo(), pillStato()) : '') + '<div class="corpo">' + strumenti().filter(s => s !== 'app').map(s => STRUMENTI[s] ? STRUMENTI[s]() : '').join('') +
+  return (vert() ? testa('Tasso', sottotitolo(), pillStato()) : '') + '<div class="corpo">' + rigaPulizia() + widget().map(disegnaWidget).join('') + strumenti().filter(s => s !== 'app').map(s => STRUMENTI[s] ? STRUMENTI[s]() : '').join('') +
     '<button class="riga" data-vista="strumenti">' + lin('piu', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button></div>';
 }
 
@@ -839,6 +1235,7 @@ function vistaImpostazioni(){
     '</div></div></div>';
   h += (UFF ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Nei giochi solo il tasto')) + '</div><div class="t2">' + esc(_t('Sopra i giochi l\'isola non c\'è: si apre solo col tasto.')) + '</div></div><button class="sw' + (b.soloTasto ? ' on' : '') + '" role="switch" aria-checked="' + !!b.soloTasto + '" data-sw="soloTasto" aria-label="' + esc(_t('Nei giochi solo il tasto')) + '"></button></div>') +
     '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div></div>';
+  h += bloccoFunzioni();
   // le tue app
   h += '<div class="sez">' + esc(_t('Le tue app')) + (MIE.length < 8 ? '<button data-az="aggiungiApp">+ ' + esc(_t('Aggiungi un programma')) + '</button>' : '') + '</div><div class="blocco mie">';
   if (!MIE.length) h += '<div class="nota">' + esc(_t('Aggiungi i programmi che usi di più (Spotify, Discord, Chrome…): li trovi nell\'isola accanto alle app di Tasso.')) + '</div>';
@@ -859,7 +1256,7 @@ function apriVista(v){
   disegnaGrande(); misura();
 }
 async function salvaImp(f){
-  const im = JSON.parse(JSON.stringify(IMP)); f(im); IMP = im;
+  const im = JSON.parse(JSON.stringify(IMP)); f(im); IMP = im; COLORE_ORA = null;
   applicaTema(); disegnaTutto(); misura();
   const r = await call('goDockImposta', JSON.stringify(im)); if (r && r !== 'ok') msg(r);
 }
@@ -869,7 +1266,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.vista) { apriVista(VISTA === d.vista && d.vista !== 'hub' ? 'hub' : d.vista); return; }
   if (d.app) { azione('app', d.app); return; }
   if (d.mia !== undefined) { azione('mia', d.mia); return; }
-  if (d.az) { azione(d.az).then(() => setTimeout(chiediDati, 600)); return; }
+  if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia') + ' ' + _t(NOMI_LIVELLI[livello() - 1]) + ': ' + _t('partita')); setTimeout(chiediDati, 600); }); return; }
   if (d.gioco) { azione('gioco', d.gioco); return; }
   if (d.mus) { azione('musica', d.mus).then(() => setTimeout(chiediDati, 700)); return; }
   if (d.apri) { call('goDockAvvisoApri', d.apri).then(r => { if (r && r !== 'ok') msg(r); }); return; }
@@ -880,6 +1277,36 @@ $('#isola').addEventListener('click', (e) => {
   if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
   if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; let s = (b.strumenti && b.strumenti.length) ? b.strumenti.slice() : strumenti().slice(); const i = s.indexOf(d.st); if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
   if (d.su || d.giu) { const i = Number(d.su || d.giu), j = d.su ? i - 1 : i + 1; salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
+  if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
+  if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
+  if (d.offerta) { azione('offerta', d.offerta); return; }
+  if (d.pomo) { azione('pomodoro', d.pomo).then(() => setTimeout(chiediDati, 300)); return; }
+  if (d.memo) {
+    const tx = ($('#memoTesto') || {}).value || '', o = ($('#memoOra') || {}).value || '';
+    if (!tx.trim()) { msg('Scrivi cosa ricordarti.'); return; }
+    if (!/^\d\d:\d\d$/.test(o)) { msg('Scegli l\'ora.'); return; }
+    const q = new Date(); q.setHours(+o.slice(0, 2), +o.slice(3), 0, 0); if (q.getTime() <= Date.now()) q.setDate(q.getDate() + 1);
+    azione('promemoria', JSON.stringify({testo: tx.trim(), ora: Math.floor(q.getTime() / 1000)}));
+    return;
+  }
+  if (d.memotogli) { azione('togliPromemoria', d.memotogli); return; }
+  if (d.rimetti !== undefined) { azione('appunto', d.rimetti).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
+  if (d.trad !== undefined) {
+    const t = (FZ.appunti || [])[+d.trad]; if (!t) return;
+    TRAD[t] = {attesa: true}; disegnaTutto(); misura();
+    call('goDockTraduci', +d.trad).then(r => { TRAD[t] = r && r.testo ? r : {errore: (r && r.errore) || _t('Non riesco a tradurre adesso.')}; disegnaTutto(); misura(); });
+    return;
+  }
+  if (d.copiatr !== undefined) { const t = (FZ.appunti || [])[+d.copiatr], tr = TRAD[t]; if (tr && tr.testo) azione('copia', tr.testo).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
+  if (d.calc) { tastoCalc(d.calc); disegnaGrande(); return; }
+  if (d.cerca) { const n = ($('#cittaIn') || {}).value || ''; call('goDockCitta', n).then(r => { CITTE = r && r.lista ? r.lista : (r && r.errore ? {errore: _t('Non trovo la città adesso.')} : []); disegnaGrande(); misura(); }); return; }
+  if (d.citta !== undefined) { const c = (CITTE || [])[+d.citta]; if (!c) return; CITTE = null; METEO = null; meteoT = 0; salvaImp(im => { im.widget = (im.widget || []).map(w => w.tipo === 'meteo' ? {tipo:'meteo', citta: c.nome, lat: c.lat, lon: c.lon} : w); }); return; }
+  if (d.wid) { const t = d.wid; salvaImp(im => { const l = im.widget || []; im.widget = l.some(w => w.tipo === t) ? l.filter(w => w.tipo !== t) : l.concat([{tipo: t}]); }); return; }
+  if (d.wtogli) { const t = d.wtogli; salvaImp(im => { im.widget = (im.widget || []).filter(w => w.tipo !== t); }); return; }
+  if (d.profcol !== undefined) { const g = String(D.gioco || (FZ.partita && FZ.partita.nome) || '').toLowerCase().trim(); if (!g) return; const c = d.profcol; salvaImp(im => { im.profili = Object.assign({}, im.profili || {}); if (c) im.profili[g] = {colore: c}; else delete im.profili[g]; }); return; }
+  if (d.mirforma) { salvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {forma: d.mirforma}); }); return; }
+  if (d.mircol) { salvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {colore: d.mircol}); }); return; }
+  if (d.mic) { const v = MIC === true ? 'attivo' : 'muto'; call('goDockMicro', v).then(r => { MIC = r && r.muto !== undefined ? !!r.muto : 'errore'; if (r && r.errore) msg('Non trovo il microfono'); disegnaTutto(); }); return; }
   switch (d.az2) {
     case 'letto': call('goDockAvvisiLetti'); (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); break;
     case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaGrande(); break;
@@ -888,6 +1315,40 @@ $('#isola').addEventListener('click', (e) => {
     case 'stdefault': salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = []; }); break;
   }
 });
+// volume delle app (anche con la rotella), grandezza del mirino, note, invio nei campi
+function mettiVolume(i, p){
+  const v = (VOLUMI || [])[i]; if (!v) return;
+  v.vol = Math.max(0, Math.min(100, p)) / 100;
+  call('goDockAzione', 'volume', JSON.stringify({pids: v.pids, vol: v.vol})).then(r => { if (r && r !== 'ok' && r !== 'no') msg(r); });
+}
+$('#isola').addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.dataset.vol !== undefined) { mettiVolume(+t.dataset.vol, +t.value); disegnaGrande(); }
+  else if (t.id === 'mirMis') { const v = +t.value; salvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {misura: v}); }); }
+});
+$('#isola').addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.dataset.vol !== undefined) { const s = t.parentNode.querySelector('.p'); if (s) s.textContent = t.value + '%'; }
+  else if (t.id === 'noteTa') {
+    clearTimeout(noteT);
+    noteT = setTimeout(() => { IMP.note = t.value; call('goDockImposta', JSON.stringify(IMP)).then(r => { if (r && r !== 'ok') msg(r); }); }, 700);
+  }
+});
+$('#isola').addEventListener('wheel', (e) => {
+  const r = e.target.closest('.vol'); if (!r) return;
+  e.preventDefault();
+  const i = +r.dataset.voli, v = (VOLUMI || [])[i]; if (!v) return;
+  mettiVolume(i, Math.round(v.vol * 100) + (e.deltaY < 0 ? 5 : -5));
+  disegnaGrande();
+}, {passive: false});
+$('#isola').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (e.target.id === 'cittaIn') { const b = $('[data-cerca]'); if (b) b.click(); }
+  else if (e.target.id === 'memoTesto' || e.target.id === 'memoOra') { const b = $('[data-memo]'); if (b) b.click(); }
+});
+// mentre si scrive (note, promemoria, città) l'isola aperta non si ridisegna sotto le dita
+const staScrivendo = () => STATO === 'aperto' && document.activeElement && document.activeElement.matches('input[type=range],input[type=color],input[type=text],input[type=time],textarea');
+
 // trascinare: dall'isola piccola o dalla testa dell'isola aperta (un clic senza muovere la apre)
 $('#isola').addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
@@ -926,6 +1387,8 @@ function colori(){
   b.classList.toggle('colorata', si);
   b.classList.toggle('pulsa', si && (STATO === 'avviso' || !!(a && a.chiamata)));
   if (a) b.style.setProperty('--cav', coloreApp(a)[0]);
+  b.classList.toggle('caldoso', !!FZ.caldo);
+  anello();
 }
 function disegnaTutto(){
   colori();
@@ -944,7 +1407,7 @@ window.dock = {
     document.body.classList.add('p-' + POSTO);
     document.body.classList.toggle('vert', POSTO === 'sx' || POSTO === 'dx');
     if (s.ufficio !== undefined && !!s.ufficio !== UFF) { UFF = !!s.ufficio; VISTA = ''; }
-    if (s.colore !== undefined) { const b = barra(); if ((b.colore || '') !== s.colore) b.colore = s.colore; }
+    if (s.colore !== undefined) COLORE_ORA = s.colore;
     applicaTema();
     // stringersi: più veloce e senza rimbalzo
     const giu = ORDINE[STATO] < ORDINE[prima];
@@ -952,7 +1415,7 @@ window.dock = {
     clearTimeout(stringeT); if (giu) stringeT = setTimeout(() => document.body.classList.remove('stringe'), 320);
     document.body.classList.toggle('nascosta', STATO === 'nascosto');
     if (STATO === 'aperto') {
-      if (prima !== 'aperto') { VISTA = FISSO ? 'hub' : ''; chiediDati(); }
+      if (prima !== 'aperto') { VISTA = FISSO ? 'hub' : ''; VOLUMI = null; VOLERR = ''; MIC = null; chiediDati(); }
       else if (FISSO && !VISTA) VISTA = 'hub';
     } else VISTA = '';
     for (const st in STRATI) $(STRATI[st]).classList.toggle('su', st === STATO || (STATO === 'pallino' && st === 'filo'));
@@ -962,14 +1425,17 @@ window.dock = {
     if (d.avvisi) AV = d.avvisi;
     if (d.musica) MUS = d.musica;
     if (d.piccola) P = d.piccola;
+    if ('pulizia' in d) PUL = d.pulizia || null;
+    if (d.fz) { FZ = d.fz; if (FZ.uso && MIC !== null && STATO !== 'aperto') MIC = null; }
     if (d.cpu !== undefined) {
       D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco};
       spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
       spingi('cpu', d.cpu); spingi('gpu', d.gpu); spingi('ram', d.ram);
     }
-    if (STATO === 'aperto' && document.activeElement && document.activeElement.matches('input[type=range],input[type=color]')) { disegnaPiccola(); return; }
+    if (staScrivendo()) { colori(); disegnaPiccola(); return; }
     disegnaTutto(); misura();
   },
+  evento(ev){ if (ev && ev.cosa) { EV = ev; if (ev.cosa === 'promemoria') chiediDati(); disegnaTutto(); misura(); } },
   avviso(a){
     AV.lista = [a].concat((AV.lista || []).filter(x => x.id !== a.id));
     giroColori = 0;
@@ -981,12 +1447,18 @@ window.dock = {
     IMP = b.imp || IMP; UFF = !!b.ufficio; ICO = b.icone || ICO; if (b.mieApp) MIE = b.mieApp;
     if (b.temaTasso !== undefined) BOOT.temaTasso = b.temaTasso;
     if (b.temaUfficio !== undefined) BOOT.temaUfficio = b.temaUfficio;
-    applicaTema(); disegnaTutto(); misura();
+    applicaTema();
+    if (staScrivendo()) { disegnaPiccola(); return; }
+    disegnaTutto(); misura();
   }
 };
 async function chiediDati(){ const d = await call('goDockDati'); if (d && typeof d === 'object') window.dock.dati(d); }
 // l'ora nell'isola piccola, e il colore che gira tra le app con messaggi nuovi
 setInterval(() => { giroColori++; colori(); if (STATO === 'filo') { disegnaPiccola(); misura(); } }, 3000);
+setInterval(() => {
+  if (FZ.pomodoro || FZ.riunione) { if (STATO === 'filo') { disegnaPiccola(); misura(); } anello(); }
+  if (STATO === 'aperto' && !staScrivendo() && (FZ.pomodoro || widget().some(w => w.tipo === 'orologio')) && (!VISTA || VISTA === 'hub')) disegnaGrande();
+}, 1000);
 
 // Testi fissi tradotti (aria-label), tema, e "pronta" a Go.
 document.querySelectorAll('[aria-label]').forEach(e => e.setAttribute('aria-label', _t(e.getAttribute('aria-label'))));

@@ -478,6 +478,9 @@ func startCrashLog() {
 
 // emit invia un evento all'interfaccia: window.tasso.<name>(payload)
 func emit(name string, payload interface{}) {
+	if name == "onRunStart" || name == "onStepStart" || name == "onStepProgress" || name == "onRunDone" {
+		dockSeguiPulizia(name, payload) // l'isola segue la pulizia (dock_pulizia.go)
+	}
 	if wv == nil {
 		return
 	}
