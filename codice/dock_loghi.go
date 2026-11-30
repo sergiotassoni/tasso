@@ -288,6 +288,22 @@ func famigliaPacchetto(full string) string {
 	return strings.ToLower(p[0] + "_" + p[4])
 }
 
+// processiAccesi: i nomi (minuscoli, es. "discord.exe") dei programmi accesi adesso.
+func processiAccesi() map[string]bool {
+	m := map[string]bool{}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return m
+	}
+	defer windows.CloseHandle(snap)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		m[strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))] = true
+	}
+	return m
+}
+
 // processoPerNome: il percorso del primo programma acceso con quel nome (es. "spotify.exe").
 func processoPerNome(exe string) string {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)

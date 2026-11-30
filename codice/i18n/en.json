@@ -6552,7 +6552,6 @@
   "Gratis su Epic": "Free on Epic",
   "Hai lavorato 25 minuti": "You worked 25 minutes",
   "Il livello che parte subito dall'isola": "The level that starts straight from the island",
-  "Il livello che parte subito premendo Pulisci nell'isola, senza aprire Tasso. Normale dura circa 8 minuti; durante la pulizia l'isola mostra la percentuale e alla fine quanto ha liberato.": "The level that starts right away when you press Clean in the island, without opening Tasso. Normal takes about 8 minutes; during the cleanup the island shows the percentage and at the end how much it freed.",
   "Il meteo adesso non risponde: riprovo tra poco.": "The weather isn't answering right now: I'll try again shortly.",
   "In carica": "Charging",
   "In chiamata": "In a call",
@@ -6647,6 +6646,7 @@
   "Windows non ha dato i volumi delle app.": "Windows didn't give the app volumes.",
   "Windows non ha salvato nessun video": "Windows didn't save any video",
   "È ora di una pausa": "Time for a break",
-  "Funzioni": "Features"
+  "Funzioni": "Features",
+  "Il livello che parte subito premendo Pulisci nell'isola, senza aprire Tasso. Accanto al tasto vedi quanto libera quel livello; durante la pulizia l'isola mostra la percentuale e alla fine quanto ha liberato davvero.": "The level that starts right away when you press Clean in the island, without opening Tasso. Next to the button you see how much that level frees; during the cleanup the island shows the percentage and at the end how much it really freed."
  }
 }

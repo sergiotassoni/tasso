@@ -110,7 +110,7 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 #grande .corpo{max-height:var(--maxcorpo,560px)}
 
 /* le app: quella sotto il mouse si ingrandisce, le vicine un po' meno */
-.apps{display:flex;align-items:flex-end;justify-content:center;gap:4px;padding:20px 8px 8px;border-radius:22px;background:var(--tile);min-height:92px}
+.apps{display:flex;align-items:flex-end;justify-content:center;gap:4px;flex-wrap:wrap;row-gap:8px;padding:20px 8px 8px;border-radius:22px;background:var(--tile);min-height:92px}
 .apps .a{display:flex;flex-direction:column;align-items:center;gap:5px;width:50px;flex:none;border-radius:12px}
 .apps .a .i{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;transform-origin:50% 100%;transition:transform .22s cubic-bezier(.3,1.4,.5,1);will-change:transform;position:relative}
 .apps .a img.i{object-fit:contain}
@@ -164,7 +164,7 @@ body.vert.p-dx #grande{flex-direction:row-reverse}
 .colonna{width:58px;display:flex;flex-direction:column;align-items:center;gap:6px;flex:none}
 .colonna .logo{width:38px;height:38px;cursor:grab;flex:none}
 .colonna .sep{width:30px;height:1px;background:rgba(127,127,127,.3);flex:none;margin:2px 0}
-.colonna .apps{flex-direction:column;align-items:center;justify-content:flex-start;padding:6px 0;min-height:0;gap:7px;background:none;max-height:var(--maxapps,520px);overflow-y:auto;overflow-x:visible;scrollbar-width:none;width:100%}
+.colonna .apps{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start;padding:6px 0;min-height:0;gap:7px;background:none;max-height:var(--maxapps,520px);overflow-y:auto;overflow-x:visible;scrollbar-width:none;width:100%}
 .colonna .apps::-webkit-scrollbar{display:none}
 .colonna .apps .a{width:100%;gap:0}
 .colonna .apps .a .i{width:38px;height:38px;border-radius:11px}
@@ -614,7 +614,8 @@ function morphFigli(a, b){
     // attributi (lo stile in linea dell'ingrandimento delle app resta: lo mette il mouse, non l'HTML)
     for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name) && !(at.name === 'style' && x.classList.contains('i'))) x.removeAttribute(at.name);
     for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
-    if (x.tagName === 'INPUT') { if (document.activeElement !== x && x.value !== y.getAttribute('value')) x.value = y.getAttribute('value') || ''; continue; }
+    // un campo senza value nell'HTML (testo che stai scrivendo) non si svuota a ogni aggiornamento
+    if (x.tagName === 'INPUT') { if (document.activeElement !== x && y.hasAttribute('value') && x.value !== y.getAttribute('value')) x.value = y.getAttribute('value'); continue; }
     morphFigli(x, y);
   }
   for (let i = na.length - 1; i >= nb.length; i--) a.removeChild(na[i]);
@@ -711,8 +712,9 @@ function sbirciaEvento(ev){
     case 'caldo': return riga(ico('term', 'caldo'), d.cosa === 'gpu' ? _t('Scheda video molto calda') : _t('Processore molto caldo'), Math.round(d.gradi) + ' °C ' + _t('da più di 10 secondi'));
     case 'pomodoro': return d.fase === 'pausa' ? riga(ico('pausa', 'blu'), _t('Pausa di 5 minuti'), _t('Hai lavorato 25 minuti')) : riga(ico('timer', 'verde'), _t('Si torna al lavoro'), _t('25 minuti di concentrazione'));
     case 'pulizia':
+      if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>');
       if (d.annullata) return riga(ico('pulisci', 'caldo'), _t('Pulizia fermata'), d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : '');
-      return riga(ico('pulisci', 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + ' · ' + oreMin(Math.max(60, d.secondi)), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
+      return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio non riuscito' : 'passaggi non riusciti') : ' · ' + oreMin(Math.max(60, d.secondi))), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
     case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora));
     case 'agenda': return riga(ico('cal', 'blu'), d.titolo || _t('Appuntamento'), _t('Alle') + ' ' + oraDi(d.inizio) + (d.luogo ? ' · ' + d.luogo : ''));
     case 'clip':
@@ -721,11 +723,13 @@ function sbirciaEvento(ev){
       return riga(ico('clip', 'caldo'), _t('Clip non salvata'), _t('Windows non ha salvato nessun video'));
     case 'gratis': {
       const o = (d.lista || [])[0] || {};
-      return riga(ico('regalo', 'verde'), _t('Gratis su Epic') + ': ' + o.titolo, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+      const piu = (d.lista || []).length > 1 ? ' +' + ((d.lista || []).length - 1) : '';
+      return riga(ico('regalo', 'verde'), _t('Gratis su Epic') + ': ' + o.titolo + piu, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
     }
     case 'sconto': {
       const o = (d.lista || [])[0] || {};
-      return riga(ico('tag', 'oro'), '-' + o.sconto + '% · ' + o.titolo, o.prezzo + (o.prima ? ' ' + _t('invece di') + ' ' + o.prima : '') + ' · Steam', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+      const piu = (d.lista || []).length > 1 ? ' +' + ((d.lista || []).length - 1) : '';
+      return riga(ico('tag', 'oro'), '-' + o.sconto + '% · ' + o.titolo + piu, o.prezzo + (o.prima ? ' ' + _t('invece di') + ' ' + o.prima : '') + ' · Steam', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
     }
   }
   return '';
@@ -741,7 +745,7 @@ function disegnaSbircia(){
   } else if (n.length) {
     const a = n[0], c = sfondoApp(a);
     h = tondoApp(a) + '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1"><b>' + esc(a.titolo || a.nomeApp) + '</b><span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span></div><div class="t2">' + esc(a.chiamata ? _t('Chiamata in arrivo…') : (a.testo || '')) + '</div></div>';
-    if (a.chiamata) h += '<button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button>';
+    if (a.chiamata) h += '<button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Nascondi')) + '</button>';
     else h += '<button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button>';
   } else {
     h = '<span class="av" style="background:var(--tileb)">' + lin('campana', '') + '</span><div class="tt"><div class="t1"><b>' + esc(_t('Nessuna notifica nuova')) + '</b></div></div>';
@@ -864,7 +868,7 @@ const STRUMENTI = {
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
     tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) +
-    tessera('Disco C:', 'disco', D.discoLibero ? Math.round(D.discoLibero / 1e9) : null, _t('GB liberi'), []) +
+    tessera('Disco C:', 'disco', D.discoLibero ? Math.round(D.discoLibero / 1073741824) : null, _t('GB liberi'), []) +
     tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) +
     tessera('Internet', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   live: () => {
@@ -1042,31 +1046,35 @@ function calcola(exp){
     if (t[i] === '(') { i++; const v = somma(); spazi(); if (t[i] !== ')') throw 0; i++; return v; }
     if (t[i] === '-') { i++; return -numero(); }
     if (t[i] === '+') { i++; return numero(); }
-    const m = /^\d*\.?\d+|^\d+\.?/.exec(t.slice(i)); if (!m) throw 0;
+    const m = /^(\d+\.?\d*|\.\d+)/.exec(t.slice(i)); if (!m) throw 0;
     i += m[0].length; return parseFloat(m[0]);
   }
   function prodotto(){ let v = numero(); for (;;) { spazi(); const o = t[i]; if (o !== '*' && o !== '/') return v; i++; const w = numero(); if (o === '/' && w === 0) throw 'zero'; v = o === '*' ? v * w : v / w; } }
   function somma(){ let v = prodotto(); for (;;) { spazi(); const o = t[i]; if (o !== '+' && o !== '-') return v; i++; const w = prodotto(); v = o === '+' ? v + w : v - w; } }
   const v = somma(); spazi(); if (i < t.length || !isFinite(v)) throw 0;
-  return parseFloat(v.toPrecision(12));
+  if (Math.abs(v) > Number.MAX_SAFE_INTEGER) throw 'grande';
+  return Number.isInteger(v) ? v : parseFloat(v.toPrecision(15));
 }
+// la virgola o il punto, come si scrive nella lingua scelta
+const DEC = (1.5).toLocaleString(LOC).replace(/\d/g, '') || ',';
+const numCalc = (v) => v.toLocaleString('en-US', {useGrouping: false, maximumFractionDigits: 12}).replace('.', DEC);
 const numIt = (v) => v.toLocaleString(LOC, {maximumFractionDigits: 10});
 function tastoCalc(k){
   if (k === 'C') { CALC = {exp:'', ris:''}; return; }
   if (k === '⌫') { CALC.exp = CALC.exp.slice(0, -1); return; }
   if (k === '=') {
     if (!CALC.exp) return;
-    try { const v = calcola(CALC.exp); CALC = {exp: String(v).replace('.', ','), ris: CALC.exp + ' ='}; }
-    catch (e) { CALC.ris = e === 'zero' ? _t('Non si divide per zero') : _t('Conto non valido'); }
+    try { const v = calcola(CALC.exp); CALC = {exp: numCalc(v), ris: CALC.exp + ' ='}; }
+    catch (e) { CALC.ris = e === 'zero' ? _t('Non si divide per zero') : e === 'grande' ? _t('Numero troppo grande') : _t('Conto non valido'); }
     return;
   }
   if (CALC.exp.length < 40) CALC.exp += k;
 }
 const METEO_ICO = (c) => c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌧️' : c <= 86 ? '🌨️' : '⛈️';
 const METEO_NOME = (c) => c === 0 ? 'Sereno' : c <= 2 ? 'Poco nuvoloso' : c === 3 ? 'Nuvoloso' : c <= 48 ? 'Nebbia' : c <= 57 ? 'Pioviggine' : c <= 67 ? 'Pioggia' : c <= 77 ? 'Neve' : c <= 82 ? 'Rovesci' : c <= 86 ? 'Neve' : 'Temporale';
-let meteoT = 0;
+let meteoT = 0, meteoAttendi = false;
 async function caricaMeteo(){
-  if (meteoT && Date.now() - meteoT < 60000) return; meteoT = Date.now();
+  if (meteoAttendi || (meteoT && Date.now() - meteoT < 60000)) return; meteoT = Date.now();
   const r = await call('goDockMeteo');
   METEO = r && r.meteo ? r.meteo : {errore: (r && r.errore) || 'errore'};
   disegnaTutto(); misura();
@@ -1077,7 +1085,7 @@ function disegnaWidget(w){
   if (w.tipo === 'orologio') { const d = new Date(); return '<div class="blocco wid orologio" data-k="wor">' + togli + '<div class="h">' + d.toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit', second:'2-digit'}) + '</div><div class="d">' + esc(d.toLocaleDateString(LOC, {weekday:'long', day:'numeric', month:'long'})) + '</div></div>'; }
   if (w.tipo === 'note') return '<div class="blocco wid" data-k="wno" style="padding:10px 12px">' + togli + '<div class="sez" style="margin:0 0 6px;padding:0">' + esc(_t('Note')) + '</div><textarea class="note" id="noteTa" maxlength="2000" placeholder="' + esc(_t('Scrivi qui…')) + '" aria-label="' + esc(_t('Note')) + '">' + esc(IMP.note || '') + '</textarea></div>';
   if (w.tipo === 'calcolatrice') {
-    const t = ['C','(',')','÷','7','8','9','×','4','5','6','−','1','2','3','+','0',',','⌫','='];
+    const t = ['C','(',')','÷','7','8','9','×','4','5','6','−','1','2','3','+','0',DEC,'⌫','='];
     return '<div class="blocco wid" data-k="wca" style="padding:10px 12px">' + togli + '<div class="calc"><div class="schermo"><small>' + esc(CALC.ris) + '</small>' + esc(CALC.exp || '0') + '</div>' +
       t.map(k => '<button data-calc="' + k + '" class="' + (k === '=' ? 'uguale' : '÷×−+()C⌫'.indexOf(k) >= 0 ? 'op' : '') + '">' + k + '</button>').join('') + '</div></div>';
   }
@@ -1090,7 +1098,8 @@ function disegnaWidget(w){
       else if (CITTE) h += CITTE.map((c, i) => '<button class="opz" data-citta="' + i + '"><div class="tt"><div class="t1">' + esc(c.nome) + '</div><div class="t2">' + esc(c.zona) + '</div></div></button>').join('');
       return h + '</div>';
     }
-    if (!METEO || (METEO.citta !== w.citta && !METEO.errore)) caricaMeteo();
+    // dopo un errore riprova ogni minuto, e il meteo giusto si rilegge ogni 30 minuti
+    if (!METEO || METEO.errore || METEO.citta !== w.citta || Date.now() - meteoT > 30 * 60000) caricaMeteo();
     if (METEO && METEO.errore) return h + '<div class="t1">' + esc(w.citta) + '</div><div class="nota">' + esc(_t('Il meteo adesso non risponde: riprovo tra poco.')) + '</div></div>';
     if (!METEO) return h + '<div class="t1">' + esc(w.citta) + '</div><div class="nota">…</div></div>';
     return h + '<div class="meteo"><span class="ic">' + METEO_ICO(METEO.codice) + '</span><span class="gr">' + Math.round(METEO.gradi) + '°</span><div class="tt"><div class="t1">' + esc(w.citta) + '</div><div class="t2">' + esc(_t(METEO_NOME(METEO.codice))) + ' · ' + Math.round(METEO.min) + '° / ' + Math.round(METEO.max) + '° · ' + esc(_t('pioggia')) + ' ' + METEO.pioggia + '%</div></div></div></div>';
@@ -1120,15 +1129,18 @@ const FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
 const FORME = {'croce':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>', 'croce-punto':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', 'punto':'<circle cx="12" cy="12" r="2.5" fill="currentColor"/>', 'cerchio':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'};
 const COLORI_MIRINO = ['#39ff88','#ff3b3b','#ffffff','#ffd23b','#3bd5ff','#ff4fd8'];
 const NOMI_LIVELLI = ['Classica', 'Normale', 'Media', 'Profonda', 'Eccezionale'];
-const livello = () => (IMP.livelloPulizia >= 1 && IMP.livelloPulizia <= 5) ? IMP.livelloPulizia : 2;
+let pulConferma = 0;
+const livello = () => (IMP.livelloPulizia >= 1 && IMP.livelloPulizia <= 5) ? IMP.livelloPulizia : 3;
 function rigaPulizia(){
   if (!PUL) return '';
   return '<div class="riga">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pulizia')) + ' ' + Math.floor(PUL.perc) + '%</div><div class="t2">' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</div><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div></div>' +
     '<span class="mini"><button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button><button class="btn" data-az="fermaPulizia">' + esc(_t('Ferma')) + '</button></span></div>';
 }
+// circa quanto dura un livello (minuti stimati dai passaggi veri)
+function durataLivello(l){ const m = (D.minutiLivelli || [])[l - 1]; return m > 0 ? _t('circa') + ' ' + oreMin(Math.max(1, Math.round(m)) * 60) : ''; }
 function bloccoPulizia(){
-  const l = livello();
-  return '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto Pulisci')) + '</div><div class="t2">' + esc(_t('Il livello che parte subito dall\'isola')) + '</div><div class="forme livelli">' +
+  const l = livello(), du = durataLivello(l);
+  return '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto Pulisci')) + '</div><div class="t2">' + esc(_t('Il livello che parte subito dall\'isola')) + (du ? ' · ' + esc(_t(NOMI_LIVELLI[l - 1]) + ' ' + du) : '') + '</div><div class="forme livelli">' +
     NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div></div></div>';
 }
 function bloccoFunzioni(){
@@ -1187,7 +1199,7 @@ function vistaAvvisi(){
     let x = '<div class="av-card' + (forte ? ' forte' : '') + '" style="--cav:' + cav + '"><div class="r">' + tondoApp(a, anelloApp(a) && !logoDi(a) ? ';box-shadow:0 0 0 2px ' + a.anello[0] : '') +
       '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1">' + esc(a.titolo || a.nomeApp) + (forte ? '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>' : '') + '</div><div class="t2">' + esc(a.testo || '') + '</div></div>' +
       (a.chiamata ? '<span class="onde"><i></i><i></i><i></i><i></i></span>' : (forte ? '' : '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>')) + (forte ? '' : '') + '</div>';
-    if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button></div>';
+    if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Nascondi')) + '</button></div>';
     else if (forte) x += '<div class="bott"><button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Più tardi')) + '</button></div>';
     return x + '</div>';
   };
@@ -1266,6 +1278,9 @@ $('#isola').addEventListener('click', (e) => {
   if (d.vista) { apriVista(VISTA === d.vista && d.vista !== 'hub' ? 'hub' : d.vista); return; }
   if (d.app) { azione('app', d.app); return; }
   if (d.mia !== undefined) { azione('mia', d.mia); return; }
+  // i livelli lunghi (Profonda, Eccezionale) partono al secondo tocco: prima l'isola dice quanto durano
+  if (d.az === 'pulisci' && livello() >= 4 && !(pulConferma && Date.now() - pulConferma < 6000)) { pulConferma = Date.now(); msg(_t(NOMI_LIVELLI[livello() - 1]) + ': ' + durataLivello(livello()) + '. ' + _t('Premi di nuovo Pulisci per partire.')); return; }
+  if (d.az === 'pulisci') pulConferma = 0;
   if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia') + ' ' + _t(NOMI_LIVELLI[livello() - 1]) + ': ' + _t('partita')); setTimeout(chiediDati, 600); }); return; }
   if (d.gioco) { azione('gioco', d.gioco); return; }
   if (d.mus) { azione('musica', d.mus).then(() => setTimeout(chiediDati, 700)); return; }
@@ -1286,7 +1301,11 @@ $('#isola').addEventListener('click', (e) => {
     if (!tx.trim()) { msg('Scrivi cosa ricordarti.'); return; }
     if (!/^\d\d:\d\d$/.test(o)) { msg('Scegli l\'ora.'); return; }
     const q = new Date(); q.setHours(+o.slice(0, 2), +o.slice(3), 0, 0); if (q.getTime() <= Date.now()) q.setDate(q.getDate() + 1);
-    azione('promemoria', JSON.stringify({testo: tx.trim(), ora: Math.floor(q.getTime() / 1000)}));
+    azione('promemoria', JSON.stringify({testo: tx.trim(), ora: Math.floor(q.getTime() / 1000)})).then(r => {
+      if (r !== 'ok') return;
+      for (const id of ['#memoTesto', '#memoOra']) { const c = $(id); if (c) { c.value = ''; c.blur(); } }
+      msg('Promemoria aggiunto'); setTimeout(chiediDati, 200);
+    });
     return;
   }
   if (d.memotogli) { azione('togliPromemoria', d.memotogli); return; }
@@ -1300,7 +1319,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.copiatr !== undefined) { const t = (FZ.appunti || [])[+d.copiatr], tr = TRAD[t]; if (tr && tr.testo) azione('copia', tr.testo).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
   if (d.calc) { tastoCalc(d.calc); disegnaGrande(); return; }
   if (d.cerca) { const n = ($('#cittaIn') || {}).value || ''; call('goDockCitta', n).then(r => { CITTE = r && r.lista ? r.lista : (r && r.errore ? {errore: _t('Non trovo la città adesso.')} : []); disegnaGrande(); misura(); }); return; }
-  if (d.citta !== undefined) { const c = (CITTE || [])[+d.citta]; if (!c) return; CITTE = null; METEO = null; meteoT = 0; salvaImp(im => { im.widget = (im.widget || []).map(w => w.tipo === 'meteo' ? {tipo:'meteo', citta: c.nome, lat: c.lat, lon: c.lon} : w); }); return; }
+  if (d.citta !== undefined) { const c = (CITTE || [])[+d.citta]; if (!c) return; CITTE = null; METEO = null; meteoT = 0; meteoAttendi = true; salvaImp(im => { im.widget = (im.widget || []).map(w => w.tipo === 'meteo' ? {tipo:'meteo', citta: c.nome, lat: c.lat, lon: c.lon} : w); }).finally(() => { meteoAttendi = false; caricaMeteo(); }); return; }
   if (d.wid) { const t = d.wid; salvaImp(im => { const l = im.widget || []; im.widget = l.some(w => w.tipo === t) ? l.filter(w => w.tipo !== t) : l.concat([{tipo: t}]); }); return; }
   if (d.wtogli) { const t = d.wtogli; salvaImp(im => { im.widget = (im.widget || []).filter(w => w.tipo !== t); }); return; }
   if (d.profcol !== undefined) { const g = String(D.gioco || (FZ.partita && FZ.partita.nome) || '').toLowerCase().trim(); if (!g) return; const c = d.profcol; salvaImp(im => { im.profili = Object.assign({}, im.profili || {}); if (c) im.profili[g] = {colore: c}; else delete im.profili[g]; }); return; }
@@ -1347,7 +1366,7 @@ $('#isola').addEventListener('keydown', (e) => {
   else if (e.target.id === 'memoTesto' || e.target.id === 'memoOra') { const b = $('[data-memo]'); if (b) b.click(); }
 });
 // mentre si scrive (note, promemoria, città) l'isola aperta non si ridisegna sotto le dita
-const staScrivendo = () => STATO === 'aperto' && document.activeElement && document.activeElement.matches('input[type=range],input[type=color],input[type=text],input[type=time],textarea');
+const staScrivendo = () => STATO === 'aperto' && document.hasFocus() && document.activeElement && document.activeElement.matches('input[type=text],input[type=time],textarea');
 
 // trascinare: dall'isola piccola o dalla testa dell'isola aperta (un clic senza muovere la apre)
 $('#isola').addEventListener('pointerdown', (e) => {
@@ -1435,7 +1454,18 @@ window.dock = {
     if (staScrivendo()) { colori(); disegnaPiccola(); return; }
     disegnaTutto(); misura();
   },
-  evento(ev){ if (ev && ev.cosa) { EV = ev; if (ev.cosa === 'promemoria') chiediDati(); disegnaTutto(); misura(); } },
+  evento(ev){
+    if (!ev || !ev.cosa) return;
+    EV = ev;
+    if (ev.cosa === 'promemoria' || ev.cosa === 'pulizia') chiediDati();
+    // con l'isola aperta non si allarga: la stessa notizia arriva in alto, nel riquadro dei messaggi
+    if (STATO === 'aperto') {
+      const t = document.createElement('div'); t.innerHTML = sbirciaEvento(ev);
+      const a = t.querySelector('.t1'), b = t.querySelector('.t2');
+      if (a) { const m = $('#msg'); m.textContent = a.textContent + (b && b.textContent ? ' · ' + b.textContent : ''); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.add('hide'), 7000); }
+    }
+    disegnaTutto(); misura();
+  },
   avviso(a){
     AV.lista = [a].concat((AV.lista || []).filter(x => x.id !== a.id));
     giroColori = 0;

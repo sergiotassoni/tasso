@@ -541,6 +541,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				emit("onRunDone", map[string]interface{}{
 					"freed": 0, "seconds": 0, "reboot": false, "cancelled": true,
 					"done": 0, "total": len(sel), "log": "", "shutdown": false, "restart": false,
+					"errore": true,
 				})
 			}
 		}()

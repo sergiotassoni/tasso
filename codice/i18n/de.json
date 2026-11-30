@@ -6552,7 +6552,6 @@
   "Gratis su Epic": "Gratis bei Epic",
   "Hai lavorato 25 minuti": "Du hast 25 Minuten gearbeitet",
   "Il livello che parte subito dall'isola": "Die Stufe, die direkt von der Insel startet",
-  "Il livello che parte subito premendo Pulisci nell'isola, senza aprire Tasso. Normale dura circa 8 minuti; durante la pulizia l'isola mostra la percentuale e alla fine quanto ha liberato.": "Die Stufe, die sofort startet, wenn du in der Insel auf Bereinigen drückst, ohne Tasso zu öffnen. Normal dauert etwa 8 Minuten; während der Bereinigung zeigt die Insel den Prozentsatz und am Ende, wie viel frei wurde.",
   "Il meteo adesso non risponde: riprovo tra poco.": "Das Wetter antwortet gerade nicht: Ich versuche es gleich wieder.",
   "In carica": "Lädt",
   "In chiamata": "Im Anruf",
@@ -6647,6 +6646,7 @@
   "Windows non ha dato i volumi delle app.": "Windows hat die App-Lautstärken nicht geliefert.",
   "Windows non ha salvato nessun video": "Windows hat kein Video gespeichert",
   "È ora di una pausa": "Zeit für eine Pause",
-  "Funzioni": "Funktionen"
+  "Funzioni": "Funktionen",
+  "Il livello che parte subito premendo Pulisci nell'isola, senza aprire Tasso. Accanto al tasto vedi quanto libera quel livello; durante la pulizia l'isola mostra la percentuale e alla fine quanto ha liberato davvero.": "Die Stufe, die sofort startet, wenn du in der Insel auf Bereinigen drückst, ohne Tasso zu öffnen. Neben der Taste siehst du, wie viel diese Stufe freigibt; während der Bereinigung zeigt die Insel den Prozentsatz und am Ende, wie viel wirklich frei wurde."
  }
 }

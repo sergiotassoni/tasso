@@ -39,10 +39,11 @@ func startAnalisiViva() {
 	}()
 }
 
-// daLiberareOra: quanto toglierebbe adesso la pulizia consigliata secondo l'ultima analisi (la
-// somma delle categorie, come daLiberare() in ui/index.html: sono tutte della pulizia consigliata).
-// -1 = analisi non ancora arrivata.
-func daLiberareOra() float64 {
+// daLiberareOra: quanto toglierebbe adesso la pulizia del livello dato (1 Classica … 5 Eccezionale)
+// secondo l'ultima analisi: la somma delle categorie misurate che quel livello pulisce davvero
+// (come daLiberare() in ui/index.html, che usa il livello consigliato). Così il numero accanto al
+// tasto Pulisci dell'isola è quello che il suo livello libera. -1 = analisi non ancora arrivata.
+func daLiberareOra(livello int) float64 {
 	letturaAnalisi.mu.Lock()
 	d := letturaAnalisi.dati
 	letturaAnalisi.mu.Unlock()
@@ -56,9 +57,13 @@ func daLiberareOra() float64 {
 		}
 		return -1
 	}
+	ufficio := officeMode()
 	t := 0.0
-	for _, v := range cat {
-		if f, ok := v.(float64); ok && f > 0 {
+	for _, s := range allSteps {
+		if s.Level <= 0 || s.Level > livello || (ufficio && s.ID == "game_cache") {
+			continue
+		}
+		if f, ok := cat[s.ID].(float64); ok && f > 0 {
 			t += f
 		}
 	}

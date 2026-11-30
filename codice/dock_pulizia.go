@@ -1,7 +1,7 @@
 package main
 
 // Tasso Dock: la pulizia dall'isola. Il tasto Pulisci fa partire subito il livello scelto nelle
-// impostazioni dell'isola (di base Normale, circa 8 minuti); l'isola segue la pulizia vera
+// impostazioni dell'isola (di base Media, la consigliata: circa 8 minuti); l'isola segue la pulizia vera
 // (qualunque l'abbia fatta partire, anche Tasso) leggendo gli stessi eventi della finestra di Tasso,
 // e alla fine dice quanto ha liberato davvero.
 
@@ -28,6 +28,9 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 	m, _ := payload.(map[string]interface{})
 	switch nome {
 	case "onRunStart":
+		if lv, _ := m["level"].(int); lv <= 0 {
+			return // Risolvi (livello 0) non è una pulizia
+		}
 		dkPul.mu.Lock()
 		dkPul.attiva, dkPul.ora, dkPul.frac, dkPul.inizio = true, 0, 0, time.Now().Unix()
 		dkPul.livello, _ = m["level"].(int)
@@ -68,7 +71,9 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 		sec, _ := m["seconds"].(int)
 		fatti, _ := m["done"].(int)
 		tot, _ := m["total"].(int)
-		go dockEvento("pulizia", map[string]interface{}{"liberato": lib, "annullata": ann, "secondi": sec, "fatti": fatti, "totale": tot}, 9*time.Second, true)
+		prob, _ := m["problemi"].(int)
+		errore, _ := m["errore"].(bool)
+		go dockEvento("pulizia", map[string]interface{}{"liberato": lib, "annullata": ann && !errore, "errore": errore, "problemi": prob, "secondi": sec, "fatti": fatti, "totale": tot}, 9*time.Second, true)
 	}
 }
 
@@ -120,4 +125,19 @@ func dockPulisci() string {
 		return "Una pulizia è già in corso."
 	}
 	return r
+}
+
+// dockMinutiLivelli: quanto dura circa ogni livello (1…5), con gli stessi passaggi di startLevel.
+func dockMinutiLivelli() []float64 {
+	m := make([]float64, 5)
+	ufficio := officeMode()
+	for _, s := range allSteps {
+		if s.Level <= 0 || (ufficio && s.ID == "game_cache") {
+			continue
+		}
+		for lv := s.Level; lv <= 5; lv++ {
+			m[lv-1] += s.Minutes
+		}
+	}
+	return m
 }

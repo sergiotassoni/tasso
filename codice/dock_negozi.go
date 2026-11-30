@@ -142,55 +142,90 @@ var (
 	fzNegMu       sync.Mutex
 	fzGratis      []fzOfferta
 	fzSconti      []fzOfferta
+	fzGratisAt    time.Time // ultima lettura riuscita
+	fzScontiAt    time.Time
 	fzNegVisti    map[string]bool
 	fzNegCaricati bool
 )
 
 func negVistiPath() string { return filepath.Join(appDir, "offerte-viste.json") }
 
+// ancoraValide: solo le offerte non finite, e niente se l'ultima lettura è troppo vecchia.
+func ancoraValide(l []fzOfferta, letta time.Time) []fzOfferta {
+	if time.Since(letta) > 12*time.Hour {
+		return nil
+	}
+	ora := time.Now().Unix()
+	var out []fzOfferta
+	for _, o := range l {
+		if o.Fine == 0 || o.Fine > ora {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
 func dockNegoziOra(im dock.Impostazioni) ([]fzOfferta, []fzOfferta) {
+	if officeMode() {
+		return nil, nil
+	}
 	fzNegMu.Lock()
 	defer fzNegMu.Unlock()
 	var g, s []fzOfferta
 	if im.Fa("gratis") {
-		g = append(g, fzGratis...)
+		g = ancoraValide(fzGratis, fzGratisAt)
 	}
 	if im.Fa("sconti") {
-		s = append(s, fzSconti...)
+		s = ancoraValide(fzSconti, fzScontiAt)
 	}
 	return g, s
 }
 
-// dockNegoziLoop: ogni 6 ore (la prima volta dopo 2 minuti) chiede ai negozi le offerte.
+// dockNegoziLoop: in Gaming chiede ai negozi le offerte ogni 6 ore (la prima volta dopo 2 minuti;
+// dopo un errore riprova tra 15 minuti). Le offerte nuove che l'isola non ha potuto mostrare
+// (in partita, isola nascosta) riprova a mostrarle ogni 5 minuti.
 func dockNegoziLoop() {
 	defer guard("dock:negozi")
 	time.Sleep(2 * time.Minute)
+	var prossGratis, prossSconti time.Time
 	for !dockChiusura.Load() {
 		im := dockImp()
-		if im.Fa("gratis") {
-			if l, err := epicGratis(); err == nil {
-				fzNegMu.Lock()
-				fzGratis = l
-				fzNegMu.Unlock()
-				dockNegoziNuove("gratis", l)
+		if !officeMode() {
+			if im.Fa("gratis") && time.Now().After(prossGratis) {
+				if l, err := epicGratis(); err == nil {
+					fzNegMu.Lock()
+					fzGratis, fzGratisAt = l, time.Now()
+					fzNegMu.Unlock()
+					prossGratis = time.Now().Add(6 * time.Hour)
+				} else {
+					prossGratis = time.Now().Add(15 * time.Minute)
+				}
 			}
-		}
-		if im.Fa("sconti") {
-			if l, err := steamSconti(); err == nil {
-				fzNegMu.Lock()
-				fzSconti = l
-				fzNegMu.Unlock()
-				dockNegoziNuove("sconto", l)
+			if im.Fa("sconti") && time.Now().After(prossSconti) {
+				if l, err := steamSconti(); err == nil {
+					fzNegMu.Lock()
+					fzSconti, fzScontiAt = l, time.Now()
+					fzNegMu.Unlock()
+					prossSconti = time.Now().Add(6 * time.Hour)
+				} else {
+					prossSconti = time.Now().Add(15 * time.Minute)
+				}
 			}
+			g, sc := dockNegoziOra(im)
+			if dockNegoziNuove("gratis", g) {
+				time.Sleep(9 * time.Second) // uno alla volta
+			}
+			dockNegoziNuove("sconto", sc)
 		}
-		for i := 0; i < 6*60 && !dockChiusura.Load(); i++ {
-			time.Sleep(time.Minute)
+		for i := 0; i < 5*60 && !dockChiusura.Load(); i++ {
+			time.Sleep(time.Second)
 		}
 	}
 }
 
 // dockNegoziNuove: un'offerta mai vista allarga l'isola una volta sola (non sopra un gioco).
-func dockNegoziNuove(cosa string, l []fzOfferta) {
+// La segno come vista solo se l'isola l'ha mostrata davvero.
+func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 	fzNegMu.Lock()
 	if !fzNegCaricati {
 		fzNegCaricati = true
@@ -206,29 +241,31 @@ func dockNegoziNuove(cosa string, l []fzOfferta) {
 	}
 	var nuove []fzOfferta
 	for _, o := range l {
-		k := cosa + ":" + o.ID
-		if !fzNegVisti[k] {
-			fzNegVisti[k] = true
+		if !fzNegVisti[cosa+":"+o.ID] {
 			nuove = append(nuove, o)
 		}
 	}
-	if len(nuove) > 0 {
-		var v []string
-		for k := range fzNegVisti {
-			v = append(v, k)
-		}
-		sort.Strings(v)
-		if len(v) > 500 {
-			v = v[len(v)-500:]
-		}
-		if b, err := json.Marshal(v); err == nil {
-			_ = scriviFileApp(negVistiPath(), b, 0o644)
-		}
-	}
 	fzNegMu.Unlock()
-	if len(nuove) > 0 {
-		dockEvento(cosa, map[string]interface{}{"lista": nuove}, 8*time.Second, true)
+	if len(nuove) == 0 || !dockEventoMostra(cosa, map[string]interface{}{"lista": nuove}, 8*time.Second, true) {
+		return false
 	}
+	fzNegMu.Lock()
+	defer fzNegMu.Unlock()
+	for _, o := range nuove {
+		fzNegVisti[cosa+":"+o.ID] = true
+	}
+	var v []string
+	for k := range fzNegVisti {
+		v = append(v, k)
+	}
+	sort.Strings(v)
+	if len(v) > 500 {
+		v = v[len(v)-500:]
+	}
+	if b, err := json.Marshal(v); err == nil {
+		_ = scriviFileApp(negVistiPath(), b, 0o644)
+	}
+	return true
 }
 
 // epicGratis: i giochi gratis di adesso su Epic Games Store (pagina pubblica delle promozioni).
@@ -478,11 +515,12 @@ try {
   $it.IncludeRecurrences = $true
   $da = (Get-Date).AddMinutes(-1); $a = (Get-Date).AddDays(2)
   $f = "[Start] <= '" + $a.ToString('g') + "' AND [End] >= '" + $da.ToString('g') + "'"
-  $l = @()
+  $l = @(); $g = 0; $n = 0
   foreach ($i in $it.Restrict($f)) {
     if ($i.End -le (Get-Date)) { continue }
+    if ($i.AllDayEvent) { if ($g -ge 2) { continue }; $g++ } else { $n++ }
     $l += [ordered]@{ titolo = [string]$i.Subject; inizio = ([DateTimeOffset]$i.Start).ToUnixTimeSeconds(); fine = ([DateTimeOffset]$i.End).ToUnixTimeSeconds(); luogo = [string]$i.Location; tutto = [bool]$i.AllDayEvent }
-    if ($l.Count -ge 3) { break }
+    if ($n -ge 3) { break }
   }
   Scrivi @{ ok = $true; lista = $l; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() }
 } catch { Scrivi @{ ok = $false; perche = 'errore'; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() } }
@@ -541,7 +579,9 @@ func dockAgendaLoop() {
 		}
 		fzAgMu.Unlock()
 		if prossimo != nil && im.Fa("agenda") {
-			dockEvento("agenda", *prossimo, 15*time.Second, false)
+			if !dockEventoMostra("agenda", *prossimo, 15*time.Second, false) {
+				trayAvviso("Tra poco", prossimo.Titolo, false)
+			}
 		}
 		for i := 0; i < 5*60 && !dockChiusura.Load(); i += 30 {
 			time.Sleep(30 * time.Second)

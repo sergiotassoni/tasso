@@ -5006,7 +5006,7 @@ function paintDock(){
   // Le funzioni dell'isola: qui le spiegazioni, nell'isola niente scritte.
   const fz = im.funzioni || {}, fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
   h += '<div class="dkriga" style="border-bottom:0;padding-bottom:0"><div class="dkt"><b>' + esc(_t('Funzioni dell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. Valgono subito.')) + '</span></div></div>';
-  h += riga('Tasto Pulisci', 'Il livello che parte subito premendo Pulisci nell\'isola, senza aprire Tasso. Normale dura circa 8 minuti; durante la pulizia l\'isola mostra la percentuale e alla fine quanto ha liberato.', seg('livello', im.livelloPulizia || 2, [[1, 'Classica'], [2, 'Normale'], [3, 'Media'], [4, 'Profonda'], [5, 'Eccezionale']]));
+  h += riga('Tasto Pulisci', 'Il livello che parte subito premendo Pulisci nell\'isola, senza aprire Tasso. Accanto al tasto vedi quanto libera quel livello; durante la pulizia l\'isola mostra la percentuale e alla fine quanto ha liberato davvero.', seg('livello', im.livelloPulizia || 3, [[1, 'Classica'], [2, 'Normale'], [3, 'Media'], [4, 'Profonda'], [5, 'Eccezionale']]));
   (uff ? DOCK_FUNZ_UFFICIO : DOCK_FUNZ_GAMING).forEach(k => { h += sw('fz:' + k, fa(k), DOCK_FUNZ[k][0], DOCK_FUNZ[k][1]); });
   if (!uff && fa('mirino')) {
     const m = im.mirino || {};
@@ -5050,7 +5050,7 @@ const DOCK_FUNZ = {
   clip:['Clip tenendo premuta l\'isola', 'In un gioco tieni premuta l\'isola per un secondo: la Game Bar di Windows salva gli ultimi 30 secondi. Serve la registrazione in sottofondo di Windows accesa.'],
   mirino:['Mirino', 'Un mirino al centro dello schermo nei giochi in finestra o a schermo intero senza bordi. Non entra nel gioco e non si vede nelle catture.'],
   gratis:['Giochi gratis di Epic', 'Ti avvisa una volta quando Epic regala un gioco.'],
-  sconti:['Sconti della lista desideri Steam', 'Ti avvisa quando un gioco della tua lista desideri è in sconto. Serve la lista desideri pubblica su Steam.'],
+  sconti:['Sconti della lista desideri Steam', 'Ti avvisa quando un gioco della tua lista desideri è in sconto. Serve la lista desideri pubblica su Steam: per leggerla Tasso manda a Steam il numero del tuo account.'],
   download:['Download di Steam', 'La percentuale dei giochi che Steam sta scaricando.'],
   agenda:['Prossimo appuntamento di Outlook', 'Legge il calendario di Outlook classico mentre è aperto e ti avvisa 10 minuti prima.'],
   micCam:['Microfono e webcam in uso', 'Un segno rosso nell\'isola quando un programma usa il microfono o la webcam.'],

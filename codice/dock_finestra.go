@@ -754,9 +754,6 @@ func dockMisura(larg, alt float64, stato string) {
 // dockMostraAvviso: un messaggio nuovo allarga l'isola piccola per qualche secondo (una chiamata
 // di più). Non se l'isola è aperta o nascosta, né in partita con Concentrazione (tranne le chiamate).
 func dockMostraAvviso(chiamata bool) {
-	if !chiamata && dockInRiunione() {
-		return // in riunione i messaggi aspettano (il puntino colorato resta)
-	}
 	durata := 4500 * time.Millisecond
 	if chiamata {
 		durata = 25 * time.Second
@@ -771,18 +768,25 @@ func dockMostraAvvisoMusica() {
 }
 
 // dockAllarga porta l'isola piccola nello stato "allargato" con dentro cosa (avviso o musica).
-func dockAllarga(cosa string, durata time.Duration, chiamata, maiInGioco bool) {
+// Dice true solo se l'isola si è davvero allargata (così chi chiama sa se l'utente l'ha visto).
+func dockAllarga(cosa string, durata time.Duration, chiamata, maiInGioco bool) bool {
 	im := dockImp()
 	dk.mu.Lock()
 	st, gioco := dk.stato, dk.giocoDav
 	if st != dkFilo && st != dkSbircia {
 		dk.mu.Unlock()
-		return
+		return false
 	}
 	if gioco && (maiInGioco || (im.Concentrazione && !chiamata)) {
 		dk.mu.Unlock()
-		return
+		return false
 	}
+	dk.mu.Unlock()
+	// in riunione aspetta tutto tranne le chiamate, i promemoria e quello che chiedi tu
+	if !chiamata && dockInRiunione() {
+		return false
+	}
+	dk.mu.Lock()
 	dk.avvisoN++
 	n := dk.avvisoN
 	dk.cosaSbircia = cosa
@@ -807,6 +811,7 @@ func dockAllarga(cosa string, durata time.Duration, chiamata, maiInGioco bool) {
 		dockChiudi()
 	}
 	time.AfterFunc(durata, chiudi)
+	return true
 }
 
 // dockRiposiziona: la pagina ha cambiato misura (pannello aperto o chiuso) o è cambiata un'impostazione.

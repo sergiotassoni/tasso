@@ -125,8 +125,8 @@ var FormeMirino = []string{"croce", "croce-punto", "punto", "cerchio"}
 // MaxPromemoria: oltre non servono (e il file resta piccolo).
 const MaxPromemoria = 20
 
-// LivelloPuliziaBase: Normale, la pulizia veloce di circa 8 minuti.
-const LivelloPuliziaBase = 2
+// LivelloPuliziaBase: Media, la pulizia consigliata da Tasso (circa 8 minuti).
+const LivelloPuliziaBase = 3
 
 // MiaApp: un programma aggiunto alla barra: il nome da mostrare e il file (.exe, .lnk o .url).
 type MiaApp struct {

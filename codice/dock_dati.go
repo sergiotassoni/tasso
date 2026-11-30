@@ -87,15 +87,12 @@ func dockBind(w webview2.WebView) {
 	_ = w.Bind("goDockAvvisoApri", func(id string) string { return dockAvvisoApri(id) })
 	_ = w.Bind("goDockAvvisiLetti", func() string { dockAvvisiLetti(); return "ok" })
 	_ = w.Bind("goDockAvvisoTogli", func(id string) string { dockAvvisoTogli(id); return "ok" })
-}
-
-// bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
-func bindDockTasso(w webview2.WebView) {
-	webview2.Subito["goDockInfo"] = true
-	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
-	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
-	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
+	// Le funzioni nuove dell'isola. Traduzione, meteo e audio possono metterci qualche secondo:
+	// girano in un filo loro (Subito), così non fermano i numeri e i tasti dell'isola.
+	for _, n := range []string{"goDockVolumi", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta"} {
+		webview2.Subito[n] = true
+	}
 	_ = w.Bind("goDockVolumi", func() map[string]interface{} {
 		l, err := dockVolumi()
 		if err != nil {
@@ -119,6 +116,15 @@ func bindDockTasso(w webview2.WebView) {
 		}
 		return map[string]interface{}{"lista": l}
 	})
+}
+
+// bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
+func bindDockTasso(w webview2.WebView) {
+	webview2.Subito["goDockInfo"] = true
+	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
+	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
+	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
+	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
 	_ = w.Bind("goDockPermesso", func() string { return dockAzione("permessoAvvisi", "") })
 	_ = w.Bind("goDockMostra", func() string {
@@ -177,7 +183,8 @@ func dockDati(aperto bool) map[string]interface{} {
 		out["piccola"] = p
 		return out
 	}
-	out["daLiberare"] = daLiberareOra()
+	out["daLiberare"] = daLiberareOra(dockImp().LivelloPulizia)
+	out["minutiLivelli"] = dockMinutiLivelli()
 	out["cpu"] = ls["cpu"]
 	if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
 		used, _ := ls["ramUsed"].(uint64)
@@ -219,6 +226,13 @@ func dockDati(aperto bool) map[string]interface{} {
 func ecoHa(id string) bool {
 	_, st := ecoInstallato()
 	return st != nil && st.Ha(id)
+}
+
+// dockNascostaOra: l'isola non si vede (nascosta o spenta).
+func dockNascostaOra() bool {
+	dk.mu.Lock()
+	defer dk.mu.Unlock()
+	return dk.stato == dkNascosto || dk.stato == ""
 }
 
 // dockGuarda: il Dock è aperto (la scheda video si legge anche per lui, vedi gpuWatched).
@@ -588,6 +602,7 @@ func dockFpsOra() float64 {
 func dockFpsAvvia() {
 	pid := gamePid.Load()
 	if pid == 0 || officeMode() {
+		dockFpsFerma() // gioco chiuso: PresentMon non serve più
 		return
 	}
 	dkFpsMu.Lock()
@@ -602,6 +617,7 @@ func dockFpsAvvia() {
 	if dkFpsStop != nil {
 		dkFpsStop()
 	}
+	dkFpsVal, dkFpsAt = 0, time.Time{} // niente FPS del gioco di prima
 	ctx, cancel := context.WithCancel(context.Background())
 	dkFpsStop, dkFpsPid, dkFpsAvvio = cancel, pid, time.Now()
 	dkFpsMu.Unlock()
@@ -623,6 +639,7 @@ func dockFpsFerma() {
 		dkFpsStop()
 		dkFpsStop, dkFpsPid = nil, 0
 	}
+	dkFpsVal, dkFpsAt = 0, time.Time{}
 	dkFpsMu.Unlock()
 }
 
@@ -632,7 +649,7 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 		return
 	}
 	cmd := exec.CommandContext(ctx, pm, "--output_stdout", "--process_id", strconv.FormatUint(uint64(pid), 10),
-		"--session_name", "TassoDock", "--stop_existing_session", "--no_console_stats", "--no_track_input")
+		"--session_name", sessioneDock(pid), "--stop_existing_session", "--terminate_on_proc_exit", "--no_console_stats", "--no_track_input")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	cmd.Dir = filepath.Dir(pm)
 	out, err := cmd.StdoutPipe()
@@ -649,7 +666,7 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 	defer job.close()
 	defer func() {
 		if ctx.Err() != nil {
-			chiudiSessioneDock()
+			chiudiSessioneDock(pid)
 		}
 	}()
 	defer func() { _ = cmd.Wait() }()
@@ -704,15 +721,18 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 	}
 }
 
-// chiudiSessioneDock ferma la sessione ETW "TassoDock" lasciata aperta da un PresentMon fermato.
-func chiudiSessioneDock() {
+// sessioneDock: una sessione per gioco, così chiudere quella vecchia non ferma quella nuova.
+func sessioneDock(pid uint32) string { return "TassoDock" + strconv.FormatUint(uint64(pid), 10) }
+
+// chiudiSessioneDock ferma la sessione ETW lasciata aperta da un PresentMon fermato.
+func chiudiSessioneDock(pid uint32) {
 	pm, lock, err := lockedPresentMon()
 	if err != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	c := exec.CommandContext(ctx, pm, "--terminate_existing_session", "--session_name", "TassoDock")
+	c := exec.CommandContext(ctx, pm, "--terminate_existing_session", "--session_name", sessioneDock(pid))
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	c.Dir = filepath.Dir(pm)
 	err = c.Start()
@@ -784,10 +804,16 @@ func dockApriMia(arg string) string {
 		return "Programma non trovato."
 	}
 	p := im.MieApp[n].Percorso
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".exe", ".lnk", ".url":
+	default:
+		return "Programma non trovato."
+	}
 	if !fileExists(p) {
 		return "Il programma non c'è più in quella cartella: toglilo e aggiungilo di nuovo."
 	}
-	if !openPath(p, "") {
+	// come utente normale, non con i permessi di amministratore di Tasso
+	if !openUser(p, "") {
 		return "Non riesco ad aprire il programma."
 	}
 	return "ok"
@@ -803,6 +829,11 @@ func dockAggiungiApp() string {
 	p := pickFile(trGo("Scegli il programma da mettere nella barra"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
 	if p == "" {
 		return ""
+	}
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".exe", ".lnk", ".url":
+	default:
+		return "Scegli un programma (.exe) o un collegamento."
 	}
 	prima := dockImp()
 	im := dockSalva(func(im *dock.Impostazioni) {

@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -50,7 +51,8 @@ type fzPartita struct {
 	fpsSum  float64
 	fpsN    int
 	pausaAt time.Time
-	salvato int64 // fin qui le ore sono già nel file
+	salvato int64     // fin qui le ore sono già nel file
+	ultimo  time.Time // l'ultimo giro: un buco lungo vuol dire PC in sospensione
 }
 
 type fzPomodoro struct {
@@ -109,7 +111,7 @@ func dockFunzioniLoop() {
 		if giro%2 == 0 {
 			dockFzUso(im)
 		}
-		dockFzAppunti()
+		dockFzAppunti(im)
 		if giro%30 == 1 {
 			dockFzBatteria()
 		}
@@ -126,6 +128,22 @@ func dockFzPartita(im dock.Impostazioni) {
 	ora := time.Now()
 	fz.mu.Lock()
 	p := fz.partita
+	// PC in sospensione (o orologio spostato): il tempo dormito non è tempo di gioco
+	var bucoNome string
+	var bucoDa, bucoA int64
+	if p != nil && !p.ultimo.IsZero() {
+		if gap := ora.Sub(p.ultimo); gap > 30*time.Second || gap < 0 {
+			if p.ultimo.Unix() > p.salvato {
+				bucoNome, bucoDa, bucoA = p.Nome, p.salvato, p.ultimo.Unix()
+			}
+			p.Inizio += ora.Unix() - p.ultimo.Unix()
+			p.pausaAt = p.pausaAt.Add(gap)
+			p.salvato = ora.Unix()
+		}
+	}
+	if p != nil {
+		p.ultimo = ora
+	}
 	cambiato := (p == nil && gioco != "") || (p != nil && !strings.EqualFold(p.Nome, gioco))
 	var finita *fzPartita
 	if cambiato {
@@ -139,12 +157,15 @@ func dockFzPartita(im dock.Impostazioni) {
 		}
 		fz.partita = nil
 		if gioco != "" {
-			fz.partita = &fzPartita{Nome: gioco, Inizio: ora.Unix(), pausaAt: ora, salvato: ora.Unix()}
+			fz.partita = &fzPartita{Nome: gioco, Inizio: ora.Unix(), pausaAt: ora, salvato: ora.Unix(), ultimo: ora}
 		}
 		fz.caldo, fz.caldoDa = "", time.Time{}
 	}
 	p = fz.partita
 	fz.mu.Unlock()
+	if bucoNome != "" {
+		oreAggiungi(bucoNome, time.Unix(bucoDa, 0), time.Unix(bucoA, 0))
+	}
 	if cambiato {
 		dockFzColoreGioco(im)
 		if finita != nil {
@@ -159,8 +180,11 @@ func dockFzPartita(im dock.Impostazioni) {
 		dockFzCaldo(im, false)
 		return
 	}
-	// i numeri della partita: FPS (se PresentMon li legge) e temperature massime
-	dockFpsAvvia()
+	// i numeri della partita: FPS (se PresentMon li legge) e temperature massime. PresentMon gira
+	// solo se l'isola si vede o se serve al riepilogo.
+	if !dockNascostaOra() || im.Fa("riepilogo") {
+		dockFpsAvvia()
+	}
 	f := dockFpsOra()
 	ls := liveStats()
 	gt := 0.0
@@ -287,12 +311,22 @@ func dockColoreIsola(b dock.Barra, ufficio bool) string {
 
 // dockEvento: mostra qualcosa allargando l'isola (riepilogo, pausa, caldo, promemoria…).
 func dockEvento(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) {
+	go dockEventoMostra(cosa, dati, durata, maiInGioco)
+}
+
+// dockEventoMostra: come dockEvento ma aspetta e dice se l'utente lo vede (isola allargata, o
+// isola aperta che lo scrive in alto). Promemoria, agenda e clip passano anche sopra un gioco
+// con Concentrazione: li hai chiesti tu.
+func dockEventoMostra(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) bool {
 	ev := map[string]interface{}{"cosa": cosa, "dati": dati, "ora": time.Now().Unix()}
 	fz.mu.Lock()
 	fz.evento = ev
 	fz.mu.Unlock()
 	dockManda("evento", ev)
-	go dockAllarga("ev", durata, cosa == "promemoria" || cosa == "agenda", maiInGioco)
+	if dockGuarda() {
+		return true // isola aperta: la pagina lo scrive in alto
+	}
+	return dockAllarga("ev", durata, cosa == "promemoria" || cosa == "agenda" || cosa == "clip", maiInGioco)
 }
 
 // ------------------------------------------------------------------ timer di concentrazione
@@ -346,25 +380,40 @@ func dockPromemoriaAggiungi(js string) string {
 	if len(dockImp().Promemoria) >= dock.MaxPromemoria {
 		return "Ci sono già 20 promemoria: togline uno."
 	}
-	p.ID = time.Now().UnixNano()
 	prima := dockImp()
-	im := dockSalva(func(im *dock.Impostazioni) { im.Promemoria = append(im.Promemoria, p) })
+	im := dockSalva(func(im *dock.Impostazioni) {
+		// millisecondi: un numero che JavaScript tiene preciso (i nanosecondi no)
+		p.ID = time.Now().UnixMilli()
+		for _, x := range im.Promemoria {
+			if x.ID >= p.ID {
+				p.ID = x.ID + 1
+			}
+		}
+		im.Promemoria = append(im.Promemoria, p)
+	})
 	dockDopoCambio(prima, im)
 	return "ok"
 }
 
 func dockPromemoriaTogli(id string) string {
 	prima := dockImp()
+	tolto := false
 	im := dockSalva(func(im *dock.Impostazioni) {
 		var l []dock.Promemoria
 		for _, p := range im.Promemoria {
-			if fmt.Sprint(p.ID) != id {
-				l = append(l, p)
+			// anche l'ID come lo vede JavaScript (i vecchi ID in nanosecondi arrivano arrotondati)
+			if fmt.Sprint(p.ID) == id || strconv.FormatFloat(float64(p.ID), 'f', -1, 64) == id {
+				tolto = true
+				continue
 			}
+			l = append(l, p)
 		}
 		im.Promemoria = l
 	})
 	dockDopoCambio(prima, im)
+	if !tolto {
+		return "Promemoria non trovato."
+	}
 	return "ok"
 }
 
@@ -390,10 +439,17 @@ func dockFzPromemoria(im dock.Impostazioni) {
 		im.Promemoria = l
 	})
 	dockDopoCambio(prima, nuove)
-	for _, p := range arrivati {
-		dockEvento("promemoria", p, 20*time.Second, false)
-		time.Sleep(500 * time.Millisecond)
-	}
+	// uno alla volta, ognuno per il suo tempo; se l'isola è nascosta arriva come notifica di Windows
+	go func() {
+		defer guard("dock:promemoria")
+		for _, p := range arrivati {
+			if dockEventoMostra("promemoria", p, 20*time.Second, false) {
+				time.Sleep(20*time.Second + 500*time.Millisecond)
+			} else {
+				trayAvviso("Promemoria", p.Testo, false)
+			}
+		}
+	}()
 }
 
 // ------------------------------------------------------------------ microfono, webcam, riunione
@@ -412,7 +468,8 @@ func dockFzUso(im dock.Impostazioni) {
 	camDa := inUsoDa("webcam")
 	u := fzAudioUso{Mic: micDa != "", Cam: camDa != "", MicDa: nomeProgramma(micDa), CamDa: nomeProgramma(camDa)}
 	var r *fzRiunione
-	if im.Fa("riunione") && micDa != "" && appRiunione(micDa) {
+	// La riunione è di Tasso Ufficio: in Gaming Discord e simili restano aperti col microfono per ore.
+	if im.Fa("riunione") && officeMode() && micDa != "" && appRiunione(micDa) {
 		r = &fzRiunione{App: nomeRiunione(micDa)}
 	}
 	fz.mu.Lock()
@@ -434,8 +491,24 @@ func dockInRiunione() bool {
 }
 
 // inUsoDa: il programma che sta usando quella cosa ("" = nessuno).
+// Windows a volte lascia voci "in uso per sempre" (programma chiuso di colpo): le scarto se il
+// programma non è acceso o se l'uso è cominciato più di 12 ore fa.
 func inUsoDa(cosa string) string {
 	base := `Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\` + cosa
+	var accesi map[string]bool
+	vivo := func(chiave string, nonPack bool, start uint64) bool {
+		const daFiletime = 116444736000000000
+		if start > daFiletime && time.Since(time.Unix(int64((start-daFiletime)/1e7), 0)) > 12*time.Hour {
+			return false
+		}
+		if !nonPack {
+			return true
+		}
+		if accesi == nil {
+			accesi = processiAccesi()
+		}
+		return accesi[strings.ToLower(filepath.Base(strings.ReplaceAll(chiave, "#", `\`)))]
+	}
 	trova := func(path string) string {
 		k, err := registry.OpenKey(registry.CURRENT_USER, path, registry.ENUMERATE_SUB_KEYS)
 		if err != nil {
@@ -454,7 +527,7 @@ func inUsoDa(cosa string) string {
 			start, _, e1 := s.GetIntegerValue("LastUsedTimeStart")
 			stop, _, e2 := s.GetIntegerValue("LastUsedTimeStop")
 			s.Close()
-			if e1 == nil && e2 == nil && start > 0 && stop == 0 {
+			if e1 == nil && e2 == nil && start > 0 && stop == 0 && vivo(n, strings.HasSuffix(path, "NonPackaged"), start) {
 				return n
 			}
 		}
@@ -483,9 +556,10 @@ func nomeProgramma(k string) string {
 	return k
 }
 
+// Discord no: chi lo usa lo tiene col microfono acceso per ore (anche senza una chiamata di lavoro).
 var fzAppRiunione = []struct{ parola, nome string }{
 	{"teams", "Teams"}, {"zoom", "Zoom"}, {"webex", "Webex"}, {"skype", "Skype"}, {"slack", "Slack"},
-	{"discord", "Discord"}, {"gotomeeting", "GoTo"}, {"whatsapp", "WhatsApp"}, {"telegram", "Telegram"},
+	{"gotomeeting", "GoTo"}, {"whatsapp", "WhatsApp"}, {"telegram", "Telegram"},
 	{"chrome", "browser"}, {"msedge", "browser"}, {"firefox", "browser"}, {"opera", "browser"}, {"brave", "browser"},
 }
 
@@ -514,7 +588,13 @@ var (
 
 // dockFzAppunti: gli ultimi testi copiati (solo in memoria, mai su disco). I gestori di password
 // segnano le password come "da non guardare": quelle non le tengo.
-func dockFzAppunti() {
+func dockFzAppunti(im dock.Impostazioni) {
+	if !dockAppuntiServono(im) {
+		fz.mu.Lock()
+		fz.appunti, fz.appSeq = nil, 0
+		fz.mu.Unlock()
+		return
+	}
 	seq, _, _ := pGetClipSeq.Call()
 	fz.mu.Lock()
 	uguale := uint32(seq) == fz.appSeq
@@ -544,6 +624,18 @@ func dockFzAppunti() {
 	if err != nil || t == "" {
 		return
 	}
+	// ricontrollo dopo averli letti: un gestore di password può aggiungere il segno "da non
+	// guardare" subito dopo il testo, e se nel frattempo è cambiato qualcosa non tengo niente
+	if s2, _, _ := pGetClipSeq.Call(); s2 != seq {
+		return
+	}
+	for _, f := range []uintptr{fzFormatoEscludi, fzFormatoStoria} {
+		if f != 0 {
+			if r, _, _ := pIsClipFormat.Call(f); r != 0 {
+				return
+			}
+		}
+	}
 	if r := []rune(t); len(r) > 2000 {
 		t = string(r[:2000])
 	}
@@ -556,6 +648,21 @@ func dockFzAppunti() {
 	}
 	fz.appunti = l
 	fz.mu.Unlock()
+}
+
+// dockAppuntiServono: gli ultimi testi copiati si tengono solo in Tasso Ufficio, con lo strumento
+// "Appunti" nell'isola.
+func dockAppuntiServono(im dock.Impostazioni) bool {
+	b, uff := dockBarra(im)
+	if !uff || im.Nascosta {
+		return false
+	}
+	for _, st := range dock.StrumentiDi(b, true) {
+		if st == "appunti" {
+			return true
+		}
+	}
+	return false
 }
 
 // dockAppuntiRimetti: rimette negli appunti uno dei testi copiati prima.

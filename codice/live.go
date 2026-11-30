@@ -339,6 +339,12 @@ func gpuWatched() bool {
 	if ov || dockGuarda() {
 		return true
 	}
+	// in partita l'isola piccola mostra °GPU, e l'avviso di caldo e il riepilogo ne hanno bisogno
+	if !officeMode() && gamePid.Load() != 0 {
+		if im := dockImp(); !dockNascostaOra() || im.Fa("caldo") || im.Fa("riepilogo") {
+			return true
+		}
+	}
 	if wv == nil {
 		return false
 	}
