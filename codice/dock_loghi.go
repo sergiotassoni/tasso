@@ -133,10 +133,13 @@ func dockLogoLavora() {
 	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {
 		defer windows.CoUninitialize()
 	}
-	defer func() {
-		dkLogoMu.Lock()
-		dkLogoGira = false
-		dkLogoMu.Unlock()
+	finito := false
+	defer func() { // anche dopo un errore la prossima richiesta può ripartire
+		if !finito {
+			dkLogoMu.Lock()
+			dkLogoGira = false
+			dkLogoMu.Unlock()
+		}
 	}()
 	for {
 		dkLogoMu.Lock()
@@ -146,6 +149,9 @@ func dockLogoLavora() {
 			break
 		}
 		if k == "" {
+			// coda vuota: "non gira più" nello stesso lucchetto, così una richiesta che arriva
+			// adesso fa partire un lavoro nuovo invece di restare in coda
+			dkLogoGira, finito = false, true
 			dkLogoMu.Unlock()
 			return
 		}

@@ -733,6 +733,7 @@ var (
 	dkFpsVal   float64
 	dkFpsAt    time.Time
 	dkFpsAvvio time.Time
+	dkFpsGen   uint64 // numero del lettore: uno fermato non tocca quello nuovo dello stesso gioco
 )
 
 // dockFpsOra: gli FPS del gioco davanti nell'ultimo secondo (0 = non si sa).
@@ -812,13 +813,15 @@ func dockFpsAvvia() {
 	}
 	dkFpsVal, dkFpsAt = 0, time.Time{} // niente FPS del gioco di prima
 	ctx, cancel := context.WithCancel(context.Background())
+	dkFpsGen++
+	gen := dkFpsGen
 	dkFpsStop, dkFpsPid, dkFpsAvvio = cancel, pid, time.Now()
 	dkFpsMu.Unlock()
 	go func() {
 		defer guard("dock:fps")
-		dockFpsLeggi(ctx, pid)
+		dockFpsLeggi(ctx, pid, gen)
 		dkFpsMu.Lock()
-		if dkFpsPid == pid {
+		if dkFpsGen == gen {
 			dkFpsStop, dkFpsPid = nil, 0
 		}
 		dkFpsMu.Unlock()
@@ -836,7 +839,7 @@ func dockFpsFerma() {
 	dkFpsMu.Unlock()
 }
 
-func dockFpsLeggi(ctx context.Context, pid uint32) {
+func dockFpsLeggi(ctx context.Context, pid uint32, gen uint64) {
 	pm, lock, err := lockedPresentMon()
 	if err != nil {
 		return
@@ -864,7 +867,7 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 		// nel frattempo è ripartito un lettore per lo stesso gioco: la sessione ha lo stesso nome,
 		// chiuderla adesso fermerebbe quello nuovo
 		dkFpsMu.Lock()
-		nuovo := dkFpsStop != nil && dkFpsPid == pid
+		nuovo := dkFpsGen != gen && dkFpsStop != nil && dkFpsPid == pid
 		dkFpsMu.Unlock()
 		if !nuovo {
 			chiudiSessioneDock(pid)
@@ -946,7 +949,7 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 			}
 			if best != nil && best.somma > 0 {
 				dkFpsMu.Lock()
-				if ctx.Err() == nil && dkFpsPid == pid { // un lettore fermato non scrive sul gioco nuovo
+				if ctx.Err() == nil && dkFpsGen == gen { // un lettore fermato non scrive sul gioco nuovo
 					dkFpsVal, dkFpsAt = float64(best.n)*1000/best.somma, time.Now()
 				}
 				dkFpsMu.Unlock()

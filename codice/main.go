@@ -349,15 +349,16 @@ func main() {
 	}
 	apriBentornatoAllAvvio(minimized, autoLevel > 0 || scheduledRun.Load()) // bentornato_apri.go
 	w.Run()
-	stopDock() // dock_finestra.go: la barra si chiude con Tasso
-	// La finestra è chiusa. Le chiusure qui sotto (defer: traduzione, icona, frequenza dello schermo)
-	// rimettono a posto quello che possono; se una resta ferma (un lucchetto preso da un lavoro
-	// bloccato), dopo 20 secondi Tasso esce lo stesso invece di restare acceso senza finestra.
+	// La finestra è chiusa. Le chiusure qui sotto (l'isola, e i defer: traduzione, icona, frequenza
+	// dello schermo) rimettono a posto quello che possono; se una resta ferma (un lucchetto preso da
+	// un lavoro bloccato), dopo 20 secondi Tasso esce lo stesso invece di restare acceso senza finestra.
+	// Il controllo parte prima dell'isola: anche lei può restare ferma su un lucchetto.
 	go func() {
 		time.Sleep(20 * time.Second)
 		scriviAvvio("chiusura ferma dopo la finestra: esco lo stesso")
 		os.Exit(0)
 	}()
+	stopDock() // dock_finestra.go: la barra si chiude con Tasso
 	apriDisinstallatoreSeServe() // dopo "Togli Tasso dal PC" con l'installatore (uninstall.go)
 }
 

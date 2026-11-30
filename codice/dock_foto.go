@@ -305,9 +305,13 @@ func dockFoto() string {
 		openURL("ms-screenclip:") // lo strumento di Windows, come utente normale
 		return "ok"
 	}
+	// doppio clic sul tasto Foto: una foto sola
+	if !dkFotoInCorso.CompareAndSwap(false, true) { // dockGuardaDavanti non rimostra l'isola mentre scatto
+		return "ok"
+	}
 	go func() {
 		defer guard("dock:foto")
-		dkFotoInCorso.Store(true) // dockGuardaDavanti non rimostra l'isola mentre scatto
+		defer dkFotoInCorso.Store(false)
 		var img *image.RGBA
 		err := errors.New("schermo")
 		// l'isola non deve finire nella foto: se un altro giro l'ha rimostrata, la rinascondo e riscatto

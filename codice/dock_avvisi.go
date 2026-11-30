@@ -319,6 +319,7 @@ func dockAvvisoNuovo(js string) {
 		}
 	}
 	dkAvLista = append(dkAvLista, a)
+	copia := *a // la pagina riceve una copia: "letto" si scrive sotto dkAvMu, non mentre la mando
 	sort.SliceStable(dkAvLista, func(i, j int) bool { return dkAvLista[i].Ora < dkAvLista[j].Ora })
 	if len(dkAvLista) > dkAvMax {
 		dkAvLista = dkAvLista[len(dkAvLista)-dkAvMax:]
@@ -329,7 +330,7 @@ func dockAvvisoNuovo(js string) {
 			return // app di cui hai spento gli avvisi: niente puntino e niente isola allargata
 		}
 	}
-	dockManda("avviso", a) // il puntino dell'isola si colora subito
+	dockManda("avviso", copia) // il puntino dell'isola si colora subito
 	if !vecchio {
 		go dockMostraAvviso(a.Chiamata)
 	}
