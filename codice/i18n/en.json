@@ -1633,7 +1633,11 @@
   "Traduzione attiva · ": "Translation on · ",
   "Traduzione spenta": "Translation off",
   "Qui non c'è un gioco": "No game here",
-  "● Automatico": "● Automatic"
+  "● Automatico": "● Automatic",
+  "(stima)": "(estimate)",
+  "temperatura non disponibile": "temperature not available",
+  "stato non letto": "status not read",
+  "Non sono riuscito ad annullare: salva subito il tuo lavoro.": "I couldn't cancel it: save your work right away."
  },
  "ps": {
   "Windows non mi lascia cambiare questa voce.": "Windows won't let me change this entry.",
@@ -3344,7 +3348,20 @@
   "Tasso - documenti recuperati\\": "Tasso - recovered documents\\",
   "Tasso - allegati di Outlook\\": "Tasso - Outlook attachments\\",
   "OneDrive - file doppi.txt": "OneDrive - duplicate files.txt",
-  "Teams sta usando il microfono: sembra che tu sia in una chiamata, e chiudendolo la perderesti. Non lo chiudo: finisci la chiamata e premi di nuovo. Se non sei in chiamata, esci tu da Teams (tasto destro sulla sua icona vicino all'orologio > Esci) e premi di nuovo.": "Teams is using the microphone: it looks like you're in a call, and closing it would drop the call. I'm not closing it: finish the call and press again. If you're not in a call, quit Teams yourself (right-click its icon next to the clock > Quit) and press again."
+  "Teams sta usando il microfono: sembra che tu sia in una chiamata, e chiudendolo la perderesti. Non lo chiudo: finisci la chiamata e premi di nuovo. Se non sei in chiamata, esci tu da Teams (tasto destro sulla sua icona vicino all'orologio > Esci) e premi di nuovo.": "Teams is using the microphone: it looks like you're in a call, and closing it would drop the call. I'm not closing it: finish the call and press again. If you're not in a call, quit Teams yourself (right-click its icon next to the clock > Quit) and press again.",
+  "Lo screensaver era stato cambiato da Windows dopo Tasso: tengo la tua scelta come punto di partenza.": "The screen saver was changed in Windows after Tasso: I keep your choice as the starting point.",
+  "Nessun antivirus attivo": "No active antivirus",
+  "Riaccendi Microsoft Defender da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.": "Turn Microsoft Defender back on in Windows Security, or check that your antivirus is working.",
+  "Antivirus: non riesco a controllarlo": "Antivirus: I can't check it",
+  "Guarda in Sicurezza di Windows > Protezione da virus e minacce.": "Look in Windows Security > Virus & threat protection.",
+  "Firewall spento (il servizio Windows Firewall è fermo)": "Firewall off (the Windows Firewall service is stopped)",
+  "Firewall: non riesco a controllarlo": "Firewall: I can't check it",
+  "Guarda in Sicurezza di Windows > Firewall e protezione rete.": "Look in Windows Security > Firewall & network protection.",
+  "Fatto, liberati ": "Done, freed ",
+  "DISM non è riuscito a finire la pulizia dei componenti (codice ": "DISM couldn't finish the component cleanup (code ",
+  ". Riprova dopo un riavvio.": ". Try again after a restart.",
+  ": ottimizzato.": ": optimized.",
+  ": l'ottimizzazione non è riuscita (codice ": ": optimization failed (code "
  },
  "ui": {
   "{0} ogni {1} alle {2}": "{0} every {1} at {2}",
@@ -6288,6 +6305,19 @@
   ": il traduttore riconosce i giochi che partono da un launcher, non traduce mai le finestre di Tasso né le pagine del browser, lascia stare i nomi e le righe lette male, e il riquadro è pieno e ben leggibile, con la X per chiuderlo. In libreria i launcher aggiunti a mano si vedono senza la parola \"Launcher\".": ": the translator recognizes games started from a launcher, never translates Tasso's windows or browser pages, leaves names and badly read lines alone, and the box is solid and easy to read, with an X to close it. In the library, launchers added by hand show up without the word \"Launcher\".",
   "<b>Traduttore dei giochi migliorato</b>: come se il gioco fosse nato in italiano, con la scritta sopra il testo, un glossario per tipo di gioco, le stesse voci tradotte sempre uguali e più velocità": "<b>Better game translator</b>: as if the game had been made in your language, with the text written over the original, a glossary for each kind of game, the same items always translated the same way, and more speed",
   "<b>Temperatura del processore</b> da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor, senza installare niente, con la fonte scritta in piccolo": "<b>Processor temperature</b> from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor, without installing anything, with the source in small print",
-  "<b>Correzioni dopo la prova su Hytale</b>: riconosciuti i giochi che partono da un launcher, mai tradotte le finestre di Tasso o il browser, riquadro pieno con la X": "<b>Fixes after the Hytale test</b>: games started from a launcher are recognized, Tasso's windows and the browser are never translated, solid box with an X"
+  "<b>Correzioni dopo la prova su Hytale</b>: riconosciuti i giochi che partono da un launcher, mai tradotte le finestre di Tasso o il browser, riquadro pieno con la X": "<b>Fixes after the Hytale test</b>: games started from a launcher are recognized, Tasso's windows and the browser are never translated, solid box with an X",
+  "Saltato": "Skipped",
+  "Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.": "Finished, but {0} steps didn't work: see the log below.",
+  "Non ho cambiato niente.": "I didn't change anything.",
+  "1 modifica non è riuscita: Windows non l'ha accettata, resta com'era.": "1 change didn't work: Windows didn't accept it, it stays as it was.",
+  "{0} modifiche non sono riuscite: Windows non le ha accettate, restano com'erano.": "{0} changes didn't work: Windows didn't accept them, they stay as they were.",
+  "1 modifica saltata: resta com'era.": "1 change skipped: it stays as it was.",
+  "{0} modifiche saltate: restano com'erano.": "{0} changes skipped: they stay as they were.",
+  "Nessun server ha risposto: controlla la connessione a internet.": "No server answered: check your internet connection.",
+  "1 passaggio saltato o non riuscito: ": "1 step skipped or failed: ",
+  "{0} passaggi saltati o non riusciti: ": "{0} steps skipped or failed: ",
+  "La pulizia dei file inutili è fatta solo in parte: un passaggio non è arrivato alla fine. La puoi rifare da Pulisci.": "The junk file cleanup was only partly done: one step did not finish. You can run it again from Clean up.",
+  "Pulizia finita, ma con dei passaggi non riusciti.": "Cleanup done, but some steps failed.",
+  "Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.": "Done, but 1 step didn't go through: see the log below."
  }
 }

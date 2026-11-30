@@ -55,7 +55,16 @@ try {
   elseif (-not $mp.RealTimeProtectionEnabled) { Bad 20 'Antivirus in tempo reale spento' 'Riaccendilo da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
   elseif ($mp.AntivirusSignatureAge -gt 7) { Bad 8 ('Antivirus non aggiornato da ' + $mp.AntivirusSignatureAge + ' giorni') 'Fai gli aggiornamenti di Windows.' 'winupdate' }
   else { Good 'Antivirus attivo e aggiornato' }
-} catch {}
+} catch {
+  # Defender non risponde (servizio spento o tolto): guardo cosa dice Sicurezza di Windows.
+  # Mai "tutto a posto" se non riesco a controllare.
+  try {
+    $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop)
+    $on = @($av | Where-Object { ([int]$_.productState -band 0x1000) -ne 0 })
+    if ($on.Count -gt 0) { Good ('Antivirus attivo: ' + $on[0].displayName) }
+    else { Bad 20 'Nessun antivirus attivo' 'Riaccendi Microsoft Defender da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
+  } catch { Bad 0 'Antivirus: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Protezione da virus e minacce.' 'defender' }
+}
 
 # Aggiornamenti di Windows
 try {
@@ -82,9 +91,12 @@ try {
 # Firewall
 try {
   $off = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled })
-  if ($off.Count -gt 0) { Bad 10 ('Firewall spento (' + (($off | ForEach-Object { $_.Name }) -join ', ') + ')') 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+  # Acceso nelle impostazioni ma con il servizio Windows Firewall fermo non protegge niente.
+  $svc = $null; try { $svc = Get-Service -Name mpssvc -ErrorAction Stop } catch {}
+  if ($svc -and [string]$svc.Status -ne 'Running') { Bad 10 'Firewall spento (il servizio Windows Firewall è fermo)' 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+  elseif ($off.Count -gt 0) { Bad 10 ('Firewall spento (' + (($off | ForEach-Object { $_.Name }) -join ', ') + ')') 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
   else { Good 'Firewall acceso' }
-} catch {}
+} catch { Bad 0 'Firewall: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Firewall e protezione rete.' 'security' }
 
 # Periferiche
 try {

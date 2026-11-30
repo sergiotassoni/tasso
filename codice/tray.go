@@ -415,7 +415,8 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		if wp != 0 {
 			salvaAlloSpegnimento()
 		} else {
-			fineSessione.Store(false) // spegnimento annullato (da un programma o dall'utente)
+			fineSessione.Store(false)                                               // spegnimento annullato (da un programma o dall'utente)
+			go func() { defer guard("runonce"); togliRimettiAlProssimoAccesso() }() // Tasso resta aperto: rimette da sé
 		}
 		return 0
 	case msg == wmDestroyMsg:

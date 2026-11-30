@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -608,7 +609,7 @@ func listHeavy() []heavyProc {
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
 		name := windows.UTF16ToString(pe.ExeFile[:])
 		ln := strings.ToLower(name)
-		if pe.ProcessID == self || pe.ProcessID <= 4 || neverClose[ln] {
+		if pe.ProcessID == self || pe.ProcessID <= 4 || neverClose[ln] || !stessaSessione(pe.ProcessID) {
 			continue
 		}
 		h, e := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
@@ -744,7 +745,9 @@ func closeGently(exe string) bool {
 		pPostMessage.Call(h, 0x0010, 0, 0) // WM_CLOSE
 	}
 	if len(wins) == 0 {
-		_, _ = runHidden("taskkill.exe", "/IM", exe) // senza /F: chiusura normale
+		for _, pid := range pids { // solo i PID di questa sessione, mai /IM (prenderebbe anche gli altri utenti)
+			_, _ = runHidden("taskkill.exe", "/PID", strconv.FormatUint(uint64(pid), 10)) // senza /F: chiusura normale
+		}
 	}
 	for i := 0; i < 16; i++ {
 		time.Sleep(500 * time.Millisecond)
@@ -754,7 +757,9 @@ func closeGently(exe string) bool {
 	}
 	// Senza finestre visibili (programmi solo in background): li chiudo davvero.
 	if len(wins) == 0 && forceOK[exe] {
-		_, _ = runHidden("taskkill.exe", "/IM", exe, "/F")
+		for _, pid := range pidsByExe(exe) {
+			_, _ = runHidden("taskkill.exe", "/PID", strconv.FormatUint(uint64(pid), 10), "/F")
+		}
 		time.Sleep(time.Second)
 		return len(pidsByExe(exe)) == 0
 	}
@@ -771,11 +776,24 @@ func pidsByExe(exe string) []uint32 {
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
-		if strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), exe) {
+		if strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), exe) && stessaSessione(pe.ProcessID) {
 			out = append(out, pe.ProcessID)
 		}
 	}
 	return out
+}
+
+// stessaSessione: il processo è della sessione di Tasso (dell'utente che lo usa). Con più utenti
+// collegati allo stesso PC, il Boost non chiude né conta mai i programmi degli altri.
+func stessaSessione(pid uint32) bool {
+	var mia, sua uint32
+	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &mia) != nil {
+		return true
+	}
+	if windows.ProcessIdToSessionId(pid, &sua) != nil {
+		return false
+	}
+	return mia == sua
 }
 
 var (

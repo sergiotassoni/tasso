@@ -33,6 +33,9 @@ $ProgressPreference = 'SilentlyContinue'
 function Say([string]$m) { [Console]::Out.WriteLine('MSG ' + $m); [Console]::Out.Flush() }
 function Freed([long]$b) { [Console]::Out.WriteLine('FREED ' + $b); [Console]::Out.Flush() }
 function Fmt([double]$b) { if ($b -ge 1GB) { return ('{0:N2} GB' -f ($b / 1GB)) } elseif ($b -ge 1MB) { return ('{0:N1} MB' -f ($b / 1MB)) } else { return ('{0:N0} KB' -f ($b / 1KB)) } }
+# Solo i programmi della TUA sessione: con più utenti collegati Tasso non chiude mai quelli degli altri.
+$TassoSess = -1; try { $TassoSess = (Get-Process -Id $PID).SessionId } catch {}
+function Get-MyProcess([string[]]$Name) { return @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $TassoSess -lt 0 -or $_.SessionId -eq $TassoSess }) }
 $TassoInizio = [DateTime]::UtcNow
 $TassoLento = $false
 function Time-Left {
@@ -650,7 +653,7 @@ try {
       }
       $ok = New-Object -ComObject Microsoft.Update.UpdateColl
       foreach ($u in $coll) { if ($u.IsDownloaded) { [void]$ok.Add($u) } }
-      if ($ok.Count -eq 0) { Say 'Non sono riuscito a scaricare gli aggiornamenti: Windows ci riprova da solo più tardi.'; $St.Fine = $true; return }
+      if ($ok.Count -eq 0) { Say 'Non sono riuscito a scaricare gli aggiornamenti: Windows ci riprova da solo più tardi.'; [Console]::Out.WriteLine('FAILED'); [Console]::Out.Flush(); $St.Fine = $true; return }
       Say 'Installo...'
       $St.Fase = 'installa'; $St.Da = [DateTime]::UtcNow
       $names = @{ 2 = 'installato'; 3 = 'installato con avvisi'; 4 = 'NON riuscito'; 5 = 'annullato' }
@@ -671,12 +674,13 @@ try {
       Info ('Installo {0} aggiornamenti: {1} di {2} fatti' -f $m, $m, $m)
       Prog 1
       [Console]::Out.WriteLine('WUINST ' + $fatti); [Console]::Out.Flush()
+      if ($fatti -eq 0) { [Console]::Out.WriteLine('FAILED'); [Console]::Out.Flush() } # nessuno installato: il passaggio non è riuscito
       if ($rb) { Say 'Serve un riavvio per completare.'; [Console]::Out.WriteLine('REBOOT') }
-    } catch { Say ('Windows Update non ha risposto: ' + $_.Exception.Message) }
+    } catch { Say ('Windows Update non ha risposto: ' + $_.Exception.Message); [Console]::Out.WriteLine('FAILED'); [Console]::Out.Flush() }
     $St.Fine = $true
   }.ToString())
   $wuH = $wuPs.BeginInvoke()
-} catch { Say ('Windows Update non ha risposto: ' + $_.Exception.Message); return }
+} catch { Say ('Windows Update non ha risposto: ' + $_.Exception.Message); [Console]::Out.WriteLine('FAILED'); return }
 $wuFase = ''; $wuLast = [DateTime]::UtcNow
 while (-not $wuH.AsyncWaitHandle.WaitOne(1000)) {
   $f = [string]$wuSt.Fase
@@ -747,10 +751,10 @@ elseif ($after -gt 0) {
   $last = @(Get-ComputerRestorePoint | Sort-Object SequenceNumber)[-1]
   $when = $null; try { $when = [Management.ManagementDateTimeConverter]::ToDateTime([string]$last.CreationTime) } catch {}
   if ($when -and $when -gt (Get-Date).AddDays(-1)) { Say ('Uso il backup di poco fa (' + $when.ToString('dd/MM HH:mm') + ').') }
-  elseif ($when) { Say ('ATTENZIONE: non sono riuscito a fare un punto di ripristino nuovo. L''ultimo è del ' + $when.ToString('dd/MM/yyyy') + ': se qualcosa va storto si torna a quel giorno.') }
-  else { Say 'ATTENZIONE: non sono riuscito a fare un punto di ripristino nuovo; c''è solo uno vecchio.' }
+  elseif ($when) { Say ('ATTENZIONE: non sono riuscito a fare un punto di ripristino nuovo. L''ultimo è del ' + $when.ToString('dd/MM/yyyy') + ': se qualcosa va storto si torna a quel giorno.'); [Console]::Out.WriteLine('FAILED') }
+  else { Say 'ATTENZIONE: non sono riuscito a fare un punto di ripristino nuovo; c''è solo uno vecchio.'; [Console]::Out.WriteLine('FAILED') }
 }
-else { Say 'ATTENZIONE: il Ripristino configurazione di sistema sembra disattivato su questo PC.' }
+else { Say 'ATTENZIONE: il Ripristino configurazione di sistema sembra disattivato su questo PC.'; [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "temp_user", Name: "File temporanei", Desc: "Svuota i file temporanei del tuo account più vecchi di un giorno (quelli in uso restano).", Level: 1, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
 # La cartella temporanea vera dell'utente (AppData\Local\Temp, passata da Tasso): $env:TEMP qui
@@ -1001,7 +1005,7 @@ $NothingMsg = 'I driver risultano già aggiornati.'
 $SkipDisplay = $true
 # Un driver di rete o audio sbagliato può lasciare il PC senza internet o senza suono: prima di
 # installare voglio un punto di ripristino (quello della pulizia di poco fa va bene). Senza, salto.
-if (-not (Ensure-RestorePoint 'Tasso - prima dei driver di Windows Update')) { Say 'Non sono riuscito a creare un punto di ripristino: per sicurezza non installo i driver adesso. Controlla che "Protezione sistema" sia attiva e riprova.'; return }
+if (-not (Ensure-RestorePoint 'Tasso - prima dei driver di Windows Update')) { Say 'Non sono riuscito a creare un punto di ripristino: per sicurezza non installo i driver adesso. Controlla che "Protezione sistema" sia attiva e riprova.'; [Console]::Out.WriteLine('SKIPPED'); return }
 ` + windowsUpdateScript},
 	{ID: "winupdate", Name: "Aggiornamenti di Windows", Desc: "Installa gli aggiornamenti di sicurezza e di sistema.", Level: 3, Minutes: 12, Timeout: 60 * time.Minute, Script: `
 # 3.1.1: se Windows aspetta già un riavvio per finire un aggiornamento, cercarne altri adesso non
@@ -1021,7 +1025,7 @@ if ($on.Count -gt 5) { Say 'Consiglio: Tasso > Pulisci e ripara > Avvio del PC >
 	{ID: "disk_health", Name: "Salute dei dischi", Desc: "Controlla stato, usura e temperatura di SSD e dischi.", Level: 3, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
 # Un disco esterno o un lettore difettoso può far restare appesa la lettura: al massimo 90 secondi.
 $disks = Invoke-Limited { Get-PhysicalDisk | ForEach-Object { [pscustomobject]@{ D = $_; R = ($_ | Get-StorageReliabilityCounter) } } } 90 'Salute dei dischi'
-if ($TassoLento) { Say 'Windows non risponde sulla salute dei dischi: salto, riprova più tardi.'; return }
+if ($TassoLento) { Say 'Windows non risponde sulla salute dei dischi: salto, riprova più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 foreach ($x in @($disks)) {
   if (-not $x) { continue }
   $r = $x.R; $d = $x.D
@@ -1038,15 +1042,16 @@ foreach ($x in @($disks)) {
 if (Skip-AutoOnBattery) { return }
 $drive = Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))
 $before = [long]$drive.Free
-if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); return }
-if (-not (Wait-Servicing 120)) { Say 'Windows sta ancora installando aggiornamenti: salto la pulizia dei componenti, rifalla più tardi.'; return }
+if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
+if (-not (Wait-Servicing 120)) { Say 'Windows sta ancora installando aggiornamenti: salto la pulizia dei componenti, rifalla più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Pulizia componenti in corso (5-20 minuti)...'
 $code = Run-Watch 'dism.exe' '/Online /English /Cleanup-Image /StartComponentCleanup' 'DISM' 2280
 $after = [long](Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))).Free
 $f = [math]::Max(0, $after - $before)
 Freed $f
 if ($TassoLento) { Say ('Pulizia componenti fermata perché troppo lenta: liberati comunque ' + (Fmt $f) + '. Windows la rifà da solo quando il PC è inattivo.') }
-else { Say ('Fatto (codice ' + $code + '), liberati ' + (Fmt $f)) }
+elseif ($code -eq 0 -or $code -eq 3010) { Say ('Fatto, liberati ' + (Fmt $f)) }
+else { Say ('DISM non è riuscito a finire la pulizia dei componenti (codice ' + $code + '), liberati ' + (Fmt $f) + '. Riprova dopo un riavvio.'); [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "devices", Name: "Controllo periferiche", Desc: "Verifica che audio, rete, video e USB funzionino.", Level: 4, Minutes: 0.2, Timeout: 3 * time.Minute, Script: `
 $bad = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) })
@@ -1085,14 +1090,14 @@ if ($broken.Count -gt 0) {
 `},
 	{ID: "repair", Name: "Riparazione di Windows", Desc: "DISM RestoreHealth + SFC: ripara i file di sistema danneggiati.", Level: 4, Minutes: 25, Timeout: 60 * time.Minute, Script: `
 if (Skip-AutoOnBattery) { return }
-if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); return }
+if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Controllo e riparo l''immagine di Windows (DISM, 10-30 minuti)...'
-if (-not (Wait-Servicing 120)) { Say 'Windows sta ancora installando aggiornamenti: salto la riparazione, rifalla più tardi (meglio dopo un riavvio).'; return }
+if (-not (Wait-Servicing 120)) { Say 'Windows sta ancora installando aggiornamenti: salto la riparazione, rifalla più tardi (meglio dopo un riavvio).'; [Console]::Out.WriteLine('SKIPPED'); return }
 # DISM al massimo 35 minuti, SFC al massimo 22: la barra segue la loro percentuale.
 $c1 = Run-Watch 'dism.exe' '/Online /English /Cleanup-Image /RestoreHealth' 'DISM' 2100 0 0.55
 $needReboot = $false
 if ($TassoLento) { Say 'DISM era troppo lento (spesso è internet lenta): l''ho fermato. Passo al controllo dei file.' }
-elseif ($c1 -eq 0) { Say 'Immagine di Windows a posto.' } elseif ($c1 -eq 3010) { Say 'Immagine di Windows riparata: serve un riavvio per finire.'; $needReboot = $true } else { Say ('DISM non è riuscito a finire (codice ' + $c1 + '). Spesso succede senza internet: riprova con la connessione attiva.') }
+elseif ($c1 -eq 0) { Say 'Immagine di Windows a posto.' } elseif ($c1 -eq 3010) { Say 'Immagine di Windows riparata: serve un riavvio per finire.'; $needReboot = $true } else { Say ('DISM non è riuscito a finire (codice ' + $c1 + '). Spesso succede senza internet: riprova con la connessione attiva.'); [Console]::Out.WriteLine('FAILED') }
 Say 'Controllo i file di sistema (SFC, 10-20 minuti)...'
 $t0 = Get-Date
 $c2 = Run-Watch 'sfc.exe' '/scannow' 'SFC' 1320 0.55 1
@@ -1110,7 +1115,7 @@ try {
     elseif ($l -match 'Repairing corrupted file|Repaired file') { $m2 = [regex]::Match($key, '\[l:\d+\]"?[^"\]]+').Value; if (-not $m2) { $m2 = $key }; $k2 = 'f|' + $m2; if (-not $seen.ContainsKey($k2)) { $seen[$k2] = 1; $fixed++ } }
   }
 } catch {}
-if ($bad -gt 0) { Say ('SFC ha trovato file rovinati che non è riuscito a riparare (' + $bad + '). Riavvia e rifai la riparazione; se resta così, conviene Ripristina Windows mantenendo i file.') }
+if ($bad -gt 0) { Say ('SFC ha trovato file rovinati che non è riuscito a riparare (' + $bad + '). Riavvia e rifai la riparazione; se resta così, conviene Ripristina Windows mantenendo i file.'); [Console]::Out.WriteLine('FAILED') }
 elseif ($fixed -gt 0) { Say ('SFC ha trovato e riparato ' + $fixed + ' file di sistema. Riavvia il PC per finire.') }
 elseif (-not $sfcSlow) { Say 'File di sistema: nessun problema trovato.' }
 if ($needReboot -or $bad -gt 0 -or $fixed -gt 0) { [Console]::Out.WriteLine('REBOOT') }
@@ -1123,7 +1128,7 @@ $r = $null
 $rr = Invoke-Limited { try { [string](Repair-Volume -DriveLetter $A -Scan -ErrorAction Stop) } catch { 'ERR' } } 1500 'Controllo del disco' $dl
 if ($TassoLento) { Say 'Il controllo del disco ci metteva troppo: l''ho lasciato perdere. Riprova da solo quando non ti serve il PC.'; return }
 $r = [string]@($rr)[0]
-if (-not $r -or $r -eq 'ERR') { Say 'Il controllo del disco non è riuscito adesso (forse Windows sta già controllando il disco). Riprova più tardi.'; return }
+if (-not $r -or $r -eq 'ERR') { Say 'Il controllo del disco non è riuscito adesso (forse Windows sta già controllando il disco). Riprova più tardi.'; [Console]::Out.WriteLine('FAILED'); return }
 switch ([string]$r) {
   'NoErrorsFound' { Say 'Nessun errore sul disco.' }
   'SpotFixNeeded' {
@@ -1133,10 +1138,10 @@ switch ([string]$r) {
   }
   'FullRepairNeeded' {
     Say 'ATTENZIONE: il disco ha errori che si riparano solo al riavvio. Prima di tutto fai una copia dei tuoi file importanti (chiavetta, disco esterno o OneDrive).'
-    if ($TassoAuto -or -not $TassoSingle) { Say 'Non prenoto la riparazione dentro una pulizia: prima fai il backup, poi avvia da solo "Controllo errori del disco".'; return }
+    if ($TassoAuto -or -not $TassoSingle) { Say 'Non prenoto la riparazione dentro una pulizia: prima fai il backup, poi avvia da solo "Controllo errori del disco".'; [Console]::Out.WriteLine('FAILED'); return }
     $sched = $false; try { [void](Repair-Volume -DriveLetter $dl -OfflineScanAndFix -ErrorAction Stop); $sched = $true } catch {}
     if ($sched) { Say ('Ho prenotato la riparazione: Windows la fa al prossimo riavvio (può metterci qualche minuto, non spegnere il PC). Se vuoi annullarla per fare prima il backup, nel Prompt dei comandi come amministratore scrivi: chkntfs /x ' + $TassoSysDrive); [Console]::Out.WriteLine('REBOOT') }
-    else { Say ('Non sono riuscito a prenotare la riparazione. Dopo il backup, apri il Prompt dei comandi come amministratore e scrivi: chkdsk ' + $dl + ': /f') }
+    else { Say ('Non sono riuscito a prenotare la riparazione. Dopo il backup, apri il Prompt dei comandi come amministratore e scrivi: chkdsk ' + $dl + ': /f'); [Console]::Out.WriteLine('FAILED') }
   }
   default { Say ('Controllo finito (risultato: ' + $r + ').') }
 }
@@ -1152,22 +1157,24 @@ $letters = Invoke-Limited {
   try { foreach ($d in @(Get-Disk -ErrorAction Stop | Where-Object { [string]$_.BusType -eq 'USB' })) { foreach ($pp in @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue)) { if ($pp.DriveLetter) { $usb[[string]$pp.DriveLetter] = $true } } } } catch {}
   foreach ($v in $vols) { if (-not $usb.ContainsKey([string]$v.DriveLetter)) { [string]$v.DriveLetter } }
 } 90
-if ($TassoLento) { Say 'Windows non risponde sull''elenco dei dischi: salto, riprova più tardi.'; return }
+if ($TassoLento) { Say 'Windows non risponde sull''elenco dei dischi: salto, riprova più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 $letters = @($letters | Where-Object { $_ })
-$n = 0; $i = 0
+$n = 0; $i = 0; $optErr = $false
 foreach ($l in $letters) {
   # Ogni disco al massimo 20 minuti (un disco meccanico molto pieno può metterci ore): /U per la percentuale.
   $code = Run-Watch 'defrag.exe' ($l + ': /O /U') ('Disco ' + $l) 1200 ($i / $letters.Count) (($i + 1) / $letters.Count)
   $i++; $n++
   if ($TassoLento) { Say ('Disco ' + $l + ': fermato perché troppo lento, lo finisce Windows da solo con la sua ottimizzazione automatica.') }
-  else { Say ('Disco ' + $l + ': ottimizzato (codice ' + $code + ').') }
+  elseif ($code -eq 0) { Say ('Disco ' + $l + ': ottimizzato.') }
+  else { Say ('Disco ' + $l + ': l''ottimizzazione non è riuscita (codice ' + $code + ').'); $optErr = $true }
   if ((Time-Left) -lt 60) { break }
 }
 if ($n -eq 0) { Say 'Nessun disco interno da ottimizzare.' }
+if ($optErr) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "defender", Name: "Scansione antivirus", Desc: "Scansione rapida con Microsoft Defender.", Level: 3, Minutes: 4, Timeout: 20 * time.Minute, Script: `
 $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
-if (-not (Test-Path -LiteralPath $mp)) { Say 'Microsoft Defender non trovato: salto.'; return }
+if (-not (Test-Path -LiteralPath $mp)) { Say 'Microsoft Defender non trovato: salto.'; [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Scansione rapida in corso...'
 $code = Run-Watch $mp '-Scan -ScanType 1' 'Antivirus' 1080
 if ($TassoLento) { Say 'La scansione ci metteva troppo: l''ho fermata. Defender continua comunque a proteggerti in tempo reale.'; return }
@@ -1302,14 +1309,14 @@ if ($sv -and [string]$sv.StartType -eq 'Disabled') {
 Say 'Svuoto la cache del Microsoft Store...'
 try { Start-Process -FilePath 'wsreset.exe' -WindowStyle Hidden -ErrorAction Stop } catch {}
 Start-Sleep -Seconds 3
-Get-Process -Name WinStore.App -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess WinStore.App | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'Ripristino il Microsoft Store (può volerci un minuto)...'
 $storeOk = $true
 $pk = @(Get-AppxPackage -AllUsers Microsoft.WindowsStore -ErrorAction SilentlyContinue)
 if (-not $pk.Count) { $storeOk = $false }
 foreach ($p in $pk) { try { Add-AppxPackage -DisableDevelopmentMode -Register ($p.InstallLocation + '\AppXManifest.xml') -ErrorAction Stop } catch { $storeOk = $false } }
 if ($storeOk) { Say 'Fatto. Se un''app non si apriva ancora, prova a riavviare il PC.' }
-else { Say 'Ho svuotato la cache dello Store, ma non sono riuscito a ripristinare lo Store: riavvia il PC e riprova.' }
+else { Say 'Ho svuotato la cache dello Store, ma non sono riuscito a ripristinare lo Store: riavvia il PC e riprova.'; [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "fix_search", Name: "Risolvi problemi di ricerca e menu Start", Desc: "Riavvia la ricerca di Windows e l'interfaccia del menu Start quando non rispondono o non trovano niente.", Level: 0, Minutes: 0.4, Timeout: 5 * time.Minute, Script: `
 # Ricerca disattivata apposta (anche dall'ufficio): Tasso non la riaccende da solo, dice come si fa.
@@ -1325,8 +1332,8 @@ if ($ws -and [string]$ws.StartType -eq 'Disabled') {
   if ($ws -and $ws.Status -eq 'Running') { $cerca = $true } else { Say 'La ricerca di Windows non è ripartita: riavvia il PC e riprova.' }
 }
 Say 'Riavvio il menu Start e la barra...'
-Get-Process -Name StartMenuExperienceHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-Get-Process -Name SearchHost,SearchApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess StartMenuExperienceHost | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess SearchHost,SearchApp | Stop-Process -Force -ErrorAction SilentlyContinue
 if ($cerca) { Say 'Fatto: ricerca e menu Start riavviati (si ricaricano da soli in qualche secondo).' }
 else { Say 'Fatto: menu Start riavviato (si ricarica da solo in qualche secondo).' }
 `},
@@ -1409,8 +1416,9 @@ const analyzeScript = `
 # Prova "in uso" come la pulizia (che apre il file per cancellarlo e, se un altro programma lo tiene
 # aperto senza permetterlo, lo lascia): al massimo 8 secondi in tutto, poi conto senza la prova.
 $inUsoFino = [DateTime]::UtcNow.AddSeconds(8)
-function Test-InUso([string]$p) {
-  if ([DateTime]::UtcNow -ge $inUsoFino) { return $false }
+function Test-InUso([string]$p, [switch]$Sempre) {
+  # -Sempre: la prova si fa comunque (per le miniature, una decina di file che Esplora file tiene aperti).
+  if (-not $Sempre -and [DateTime]::UtcNow -ge $inUsoFino) { return $false }
   try {
     $fs = New-Object IO.FileStream($p, [IO.FileMode]::Open, [Security.AccessControl.FileSystemRights]::Delete, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete), 4096, [IO.FileOptions]::None)
     $fs.Dispose(); return $false
@@ -1472,7 +1480,8 @@ $junk += $rbOld; $cat.recycle = $rbOld
 foreach ($p in @((Join-Path ($TassoSysDrive + '\') 'AMD'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA'), (Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader'))) { $cat.driver_leftovers += Get-FolderSize $p }
 $junk += $cat.driver_leftovers
 # LiveKernelReports: la pulizia toglie solo i rapporti più vecchi di 3 giorni, quindi conto solo quelli.
-try { $old = (Get-Date).AddHours(-72); $cat.extra_junk = [long](@(Get-ChildItem -LiteralPath (Join-Path $TassoWin 'LiveKernelReports') -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $old }) | Measure-Object Length -Sum).Sum } catch {}
+# Come la pulizia: modifica E creazione più vecchie di 72 ore, e non in uso.
+$cat.extra_junk = Get-OldTempSize (Join-Path $TassoWin 'LiveKernelReports') 72
 $junk += $cat.extra_junk
 # Tasso 3.3: anche quello che toglie la pulizia Media (la consigliata), con le stesse regole dei
 # passaggi, così "Da liberare" nella Home non resta a pochi KB mentre la pulizia libera centinaia di MB.
@@ -1524,11 +1533,11 @@ foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DI
 # Miniature (passaggio thumbs): solo nella cifra per passaggio, non in junk (la Home e il voto restano come prima).
 # Quelle che Esplora file tiene aperte la pulizia non le toglie: le salto con la stessa prova "in uso".
 foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer') -Filter 'thumbcache_*.db' -Force -File -ErrorAction SilentlyContinue)) {
-  if (-not (Test-InUso $f.FullName)) { $cat.thumbs += [long]$f.Length }
+  if (-not (Test-InUso $f.FullName -Sempre)) { $cat.thumbs += [long]$f.Length }
 }
 $startup = @(Get-TassoStartup | Where-Object { $_.enabled }).Count
 $badDev = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) }).Count
-$diskWarn = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { [string]$_.HealthStatus -ne 'Healthy' }).Count
+$diskWarn = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { [string]$_.HealthStatus -in @('Warning', 'Unhealthy') }).Count
 $o = [ordered]@{ junk = $junk; recycle = $rb; recycleRecent = $rbNew; wuBusy = $wuBusy; browserOpen = $browserOpen; cat = $cat; startup = $startup; badDevices = $badDev; diskWarnings = $diskWarn }
 [Console]::Out.WriteLine('JSON ' + ($o | ConvertTo-Json -Compress))
 `

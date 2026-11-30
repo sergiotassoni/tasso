@@ -88,7 +88,7 @@ if ($inOd) {
     $cloud = @(Get-ChildItem -LiteralPath $mg -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { ([int]$_.Attributes -band 0x400000) -ne 0 -or ([int]$_.Attributes -band 0x1000) -ne 0 } | Select-Object -First 50)
     if ($cloud.Count) { Say ('In Documenti\My Games ci sono file tenuti solo online (' + $cloud.Count + ' o più). Tasto destro sulla cartella My Games > "Mantieni sempre su questo dispositivo".') }
   }
-  if (-not (Get-Process -Name OneDrive -ErrorAction SilentlyContinue)) { Say 'OneDrive non è aperto: i file "solo online" non si possono aprire. Aprilo dal menu Start.' }
+  if (-not (Get-MyProcess OneDrive).Count) { Say 'OneDrive non è aperto: i file "solo online" non si possono aprire. Aprilo dal menu Start.' }
   Say 'Se non ti serve, puoi togliere Documenti da OneDrive: icona di OneDrive > Impostazioni > Sincronizzazione e backup > Gestisci backup > spegni Documenti.'
 }
 $c = Get-PSDrive -Name ($env:SystemDrive.Trim(':')) -ErrorAction SilentlyContinue

@@ -452,7 +452,9 @@ func closeBackground() []string {
 		if skip || path == "" || strings.Contains(strings.ToLower(path), `\windowsapps\`) {
 			continue
 		}
-		_, _ = runHidden("taskkill.exe", "/IM", exe) // senza /F: chiusura normale, finiscono di salvare
+		for _, p := range pids { // solo questa sessione (pidsByExe), mai /IM che prende anche gli altri utenti
+			_, _ = runHidden("taskkill.exe", "/PID", strconv.FormatUint(uint64(p), 10)) // senza /F: chiusura normale, finiscono di salvare
+		}
 		for i := 0; i < 16 && len(pidsByExe(exe)) > 0; i++ {
 			time.Sleep(500 * time.Millisecond)
 		}
@@ -745,6 +747,16 @@ func boostDaRimettere() bool {
 	defer bMu.Unlock()
 	s := loadBoost()
 	return s.On || bGame != "" || len(s.Cmds) > 0 || s.PrevMode != "" || len(s.GpuPrev) > 0 || s.Mouse != nil || len(bClosed) > 0
+}
+
+// boostDaRimettereAlRiavvio: quello del Boost che Tasso rimette da solo quando riparte (Boost acceso,
+// partita automatica, modalità, mouse, programmi chiusi). La scelta della scheda video (GpuPrev) e i
+// comandi lasciati apposta restano finché premi "Rimetti com'era": non servono un avvio in più.
+func boostDaRimettereAlRiavvio() bool {
+	bMu.Lock()
+	defer bMu.Unlock()
+	s := loadBoost()
+	return s.On || bGame != "" || s.PrevMode != "" || s.Mouse != nil || len(bClosed) > 0
 }
 
 // boostDaRimettereAllUscita: c'è qualcosa del Boost che deve tornare com'era prima di chiudere Tasso.

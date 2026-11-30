@@ -13,7 +13,7 @@ const ofHelpers = `
 $OfficeProcs = 'WINWORD','EXCEL','POWERPNT','OUTLOOK','MSACCESS','ONENOTE','MSPUB','VISIO','WINPROJ'
 $OfficeNames = @{ WINWORD = 'Word'; EXCEL = 'Excel'; POWERPNT = 'PowerPoint'; OUTLOOK = 'Outlook'; MSACCESS = 'Access'; ONENOTE = 'OneNote'; MSPUB = 'Publisher'; VISIO = 'Visio'; WINPROJ = 'Project' }
 function Get-OpenOffice([string[]]$names = $OfficeProcs) {
-  return @(Get-Process -Name $names -ErrorAction SilentlyContinue | ForEach-Object { $n = $OfficeNames[$_.ProcessName.ToUpper()]; if ($n) { $n } else { $_.ProcessName } } | Select-Object -Unique)
+  return @(Get-MyProcess $names | ForEach-Object { $n = $OfficeNames[$_.ProcessName.ToUpper()]; if ($n) { $n } else { $_.ProcessName } } | Select-Object -Unique)
 }
 function Stop-IfOfficeOpen([string[]]$names = $OfficeProcs) {
   # Mai chiudere Office al posto tuo: potresti perdere un documento non salvato.
@@ -108,9 +108,9 @@ function Test-Internet {
 }
 function Restart-Explorer {
   # Windows fa ripartire da solo Esplora file (barra, desktop) come utente normale.
-  Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  Get-MyProcess explorer | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Seconds 5
-  if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') }
+  if (-not (Get-MyProcess explorer).Count) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') }
 }
 function Get-Privacy([string]$what) {
   $b = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\' + $what
@@ -491,7 +491,7 @@ Say 'Fatto: riapri Outlook. Il pulsante "Nuova riunione di Teams" è nel Calenda
 
 	// ---------- Outlook e posta ----------
 	{ID: "of_outlook_open", Name: "Outlook non si apre", Desc: "Se Outlook è bloccato da più di 2 minuti senza finestra lo chiude, poi lo riapre sistemando il riquadro delle cartelle (la causa più comune). Posta e cartelle restano.", Level: 0, Minutes: 0.4, Timeout: 3 * time.Minute, Script: ofs(`
-$ol = @(Get-Process -Name OUTLOOK -ErrorAction SilentlyContinue)
+$ol = @(Get-MyProcess OUTLOOK)
 $stuck = @($ol | Where-Object { (-not $_.Responding) -or ($_.MainWindowHandle -eq 0 -and $_.StartTime -lt (Get-Date).AddMinutes(-2)) })
 if ($ol.Count -and $stuck.Count -lt $ol.Count) { Say 'Outlook è già aperto (o si sta ancora aprendo): aspetta un minuto e guarda nella barra in basso o vicino all''orologio. Se è su un altro schermo: clic sull''icona, poi Win + Maiusc + freccia.'; return }
 if ($stuck.Count) { Say 'Outlook è rimasto bloccato senza finestra da più di 2 minuti: lo chiudo. Un messaggio che stavi scrivendo e non era ancora salvato potrebbe perdersi.'; $stuck | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
@@ -620,7 +620,7 @@ Say 'Fatto. I promemoria di appuntamenti futuri ricompaiono all''ora giusta.'
 
 	// ---------- Teams e riunioni ----------
 	{ID: "of_teams", Name: "Teams lento, bianco o non si apre", Desc: "Chiude Teams e svuota la sua cache, la soluzione ufficiale di Microsoft. Chat, file e riunioni restano (sono online). Se sei in una chiamata non lo chiude: te lo dice e aspetta.", Level: 0, Minutes: 0.4, Timeout: 4 * time.Minute, Script: ofs(`
-$p = @(Get-Process -Name 'ms-teams', 'Teams', 'msteams', 'MSTeams' -ErrorAction SilentlyContinue)
+$p = @(Get-MyProcess 'ms-teams', 'Teams', 'msteams', 'MSTeams')
 # RECENSIONE-2, 7: in chiamata Teams non si chiude (la chiamata si perderebbe). Teams usa il microfono
 # adesso se la sua voce in Privacy > Microfono è iniziata dopo l'accensione e non è finita (come micInUso).
 if ($p.Count) {
@@ -975,7 +975,7 @@ Say 'Fatto. Per staccare una chiavetta senza rovinare i file usa sempre "Rimozio
 $n = 0
 foreach ($s in @(Get-Service -Name 'cbdhsvc*' -ErrorAction SilentlyContinue)) { Restart-Service -Name $s.Name -Force -ErrorAction SilentlyContinue; $n++ }
 if ($n) { Say 'Servizio degli appunti di Windows riavviato.' }
-$rd = @(Get-Process -Name rdpclip -ErrorAction SilentlyContinue)
+$rd = @(Get-MyProcess rdpclip)
 if ($rd.Count) { $rd | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 1; [void](Start-AsUser (Join-Path $env:SystemRoot 'System32\rdpclip.exe') ''); Say 'Riavviato anche il copia e incolla del Desktop remoto.' }
 Say 'Riprova a copiare (Ctrl + C) e incollare (Ctrl + V). Trucco: Win + V apre la cronologia degli appunti con le ultime cose copiate.'
 Say 'Se non va solo in un programma, chiudi e riapri quel programma (spesso è lui bloccato, per esempio Excel durante un calcolo lungo).'
@@ -993,14 +993,14 @@ Say 'Fatto. Se una cartella con tante foto o video è lenta: tasto destro dentro
 `)},
 	{ID: "of_taskbar", Name: "Barra in basso bloccata o icone sparite", Desc: "Ricrea le icone di Windows e riavvia barra delle applicazioni, menu Start e area notifiche. Se stai copiando file, aspetta che finisca.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
 Say 'Riavvio barra, menu Start e icone (spariscono per qualche secondo)...'
-Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess explorer | Stop-Process -Force -ErrorAction SilentlyContinue
 $f = [long]0
 foreach ($p in @((Join-Path $env:LOCALAPPDATA 'IconCache.db')) + @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer') -Filter 'iconcache_*.db' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })) {
   if (Test-Path -LiteralPath $p) { $len = (Get-Item -LiteralPath $p -Force).Length; Remove-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $p)) { $f += $len } }
 }
-Get-Process -Name StartMenuExperienceHost, ShellExperienceHost, SearchHost -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess StartMenuExperienceHost, ShellExperienceHost, SearchHost | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 5
-if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') }
+if (-not (Get-MyProcess explorer).Count) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') }
 [void](Run-Hidden 'ie4uinit.exe' '-show')
 Freed $f
 if ($f -gt 0) { Say 'Fatto: icone ricreate. Se qualche icona è ancora bianca, sparisce al prossimo riavvio del PC.' }
@@ -1050,12 +1050,12 @@ if ($io -eq 1) {
   else { Say 'È accesa "Mostra sempre icone, mai anteprime", ma non sono riuscito a salvare com''era, quindi non la cambio: la spegni da Esplora file > Opzioni > Visualizzazione.' }
 }
 Say 'Ricreo le miniature (Esplora file si riavvia per un attimo)...'
-Get-Process -Name explorer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Get-MyProcess explorer | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 800
 $f = [long]0
 foreach ($x in @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer') -Filter 'thumbcache_*.db' -Force -ErrorAction SilentlyContinue)) { $len = $x.Length; Remove-Item -LiteralPath $x.FullName -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $x.FullName)) { $f += $len } }
 Start-Sleep -Seconds 4
-if (-not (Get-Process -Name explorer -ErrorAction SilentlyContinue)) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') }
+if (-not (Get-MyProcess explorer).Count) { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') }
 Freed $f
 if ($f -eq 0) { Say 'Le miniature erano in uso da Windows: si ricreano al prossimo riavvio del PC.'; [Console]::Out.WriteLine('REBOOT') }
 Say 'Le anteprime si rifanno aprendo le cartelle. Per i PDF serve un lettore che le crea (Adobe Acrobat Reader le fa; anche il "Riquadro di anteprima" con Alt + P).'
@@ -1145,7 +1145,7 @@ if ($c -and $c.Free -lt 2GB) { Say ('Il disco C: è quasi pieno (' + (Fmt $c.Fre
 Say 'Faccio il reset di OneDrive (l''icona sparisce per un minuto)...'
 [void](Start-AsUser $exe '/reset')
 Start-Sleep -Seconds 25
-if (-not (Get-Process -Name OneDrive -ErrorAction SilentlyContinue)) { Say 'Riapro OneDrive...'; [void](Start-AsUser $exe '') }
+if (-not (Get-MyProcess OneDrive).Count) { Say 'Riapro OneDrive...'; [void](Start-AsUser $exe '') }
 Say 'Fatto: OneDrive ricontrolla tutti i file, la prima volta ci mette un po''. Se compare una X rossa su un file, di solito il nome ha caratteri strani o è troppo lungo: rinominalo.'
 Say 'Se ti chiede di nuovo quali cartelle sincronizzare (succede con le cartelle di SharePoint del lavoro), rimettile come prima.'
 `)},

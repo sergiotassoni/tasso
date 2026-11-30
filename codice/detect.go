@@ -223,7 +223,7 @@ try {
   $odAuto = $odRun -and (Test-StartupOn 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' 'OneDrive')
   # in Modalità riunione OneDrive lo mette in pausa Tasso apposta
   $riun2 = $false; try { $cart2 = if ($TassoCartella) { $TassoCartella } else { Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Tasso' }; $riun2 = Test-Path -LiteralPath (Join-Path $cart2 ('lavoro\ufficio\riunione-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + '.json')) } catch {}
-  if (-not $riun2 -and $roots.Count -and $odExe -and $odMail -and $odAuto -and -not (Get-Process -Name OneDrive -ErrorAction SilentlyContinue)) { F 'of_onedrive' 'p' 'OneDrive è collegato ma non è acceso: i file non si sincronizzano.' }
+  if (-not $riun2 -and $roots.Count -and $odExe -and $odMail -and $odAuto -and -not (Get-MyProcess OneDrive).Count) { F 'of_onedrive' 'p' 'OneDrive è collegato ma non è acceso: i file non si sincronizzano.' }
   foreach ($r in $roots) {
     $rx = '-' + [regex]::Escape($env:COMPUTERNAME) + '(-\d+)?$'
     $dup = Get-ChildItem -LiteralPath $r -Recurse -Depth 6 -File -Filter ('*-' + $env:COMPUTERNAME + '*') -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -match $rx } | Select-Object -First 1

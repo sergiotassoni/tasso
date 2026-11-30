@@ -371,3 +371,21 @@ func TestProfiloAltroAccount(t *testing.T) {
 		t.Fatal("senza SID")
 	}
 }
+
+// Le modifiche non riuscite e quelle saltate restano nel file di stato (altrimenti la
+// schermata finale direbbe "Fatto" anche quando Windows le ha rifiutate).
+func TestRisultatoNonRiusciteSaltateRilette(t *testing.T) {
+	st := &Stato{Risultati: map[string]*Risultato{"gioco": {Modo: "gioco", Fatte: 1, Totale: 6, Pulite: 2, NonRiuscite: 3, Saltate: 2, Parziali: 1}}}
+	b, err := st.Codifica()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st2, _, err := Leggi(b, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := st2.Risultati["gioco"]
+	if r == nil || r.NonRiuscite != 3 || r.Saltate != 2 || r.Fatte != 1 || r.Parziali != 1 {
+		t.Fatalf("%+v", r)
+	}
+}

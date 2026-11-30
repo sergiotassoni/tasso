@@ -240,10 +240,19 @@ func pdhInit() {
 	pdhOK = true
 }
 
+// pdhAt: l'ultima lettura PDH. Il contatore è una media tra due letture: dopo una pausa lunga
+// (Tasso a icona per ore) una lettura sola darebbe la media di tutta la pausa, non l'uso di adesso.
+var pdhAt time.Time
+
 func sampleGPUPdh() {
 	if !pdhOK {
 		return
 	}
+	if time.Since(pdhAt) > 10*time.Second {
+		pPdhCollect.Call(pdhQuery) // prima lettura: fa partire l'intervallo da adesso
+		time.Sleep(time.Second)
+	}
+	pdhAt = time.Now()
 	if r, _, _ := pPdhCollect.Call(pdhQuery); r != 0 {
 		return
 	}

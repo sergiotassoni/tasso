@@ -100,7 +100,7 @@ function Fine-Riunione([string]$perche) {
     }
   }
   $od = [string]$s.od
-  if ($od -and (Split-Path $od -Leaf) -ieq 'OneDrive.exe' -and (Test-Path -LiteralPath $od) -and -not (Get-Process -Name OneDrive -ErrorAction SilentlyContinue)) {
+  if ($od -and (Split-Path $od -Leaf) -ieq 'OneDrive.exe' -and (Test-Path -LiteralPath $od) -and -not (Get-MyProcess OneDrive).Count) {
     # Esplora file lo fa partire come utente normale (OneDrive non va mai da amministratore)
     Start-Process -FilePath (Join-Path $TassoWin 'explorer.exe') -ArgumentList ('"' + $od + '"')
   }
@@ -209,13 +209,13 @@ else {
   foreach ($kv in @(@('PauseUpdatesStartTime', $sa), @('PauseUpdatesExpiryTime', $sb), @('PauseFeatureUpdatesStartTime', $sa), @('PauseFeatureUpdatesEndTime', $sb), @('PauseQualityUpdatesStartTime', $sa), @('PauseQualityUpdatesEndTime', $sb))) { Set-ItemProperty -LiteralPath $u -Name $kv[0] -Value $kv[1] -Type String }
   Say 'Aggiornamenti di Windows: in pausa (al massimo 1 giorno, poi ripartono da soli).'
 }
-$od = Get-Process -Name OneDrive -ErrorAction SilentlyContinue | Select-Object -First 1
+$od = Get-MyProcess OneDrive | Select-Object -First 1
 if ($od -and $od.Path) {
   $s.od = $od.Path
   $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
   # OneDrive non parte da amministratore: il comando di chiusura lo lancio come utente normale.
   [void](Start-AsUser $od.Path '/shutdown')
-  if (Get-Process -Name OneDrive -ErrorAction SilentlyContinue) { Stop-Process -Name OneDrive -ErrorAction SilentlyContinue }
+  Get-MyProcess OneDrive | Stop-Process -ErrorAction SilentlyContinue
   Say 'OneDrive: in pausa (riparte da solo a fine riunione; i file restano tutti).'
 } else { Say 'OneDrive: non era acceso.' }
 $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
@@ -238,6 +238,12 @@ $f = Join-Path $OfState ('blocco-' + $OfSid + '.json')
 function G([string]$nm) { try { return [string](Get-ItemProperty -LiteralPath $k -Name $nm -ErrorAction Stop).$nm } catch { return '' } }
 function Apply([int]$to, [int]$act, [int]$sec) { [void][TassoSpi]::SystemParametersInfo(15, [uint32]$to, [IntPtr]::Zero, 3); [void][TassoSpi]::SystemParametersInfo(17, [uint32]$act, [IntPtr]::Zero, 3); [void][TassoSpi]::SystemParametersInfo(119, [uint32]$sec, [IntPtr]::Zero, 3) }
 $pol = 'HKCU:\Software\Policies\Microsoft\Windows\Control Panel\Desktop'
+# Se dopo Tasso hai cambiato lo screensaver da Windows, i valori non sono più quelli di Tasso:
+# non rimetto quelli vecchi sopra la tua scelta, tolgo solo il ricordo e riaccendo il blocco.
+if ((Test-Path -LiteralPath $f) -and -not ((G 'ScreenSaveActive') -eq '1' -and (G 'ScreenSaverIsSecure') -eq '1' -and (G 'ScreenSaveTimeOut') -eq '300')) {
+  Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+  Say 'Lo screensaver era stato cambiato da Windows dopo Tasso: tengo la tua scelta come punto di partenza.'
+}
 if (Test-Path -LiteralPath $f) {
   $p = $null; try { $p = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch {}
   if (-not $p -or [string]$p.to -notmatch '^\d{0,6}$' -or [string]$p.act -notmatch '^[01]?$' -or [string]$p.sec -notmatch '^[01]?$' -or ([string]$p.exe -and [string]$p.exe -notmatch '\.scr$')) {
@@ -272,7 +278,26 @@ func init() {
 // (così il pulsante scrive Accendi o Spegni).
 func officeStati() map[string]bool {
 	ex := func(p string) bool { _, err := os.Stat(p); return err == nil }
-	return map[string]bool{"of_new_meeting": ex(fileUfficio("riunione")), "of_new_lock": ex(fileUfficio("blocco"))}
+	return map[string]bool{"of_new_meeting": ex(fileUfficio("riunione")), "of_new_lock": ex(fileUfficio("blocco")) && bloccoDiTassoAttivo()}
+}
+
+// bloccoDiTassoAttivo: il blocco automatico messo da Tasso c'è ancora davvero in Windows
+// (screensaver acceso, con password, dopo 5 minuti). Se l'hai cambiato da Impostazioni, il
+// pulsante non dice più "Spegni" solo perché il file di Tasso c'è.
+func bloccoDiTassoAttivo() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\Desktop`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	g := func(n string) string {
+		v, _, e := k.GetStringValue(n)
+		if e != nil {
+			return ""
+		}
+		return strings.TrimSpace(v)
+	}
+	return g("ScreenSaveActive") == "1" && g("ScreenSaverIsSecure") == "1" && g("ScreenSaveTimeOut") == "300"
 }
 
 func officeDir() string { return filepath.Join(cartellaTasso(), "lavoro", "ufficio") } // ecosistema.go

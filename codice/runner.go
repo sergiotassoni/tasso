@@ -31,6 +31,7 @@ type psResult struct {
 	Err     error
 	TooSlow bool // fermato (tutto o in parte) perché superava il tempo massimo
 	Skipped bool // il passaggio dice di essersi saltato (riga SKIPPED), es. Windows aspetta già un riavvio
+	Failed  bool // il passaggio dice di non essere riuscito (riga FAILED), anche se PowerShell finisce bene
 	WUInst  int  // aggiornamenti di Windows installati (riga WUINST n)
 }
 
@@ -247,6 +248,8 @@ func runPSInfo(parent context.Context, script string, timeout time.Duration, onM
 			res.TooSlow = true
 		case line == "SKIPPED":
 			res.Skipped = true
+		case line == "FAILED":
+			res.Failed = true
 		case strings.HasPrefix(line, "WUINST "):
 			if n, e := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "WUINST "))); e == nil && n > 0 {
 				res.WUInst += n
@@ -601,6 +604,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		freePrima := spazioLiberoDischi()
 		reboot := false
 		done := 0
+		errori := 0   // passaggi di pulizia non riusciti (errore vero, non saltati apposta)
+		problemi := 0 // passaggi saltati, fermati o non riusciti: il riepilogo non li conta come fatti
 		var doneNames []string
 		var passi []passoFatto // per il "Bentornato"
 		wuInst := 0
@@ -617,7 +622,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				logLine("   Saltato: non sono riuscito a salvare com'era Windows, quindi per sicurezza non cambio niente.")
 				passi = append(passi, passoFatto{Nome: s.Name, Saltato: true})
 				done++
-				emit("onStepDone", map[string]interface{}{"index": i, "freed": 0})
+				problemi++
+				emit("onStepDone", map[string]interface{}{"index": i, "freed": 0, "stato": "saltato"})
 				continue
 			}
 			idx := i
@@ -646,10 +652,27 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			if s.ID == "wu_cache" && r.Skipped {
 				wuCacheSaltata = true // Windows stava aggiornando: il riepilogo lo ricorda (Tasso 3.1.1)
 			}
-			passi = append(passi, passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: r.TooSlow || r.Skipped})
 			done++
 			doneNames = append(doneNames, s.Name)
-			emit("onStepDone", map[string]interface{}{"index": i, "freed": r.Freed})
+			// Stato onesto del passaggio: la spunta verde solo se è andato davvero.
+			stato := "ok"
+			if r.TooSlow || r.Skipped || (r.Err != nil && cancelReq.Load()) {
+				stato = "saltato" // anche quello fermato a metà da te
+			} else if r.Failed || (r.Err != nil && r.Freed == 0) {
+				stato = "errore"
+			}
+			// Nel "Bentornato" un passaggio non riuscito non compare tra quelli fatti.
+			passi = append(passi, passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato != "ok"})
+			if stato != "ok" {
+				problemi++
+			}
+			// Per la data dell'ultima pulizia contano solo i passaggi che puliscono: un punto di
+			// ripristino che Windows non permette (es. criterio aziendale) o una riparazione/controllo
+			// non riusciti hanno già il loro segno rosso, ma la pulizia è stata fatta.
+			if stato == "errore" && passoChePulisce[s.ID] {
+				errori++
+			}
+			emit("onStepDone", map[string]interface{}{"index": i, "freed": r.Freed, "stato": stato})
 		}
 		// Spazio liberato onesto: oltre alla somma di quello che i passaggi dicono di aver tolto,
 		// misuro lo spazio libero dei dischi prima e dopo (DISM, Ottimizzazione recapito, punti di
@@ -681,7 +704,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		} else {
 			logLine(fmt.Sprintf(trGo("Fine: liberati %s in %s"), fmtBytes(total), dur.Round(time.Second)))
 		}
-		if level > 0 && done == len(sel) {
+		// L'ultima pulizia si segna solo se è andata davvero (nessun passaggio non riuscito).
+		if level > 0 && done == len(sel) && errori == 0 {
 			updateSettings(func(st *Settings) {
 				st.LastClean = &LastClean{Date: time.Now().Format("2006-01-02"), Level: level, Freed: total}
 			})
@@ -708,7 +732,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			}
 			riep := riepilogoPulizia{
 				Livello: level, Fine: fine, FinitaAlle: time.Now().Format("15:04"), Quando: time.Now().Unix(),
-				Liberato: total, Aggiornamenti: wuInst, Fatti: done, Totale: len(sel), Passi: passi,
+				Liberato: total, Aggiornamenti: wuInst, Fatti: done, Totale: len(sel), Passi: passi, // i saltati/non riusciti (Saltato) li toglie la finestra "Bentornato"
 			}
 			if pianificaFine(riavvia, fineSecondi, msg) {
 				restart, shutdown = riavvia, !riavvia
@@ -725,6 +749,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			"reboot":    reboot,
 			"cancelled": cancelled,
 			"done":      done,
+			"problemi":  problemi,
 			"total":     len(sel),
 			"log":       logPath,
 			"shutdown":  shutdown,
@@ -977,3 +1002,12 @@ func togliScript(p string) {
 }
 
 func esisteFile(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// passoChePulisce: i passaggi che tolgono file. Solo un loro errore toglie la data dell'ultima
+// pulizia; gli altri (punto di ripristino, aggiornamenti, riparazioni, controlli, deframmentazione)
+// se non riescono hanno il loro segno rosso, ma la pulizia è stata fatta.
+var passoChePulisce = map[string]bool{
+	"temp_user": true, "temp_win": true, "recycle": true, "recycle_all": true, "thumbs": true,
+	"browser": true, "app_cache": true, "gpu_cache": true, "wu_cache": true, "cleanmgr": true,
+	"dism_cleanup": true, "driver_leftovers": true, "old_drivers": true, "game_cache": true, "extra_junk": true,
+}

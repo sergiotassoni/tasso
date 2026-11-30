@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"tasso/tempcpu"
 	"time"
 
 	"tasso/segreti"
@@ -160,20 +161,48 @@ var (
 			Total int64 `json:"total"`
 			Speed int   `json:"speed"`
 		} `json:"ram"`
-		Disks []struct {
-			Name   string   `json:"name"`
-			Type   string   `json:"type"`
-			Health string   `json:"health"`
-			Temp   *float64 `json:"temp"`
-			Wear   *float64 `json:"wear"`
-		} `json:"disks"`
+		Disks []hwDisco `json:"disks"`
 	}
+	hwCacheAt time.Time // quando hwCache è stato letto (solo da loadHwCache, dentro hwOnce)
+	// Salute, temperatura e usura dei dischi cambiano: il resoconto per Discord le rilegge se
+	// sono più vecchie di 10 minuti (prima restavano quelle dell'apertura di Tasso, anche per giorni).
+	repDischi   []hwDisco
+	repDischiAt time.Time // solo sotto discordMu
 )
+
+type hwDisco struct {
+	Name   string   `json:"name"`
+	Type   string   `json:"type"`
+	Health string   `json:"health"`
+	Temp   *float64 `json:"temp"`
+	Wear   *float64 `json:"wear"`
+}
 
 func loadHwCache() {
 	if r := runPS(hardwareScript, 2*time.Minute, nil); r.JSON != "" {
 		_ = json.Unmarshal([]byte(r.JSON), &hwCache)
 	}
+	hwCacheAt = time.Now()
+}
+
+// dischiPerResoconto: i dischi con salute e temperatura di adesso (al massimo di 10 minuti fa).
+// Va chiamata con discordMu preso.
+func dischiPerResoconto() []hwDisco {
+	if repDischiAt.IsZero() {
+		repDischi, repDischiAt = hwCache.Disks, hwCacheAt
+	}
+	if time.Since(repDischiAt) > 10*time.Minute {
+		var fresco struct {
+			Disks []hwDisco `json:"disks"`
+		}
+		if r := runPS(hardwareScript, 2*time.Minute, nil); r.JSON != "" && json.Unmarshal([]byte(r.JSON), &fresco) == nil {
+			repDischi = fresco.Disks
+		} else {
+			repDischi = nil // non riletti: meglio "stato non letto" che un dato vecchio di giorni
+		}
+		repDischiAt = time.Now()
+	}
+	return repDischi
 }
 
 // Temperature da LibreHardwareMonitor (se è aperto) o dal sensore di Windows.
@@ -193,12 +222,8 @@ try {
     if ($g) { $o.gpu = [math]::Round([double]$g.Value, 0) }
   }
 } catch {}
-if ($o.cpu -eq $null) {
-  try {
-    $z = Get-CimInstance -Namespace root/wmi -ClassName MSAcpi_ThermalZoneTemperature -ErrorAction Stop | Sort-Object -Property CurrentTemperature -Descending | Select-Object -First 1
-    if ($z) { $c = ([double]$z.CurrentTemperature / 10) - 273.15; if ($c -gt 28 -or $c -lt 27) { $o.cpu = [math]::Round($c, 0) } }
-  } catch {}
-}
+# La temperatura del processore NON si prende da qui: buildReport usa le stesse fonti della finestra
+# (HWiNFO, LibreHardwareMonitor, OpenHardwareMonitor, zona termica solo come stima tra 20 e 110 °C).
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject $o -Compress))
 `
 
@@ -213,6 +238,7 @@ func pingInternet() (int, bool) {
 	start := time.Now()
 	c, err := net.DialTimeout("tcp", "1.1.1.1:443", 4*time.Second)
 	if err != nil {
+		start = time.Now() // il tempo del primo tentativo fallito non conta nel ping
 		c, err = net.DialTimeout("tcp", "8.8.8.8:443", 4*time.Second)
 		if err != nil {
 			return 0, false
@@ -330,9 +356,19 @@ func buildReport(note string) map[string]interface{} {
 	}
 	cpuLine := fmt.Sprintf(trGo("Uso %d%%"), int(cpuUse+0.5))
 	cpuIcon := "✅"
-	if sens.CPU != nil {
-		cpuLine += fmt.Sprintf(" · %.0f °C", *sens.CPU)
-		cpuIcon = tempIcon(*sens.CPU, 80, 90)
+	// Temperatura del processore: le stesse fonti della finestra. La zona termica è solo una stima
+	// (spesso è la scheda madre): la scrivo come tale e non la uso per gli avvisi.
+	cpuT, cpuSrc := -1.0, ""
+	if l, ok := leggiHWiNFO(); ok && tempcpu.Plausibile(tempcpu.FonteHWiNFO, l.Gradi) {
+		cpuT, cpuSrc = l.Gradi, tempcpu.FonteHWiNFO
+	} else if r := runPS(cpuTempScript, 30*time.Second, nil); r.JSON != "" {
+		cpuT, cpuSrc = cpuTempDaScript(r.JSON)
+	}
+	if cpuT > 0 && cpuSrc == tempcpu.FonteZona {
+		cpuLine += fmt.Sprintf(" · %.0f °C", cpuT) + " " + trGo("(stima)")
+	} else if cpuT > 0 {
+		cpuLine += fmt.Sprintf(" · %.0f °C", cpuT)
+		cpuIcon = tempIcon(cpuT, 80, 90)
 	}
 
 	// Scheda video
@@ -365,7 +401,8 @@ func buildReport(note string) map[string]interface{} {
 		}
 	}
 	if len(gl) == 0 {
-		gl = append(gl, trGo("nessun problema"))
+		gl = append(gl, trGo("non disponibile")) // niente letto: non scrivo "nessun problema"
+		gpuIcon = "➖"
 	}
 
 	// Scheda madre
@@ -373,13 +410,14 @@ func buildReport(note string) map[string]interface{} {
 	if board == "" {
 		board = "Scheda madre"
 	}
-	boardLine := trGo("nessun problema")
-	boardIcon := "✅"
+	boardLine := trGo("temperatura non disponibile")
+	boardIcon := "➖"
 	if sens.Board != nil {
 		boardLine = fmt.Sprintf("%.0f °C", *sens.Board)
 		boardIcon = tempIcon(*sens.Board, 65, 80)
 	} else if !sens.LHM {
 		boardLine = "funziona (temperatura: apri LibreHardwareMonitor)"
+		boardIcon = "✅"
 	}
 
 	// RAM
@@ -403,17 +441,20 @@ func buildReport(note string) map[string]interface{} {
 	}
 	diskLine := fmt.Sprintf(trGo("%s liberi (%d%%)"), fmtBytes(int64(diskFree)), dfP)
 	var dl []string
-	for i, d := range hwCache.Disks {
+	for i, d := range dischiPerResoconto() {
 		if i >= 3 {
 			break
 		}
-		st := "in salute"
+		st := trGo("in salute")
 		ic := "✅"
 		switch d.Health {
+		case "Healthy":
+		default: // Unknown o vuoto: non lo so, non scrivo "in salute"
+			st, ic = trGo("stato non letto"), "➖"
 		case "Warning":
-			st, ic = "da tenere d'occhio", "⚠️"
+			st, ic = trGo("da tenere d'occhio"), "⚠️"
 		case "Unhealthy":
-			st, ic = "A RISCHIO", "🔥"
+			st, ic = trGo("A RISCHIO"), "🔥"
 		}
 		line := ic + " " + shortName(d.Name) + ": " + st
 		if d.Temp != nil && *d.Temp > 0 {

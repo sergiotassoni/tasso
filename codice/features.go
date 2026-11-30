@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
@@ -842,7 +843,14 @@ func shredFile(p string) string {
 func cancelShutdown() string {
 	annullaFineTasso() // il conto alla rovescia di Tasso (quando shutdown.exe non era stato accettato)
 	togliBentornato()  // niente riavvio: niente "Bentornato" al prossimo avvio
-	_, _ = runHidden("shutdown.exe", "/a")
+	// 1116 = nessuno spegnimento in corso (va bene: non c'è niente da annullare). Ogni altro errore
+	// lo dico: il PC potrebbe spegnersi lo stesso e il lavoro non salvato andrebbe perso.
+	if _, err := runHiddenTimeout(20*time.Second, "shutdown.exe", "/a"); err != nil {
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 1116 {
+			return trGo("Non sono riuscito ad annullare: salva subito il tuo lavoro.")
+		}
+	}
 	return "ok"
 }
 
