@@ -4989,6 +4989,8 @@ function paintDock(){
   const posto = b.posto || 'su';
   h += riga('Dove sta l\'isola', 'Tocca un posto sul bordo. Puoi anche trascinare l\'isola: si attacca al bordo più vicino.', '<span class="dkposti">' +
     ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'].map(p => p ? '<button data-dkposto="' + p + '" class="' + (p === posto ? 'on' : '') + '" aria-pressed="' + (p === posto) + '" title="' + esc(_t(DOCK_POSTI[p])) + '" aria-label="' + esc(_t(DOCK_POSTI[p])) + '"></button>' : '<span></span>').join('') + '</span>');
+  // Grandezza dell'isola aperta (si somma all'ingrandimento di Windows)
+  h += riga('Grandezza', 'Quanto è grande l\'isola aperta.', seg('grandezza', b.grandezza || 'media', [['piccola', 'Piccola'], ['media', 'Media'], ['grande', 'Grande']]));
   // Colore dell'isola
   const col = b.colore || '', mio = /^#[0-9a-f]{6}$/i.test(col);
   // l'anteprima di "Come il tema" come la disegna l'isola: il fondo quasi nero sui temi scuri, il pannello del tema
@@ -5080,7 +5082,7 @@ function paintDock(){
   if (cm) { cm.oninput = () => { const l = cm.parentNode; if (l) l.style.background = cm.value; }; cm.onchange = () => dockSalvaImp(im => { (uff ? im.ufficio : im.gaming).colore = cm.value.toLowerCase(); }); }
 }
 // le funzioni dell'isola: uguali a dock.FunzioniBase in Go (spiegazione per ognuna)
-const DOCK_FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:true, download:true, agenda:true, micCam:true, riunione:true, batteria:true};
+const DOCK_FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:false, download:true, agenda:false, micCam:true, riunione:true, batteria:true};
 const DOCK_FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','micCam','batteria'];
 const DOCK_FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
 const DOCK_FUNZ = {
@@ -5121,6 +5123,7 @@ document.addEventListener('click', (e) => {
   if (d.dkseg === 'mirforma') { dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {forma: d.v}); }); return; }
   if (d.dkmircol) { dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {colore: d.dkmircol}); }); return; }
   if (d.dk && d.dk.startsWith('fz:')) { const k = d.dk.slice(3); dockSalvaImp(im => { const f = Object.assign({}, im.funzioni || {}); f[k] = !(k in f ? f[k] : DOCK_FUNZ_BASE[k]); im.funzioni = f; }); return; }
+  if (d.dkseg === 'grandezza') { dockSalvaImp(im => { bar(im).grandezza = d.v; }); return; }
   if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
   if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
   if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst); if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }

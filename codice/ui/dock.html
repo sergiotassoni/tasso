@@ -1170,7 +1170,7 @@ const DEF_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro',
 // 'app' e 'amici' delle versioni vecchie non si mostrano più
 const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s.filter(x => STRUMENTI[x] && x !== 'app') : (UFF ? DEF_UFFICIO : DEF_GAMING); };
 // le funzioni dell'isola: uguali a dock.FunzioniBase in Go
-const FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:true, download:true, agenda:true, micCam:true, riunione:true, batteria:true};
+const FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:false, download:true, agenda:false, micCam:true, riunione:true, batteria:true};
 const fa = (k) => { const f = IMP.funzioni || {}; return k in f ? !!f[k] : !!FUNZ_BASE[k]; };
 function fraQuanto(unix){ const m = Math.round((unix - Date.now() / 1000) / 60); return m < 60 ? _t('tra') + ' ' + Math.max(1, m) + ' min' : oraDi(unix); }
 let VOLCARICA = false; // una sola richiesta dei volumi alla volta
@@ -1672,17 +1672,25 @@ function sfumaApps(){
   ap.classList.toggle('scorre', vert() && ap.scrollTop + ap.clientHeight < ap.scrollHeight - 2);
 }
 document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'apps') sfumaApps(); }, true);
-const ZOOM_AP = 0.85; // deve restare uguale allo zoom di #grande nel CSS
+// grandezza dell'isola aperta (pagina Tasso Island): "" = Media. Si somma all'ingrandimento di Windows (DPI).
+const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:0.95, media:1.1, grande:1.25};
+function zoomAp(){ return ZOOMI[(barra() || {}).grandezza] || ZOOMI.media; }
+let ZOOM_AP = ZOOM_MEDIA;
 function misura(){
   cancelAnimationFrame(misT);
   misT = requestAnimationFrame(() => {
-    const ah = screen.availHeight || 900;
+    ZOOM_AP = zoomAp();
+    const gr = $('#grande'); if (gr && gr.style.zoom !== String(ZOOM_AP)) gr.style.zoom = ZOOM_AP;
+    // più grande è l'isola, più bassi i limiti in pixel CSS: sullo schermo resta sempre nello spazio che c'è
+    const kz = ZOOM_MEDIA / ZOOM_AP;
+    const ah = (screen.availHeight || 900);
     // aperta piccola come un mini pannello: il resto si scorre dentro l'isola
-    document.documentElement.style.setProperty('--maxcorpo', Math.max(200, Math.min(300, ah - 300)) + 'px');
-    document.documentElement.style.setProperty('--maxhub', Math.max(240, ah - 300) + 'px');
-    document.documentElement.style.setProperty('--maxcorpoV', Math.max(240, Math.min(470, ah - 160)) + 'px');
+    document.documentElement.style.setProperty('--maxcorpo', Math.round(Math.max(200, Math.min(300, (ah - 300) * kz))) + 'px');
+    document.documentElement.style.setProperty('--maxhub', Math.round(Math.max(240, (ah - 300) * kz)) + 'px');
+    document.documentElement.style.setProperty('--maxcorpoV', Math.round(Math.max(240, Math.min(470, (ah - 160) * kz))) + 'px');
     // un numero intero di icone (45 px l'una): nessuna resta tagliata a metà; 45 px sono del "+"
-    document.documentElement.style.setProperty('--maxapps', Math.max(160, Math.min(9, Math.floor((ah - 290 - 45 - 12) / 45)) * 45 + 12) + 'px');
+    const ahz = ah * kz;
+    document.documentElement.style.setProperty('--maxapps', Math.max(160, Math.min(9, Math.floor((ahz - 290 - 45 - 12) / 45)) * 45 + 12) + 'px');
     sfumaApps();
     for (const st in STRATI) {
       const el = $(STRATI[st]);

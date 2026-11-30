@@ -31,7 +31,13 @@ type Barra struct {
 	Strumenti []string `json:"strumenti,omitempty"`
 	// SoloTasto (solo Gaming): sopra i giochi niente filo sul bordo, la barra si apre solo col tasto.
 	SoloTasto bool `json:"soloTasto,omitempty"`
+	// Grandezza dell'isola aperta: "piccola", "media" ("" = media), "grande". Si somma
+	// all'ingrandimento di Windows (DPI).
+	Grandezza string `json:"grandezza,omitempty"`
 }
+
+// Grandezze: le grandezze dell'isola aperta che si possono scegliere ("" = media).
+var Grandezze = []string{"piccola", "media", "grande"}
 
 // Impostazioni: tutto Tasso Dock, salvato dentro le impostazioni di Tasso.
 type Impostazioni struct {
@@ -371,6 +377,11 @@ func normalizzaBarra(b Barra, ufficio bool) Barra {
 		}
 	}
 	b.Strumenti = st
+	switch b.Grandezza {
+	case "", "piccola", "media", "grande":
+	default:
+		b.Grandezza = ""
+	}
 	if ufficio {
 		b.SoloTasto = false // in Ufficio non ci sono giochi
 	}
@@ -596,7 +607,7 @@ var Apps = []App{
 	{ID: "epic", Nome: "Epic Games", Colori: []string{"#2A2A2A"}, Anello: []string{"#FFFFFF"}, parole: []string{"epic games", "epicgames"}},
 	{ID: "instagram", Nome: "Instagram", Colori: []string{"#FEDA75", "#FA7E1E", "#D62976", "#962FBF", "#4F5BD5"}, parole: []string{"instagram"}},
 	{ID: "tiktok", Nome: "TikTok", Colori: []string{"#010101"}, Anello: []string{"#25F4EE", "#FE2C55"}, parole: []string{"tiktok"}},
-	{ID: "teams", Nome: "Microsoft Teams", Colori: []string{"#5B5FC7"}, Chiamate: true, parole: []string{"teams"}},
+	{ID: "teams", Nome: "Microsoft Teams", Colori: []string{"#5B5FC7"}, Chiamate: true, parole: []string{"msteams", "teams"}},
 	{ID: "outlook", Nome: "Outlook", Colori: []string{"#0F6CBD"}, parole: []string{"outlook"}},
 	{ID: "messenger", Nome: "Messenger", Colori: []string{"#0084FF", "#A334FA"}, Chiamate: true, parole: []string{"messenger"}},
 	{ID: "signal", Nome: "Signal", Colori: []string{"#3A76F0"}, Chiamate: true, parole: []string{"signal"}},
@@ -605,6 +616,27 @@ var Apps = []App{
 	{ID: "youtube", Nome: "YouTube", Colori: []string{"#FF0000"}, parole: []string{"youtube"}},
 	{ID: "gmail", Nome: "Gmail", Colori: []string{"#EA4335"}, parole: []string{"gmail"}},
 }
+
+// paroleApp: tutte le parole delle app, dalla più lunga alla più corta (a parità, nell'ordine di Apps)
+var paroleApp = func() []struct {
+	p string
+	i int
+} {
+	var l []struct {
+		p string
+		i int
+	}
+	for i, a := range Apps {
+		for _, p := range a.parole {
+			l = append(l, struct {
+				p string
+				i int
+			}{p, i})
+		}
+	}
+	sort.SliceStable(l, func(x, y int) bool { return len(l[x].p) > len(l[y].p) })
+	return l
+}()
 
 var appPerID = func() map[string]App {
 	m := map[string]App{}
@@ -626,12 +658,11 @@ func Riconosci(nomeApp, aumid, titolo string) App {
 	if browser {
 		testi = append(testi, strings.ToLower(titolo))
 	}
-	for _, a := range Apps {
-		for _, p := range a.parole {
-			for _, t := range testi {
-				if t != "" && strings.Contains(t, p) {
-					return a
-				}
+	// le parole più lunghe prima: "msteams" contiene "steam", ma è Teams, non Steam
+	for _, pa := range paroleApp {
+		for _, t := range testi {
+			if t != "" && strings.Contains(t, pa.p) {
+				return Apps[pa.i]
 			}
 		}
 	}
