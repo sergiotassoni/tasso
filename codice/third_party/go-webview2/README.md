@@ -21,9 +21,12 @@ go run ./cmd/demo
 This will use go-winloader to load an embedded copy of WebView2Loader.dll. If you want, you can also provide a newer version of WebView2Loader.dll in the DLL search path and it should be picked up instead. It can be acquired from the WebView2 SDK (which is permissively licensed.)
 
 ---
-Copia locale usata da Tasso (versione v0.0.0-20260205173254-56598839c808), con due modifiche:
-webviewloader/module.go carica WebView2Loader.dll solo da System32 (NewLazySystemDLL) invece che
-dalla cartella del programma, per evitare il caricamento di una DLL falsa messa accanto a Tasso.exe.
+Copia locale usata da Tasso (versione v0.0.0-20260205173254-56598839c808), con queste modifiche:
+webviewloader (3.3, antivirus): niente più WebView2Loader.dll dentro l'exe caricata dalla memoria
+con go-winloader (gli antivirus lo scambiano per un virus). webviewloader/loader.go, preso da
+github.com/wailsapp/go-webview2 v1.0.23 (MIT), trova il WebView2 installato in Windows e carica la sua
+EmbeddedBrowserWebView.dll, firmata da Microsoft, dal percorso completo: nessuna DLL falsa accanto a
+Tasso.exe può essere caricata al suo posto.
 In più webview.go (NewWithOptions) spegne i tasti da browser (F5, Ctrl+R, Ctrl+F, Ctrl+P, Alt+Freccia
 sinistra), lo zoom e il gesto Indietro, come già faceva con menu del tasto destro e DevTools.
 Modifica di Tasso (3.1): ChiusuraHook in webview.go. Se impostato e risponde true, WM_CLOSE (la X,

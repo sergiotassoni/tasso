@@ -134,7 +134,7 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 		return true
 	}
 	defer togliScript(path)
-	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", path)
 	cmd.Dir = sistema32()
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.StdoutPipe()

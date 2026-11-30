@@ -206,7 +206,9 @@ func runPSInfo(parent context.Context, script string, timeout time.Duration, onM
 		res.Err = err
 		return res
 	}
-	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", path)
+	// RemoteSigned e non Bypass: gli script li scrive Tasso sul PC (non arrivano da internet), quindi
+	// partono uguale, e "-ExecutionPolicy Bypass" è una delle scritte che gli antivirus guardano di più.
+	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", path)
 	// cartella di lavoro = System32: i programmi chiamati per nome (dism, sfc, reg…) non possono
 	// essere presi da una cartella dove chiunque può scrivere (per es. quella di Tasso.exe)
 	cmd.Dir = sistema32()

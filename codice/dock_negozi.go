@@ -632,7 +632,7 @@ func dockAgendaLeggi(dir string) {
 	lnk := filepath.Join(dir, "agenda.lnk")
 	if !fileExists(lnk) {
 		conhost := filepath.Join(sistema32(), "conhost.exe")
-		args := `--headless "` + sysExe("powershell.exe") + `" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "` + ps + `"`
+		args := `--headless "` + sysExe("powershell.exe") + `" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "` + ps + `"`
 		runPSArgs(lnkScript, map[string]interface{}{"lnk": lnk, "t": conhost, "a": args, "w": dir}, time.Minute, nil)
 		if !fileExists(lnk) {
 			return
