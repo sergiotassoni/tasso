@@ -25,7 +25,8 @@ func isWebURL(u string) bool {
 }
 
 // openUser apre un file, una cartella o un programma come utente normale.
-// Con argomenti passa da un collegamento temporaneo, perché Esplora file non accetta argomenti.
+// Con argomenti lo chiede alla shell del desktop (avviaDaUtente); solo se non risponde passa da un
+// collegamento temporaneo, perché Esplora file non accetta argomenti.
 func openUser(p, args string) bool {
 	if strings.ContainsAny(p, "\"\r\n") {
 		return false
@@ -39,6 +40,9 @@ func openUser(p, args string) bool {
 	// Il collegamento lo preparo in sottofondo (ci vuole un secondo): la finestra di Tasso non si blocca.
 	go func() {
 		defer guard("openuser.go:39")
+		if avviaDaUtente(p, args, filepath.Dir(p), false) == nil {
+			return
+		}
 		// 3.1: se il collegamento non si crea, NON apro il programma da amministratore (prima succedeva):
 		// riprovo nella cartella di lavoro di Tasso in Programmi, poi lascio perdere.
 		var lnk string

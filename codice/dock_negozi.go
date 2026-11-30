@@ -510,8 +510,8 @@ func dockApriOfferta(u string) string {
 // ------------------------------------------------------------------ Outlook
 
 // Outlook classico aperto: il prossimo appuntamento. Tasso gira da amministratore e da lì Windows
-// non lascia vedere Outlook: lo script parte come utente normale (collegamento aperto da Esplora
-// file, con conhost --headless: nessuna finestra) e scrive il risultato in un file di Tasso.
+// non lascia vedere Outlook: lo script parte come utente normale (lo avvia la shell del desktop,
+// vedi avviaDaUtente, senza finestra) e scrive il risultato in un file di Tasso.
 const psAgenda = `
 $ErrorActionPreference = 'Stop'
 $out = Join-Path $PSScriptRoot 'agenda.json'
@@ -629,17 +629,12 @@ func dockAgendaLeggi(dir string) {
 	if err := scriviFileApp(ps, append([]byte{0xEF, 0xBB, 0xBF}, []byte(psAgenda)...), 0o644); err != nil {
 		return
 	}
-	lnk := filepath.Join(dir, "agenda.lnk")
-	if !fileExists(lnk) {
-		conhost := filepath.Join(sistema32(), "conhost.exe")
-		args := `--headless "` + sysExe("powershell.exe") + `" -NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "` + ps + `"`
-		runPSArgs(lnkScript, map[string]interface{}{"lnk": lnk, "t": conhost, "a": args, "w": dir}, time.Minute, nil)
-		if !fileExists(lnk) {
-			return
-		}
-	}
+	_ = os.Remove(filepath.Join(dir, "agenda.lnk")) // della versione di prova: non serve più
 	partito := time.Now().Unix()
-	openPath(explorerExe(), "\""+lnk+"\"")
+	args := `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "` + ps + `"`
+	if avviaDaUtente(sysExe("powershell.exe"), args, dir, true) != nil {
+		return
+	}
 	// aspetto il file nuovo (di solito arriva in pochi secondi; al massimo un minuto)
 	var r struct {
 		Ok     bool             `json:"ok"`
