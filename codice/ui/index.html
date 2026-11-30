@@ -1901,8 +1901,10 @@ const callBg = (name, ...a) => new Promise(res => { const id = 'bg' + (BOOT.gen 
 const CALL_AVVISO = 8000, CALL_MAX = 45000; const CALL_TOAST = {};
 const callAvvisa = (testo, colore) => { const ora = Date.now(); if (ora - (CALL_TOAST[testo] || 0) < 20000) return; CALL_TOAST[testo] = ora; try { toast(testo, colore); } catch (e) {} };
 const callGo = (name, a) => { try { return typeof window[name] === 'function' ? Promise.resolve(window[name](...a)).then(r => TX_RAW[name] ? r : tx(r)).catch(() => null) : Promise.resolve(null); } catch (e) { return Promise.resolve(null); } };
+// le finestre di Windows per scegliere un file o una cartella aspettano l'utente: niente tempo massimo
+const CALL_ATTESA_UTENTE = {goDockAggiungiApp:1, goDockAggiungiCartella:1, goDockAggiungiFile:1, goPickFiles:1, goPickScanFolder:1, goAutoClickPick:1};
 const call = (name, ...a) => {
-  if (name === 'goJsErrore') return callGo(name, a);
+  if (name === 'goJsErrore' || CALL_ATTESA_UTENTE[name]) return callGo(name, a);
   let finita = false;
   const p = callGo(name, a).then(r => { finita = true; return r; });
   const t1 = setTimeout(() => { if (finita) return; if (window.__tassoErr) window.__tassoErr('chiamata senza risposta dopo 8 s: ' + name); callAvvisa(_t('Un attimo, sto ancora finendo.'), 'var(--a4)'); }, CALL_AVVISO);
@@ -2515,7 +2517,7 @@ window.tasso = {
     if (meetHome) { show('home'); toast(ultima || _t('Finito.'), 'var(--a3)'); }
     else toast(p.cancelled ? _t('Interrotto.') : prob ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
     // dopo una pulizia vera il numero di prima non vale più: "—" in Da liberare finché arriva l'analisi nuova
-    if (!lvl0 && AN) { AN = Object.assign({}, AN, {junk: null, cat: null, vecchia: true}); paintHero(); }
+    if ((!lvl0 || p.freed > 0) && AN) { AN = Object.assign({}, AN, {junk: null, cat: null, vecchia: true}); paintHero(); }
     paintLast(); call('goAnalyze'); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
     try { if (!lvl0) fbAskOnce(p); } catch (e) {} // la domanda sulla prima pulizia solo dopo una pulizia vera
   },

@@ -301,6 +301,12 @@ func dockAvvisoNuovo(js string) {
 	if a.Ora == 0 {
 		a.Ora = time.Now().Unix()
 	}
+	// al primo giro arrivano anche le notifiche ancora nel centro notifiche (fino a 30 min prima):
+	// stanno nella lista, ma l'isola non si allarga per loro, e una chiamata vecchia non è "in arrivo"
+	vecchio := time.Now().Unix()-a.Ora > 120
+	if vecchio {
+		a.Chiamata = false
+	}
 	dkAvMu.Lock()
 	if dkAvFermo {
 		dkAvMu.Unlock()
@@ -324,7 +330,9 @@ func dockAvvisoNuovo(js string) {
 		}
 	}
 	dockManda("avviso", a) // il puntino dell'isola si colora subito
-	go dockMostraAvviso(a.Chiamata)
+	if !vecchio {
+		go dockMostraAvviso(a.Chiamata)
+	}
 }
 
 // dockAvvisoVia: l'avviso è stato tolto in Windows (letto sul telefono, chiuso nel centro notifiche).

@@ -36,10 +36,18 @@ var (
 	liveMu              sync.Mutex
 	lastIdle, lastTotal uint64
 	cpuPct              float64
+	cpuLetto            bool // cpuPct è una misura vera (servono due campioni di GetSystemTimes)
 	gpuLive             map[string]interface{}
 	gpuAt, gpuTempAt    time.Time // quando l'ho letta: un valore vecchio non lo mostro come attuale
 	nvsmi               string
 )
+
+// cpuMisurata: false finché il processore non è stato misurato davvero (l'isola mostra "—", non "0%").
+func cpuMisurata() bool {
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	return cpuLetto
+}
 
 func ft(f windows.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
 
@@ -55,6 +63,7 @@ func sampleCPU() {
 		dt := float64(t - lastTotal)
 		di := float64(i - lastIdle)
 		cpuPct = (1 - di/dt) * 100
+		cpuLetto = true
 		if cpuPct < 0 {
 			cpuPct = 0
 		}

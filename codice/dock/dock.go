@@ -546,6 +546,13 @@ func NomeDaPercorso(p string) string {
 	if i := strings.LastIndex(p, "."); i > 0 {
 		p = p[:i]
 	}
+	// niente segni invisibili che girano il testo (U+202E…): il nome si legge com'è davvero
+	p = strings.Map(func(r rune) rune {
+		if r == 0x200E || r == 0x200F || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+			return -1
+		}
+		return r
+	}, p)
 	return strings.TrimSpace(p)
 }
 

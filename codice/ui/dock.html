@@ -166,7 +166,7 @@ body.chiaro .posti{background:rgba(20,30,60,.06)}
 body.vert #piccola{flex-direction:column;height:auto;width:48px;padding:6px 0 10px;gap:8px}
 body.vert #piccola .sep{width:20px;height:1px}
 body.vert #piccola .t{flex-direction:column;align-items:center;gap:0;line-height:1.05}
-body.vert #piccola .t small{font-size:8.5px}
+body.vert #piccola .t small{font-size:8.5px;white-space:normal;text-align:center;max-width:44px;overflow-wrap:anywhere}
 body.vert #piccola .brano{display:none}
 body.vert #grande{width:auto;flex-direction:row;align-items:stretch;padding:8px;gap:10px}
 body.vert.p-dx #grande{flex-direction:row-reverse}
@@ -296,7 +296,8 @@ button.opz{width:100%;text-align:left;color:inherit;font:inherit;background:none
 button.opz:hover .t1{color:var(--a1)}
 .opz .chev{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .opz .ico{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none;opacity:.85}
-.blocco .opz .t1,.blocco .opz .t2{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blocco .opz .t1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.blocco .opz .t2{white-space:normal;overflow-wrap:anywhere;line-height:1.3}
 .blocco .opz.appunto .t1{white-space:normal}
 .blocco .opz .tt{flex:1 1 auto;min-width:0}
 .blocco .opz .t1{font-weight:600;font-size:13px}
@@ -444,6 +445,7 @@ body:not(.vert) #grande .apps .a .n{font-size:10.5px;max-width:48px;text-overflo
 body:not(.vert) #grande .apps .div{margin:0 3px 16px;height:34px}
 body:not(.vert) #grande .apps::-webkit-scrollbar{display:none}
 #grande .tess .k{white-space:nowrap;overflow:hidden}
+.tess .k .kt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #grande .tess .val{overflow:hidden;white-space:nowrap}
 body:not(.vert) #grande .griglia .tess .u{white-space:normal;line-height:1.05;font-size:11px;max-width:3.6em}
 body:not(.vert) #grande .griglia .tess .k .d{display:none}
@@ -812,15 +814,21 @@ function sbirciaEvento(ev){
     case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora), '', true); // tutto il testo: dopo l'avviso il promemoria non c'è più
     case 'agenda': return riga(ico('cal', 'blu'), d.titolo || _t('Appuntamento'), _t('Alle') + ' ' + oraDi(d.inizio) + (d.luogo ? ' · ' + d.luogo : ''));
     case 'foto':
-      if (d.ok) return riga(ico('foto', 'verde'), d.copiata && d.salvata ? _t('Foto copiata e salvata') : d.copiata ? _t('Foto copiata') : _t('Foto salvata'),
-        d.copiata ? _t('Incollala dove vuoi con Ctrl+V') : _t('È in Immagini, cartella Screenshot'), d.salvata ? '<button class="btn" data-az="fotoCartella">' + esc(_t('Apri')) + '</button>' : '');
+      if (d.ok) {
+        // "Copia e salva" riuscito a metà: si dice anche cosa non è andato
+        const mezza = d.fa !== 'copia' && d.fa !== 'salva' && !(d.copiata && d.salvata);
+        const sotto = mezza ? (d.copiata ? _t('Non riesco a salvarla nella cartella Screenshot') : _t('Non riesco a copiarla negli appunti: riprova')) : d.copiata ? _t('Incollala dove vuoi con Ctrl+V') : _t('È in Immagini, cartella Screenshot');
+        return riga(ico('foto', mezza ? 'caldo' : 'verde'), d.copiata && d.salvata ? _t('Foto copiata e salvata') : d.copiata ? _t('Foto copiata') : _t('Foto salvata'),
+          sotto, d.salvata ? '<button class="btn" data-az="fotoCartella">' + esc(_t('Apri')) + '</button>' : '');
+      }
+      if (d.perche === 'entrambe') return riga(ico('foto', 'caldo'), _t('Foto non riuscita'), _t('Non riesco né a copiarla né a salvarla: riprova'));
       if (d.perche === 'nera') return riga(ico('foto', 'caldo'), _t('Foto non riuscita'), _t('Questo gioco non si lascia fotografare così: usa Win+Alt+Stamp'));
-      if (d.perche === 'appunti') return riga(ico('foto', 'caldo'), _t('Foto non copiata'), _t('Gli appunti sono occupati da un altro programma: riprova'));
+      if (d.perche === 'appunti') return riga(ico('foto', 'caldo'), _t('Foto non copiata'), _t('Non riesco a copiarla negli appunti: riprova'));
       if (d.perche === 'salva') return riga(ico('foto', 'caldo'), _t('Foto non salvata'), _t('Non riesco a salvarla nella cartella Screenshot'));
       return riga(ico('foto', 'caldo'), _t('Foto non riuscita'), _t('Windows non ha dato l\'immagine dello schermo'));
     case 'clip':
       if (d.ok) return riga(ico('clip', 'verde'), _t('Clip salvata'), _t('La clip è nella cartella Acquisizioni'), '<button class="btn" data-az="catture">' + esc(_t('Apri')) + '</button>');
-      if (d.perche === 'batteria') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('Con la batteria Windows non registra'), '<button class="btn" data-az="gamedvr">' + esc(_t('Accendila')) + '</button>');
+      if (d.perche === 'batteria') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('Con la batteria Windows non registra'), '<button class="btn" data-az="gamedvr">' + esc(_t('Impostazioni')) + '</button>');
       if (d.perche === 'anticheat') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('Con questo gioco premi tu Win+Alt+G'));
       if (d.perche === 'spenta') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('La registrazione in sottofondo è spenta'), '<button class="btn" data-az="gamedvr">' + esc(_t('Accendila')) + '</button>');
       return riga(ico('clip', 'caldo'), _t('Clip non salvata'), _t('Windows non ha salvato nessun video'));
@@ -874,7 +882,9 @@ function filaApp(){
   h += '<span class="div"></span>';
   mieInFila().forEach(m => {
     const ic = iconaMia(m, 'i');
-    h += '<button class="a' + (m.c === false ? ' persa' : '') + '" data-mia="' + m.n + '" data-k="m' + m.n + esc(m.nome) + '" title="' + esc(m.nome) + '">' + ic + '<span class="n">' + esc(m.nome) + '</span></button>';
+    // i segni invisibili che girano il testo (U+202E…) non passano: "‮exe.txt" non diventa "txt.exe"
+    const nm = String(m.nome || '').replace(/[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, '');
+    h += '<button class="a' + (m.c === false ? ' persa' : '') + '" data-mia="' + m.n + '" data-k="m' + m.n + esc(nm) + '" title="' + esc(nm) + '">' + ic + '<span class="n">' + esc(nm) + '</span></button>';
   });
   const piu = '<button class="a" data-vista="aggiungi" data-k="piu" title="' + esc(_t('Aggiungi all\'isola')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
   // di lato le app possono scorrere: il "+" sta fuori, così si vede sempre
@@ -960,7 +970,7 @@ const sparkPath = (arr, w, h) => {
 };
 function tessera(k, ico, n, u, storia, cls, delta){
   const p = sparkPath(storia || [], 70, 26);
-  return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + esc(_t(k)) + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
+  return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + '<span class="kt">' + esc(_t(k)) + '</span>' + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
     '<div class="val">' + (n === null ? '<span class="n vuoto">—</span>' : '<span class="n">' + n + '</span><span class="u">' + u + '</span>') +
     '<svg class="spark" viewBox="0 0 70 26" preserveAspectRatio="none">' + (p ? '<path d="' + p + '"/>' : '') + '</svg></div></div>';
 }
@@ -1060,7 +1070,7 @@ const STRUMENTI = {
   },
   musica: () => {
     const m = D.musica || {};
-    const titolo = m.titolo || _t('Musica'), sub = m.titolo ? [m.artista, _t(m.da)].filter(Boolean).join(' · ') : _t('Spotify, browser e altri lettori');
+    const titolo = m.titolo || _t('Musica'), sub = m.titolo ? [m.artista, _t(m.da)].filter(Boolean).join(' · ') : _t('Niente in riproduzione');
     return '<div class="riga musica">' + copertina(m) + '<div class="tt"><div class="t1">' + esc(titolo) + '</div><div class="t2">' + esc(sub) + '</div>' + barraTempo(m) + '</div>' + comandi(m) + '</div>';
   },
   trasparenza: () => {
@@ -1156,7 +1166,7 @@ const STRUMENTI = {
   ventole: () => {
     const v = D.ventole || [];
     return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice(0, 4).map(f => '<div class="vent"><svg class="elica" viewBox="0 0 24 24" style="--vel:' + Math.max(0.25, 1200 / Math.max(f.giri, 1)).toFixed(2) + 's">' + L.elica + '</svg><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri) + '<small>' + esc(_t('giri/min')) + '</small></span></div>').join('')
-      : '<div class="nota">' + esc(_t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
+      : '<div class="nota">' + esc(D.hwinfoAperto ? _t('In HWiNFO accendi "Shared Memory Support" (Impostazioni).') : _t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
 const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
@@ -1709,10 +1719,24 @@ function adattaNomi(){
     el.textContent = prove[1]; el.style.fontSize = "8.5px"; el.style.textOverflow = 'ellipsis'; fine();
   });
 }
+// titoletti delle schede e dei riquadri (in tedesco o spagnolo sono più lunghi): se non ci stanno
+// la scritta si rimpicciolisce un poco, fino a 9 px, invece di finire coi puntini
+function adattaTitoli(){
+  document.querySelectorAll('#grande .schede .k span, #grande .tess .k .kt').forEach(el => {
+    const t = el.textContent;
+    if (el.dataset.mostra === t) return;
+    el.style.fontSize = '';
+    if (el.clientWidth && el.scrollWidth > el.clientWidth + 0.5) {
+      const base = parseFloat(getComputedStyle(el).fontSize) || 11;
+      for (let f = base - 0.5; f >= 9; f -= 0.5) { el.style.fontSize = f + 'px'; if (el.scrollWidth <= el.clientWidth + 0.5) break; }
+    }
+    el.dataset.mostra = t;
+  });
+}
 function misura(){
   cancelAnimationFrame(misT);
   misT = requestAnimationFrame(() => {
-    adattaNomi();
+    adattaNomi(); adattaTitoli();
     ZOOM_AP = zoomAp();
     const gr = $('#grande'); if (gr && gr.style.zoom !== String(ZOOM_AP)) gr.style.zoom = ZOOM_AP;
     // più grande è l'isola, più bassi i limiti in pixel CSS: sullo schermo resta sempre nello spazio che c'è
@@ -1841,9 +1865,13 @@ setInterval(() => {
   const s = strumenti(), ae = document.activeElement;
   // non mentre sposti un cursore del volume
   if (s.indexOf('volume') >= 0 && !VOLCARICA && Date.now() - ultimoTasto > 2000 && !(ae && ae.matches && ae.matches('input[data-vol]:active'))) caricaVolumi();
-  if (s.indexOf('micro') >= 0 && typeof MIC === 'boolean' && !MICCARICA) {
+  // si rilegge ogni 5 s; dopo un errore (cuffie staccate, Windows lento) si riprova, così il microfono torna da solo
+  if (s.indexOf('micro') >= 0 && (typeof MIC === 'boolean' || MIC === 'errore') && !MICCARICA) {
     MICCARICA = true;
-    call('goDockMicro', 'stato').then(r => { if (typeof MIC === 'boolean' && r && r.errore === undefined && r.muto !== undefined && !!r.muto !== MIC) { MIC = !!r.muto; disegnaTutto(); } }).finally(() => { MICCARICA = false; });
+    call('goDockMicro', 'stato').then(r => {
+      const ok = r && r.errore === undefined && r.muto !== undefined;
+      if (ok && (MIC === 'errore' || (typeof MIC === 'boolean' && !!r.muto !== MIC))) { MIC = !!r.muto; disegnaTutto(); }
+    }).finally(() => { MICCARICA = false; });
   }
 }, 5000);
 

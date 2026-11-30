@@ -547,6 +547,8 @@ type pulVero struct {
 }
 
 func (p pulVero) Pulisci(id string) (int64, error) {
+	// Ottimizza tutto cancella file veri: "Da liberare" misurato prima non è più vero
+	defer letturaAnalisi.vecchia()
 	var st *Step
 	for i := range allSteps {
 		if allSteps[i].ID == id {

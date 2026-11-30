@@ -356,7 +356,10 @@ func dockFoto() string {
 				}
 			}
 			ev["ok"] = ev["copiata"] == true || ev["salvata"] == true
-			if ev["ok"] != true {
+			ev["fa"] = f.Fa
+			if ev["ok"] != true && copiaKo && f.Fa != "copia" {
+				ev["perche"] = "entrambe" // né copiata né salvata
+			} else if ev["ok"] != true {
 				// la foto c'era: dico cosa non è andato (gli appunti o la cartella), non "Windows"
 				if copiaKo {
 					ev["perche"] = "appunti"

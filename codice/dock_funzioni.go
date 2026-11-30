@@ -773,8 +773,11 @@ func dockFzAppunti(im dock.Impostazioni) {
 	// il testo resta intero (Copia rimette tutto); la pagina ne vede solo l'inizio
 	fz.mu.Lock()
 	l := []string{t}
+	// due testi che nell'isola si vedono uguali (stesso inizio) sarebbero due righe identiche, e
+	// "Copia" sulla vecchia rimetterebbe la nuova: resta solo il più recente
+	vt := appuntoCorto(t)
 	for _, x := range fz.appunti {
-		if x != t && len(l) < 5 {
+		if x != t && appuntoCorto(x) != vt && len(l) < 5 {
 			l = append(l, x)
 		}
 	}

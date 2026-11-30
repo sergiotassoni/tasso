@@ -189,6 +189,9 @@ var (
 func dockDati(aperto bool) map[string]interface{} {
 	out := map[string]interface{}{"avvisi": dockAvvisiElenco(), "musica": dockMusica(), "fz": dockFunzioniDati(dockImp(), aperto), "pulizia": dockPuliziaOra()}
 	ls := liveStats()
+	if !cpuMisurata() {
+		ls["cpu"] = nil // prima misura non ancora pronta: niente "0%" inventato
+	}
 	if !aperto {
 		// l'isola piccola: FPS e temperatura della scheda video (Gaming), processore (Ufficio)
 		p := map[string]interface{}{"cpu": ls["cpu"]}
@@ -224,6 +227,8 @@ func dockDati(aperto bool) map[string]interface{} {
 	}
 	if len(ven) > 0 {
 		out["ventole"] = ven
+	} else {
+		out["hwinfoAperto"] = dockHwinfoAperto() // aperto ma senza "Shared Memory": l'isola dice cosa manca davvero
 	}
 	out["ping"] = dockPing()
 	gioco, _ := dkGiocoNome.Load().(string)
@@ -575,7 +580,11 @@ func dockAzione(nome, arg string) string {
 		}
 		return "Foto e clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
 	case "gioco":
-		return launchGame(arg)
+		// "Non riesco ad avviare Gioco A." ha dentro il nome: l'isola non la sa tradurre intera, Go sì (a pezzi)
+		if r := launchGame(arg); r != "ok" {
+			return trGo(r)
+		}
+		return "ok"
 	case "giochi":
 		dockApriTasso("gioco", "games")
 		return "ok"
@@ -1175,12 +1184,8 @@ func dockAggiungiApp() string {
 	default:
 		return "Scegli un programma (.exe) o un collegamento."
 	}
-	prima := dockImp()
-	im := dockSalva(func(im *dock.Impostazioni) {
-		im.MieApp = append(im.MieApp, dock.MiaApp{Nome: dock.NomeDaPercorso(p), Percorso: p})
-	})
-	dockDopoCambio(prima, im)
-	return "ok"
+	// come cartelle, file e siti: niente doppioni, e il posto si ricontrolla (la finestra può restare aperta a lungo)
+	return dockAggiungiMia(dock.MiaApp{Nome: dock.NomeDaPercorso(p), Percorso: p})
 }
 
 // discordInstallato: l'app di Discord ha registrato i suoi link discord:// (si installa per utente).
@@ -1255,4 +1260,22 @@ func daLiberareSoloMinimo(livello int) bool {
 		}
 	}
 	return false
+}
+
+var (
+	dkHwMu  sync.Mutex
+	dkHwOra time.Time
+	dkHwAcc bool
+)
+
+// dockHwinfoAperto: HWiNFO è acceso (guardato al massimo ogni 10 s: l'elenco dei programmi costa).
+func dockHwinfoAperto() bool {
+	dkHwMu.Lock()
+	defer dkHwMu.Unlock()
+	if time.Since(dkHwOra) < 10*time.Second {
+		return dkHwAcc
+	}
+	p := processiAccesi()
+	dkHwAcc, dkHwOra = p["hwinfo64.exe"] || p["hwinfo32.exe"] || p["hwinfo.exe"], time.Now()
+	return dkHwAcc
 }

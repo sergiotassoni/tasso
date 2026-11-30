@@ -3431,6 +3431,10 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "L'enregistrement en arrière-plan de Windows reste activé : le clip de l'île de Tasso en a besoin. Si tu ne l'utilises pas, désactive le clip dans l'île et refais cette étape."
  },
  "ui": {
+  "Niente in riproduzione": "Rien en lecture",
+  "In HWiNFO accendi \"Shared Memory Support\" (Impostazioni).": "Dans HWiNFO, active « Shared Memory Support » (Paramètres).",
+  "Non riesco a copiarla negli appunti: riprova": "Je n'arrive pas à la copier dans le presse-papiers : réessaie",
+  "Non riesco né a copiarla né a salvarla: riprova": "Je n'arrive ni à la copier ni à l'enregistrer : réessaie",
   "Quanto è grande l'isola aperta.": "La taille de l'île ouverte.",
   "Programmi, file (foto, PDF, documenti), cartelle e siti che usi di più: un clic nell'isola e si aprono. Col link di un canale di Discord (Copia link) si apre Discord dritto in quel canale.": "Programmes, fichiers (photos, PDF, documents), dossiers et sites que tu utilises le plus : un clic dans l'île et ils s'ouvrent. Avec le lien d'un salon Discord (Copier le lien), Discord s'ouvre directement dans ce salon.",
   "Tasso Gaming e Tasso Ufficio ci sono sempre. Ci sono poi 6 posti: togli un Tasso che non usi e il suo posto va a un'app, a un file o a un sito tuo.": "Tasso Gaming et Tasso Bureau sont toujours là. Ensuite il y a 6 places : retire un Tasso que tu n'utilises pas et sa place va à une app, un fichier ou un site à toi.",

@@ -1025,7 +1025,7 @@ func pickFile(title, filter string) string {
 		hwnd = uintptr(wv.Window())
 	}
 	ofn := openFileName{hwndOwner: hwnd, lpstrFilter: &f[0], lpstrFile: &buf[0], nMaxFile: uint32(len(buf)), lpstrTitle: t,
-		flags: 0x00001000 | 0x00000800 | 0x00000008 | 0x00080000}
+		flags: 0x00001000 | 0x00000800 | 0x00000008 | 0x00080000 | 0x00100000} // NODEREFERENCELINKS: un .lnk resta il collegamento (con i suoi argomenti), non il file a cui punta
 	ofn.lStructSize = uint32(unsafe.Sizeof(ofn))
 	if r, _, _ := pGetOpenFile.Call(uintptr(unsafe.Pointer(&ofn))); r == 0 {
 		return ""
