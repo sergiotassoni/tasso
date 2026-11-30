@@ -447,7 +447,6 @@ func startCrashLog() {
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
 }
 
-
 // Le mappe di go-webview2 si scrivono solo qui, all'avvio, prima di ogni finestra: dopo si
 // leggono soltanto (scriverle mentre la finestra dell'isola le legge chiuderebbe Tasso di colpo).
 func init() {
@@ -566,11 +565,21 @@ func salvaAlloSpegnimento() {
 	}
 	traduce.SalvaAdesso()
 	// Al massimo 1 secondo (i lucchetti del Boost potrebbero essere presi da un lavoro in corso).
-	fatto := make(chan struct{})
+	// Nello stesso secondo anche le ore di gioco non ancora salvate (stopDock dopo w.Run può non
+	// arrivare mai a fine sessione).
+	fatto, ore := make(chan struct{}), make(chan struct{})
 	go func() { defer close(fatto); rimettiAlProssimoAccesso() }()
-	select {
-	case <-fatto:
-	case <-time.After(time.Second):
+	go func() { defer close(ore); defer guard("salvaOre"); dockSalvaOreAdesso() }()
+	limite := time.After(time.Second)
+	for fatto != nil || ore != nil {
+		select {
+		case <-fatto:
+			fatto = nil
+		case <-ore:
+			ore = nil
+		case <-limite:
+			return
+		}
 	}
 }
 
@@ -712,9 +721,7 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goAnalyze", func(riusa ...bool) string { analyze(len(riusa) > 0 && riusa[0]); return "ok" })
 	_ = w.Bind("goHardware", func(riusa ...bool) string { hardwareInfo(len(riusa) > 0 && riusa[0]); return "ok" })
 	_ = w.Bind("goLive", func() map[string]interface{} {
-		if dockFpsServe() {
-			go dockFpsAvvia() // la scheda FPS della finestra di Tasso (liveStats solo legge)
-		}
+		go dockFpsGiro() // la scheda FPS della finestra di Tasso (liveStats solo legge)
 		return liveStats()
 	})
 	_ = w.Bind("goHwWatch", func(view string) map[string]interface{} { return hwWatch(view) })

@@ -524,7 +524,7 @@ func trayMenu(hwnd uintptr, x, y int32) {
 	if !dockImp().Nascosta {
 		fd = mfChecked
 	}
-	add(m, fd, tmDock, "Tasso Dock")
+	add(m, fd, tmDock, "Tasso Island")
 	pAppendMenu.Call(m, mfSeparator, 0, 0)
 	add(m, 0, tmChiudi, "Chiudi Tasso")
 
@@ -608,9 +608,9 @@ func trayComando(cmd int) {
 		} else {
 			dockNascondi()
 			if dockTastoOK() {
-				trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
+				trayAvviso("Tasso Island", "L'isola è nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
 			} else {
-				trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri da questo menu.", false)
+				trayAvviso("Tasso Island", "L'isola è nascosta. La riapri da questo menu.", false)
 			}
 		}
 	case cmd == tmChiudi:

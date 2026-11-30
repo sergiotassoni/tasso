@@ -95,8 +95,12 @@ type dockStatoT struct {
 	sopraDa     time.Time             // da quando il mouse è sopra l'isola piccola
 	avvisoN     int                   // conta gli "avviso": il timer chiude solo l'ultimo
 	cosaSbircia string                // cosa mostra l'isola allargata: "avviso" o "musica"
+	prioSbircia int                   // quanto conta quello che mostra (vedi dockAllarga)
 	rett        dock.Rett             // dove è adesso la finestra
 	monitor     uintptr               // lo schermo dove sta
+	monTutto    dock.Rett             // com'era quello schermo (intero, senza barra, scala) quando
+	monLavoro   dock.Rett             // l'isola è stata messa: se cambia (risoluzione, DPI, schermi)
+	monScala    float64               // dockGuardaDavanti la rimette a posto
 	motivo      string                // perché è nascosta in automatico ("" = non lo è): per le Impostazioni
 	errore      string                // perché la finestra non è partita ("" = partita)
 	fuoriDa     time.Time             // da quando il mouse è fuori dalla barra aperta
@@ -106,6 +110,7 @@ type dockStatoT struct {
 	giocoDav    bool                  // un gioco è davanti, sullo schermo del Dock
 	filmDav     bool                  // un video o un programma a schermo intero è davanti
 	tastoOK     bool                  // Ctrl+Alt+B registrato
+	tastoNoto   bool                  // si è già provato a registrarlo (prima tastoOK non vuol dire niente)
 	tastoFilo   uint32                // il filo del tasto (per fermarlo)
 }
 
@@ -195,7 +200,7 @@ func dockFinestraLoop() {
 			DataPath:      filepath.Join(appDir, "WebView2"),
 			AutoFocus:     false,
 			ScadenzaAvvio: 60 * time.Second,
-			WindowOptions: webview2.WindowOptions{Title: "Tasso Dock", Width: dkFiloLarg, Height: dkFiloAlt, Barra: true},
+			WindowOptions: webview2.WindowOptions{Title: "Tasso Island", Width: dkFiloLarg, Height: dkFiloAlt, Barra: true},
 		})
 		if w == nil {
 			e := webview2.UltimoErrore()
@@ -269,8 +274,15 @@ func stopDock() {
 	if t != 0 {
 		dkPostThreadMsg.Call(uintptr(t), 0x0012, 0, 0) // WM_QUIT al filo del tasto
 	}
-	// il pezzo di ore di gioco non ancora salvato (si salva ogni 5 minuti). oreMu e poi fz.mu,
-	// come in dockFzPartita.
+	dockSalvaOreAdesso()
+	dockFpsFerma()
+	dockMusicaFerma()
+	dockAvvisiFerma()
+}
+
+// dockSalvaOreAdesso: il pezzo di ore di gioco non ancora salvato (si salva ogni 5 minuti), alla
+// chiusura di Tasso e allo spegnimento di Windows. oreMu e poi fz.mu, come in dockFzPartita.
+func dockSalvaOreAdesso() {
 	oreMu.Lock()
 	fz.mu.Lock()
 	var nome string
@@ -284,9 +296,6 @@ func stopDock() {
 		oreAggiungiSenzaLucchetto(nome, time.Unix(da, 0), time.Unix(a, 0))
 	}
 	oreMu.Unlock()
-	dockFpsFerma()
-	dockMusicaFerma()
-	dockAvvisiFerma()
 }
 
 // dockBoot: i dati che la pagina del Dock legge all'apertura.
@@ -530,14 +539,15 @@ func dockControlloLoop() {
 		}
 		dockGuardaMouse()
 		dk.mu.Lock()
-		aperto := dk.stato == dkAperto
+		aperto, nascosto := dk.stato == dkAperto, dk.stato == dkNascosto
 		dk.mu.Unlock()
-		// dati per la pagina: ogni secondo da aperta, ogni 3 secondi da chiusa (avvisi sul filo e sul pallino)
+		// dati per la pagina: ogni secondo da aperta, ogni 3 secondi da chiusa (avvisi sul filo e sul
+		// pallino), mai da nascosta (nessuno li vede: dockVai li manda appena l'isola ricompare)
 		ogni := 3 * time.Second
 		if aperto {
 			ogni = time.Second
 		}
-		if ora.Sub(ultimoDati) >= ogni {
+		if !nascosto && ora.Sub(ultimoDati) >= ogni {
 			ultimoDati = ora
 			go func() {
 				defer guard("dock:dati")
@@ -562,11 +572,15 @@ func dockAggiornaGioco() {
 	} else {
 		dkGiocoNome.Store("")
 		gamePid.Store(0) // nessun gioco: PresentMon non parte su un pid vecchio
+		dockFpsFerma()
 	}
 }
 
 // dockGuardaDavanti: decide se il Dock si vede (film, giochi, nascosto) e su quale schermo.
 func dockGuardaDavanti() {
+	if dkFotoInCorso.Load() {
+		return // il tasto Foto sta scattando: l'isola resta nascosta (si rimostra da sola dopo lo scatto)
+	}
 	im := dockImp()
 	b, ufficio := dockBarra(im)
 	s, ok := dkSchermoScelto(b.Schermo)
@@ -615,6 +629,15 @@ func dockGuardaDavanti() {
 	case motivo == "" && (stato == dkNascosto || prima != ""):
 		if stato != dkAperto {
 			dockVai(dockStatoChiuso(im))
+		}
+	default:
+		// schermi, risoluzione o scala (DPI) cambiati: posizione, misura e dk.rett si rifanno
+		dk.mu.Lock()
+		cambiato := stato != "" && stato != dkNascosto && !dk.trascina.Load() &&
+			(dk.monitor != s.h || dk.monTutto != s.tutto || dk.monLavoro != s.lavoro || dk.monScala != s.scala)
+		dk.mu.Unlock()
+		if cambiato {
+			dockVai(stato)
 		}
 	}
 }
@@ -761,6 +784,12 @@ func dockVai(stato string) {
 	if stato == dkAperto && prima != dkAperto {
 		dockCopertineDaRimandare() // isola che si apre: le copertine dei giochi recenti si rimandano
 	}
+	if prima == dkNascosto && stato != dkNascosto {
+		go func() { // da nascosta non riceveva dati: subito quelli di adesso, non quelli vecchi
+			defer guard("dock:dati")
+			dockManda("dati", dockDati(stato == dkAperto))
+		}()
+	}
 	if !ok {
 		m = dkMisureBase[stato]
 	}
@@ -782,6 +811,7 @@ func dockVai(stato string) {
 		r = dock.PosizionaIsola(area, b.Posto, m[0], m[1], s.scala)
 		dk.mu.Lock()
 		dk.rett, dk.monitor = r, s.h
+		dk.monTutto, dk.monLavoro, dk.monScala = s.tutto, s.lavoro, s.scala
 		dk.mu.Unlock()
 	}
 	info := map[string]interface{}{"stato": stato, "lato": b.Posto, "posto": b.Posto, "colore": dockColoreIsola(b, ufficio), "ufficio": ufficio, "fisso": fisso, "prima": prima, "cosa": cosa}
@@ -811,17 +841,10 @@ func dockVai(stato string) {
 			}
 		})
 	}
+	dockFpsGiro() // l'isola piccola mostra gli FPS del gioco; nascosta, li usano ancora riepilogo o Tasso
 	if stato == dkNascosto {
-		if !dockFpsServe() { // il riepilogo o la finestra di Tasso li usano ancora: non lo fermo
-			dockFpsFerma()
-		}
 		dockMusicaFerma()
 	} else {
-		if dockFpsServe() {
-			dockFpsAvvia() // l'isola piccola mostra gli FPS del gioco
-		} else {
-			dockFpsFerma()
-		}
 		dockMusicaAvvia()
 	}
 }
@@ -873,6 +896,18 @@ func dockAllarga(cosa string, durata time.Duration, chiamata, maiInGioco bool, p
 		dk.mu.Unlock()
 		return false
 	}
+	// già allargata: una cosa che conta meno non copre quella che si sta mostrando
+	// (0 musica, 1 messaggio o evento, 2 chiamata, promemoria, appuntamento, clip)
+	prio := 1
+	if cosa == "musica" {
+		prio = 0
+	} else if chiamata {
+		prio = 2
+	}
+	if st == dkSbircia && prio < dk.prioSbircia {
+		dk.mu.Unlock()
+		return false
+	}
 	dk.mu.Unlock()
 	// in riunione aspetta tutto tranne le chiamate, i promemoria e quello che chiedi tu
 	if !chiamata && dockInRiunione() {
@@ -881,7 +916,7 @@ func dockAllarga(cosa string, durata time.Duration, chiamata, maiInGioco bool, p
 	dk.mu.Lock()
 	dk.avvisoN++
 	n := dk.avvisoN
-	dk.cosaSbircia = cosa
+	dk.cosaSbircia, dk.prioSbircia = cosa, prio
 	dk.mu.Unlock()
 	if prima != nil {
 		prima()
@@ -1022,8 +1057,9 @@ func dockTastoLoop() {
 	// MOD_ALT|MOD_CONTROL|MOD_NOREPEAT, 'B'
 	r, _, _ := dkRegisterHotKey.Call(0, 0xD0C, 0x1|0x2|0x4000, 'B')
 	dk.mu.Lock()
-	dk.tastoOK = r != 0
+	dk.tastoOK, dk.tastoNoto = r != 0, true
 	dk.mu.Unlock()
+	emitRaw("onDock", dockInfo()) // le Impostazioni già aperte scrivevano "non si sa ancora"
 	if r == 0 {
 		scriviAvvio("Tasso Dock: Ctrl+Alt+B lo usa già un altro programma")
 		return
@@ -1050,7 +1086,11 @@ func dockTastoLoop() {
 func dockInfo() map[string]interface{} {
 	im := dockImp()
 	dk.mu.Lock()
-	errore, motivo, tastoOK, stato := dk.errore, dk.motivo, dk.tastoOK, dk.stato
+	errore, motivo, stato := dk.errore, dk.motivo, dk.stato
+	var tastoOK interface{} // nil finché non si sa (il tasto si registra 2 secondi dopo l'avvio)
+	if dk.tastoNoto {
+		tastoOK = dk.tastoOK
+	}
 	dk.mu.Unlock()
 	var schermi []map[string]interface{}
 	for i, s := range dkSchermi() {
@@ -1085,11 +1125,14 @@ func dockDopoCambio(prima, im dock.Impostazioni) {
 	dockManda("imp", dockBoot())
 	emitRaw("onDock", dockInfo())
 	dockFzColoreGioco(im) // "Colore per gioco" scelto o tolto durante la partita: l'isola cambia subito
-	if prima.AvvisiNo != im.AvvisiNo {
-		if im.AvvisiNo {
-			dockAvvisiFerma()
-		} else {
+	// le notifiche si leggono solo se le vuoi e l'isola non l'hai nascosta tu (non per film o giochi)
+	vuole := !im.AvvisiNo && !im.Nascosta
+	primaVoleva := !prima.AvvisiNo && !prima.Nascosta
+	if vuole != primaVoleva {
+		if vuole {
 			dockAvvisiAvvia()
+		} else {
+			dockAvvisiFerma() // svuota anche la lista degli avvisi in memoria
 		}
 	}
 	dk.mu.Lock()

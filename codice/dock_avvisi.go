@@ -47,6 +47,7 @@ var (
 	dkAvFerma  func()
 	dkAvAvvio  bool
 	dkAvErrore string
+	dkAvFermo  bool // fermata chiesta: gli avvisi che arrivano ancora non si tengono
 )
 
 const dkAvMax = 40 // avvisi tenuti in memoria (i più vecchi si tolgono)
@@ -60,8 +61,13 @@ func dockAvvisiStato() map[string]interface{} {
 
 // dockAvvisiElenco: gli avvisi per la pagina, dal più nuovo, senza quelli delle app spente.
 func dockAvvisiElenco() map[string]interface{} {
+	im := dockImp()
+	if im.AvvisiNo {
+		// spente da te: niente messaggi e niente "non riesco a leggerle" (non è un errore)
+		return map[string]interface{}{"stato": "tolte", "lista": []dkAvviso{}}
+	}
 	spente := map[string]bool{}
-	for _, a := range dockImp().AppSpente {
+	for _, a := range im.AppSpente {
 		spente[a] = true
 	}
 	dkAvMu.Lock()
@@ -82,7 +88,7 @@ func dockAvvisiAvvia() {
 		dkAvMu.Unlock()
 		return
 	}
-	dkAvAvvio, dkAvStato, dkAvErrore = true, "avvio", ""
+	dkAvAvvio, dkAvStato, dkAvErrore, dkAvFermo = true, "avvio", "", false
 	ferma := make(chan struct{})
 	var una sync.Once
 	dkAvFerma = func() { una.Do(func() { close(ferma) }) }
@@ -115,10 +121,12 @@ func dockAvvisiAvvia() {
 	}()
 }
 
-// dockAvvisiFerma chiude la lettura degli avvisi.
+// dockAvvisiFerma chiude la lettura degli avvisi e dimentica quelli letti: i testi dei messaggi
+// non restano in memoria quando la lettura è spenta.
 func dockAvvisiFerma() {
 	dkAvMu.Lock()
 	f := dkAvFerma
+	dkAvLista, dkAvStato, dkAvErrore, dkAvFermo = nil, "spento", "", true
 	dkAvMu.Unlock()
 	if f != nil {
 		f()
@@ -173,6 +181,9 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 				dockAvvisiMetti("negato", strings.TrimPrefix(riga, "STATO "))
 				fine = true
 			}
+		case strings.HasPrefix(riga, "ERRORE lettura "):
+			// Windows non dà più gli avvisi (servizio ripartito, risveglio): lo dico e riprovo
+			dockAvvisiMetti("errore", strings.TrimPrefix(riga, "ERRORE "))
 		case strings.HasPrefix(riga, "ERRORE "):
 			dockAvvisiMetti("errore", strings.TrimPrefix(riga, "ERRORE "))
 			fine = true
@@ -253,6 +264,10 @@ func dockAvvisoNuovo(js string) {
 		a.Ora = time.Now().Unix()
 	}
 	dkAvMu.Lock()
+	if dkAvFermo {
+		dkAvMu.Unlock()
+		return
+	}
 	for _, x := range dkAvLista {
 		if x.ID == a.ID {
 			dkAvMu.Unlock()
@@ -362,7 +377,7 @@ try {
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`" + `1' } | Select-Object -First 1
 function Aspetta($op, [Type]$tipo) {
   $t = $asTask.MakeGenericMethod($tipo).Invoke($null, @($op))
-  $null = $t.Wait(20000)
+  if (-not $t.Wait(20000)) { throw 'tempo scaduto' }
   $t.Result
 }
 try {
@@ -376,8 +391,18 @@ $visti = @{}
 $loghi = @{}
 $primo = $true
 $tipoLista = [System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]]
+$errori = 0
 while ($true) {
-  try { $lista = Aspetta ($l.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) $tipoLista } catch { Start-Sleep -Seconds 5; continue }
+  try { $lista = Aspetta ($l.GetNotificationsAsync([Windows.UI.Notifications.NotificationKinds]::Toast)) $tipoLista }
+  catch {
+    $errori++
+    $acc = 'Allowed'; try { $acc = [string]$l.GetAccessStatus() } catch {}
+    if ($acc -ne 'Allowed') { 'STATO ' + $acc; exit 4 } # permesso tolto in Windows
+    if ($errori -ge 12) { 'ERRORE lettura ' + $_.Exception.Message; exit 5 } # un minuto di errori: lo dico
+    if (-not (Get-Process -Id $TassoPid -ErrorAction SilentlyContinue)) { exit 0 }
+    Start-Sleep -Seconds 5; continue
+  }
+  $errori = 0
   $ora = @{}
   foreach ($n in $lista) {
     $id = [string]$n.Id

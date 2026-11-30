@@ -27,6 +27,7 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"tasso/dock"
 	"tasso/ecoagg"
@@ -67,7 +68,7 @@ func dockBind(w webview2.WebView) {
 			if motivo == "" && st == dkNascosto {
 				dockVai(dockStatoChiuso(dockImp()))
 			}
-			if !dockImp().AvvisiNo {
+			if im := dockImp(); !im.AvvisiNo && !im.Nascosta {
 				dockAvvisiAvvia()
 			}
 		}()
@@ -202,6 +203,7 @@ func dockDati(aperto bool) map[string]interface{} {
 		return out
 	}
 	out["daLiberare"] = daLiberareOra(dockImp().LivelloPulizia)
+	out["daLiberareMin"] = daLiberareSoloMinimo(dockImp().LivelloPulizia)
 	out["minutiLivelli"] = dockMinutiLivelli()
 	out["cpu"] = ls["cpu"]
 	if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
@@ -225,6 +227,7 @@ func dockDati(aperto bool) map[string]interface{} {
 	out["ping"] = dockPing()
 	gioco, _ := dkGiocoNome.Load().(string)
 	out["gioco"] = gioco
+	out["giocoChiave"] = chiaveProfilo(gioco) // la chiave di "Colore per gioco", come la salva Go
 	if gioco != "" {
 		// la stessa ora d'inizio di pausa e riepilogo (senza il tempo in sospensione); quella del
 		// Dock solo se la partita non è ancora partita
@@ -244,7 +247,10 @@ func dockDati(aperto bool) map[string]interface{} {
 	out["boost"] = b["on"] == true || g != "" // anche il Boost automatico acceso da un gioco
 	out["traduttore"] = traduceAccesa()
 	dk.mu.Lock()
-	out["tastoOK"] = dk.tastoOK // Ctrl+Alt+B registrato davvero (se no la pagina non lo promette)
+	out["tastoOK"] = nil // non si sa ancora: la pagina non scrive l'errore
+	if dk.tastoNoto {
+		out["tastoOK"] = dk.tastoOK // Ctrl+Alt+B registrato davvero (se no la pagina non lo promette)
+	}
 	dk.mu.Unlock()
 	rec, cop := dockRecenti()
 	out["recenti"] = rec
@@ -594,9 +600,9 @@ func dockAzione(nome, arg string) string {
 		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = true })
 		dockDopoCambio(prima, im)
 		if dockTastoOK() {
-			trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+			trayAvviso("Tasso Island", "L'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
 		} else {
-			trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+			trayAvviso("Tasso Island", "L'isola è nascosta. La riapri dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
 		}
 		return "ok"
 	case "stile":
@@ -650,7 +656,20 @@ func dockAzione(nome, arg string) string {
 		openURL("calculator:")
 		return "ok"
 	case "gamedvr":
-		openURL("ms-settings:gaming-gamedvr") // per accendere la registrazione in sottofondo
+		// GameDVR_Enabled = 0 (spento da Tasso col comando Gaming o da un altro programma): le
+		// Impostazioni di Windows non lo rimettono, quindi lo rimetto io prima di aprirle
+		setMu.Lock()
+		_, diTasso := settings.GamingPrev["gamedvr"]
+		setMu.Unlock()
+		if g, ok := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled"); diTasso || (ok && g == 0) {
+			gamingSet("gamedvr", false) // com'era prima di Tasso
+			if g, ok := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled"); ok && g == 0 {
+				_ = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", 1)
+			}
+		}
+		if !dockClipPronta() || dockClipBatteriaNo() {
+			openURL("ms-settings:gaming-gamedvr") // per accendere la registrazione (anche a batteria)
+		}
 		return "ok"
 	case "copia":
 		if arg == "" || len(arg) > 64<<10 {
@@ -723,6 +742,16 @@ func dockFpsServe() bool {
 	return !dockNascostaOra() || dockImp().Fa("riepilogo") || tassoVisibile()
 }
 
+// dockFpsGiro: l'unica regola per chi gira di continuo (partita, isola, finestra di Tasso): PresentMon
+// acceso solo se serve, spento appena non serve più (gioco chiuso, isola nascosta, Tasso a icona).
+func dockFpsGiro() {
+	if dockFpsServe() {
+		dockFpsAvvia()
+	} else {
+		dockFpsFerma()
+	}
+}
+
 // dockFpsAvvia: con la barra aperta e un gioco aperto, PresentMon legge gli FPS di quel gioco.
 // Si ferma quando la barra si chiude, quando il gioco cambia e alla chiusura di Tasso (Job Object:
 // se Tasso si chiudesse male, Windows chiude anche PresentMon).
@@ -740,6 +769,30 @@ func dockFpsAvvia() {
 	if time.Since(dkFpsAvvio) < 5*time.Second {
 		dkFpsMu.Unlock()
 		return // non lo faccio ripartire di continuo se il gioco si chiude e si riapre
+	}
+	dkFpsMu.Unlock()
+	// il gioco si è chiuso ma gamePid si azzera solo al prossimo giro di dockAggiornaGioco: PresentMon
+	// su un pid morto non uscirebbe mai (--terminate_on_proc_exit non lo vede chiudersi)
+	if h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid); err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) { // nessun processo con quel numero
+			gamePid.CompareAndSwap(pid, 0)
+			dockFpsFerma()
+			return
+		} // accesso negato (anti-cheat): non so se è vivo, provo come prima
+	} else {
+		var code uint32
+		morto := windows.GetExitCodeProcess(h, &code) == nil && code != 259 // 259 = STILL_ACTIVE
+		windows.CloseHandle(h)
+		if morto {
+			gamePid.CompareAndSwap(pid, 0)
+			dockFpsFerma()
+			return
+		}
+	}
+	dkFpsMu.Lock()
+	if dkFpsStop != nil && dkFpsPid == pid {
+		dkFpsMu.Unlock()
+		return // nel frattempo l'ha fatto partire un altro giro
 	}
 	if dkFpsStop != nil {
 		dkFpsStop()
@@ -830,8 +883,20 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 		_, _ = io.Copy(io.Discard, out)
 		return
 	}
-	var somma float64
-	n := 0
+	// i tempi tra due fotogrammi valgono per una swapchain sola (come parsePresentMon in boost.go):
+	// conto ognuna a parte e tengo quella con più fotogrammi nel secondo
+	sc := -1
+	for i, h := range head {
+		if strings.TrimSpace(strings.TrimPrefix(h, "\ufeff")) == "SwapChainAddress" {
+			sc = i
+			break
+		}
+	}
+	type conto struct {
+		somma float64
+		n     int
+	}
+	per := map[string]*conto{}
 	inizio := time.Now()
 	for {
 		rec, err := cr.Read()
@@ -848,15 +913,32 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 		if err != nil || v <= 0 || v > 2000 {
 			continue
 		}
-		somma += v
-		n++
+		k := "" // senza la colonna: tutte le righe insieme, come prima
+		if sc >= 0 && sc < len(rec) {
+			k = rec[sc]
+		}
+		c := per[k]
+		if c == nil {
+			c = &conto{}
+			per[k] = c
+		}
+		c.somma += v
+		c.n++
 		if d := time.Since(inizio); d >= time.Second {
-			if somma > 0 {
+			var best *conto
+			for _, c := range per {
+				if best == nil || c.n > best.n {
+					best = c
+				}
+			}
+			if best != nil && best.somma > 0 {
 				dkFpsMu.Lock()
-				dkFpsVal, dkFpsAt = float64(n)*1000/somma, time.Now()
+				if ctx.Err() == nil && dkFpsPid == pid { // un lettore fermato non scrive sul gioco nuovo
+					dkFpsVal, dkFpsAt = float64(best.n)*1000/best.somma, time.Now()
+				}
 				dkFpsMu.Unlock()
 			}
-			somma, n, inizio = 0, 0, time.Now()
+			per, inizio = map[string]*conto{}, time.Now()
 		}
 	}
 }
@@ -1072,4 +1154,27 @@ func dockAggiungiApp() string {
 	})
 	dockDopoCambio(prima, im)
 	return "ok"
+}
+
+// daLiberareSoloMinimo: true se il livello comprende un passaggio che toglie file ma che l'analisi
+// non misura (dism_cleanup, old_drivers...): allora il numero accanto a Pulisci è solo il minimo e
+// l'isola scrive "≥".
+func daLiberareSoloMinimo(livello int) bool {
+	letturaAnalisi.mu.Lock()
+	d := letturaAnalisi.dati
+	letturaAnalisi.mu.Unlock()
+	cat, _ := d["cat"].(map[string]interface{})
+	if cat == nil {
+		return false // nessuna analisi per passaggi: il numero (o "—") lo decide daLiberareOra
+	}
+	ufficio := officeMode()
+	for _, s := range allSteps {
+		if s.Level <= 0 || s.Level > livello || (ufficio && s.ID == "game_cache") || !passoChePulisce[s.ID] {
+			continue
+		}
+		if _, ok := cat[s.ID]; !ok {
+			return true
+		}
+	}
+	return false
 }

@@ -88,6 +88,7 @@ var (
 	dkSm      dkSmtc
 	dkSmAt    time.Time // quando è arrivata l'ultima riga
 	dkSmStop  context.CancelFunc
+	dkSmGen   int    // cambia a ogni fermata: un filo vecchio che finisce tardi non tocca quello nuovo
 	dkSmNo    int    // quante volte non è partito: dopo 3 resta il modo vecchio
 	dkSmCop   string // l'id della copertina già mandata alla pagina
 	dkSmBrano string // per allargare l'isola quando cambia brano
@@ -103,6 +104,7 @@ func dockMusicaAvvia() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	dkSmStop = cancel
+	gen := dkSmGen
 	dkSmMu.Unlock()
 	go func() {
 		defer guard("dock:musica")
@@ -129,8 +131,10 @@ func dockMusicaAvvia() {
 			}
 		}
 		dkSmMu.Lock()
-		dkSmStop = nil
-		dkSm, dkSmAt = dkSmtc{}, time.Time{}
+		if dkSmGen == gen { // fermato da me o finito da solo: se no c'è già un filo nuovo
+			dkSmStop = nil
+			dkSm, dkSmAt = dkSmtc{}, time.Time{}
+		}
 		dkSmMu.Unlock()
 	}()
 }
@@ -140,7 +144,10 @@ func dockMusicaFerma() {
 	dkSmMu.Lock()
 	if dkSmStop != nil {
 		dkSmStop()
+		dkSmStop = nil // dockMusicaAvvia può ripartire subito, senza aspettare il filo vecchio
+		dkSm, dkSmAt = dkSmtc{}, time.Time{}
 	}
+	dkSmGen++
 	dkSmMu.Unlock()
 }
 

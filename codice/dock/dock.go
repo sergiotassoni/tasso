@@ -109,6 +109,16 @@ type Promemoria struct {
 	Riprova int64 `json:"riprova,omitempty"`
 }
 
+// ChiaveProfilo: la chiave del "Colore per gioco" di un gioco (nome senza spazi ai lati, in
+// minuscolo, al massimo 80 lettere). La stessa regola è in ui/dock.html (chiaveGioco).
+func ChiaveProfilo(nome string) string {
+	k := strings.ToLower(strings.TrimSpace(nome))
+	if r := []rune(k); len(r) > 80 {
+		k = string(r[:80])
+	}
+	return k
+}
+
 // Scade: quando deve comparire (l'ora scelta, o quella del nuovo tentativo).
 func (p Promemoria) Scade() int64 {
 	if p.Riprova > p.Ora {
@@ -343,10 +353,7 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 	}
 	pr := map[string]Profilo{}
 	for k, v := range im.Profili {
-		k = strings.ToLower(strings.TrimSpace(k))
-		if r := []rune(k); len(r) > 80 {
-			k = string(r[:80])
-		}
+		k = ChiaveProfilo(k)
 		v.Colore = strings.ToLower(v.Colore)
 		if k == "" || v.Colore == "" || !ColoreValido(v.Colore) || len(pr) >= 100 {
 			continue
@@ -360,10 +367,15 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 		if r := []rune(p.Testo); len(r) > 120 {
 			p.Testo = string(r[:120])
 		}
-		if p.Testo == "" || p.Ora <= 0 || len(pm) >= MaxPromemoria {
+		if p.Testo == "" || p.Ora <= 0 {
 			continue
 		}
 		pm = append(pm, p)
+	}
+	// oltre il limite si tengono quelli che scadono prima (non i primi dell'elenco)
+	sort.SliceStable(pm, func(i, j int) bool { return pm[i].Scade() < pm[j].Scade() })
+	if len(pm) > MaxPromemoria {
+		pm = pm[:MaxPromemoria]
 	}
 	sort.SliceStable(pm, func(i, j int) bool { return pm[i].Ora < pm[j].Ora })
 	im.Promemoria = pm

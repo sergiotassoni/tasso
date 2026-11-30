@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,6 +21,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"tasso/dock"
 )
@@ -33,10 +37,17 @@ type fzDown struct {
 	visto     time.Time // l'ultima volta che i byte sono cresciuti
 }
 
+// fzFileVisto: data e misura di un manifest all'ultima lettura (se non cambiano non lo rileggo).
+type fzFileVisto struct {
+	mod  int64 // ModTime in nanosecondi
+	size int64
+}
+
 var (
-	fzDownMu  sync.Mutex
-	fzDowns   = map[string]*fzDown{} // file manifest -> stato
-	fzDownOra map[string]interface{}
+	fzDownMu   sync.Mutex
+	fzDowns    = map[string]*fzDown{} // file manifest -> stato
+	fzDownOra  map[string]interface{}
+	fzDownFile = map[string]fzFileVisto{} // file manifest -> com'era all'ultima lettura
 )
 
 // dockFzDownload: legge i file "appmanifest" di Steam. Un gioco è "in download" solo se i byte
@@ -62,6 +73,8 @@ func dockFzDownload(im dock.Impostazioni) {
 	var migliore *fzDown
 	fzDownMu.Lock()
 	defer fzDownMu.Unlock()
+	fileOra := map[string]fzFileVisto{}
+	defer func() { fzDownFile = fileOra }() // i file spariti si dimenticano
 	for _, l := range libs {
 		dir := filepath.Join(filepath.Clean(l), "steamapps")
 		if visti[strings.ToLower(dir)] {
@@ -74,8 +87,21 @@ func dockFzDownload(im dock.Impostazioni) {
 			if err != nil || st.Size() > 1<<20 {
 				continue
 			}
+			k := strings.ToLower(f)
+			ora1 := fzFileVisto{st.ModTime().UnixNano(), st.Size()}
+			fileOra[k] = ora1
+			if prima, ok := fzDownFile[k]; ok && prima == ora1 {
+				// file uguale a 10 secondi fa: niente byte nuovi, non lo rileggo
+				if d := fzDowns[k]; d != nil && !d.visto.IsZero() && ora.Sub(d.visto) < 30*time.Second {
+					if migliore == nil || d.visto.After(migliore.visto) {
+						migliore = d
+					}
+				}
+				continue
+			}
 			b, err := os.ReadFile(f)
 			if err != nil {
+				delete(fileOra, k)
 				continue
 			}
 			var tot, fatti int64
@@ -89,7 +115,6 @@ func dockFzDownload(im dock.Impostazioni) {
 			if v := vdfValues(b, "name"); len(v) > 0 {
 				nome = v[0]
 			}
-			k := strings.ToLower(f)
 			d := fzDowns[k]
 			if tot <= 0 || fatti >= tot {
 				delete(fzDowns, k)
@@ -254,10 +279,11 @@ func dockNegoziLoop() {
 				}
 			}
 			if im.Fa("sconti") && time.Now().After(prossSconti) {
-				if l, err := steamSconti(); err == nil {
+				if l, finiti, err := steamSconti(); err == nil {
 					fzNegMu.Lock()
 					fzSconti, fzScontiAt = l, time.Now()
 					fzNegMu.Unlock()
+					negDimenticaSconti(finiti)
 					// ogni ora: uno sconto finito non deve restare nell'isola con un prezzo non più vero
 					prossSconti = time.Now().Add(time.Hour)
 					// e subito dopo il prossimo cambio delle 10:00 del Pacifico, se arriva prima
@@ -284,21 +310,7 @@ func dockNegoziLoop() {
 // La segno come vista solo se l'isola l'ha mostrata davvero.
 func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 	fzNegMu.Lock()
-	if !fzNegCaricati {
-		fzNegCaricati = true
-		fzNegVisti = map[string]bool{}
-		if b, err := leggiFileApp(negVistiPath()); err == nil && len(b) < 256<<10 {
-			var v []string
-			if json.Unmarshal(b, &v) == nil {
-				for _, x := range v {
-					if !fzNegVisti[x] {
-						fzNegVisti[x] = true
-						fzNegOrdine = append(fzNegOrdine, x)
-					}
-				}
-			}
-		}
-	}
+	negVistiCarica()
 	// uno sconto nuovo sullo stesso gioco (es. da -20% a -50%) è una notizia nuova
 	chiave := func(o fzOfferta) string {
 		if cosa == "sconto" {
@@ -336,14 +348,70 @@ func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 			fzNegOrdine = append(fzNegOrdine, k)
 		}
 	}
-	v := fzNegOrdine
-	if len(v) > 500 {
-		v = v[len(v)-500:]
+	negVistiSalva()
+	return true
+}
+
+// negDimenticaSconti: toglie dalle offerte viste gli sconti dei giochi che adesso Steam dice senza
+// sconto: quando lo stesso gioco tornerà scontato (anche con la stessa percentuale, in un'altra
+// svendita) sarà di nuovo una notizia. Solo i giochi letti davvero senza sconto: un gioco di cui
+// Steam non ha risposto resta com'è (niente avvisi doppi).
+func negDimenticaSconti(nonScontati map[string]bool) {
+	if len(nonScontati) == 0 {
+		return
 	}
-	if b, err := json.Marshal(v); err == nil {
+	fzNegMu.Lock()
+	defer fzNegMu.Unlock()
+	negVistiCarica()
+	tieni := fzNegOrdine[:0:0]
+	tolte := false
+	for _, k := range fzNegOrdine {
+		// k = "sconto:steam:<app>:<percentuale>"
+		if strings.HasPrefix(k, "sconto:") {
+			if i := strings.LastIndexByte(k, ':'); i > len("sconto:") && nonScontati[k[len("sconto:"):i]] {
+				delete(fzNegVisti, k)
+				tolte = true
+				continue
+			}
+		}
+		tieni = append(tieni, k)
+	}
+	if tolte {
+		fzNegOrdine = tieni
+		negVistiSalva()
+	}
+}
+
+// negVistiSalva: tiene (in memoria e nel file) solo le 500 chiavi più recenti. Con fzNegMu preso.
+func negVistiSalva() {
+	if n := len(fzNegOrdine); n > 500 {
+		for _, k := range fzNegOrdine[:n-500] {
+			delete(fzNegVisti, k)
+		}
+		fzNegOrdine = append([]string(nil), fzNegOrdine[n-500:]...)
+	}
+	if b, err := json.Marshal(fzNegOrdine); err == nil {
 		_ = scriviFileApp(negVistiPath(), b, 0o644)
 	}
-	return true
+}
+
+// negVistiCarica: legge le offerte già viste dal file, la prima volta. Con fzNegMu preso.
+func negVistiCarica() {
+	if !fzNegCaricati {
+		fzNegCaricati = true
+		fzNegVisti = map[string]bool{}
+		if b, err := leggiFileApp(negVistiPath()); err == nil && len(b) < 256<<10 {
+			var v []string
+			if json.Unmarshal(b, &v) == nil {
+				for _, x := range v {
+					if !fzNegVisti[x] {
+						fzNegVisti[x] = true
+						fzNegOrdine = append(fzNegOrdine, x)
+					}
+				}
+			}
+		}
+	}
 }
 
 // epicGratis: i giochi gratis di adesso su Epic Games Store (pagina pubblica delle promozioni).
@@ -472,15 +540,16 @@ func steamIDRecente() string {
 }
 
 // steamSconti: i giochi della lista desideri di Steam che adesso sono scontati. Serve la lista
-// desideri pubblica (Steam non la dà a nessuno se è privata).
-func steamSconti() ([]fzOfferta, error) {
+// desideri pubblica (Steam non la dà a nessuno se è privata). nonScontati: i giochi della lista che
+// Steam dice sicuramente senza sconto adesso (per dimenticare gli sconti finiti, vedi dockNegoziLoop).
+func steamSconti() (offerte []fzOfferta, nonScontati map[string]bool, err error) {
 	id := steamIDRecente()
 	if id == "" {
-		return nil, fmt.Errorf("steam non trovato")
+		return nil, nil, fmt.Errorf("steam non trovato")
 	}
 	b, err := httpGet("https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid="+id, 2<<20, 20*time.Second)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var w struct {
 		Response struct {
@@ -490,15 +559,17 @@ func steamSconti() ([]fzOfferta, error) {
 		} `json:"response"`
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	// fino a 1000 giochi: 20 richieste da 50 all'ora, molto sotto il limite di Steam
 	var ids []string
 	for _, it := range w.Response.Items {
-		if it.AppID > 0 && len(ids) < 200 {
+		if it.AppID > 0 && len(ids) < 1000 {
 			ids = append(ids, strconv.Itoa(it.AppID))
 		}
 	}
 	var out []fzOfferta
+	nonScontati = map[string]bool{}
 	for i := 0; i < len(ids); i += 50 {
 		j := i + 50
 		if j > len(ids) {
@@ -506,7 +577,7 @@ func steamSconti() ([]fzOfferta, error) {
 		}
 		b, err := httpGet("https://store.steampowered.com/api/appdetails?filters=price_overview&appids="+strings.Join(ids[i:j], ","), 2<<20, 20*time.Second)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		var m map[string]struct {
 			Success bool            `json:"success"`
@@ -526,7 +597,11 @@ func steamSconti() ([]fzOfferta, error) {
 					Prima  string `json:"initial_formatted"`
 				} `json:"price_overview"`
 			}
-			if json.Unmarshal(v.Data, &d) != nil || d.P.Sconto <= 0 {
+			if json.Unmarshal(v.Data, &d) != nil {
+				continue
+			}
+			if d.P.Sconto <= 0 {
+				nonScontati["steam:"+app] = true
 				continue
 			}
 			out = append(out, fzOfferta{ID: "steam:" + app, Sconto: d.P.Sconto, Prezzo: d.P.Finale, Prima: d.P.Prima,
@@ -563,7 +638,7 @@ func steamSconti() ([]fzOfferta, error) {
 		o.Titolo = taglia(m[app].Data.Name, 60)
 		conNome = append(conNome, o)
 	}
-	return conNome, nil
+	return conNome, nonScontati, nil
 }
 
 // dockApriOfferta: apre la pagina del negozio (solo indirizzi di Epic e Steam).
@@ -585,6 +660,9 @@ func dockApriOfferta(u string) string {
 // vedi avviaDaUtente, senza finestra) e scrive il risultato in un file di Tasso.
 const psAgenda = `
 $ErrorActionPreference = 'Stop'
+# un solo script alla volta: il file resta bloccato finché questo PowerShell è vivo (se Outlook
+# non risponde, Tasso lo vede e non ne avvia un altro)
+try { $lk = [IO.File]::Open((Join-Path $PSScriptRoot 'agenda.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { exit }
 $out = Join-Path $PSScriptRoot 'agenda.json'
 function Scrivi($o) { $t = $out + '.tmp'; [IO.File]::WriteAllText($t, ($o | ConvertTo-Json -Compress -Depth 4), [Text.Encoding]::UTF8); Move-Item -Force $t $out }
 $ol = $null
@@ -599,6 +677,7 @@ try {
   $l = @(); $g = 0; $n = 0
   foreach ($i in $it.Restrict($f)) {
     if ($i.End -le (Get-Date)) { continue }
+    if ($i.MeetingStatus -eq 5 -or $i.MeetingStatus -eq 7) { continue } # riunione annullata
     if ($i.AllDayEvent) { if ($g -ge 2) { continue }; $g++ } elseif ($i.Start -gt (Get-Date)) { $n++ }
     $l += [ordered]@{ titolo = [string]$i.Subject; inizio = ([DateTimeOffset]$i.Start).ToUnixTimeSeconds(); fine = ([DateTimeOffset]$i.End).ToUnixTimeSeconds(); luogo = [string]$i.Location; tutto = [bool]$i.AllDayEvent }
     if ($n -ge 3 -or $l.Count -ge 20) { break }
@@ -619,9 +698,9 @@ var (
 	fzAgMu       sync.Mutex
 	fzAgenda     []fzAppuntamento
 	fzAgOk       bool
-	fzAgPerche   string    // perché non si legge: "chiuso" (Outlook non risponde ancora) o "errore"
-	fzAgAt       time.Time // ultima lettura arrivata
-	fzAgAvvisati = map[string]bool{}
+	fzAgPerche   string               // perché non si legge: "chiuso" (Outlook non risponde ancora), "errore" o "lettura"
+	fzAgAt       time.Time            // ultima lettura arrivata
+	fzAgAvvisati = map[string]int64{} // appuntamenti già avvisati -> inizio (quelli passati si tolgono)
 )
 
 // fzAgFresca: i dati di Outlook valgono solo se letti da poco e in Tasso Ufficio.
@@ -631,7 +710,10 @@ func fzAgFresca() bool { return officeMode() && time.Since(fzAgAt) < 12*time.Min
 //   - "chiuso": nessun Outlook acceso (l'unico caso in cui l'isola dice "Apri Outlook")
 //   - "nuovo": è acceso solo il nuovo Outlook (olk.exe), che non si lascia leggere
 //   - "attesa": Outlook classico acceso, la prima lettura non è ancora arrivata ("—")
-//   - "errore": Outlook classico acceso ma la lettura non riesce ("Outlook adesso non risponde")
+//   - "errore": Outlook classico acceso ma non risponde (lo script resta appeso o Outlook dà errore)
+//   - "lettura": Tasso non riesce a leggere l'agenda (PowerShell bloccato, script mai partito):
+//     Outlook può andare benissimo
+//   - "assente": Outlook classico non è installato (l'isola non mostra la riga)
 func dockAgendaOra() map[string]interface{} {
 	if !officeMode() {
 		return nil
@@ -640,6 +722,9 @@ func dockAgendaOra() map[string]interface{} {
 	if !pr["outlook.exe"] {
 		if pr["olk.exe"] {
 			return map[string]interface{}{"perche": "nuovo"}
+		}
+		if !outlookClassicoInstallato() {
+			return map[string]interface{}{"perche": "assente"} // "Apri Outlook" sarebbe impossibile
 		}
 		return map[string]interface{}{"perche": "chiuso"}
 	}
@@ -651,6 +736,9 @@ func dockAgendaOra() map[string]interface{} {
 	if !fzAgOk {
 		if fzAgPerche == "chiuso" { // acceso ma non ancora pronto (appena aperto): si riprova
 			return map[string]interface{}{"perche": "attesa"}
+		}
+		if fzAgPerche == "lettura" {
+			return map[string]interface{}{"perche": "lettura"}
 		}
 		return map[string]interface{}{"perche": "errore"}
 	}
@@ -674,6 +762,9 @@ func dockAgendaLoop() {
 		// solo con Outlook aperto e l'isola sullo schermo
 		if im.Fa("agenda") && officeMode() && !im.Nascosta && processiAccesi()["outlook.exe"] {
 			dockAgendaLeggi(dir)
+		} else if !processiAccesi()["outlook.exe"] {
+			// Outlook chiuso: i "chiuso" di fila di prima non contano più, e appena si riapre si legge subito
+			fzAgChiusoDiFila, fzAgUltima = 0, time.Time{}
 		}
 		if !im.Fa("agenda") {
 			// funzione spenta: niente appuntamenti in memoria né su disco (titoli e luoghi)
@@ -685,6 +776,11 @@ func dockAgendaLoop() {
 		// avviso 10 minuti prima
 		fzAgMu.Lock()
 		ora := time.Now().Unix()
+		for k, inizio := range fzAgAvvisati {
+			if inizio < ora-3600 { // cominciato da più di un'ora: non serve più ricordarlo
+				delete(fzAgAvvisati, k)
+			}
+		}
 		var prossimo *fzAppuntamento
 		lista := fzAgenda
 		if !fzAgFresca() {
@@ -692,8 +788,8 @@ func dockAgendaLoop() {
 		}
 		for i, a := range lista {
 			k := fmt.Sprint(a.Inizio, a.Titolo)
-			if !a.Tutto && a.Inizio-ora <= 600 && a.Inizio-ora > 0 && !fzAgAvvisati[k] {
-				fzAgAvvisati[k] = true
+			if _, già := fzAgAvvisati[k]; !a.Tutto && a.Inizio-ora <= 600 && a.Inizio-ora > 0 && !già {
+				fzAgAvvisati[k] = a.Inizio
 				prossimo = &lista[i]
 				break
 			}
@@ -730,19 +826,26 @@ func dockAgendaLeggi(dir string) {
 	}
 	_ = os.Remove(filepath.Join(dir, "agenda.lnk")) // della versione di prova: non serve più
 	togliDaApp(filepath.Join("agenda", "agenda.json"))
-	// la lettura non è riuscita: se non ci sono dati buoni da poco, l'isola dice che Outlook non
-	// risponde (PowerShell bloccato dai criteri, script mai arrivato…) invece di aspettare per sempre
-	fallita := func() {
+	// la lettura non è riuscita: se non ci sono dati buoni da poco, l'isola lo dice invece di
+	// aspettare per sempre
+	// perche: "errore" se lo script è ancora appeso a Outlook, "lettura" se è Tasso che non riesce
+	fallita := func(perche string) {
 		fzAgMu.Lock()
 		if !fzAgFresca() || !fzAgOk {
-			fzAgOk, fzAgenda, fzAgPerche, fzAgAt = false, nil, "errore", time.Now()
+			fzAgOk, fzAgenda, fzAgPerche, fzAgAt = false, nil, perche, time.Now()
 		}
 		fzAgMu.Unlock()
+	}
+	blocco := filepath.Join(dir, "agenda.lock")
+	if agendaScriptVivo(blocco) {
+		// lo script di prima è ancora fermo dentro Outlook: non ne avvio un altro
+		fallita("errore")
+		return
 	}
 	partito := time.Now().Unix()
 	args := `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "` + ps + `"`
 	if avviaDaUtente(sysExe("powershell.exe"), args, dir, true) != nil {
-		fallita()
+		fallita("lettura")
 		return
 	}
 	// aspetto il file nuovo (di solito arriva in pochi secondi; al massimo un minuto)
@@ -769,7 +872,11 @@ func dockAgendaLeggi(dir string) {
 	// letto: il file con titoli e luoghi non resta su disco
 	togliDaApp(filepath.Join("agenda", "agenda.json"))
 	if !trovato {
-		fallita() // lo script non è partito o non ha scritto niente
+		if agendaScriptVivo(blocco) {
+			fallita("errore") // lo script gira ma Outlook non gli risponde
+		} else {
+			fallita("lettura") // lo script non è partito o non ha scritto niente
+		}
 		return
 	}
 	if !r.Ok && r.Perche == "chiuso" && processiAccesi()["outlook.exe"] {
@@ -791,6 +898,50 @@ func dockAgendaLeggi(dir string) {
 	fzAgMu.Lock()
 	fzAgOk, fzAgenda, fzAgPerche, fzAgAt = r.Ok, r.Lista, r.Perche, time.Now()
 	fzAgMu.Unlock()
+}
+
+// agendaScriptVivo: lo script dell'agenda gira ancora (tiene bloccato agenda.lock).
+func agendaScriptVivo(blocco string) bool {
+	f, err := apriLogApp(blocco, os.O_RDWR|os.O_CREATE)
+	if err != nil {
+		return errors.Is(err, windows.ERROR_SHARING_VIOLATION)
+	}
+	f.Close()
+	return false
+}
+
+var (
+	olClassicoMu sync.Mutex
+	olClassicoSi bool
+	olClassicoAt time.Time
+)
+
+// outlookClassicoInstallato: Outlook classico (outlook.exe di Office) è installato, cioè Windows sa
+// dove si trova (App Paths) e il file c'è. Riletto al massimo ogni 5 minuti.
+func outlookClassicoInstallato() bool {
+	olClassicoMu.Lock()
+	defer olClassicoMu.Unlock()
+	if !olClassicoAt.IsZero() && time.Since(olClassicoAt) < 5*time.Minute {
+		return olClassicoSi
+	}
+	olClassicoAt, olClassicoSi = time.Now(), false
+	const chiave = `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\OUTLOOK.EXE`
+	for _, c := range []struct {
+		radice registry.Key
+		vista  uint32
+	}{{registry.LOCAL_MACHINE, registry.WOW64_64KEY}, {registry.LOCAL_MACHINE, registry.WOW64_32KEY}, {registry.CURRENT_USER, 0}} {
+		k, err := registry.OpenKey(c.radice, chiave, registry.QUERY_VALUE|c.vista)
+		if err != nil {
+			continue
+		}
+		p, _, err := k.GetStringValue("")
+		k.Close()
+		if p = strings.Trim(strings.TrimSpace(p), `"`); err == nil && p != "" && fileExists(p) {
+			olClassicoSi = true
+			break
+		}
+	}
+	return olClassicoSi
 }
 
 // togliDaApp: cancella un file o una cartella dentro la cartella dati di Tasso (senza seguire

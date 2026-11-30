@@ -86,8 +86,15 @@ func mapFindErr(err error) error {
 
 func findInstalledClientDll() (string, *version, error) {
 	minimo, _ := parseVersion(kMinimumCompatibleVersion)
+	// Da amministratore solo l'installazione per tutto il PC (HKLM, in Programmi): quella per
+	// utente sta in una chiave e in una cartella che ogni programma dell'utente può cambiare, e
+	// Tasso caricherebbe da amministratore una DLL scelta da lui.
+	elevato := windows.GetCurrentProcessToken().IsElevated()
 	for ch := range kChannelUuid {
 		for _, system := range []bool{true, false} {
+			if !system && elevato {
+				continue
+			}
 			p, v, err := findInstalledClientDllForChannel(kInstallKeyPath+kChannelUuid[ch], system, minimo)
 			if err == errNoClientDLLFound {
 				continue

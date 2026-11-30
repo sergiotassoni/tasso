@@ -180,20 +180,19 @@ func dockFzPartita(im dock.Impostazioni) {
 		dockFzColoreGioco(im)
 		if finita != nil {
 			durata := time.Duration(finita.Fine-finita.Inizio) * time.Second
-			if im.Fa("riepilogo") && durata >= fzMinPartita {
+			if im.Fa("riepilogo") && !officeMode() && durata >= fzMinPartita {
 				dockEvento("riepilogo", finita, 12*time.Second, false)
 			}
 		}
 	}
+	// PresentMon gira solo con un gioco vivo e se l'isola si vede, se serve al riepilogo o se la
+	// finestra di Tasso è aperta; se no si spegne (anche senza partita e con Tasso ridotto a icona)
+	dockFpsGiro()
 	if p == nil {
 		dockFzCaldo(im, false)
 		return
 	}
-	// i numeri della partita: FPS (se PresentMon li legge) e temperature massime. PresentMon gira
-	// solo se l'isola si vede, se serve al riepilogo o se la finestra di Tasso è aperta.
-	if dockFpsServe() {
-		dockFpsAvvia()
-	}
+	// i numeri della partita: FPS (se PresentMon li legge) e temperature massime
 	f := dockFpsOra()
 	ls := liveStats()
 	gt := 0.0
@@ -216,15 +215,24 @@ func dockFzPartita(im dock.Impostazioni) {
 	if ct > p.CpuMax {
 		p.CpuMax = ct
 	}
-	pausa := im.Fa("pausa") && ora.Sub(p.pausaAt) >= fzPausaDopo
+	pausa := !officeMode() && im.Fa("pausa") && ora.Sub(p.pausaAt) >= fzPausaDopo
 	if pausa {
-		p.pausaAt = ora
+		p.pausaAt = ora.Add(time.Minute - fzPausaDopo) // se l'isola non lo mostra, si riprova tra un minuto
 	}
 	da := p.Inizio
 	nome := p.Nome
 	fz.mu.Unlock()
 	if pausa {
-		dockEvento("pausa", map[string]interface{}{"nome": nome, "da": da}, 10*time.Second, false)
+		go func() {
+			defer guard("dock:pausa")
+			if dockEventoMostra("pausa", map[string]interface{}{"nome": nome, "da": da}, 10*time.Second, false) {
+				fz.mu.Lock()
+				if fz.partita == p {
+					p.pausaAt = time.Now() // visto: il prossimo tra altre 2 ore
+				}
+				fz.mu.Unlock()
+			}
+		}()
 	}
 	// ore di gioco: salvo ogni 5 minuti anche durante la partita (se Tasso si chiudesse male)
 	oreMu.Lock()
@@ -289,7 +297,7 @@ func dockFzColoreGioco(im dock.Impostazioni) {
 	gioco, _ := dkGiocoNome.Load().(string)
 	c := ""
 	if gioco != "" {
-		c = im.Profili[strings.ToLower(gioco)].Colore
+		c = im.Profili[chiaveProfilo(gioco)].Colore
 	}
 	fz.mu.Lock()
 	cambia := fz.coloreGioco != c
@@ -304,6 +312,10 @@ func dockFzColoreGioco(im dock.Impostazioni) {
 		}
 	}
 }
+
+// chiaveProfilo: la chiave di "Colore per gioco", la stessa di dock.Normalizza. La pagina riceve
+// la stessa in "giocoChiave".
+func chiaveProfilo(nome string) string { return dock.ChiaveProfilo(nome) }
 
 // dockColoreIsola: il colore da usare adesso (quello del profilo del gioco vince in Gaming).
 func dockColoreIsola(b dock.Barra, ufficio bool) string {
@@ -366,6 +378,13 @@ func dockFzPomodoro() {
 	fz.mu.Lock()
 	p := fz.pomodoro
 	if p.Fase == "" || time.Now().Unix() < p.Fine {
+		fz.mu.Unlock()
+		return
+	}
+	// finito da più di un minuto: il PC dormiva (o l'ora è cambiata). "Hai lavorato 25 minuti"
+	// sarebbe falso: il timer si spegne senza dire niente.
+	if time.Now().Unix()-p.Fine > 60 {
+		fz.pomodoro = fzPomodoro{}
 		fz.mu.Unlock()
 		return
 	}
@@ -476,11 +495,13 @@ func dockFzPromemoria(im dock.Impostazioni) {
 		// una notifica di Windows tiene al massimo 255 caratteri: se non ci stanno tutti, più
 		// notifiche una dopo l'altra (così nessun promemoria si perde a metà)
 		var gruppi []string
-		for _, p := range nonVisti {
+		var primo []int // primo[i]: il primo promemoria (in nonVisti) del gruppo i
+		for i, p := range nonVisti {
 			if n := len(gruppi); n > 0 && len([]rune(gruppi[n-1]))+3+len([]rune(p.Testo)) <= 250 {
 				gruppi[n-1] += " · " + p.Testo
 			} else {
 				gruppi = append(gruppi, p.Testo)
+				primo = append(primo, i)
 			}
 		}
 		for i, g := range gruppi {
@@ -489,9 +510,9 @@ func dockFzPromemoria(im dock.Impostazioni) {
 			}
 			// il testo l'ha scritto l'utente: si traduce solo il titolo
 			if !trayAvvisoTesto("Promemoria", g) {
-				// niente icona vicino all'orologio: i promemoria non visti tornano e si riprova tra
-				// un minuto (appena l'isola li può mostrare, compaiono lì)
-				dockPromemoriaRimetti(nonVisti)
+				// niente icona vicino all'orologio: i promemoria non ancora mostrati (questo gruppo e i
+				// seguenti) tornano e si riprova tra un minuto (appena l'isola li può mostrare, lì)
+				dockPromemoriaRimetti(nonVisti[primo[i]:])
 				return
 			}
 		}
@@ -504,12 +525,15 @@ func dockPromemoriaRimetti(l []dock.Promemoria) {
 	riprova := time.Now().Unix() + 60
 	prima := dockImp()
 	nuove := dockSalva(func(im *dock.Impostazioni) {
+		// in testa: oltre MaxPromemoria Normalizza scarta gli ultimi, e questi sono già scaduti
+		rimessi := make([]dock.Promemoria, 0, len(l)+len(im.Promemoria))
 		for _, p := range l {
 			if p.Riprova < riprova {
 				p.Riprova = riprova
 			}
-			im.Promemoria = append(im.Promemoria, p)
+			rimessi = append(rimessi, p)
 		}
+		im.Promemoria = append(rimessi, im.Promemoria...)
 	})
 	dockDopoCambio(prima, nuove)
 }
@@ -1007,6 +1031,9 @@ func scriviAppuntiTesto(s string) error {
 var (
 	oreMu   sync.Mutex
 	oreDati map[string]map[string]int64 // "2006-01-02" -> gioco -> secondi
+	// il file c'è ma non si è letto (bloccato un attimo da antivirus o backup): non si sovrascrive
+	// con i soli dati nuovi, si riprova a leggerlo alla prossima volta
+	oreNonLetto bool
 )
 
 func orePath() string { return filepath.Join(appDir, "ore-gioco.json") }
@@ -1014,23 +1041,39 @@ func orePath() string { return filepath.Join(appDir, "ore-gioco.json") }
 // oreCarica: legge il file una volta (con oreMu preso). Un file rovinato non si sovrascrive:
 // lo metto da parte come .bak e riparto da zero.
 func oreCarica() {
-	if oreDati != nil {
+	if oreDati != nil && !oreNonLetto {
 		return
 	}
-	oreDati = map[string]map[string]int64{}
-	if b, err := leggiFileApp(orePath()); err == nil && len(b) < 1<<20 {
-		if json.Unmarshal(b, &oreDati) != nil {
+	letti := map[string]map[string]int64{}
+	b, err := leggiFileApp(orePath())
+	switch {
+	case err == nil && (len(b) >= 1<<20 || json.Unmarshal(b, &letti) != nil):
+		letti = map[string]map[string]int64{}
+		if e := rinominaApp(orePath(), orePath()+".bak"); e != nil {
+			scriviAvvio("ore di gioco: file rovinato, non spostato: " + e.Error())
+		} else {
+			scriviAvvio("ore di gioco: file rovinato, messo da parte in ore-gioco.json.bak")
+		}
+	case err != nil && !errors.Is(err, os.ErrNotExist):
+		oreNonLetto = true
+		if oreDati == nil {
 			oreDati = map[string]map[string]int64{}
-			if e := rinominaApp(orePath(), orePath()+".bak"); e != nil {
-				scriviAvvio("ore di gioco: file rovinato, non spostato: " + e.Error())
-			} else {
-				scriviAvvio("ore di gioco: file rovinato, messo da parte in ore-gioco.json.bak")
-			}
+		}
+		return
+	}
+	if letti == nil { // il file conteneva "null"
+		letti = map[string]map[string]int64{}
+	}
+	// il tempo contato mentre il file non si leggeva si somma a quello del file
+	for g, m := range oreDati {
+		if letti[g] == nil {
+			letti[g] = map[string]int64{}
+		}
+		for k, v := range m {
+			letti[g][k] += v
 		}
 	}
-	if oreDati == nil {
-		oreDati = map[string]map[string]int64{}
-	}
+	oreDati, oreNonLetto = letti, false
 }
 
 // oreAggiungi: aggiunge il tempo tra da e a (diviso per giorno se passa la mezzanotte).
@@ -1065,6 +1108,9 @@ func oreAggiungiSenzaLucchetto(gioco string, da, a time.Time) {
 		if g < limite {
 			delete(oreDati, g)
 		}
+	}
+	if oreNonLetto {
+		return // la storia del file non si è letta: scriverei solo i dati nuovi al suo posto
 	}
 	// prima in un file a parte e poi al suo posto: una scrittura interrotta non rovina la storia
 	if b, err := json.Marshal(oreDati); err == nil {
@@ -1147,8 +1193,38 @@ func dockClipPronta() bool {
 	return ok && v == 1 && (!okA || a == 1) && (!okG || g != 0)
 }
 
+// dockClipBatteriaNo: portatile a batteria e Windows non registra in sottofondo con la batteria
+// (l'opzione "Registra quando il PC è alimentato a batteria", spenta di base).
+func dockClipBatteriaNo() bool {
+	if !onBattery() {
+		return false
+	}
+	v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureOnBatteryAllowed")
+	return !ok || v != 1
+}
+
+// antiCheatAcceso: gira un anti-cheat in kernel (Vanguard, FACEIT, Easy Anti-Cheat, BattlEye, ESEA,
+// EA Javelin)? Con loro i tasti premuti da un programma possono essere presi per un trucco.
+func antiCheatAcceso() bool {
+	for p := range processiAccesi() {
+		if p == "vgc.exe" || p == "faceit.exe" || p == "faceitservice.exe" {
+			return true
+		}
+		for _, pre := range []string{"easyanticheat", "beservice", "esea", "eaanticheat"} {
+			if strings.HasPrefix(p, pre) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // cartellaCatture: dove la Game Bar salva le clip.
 func cartellaCatture() string {
+	// la cartella nota "Acquisizioni": è quella che cambia chi la sposta da Esplora file (Percorso)
+	if p := cartellaNota(windows.FOLDERID_AppCaptures); p != "" {
+		return p
+	}
 	if v, ok := regString(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureFolder"); ok && v != "" {
 		if e, err := registry.ExpandString(v); err == nil && e != "" {
 			v = e // può essere "%USERPROFILE%\Videos\Captures"
@@ -1186,6 +1262,15 @@ func dockClip() {
 	}
 	if !dockClipPronta() {
 		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "spenta"}, 7*time.Second, false)
+		return
+	}
+	if dockClipBatteriaNo() {
+		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "batteria"}, 7*time.Second, false)
+		return
+	}
+	// con un anti-cheat in kernel acceso non premo tasti finti nel gioco: Win+Alt+G lo premi tu
+	if antiCheatAcceso() {
+		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "anticheat"}, 7*time.Second, false)
 		return
 	}
 	dir := cartellaCatture()
@@ -1228,7 +1313,9 @@ func dockApriCatture() string {
 	if d == "" || !fileExists(d) {
 		return "La cartella delle clip non c'è ancora."
 	}
-	openUser(d, "")
+	if !openUser(d, "") {
+		return "Non riesco ad aprire la cartella."
+	}
 	return "ok"
 }
 

@@ -13,7 +13,9 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"runtime"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -189,6 +191,113 @@ func cartellaFoto() string {
 	return ""
 }
 
+// dkFotoInCorso: vero mentre il tasto Foto tiene nascosta l'isola per scattare (dockGuardaDavanti
+// non la deve rimostrare in quei momenti).
+var dkFotoInCorso atomic.Bool
+
+// fotoIsolaVisibile: la finestra dell'isola è sullo schermo (allora può essere finita nella foto).
+func fotoIsolaVisibile() bool {
+	dk.mu.Lock()
+	hw := dk.hwnd
+	dk.mu.Unlock()
+	if hw == 0 {
+		return false
+	}
+	v, _, _ := dkIsVisible.Call(hw)
+	return v != 0
+}
+
+// fotoCartellaSicura: Tasso gira da amministratore e la cartella delle foto la decide l'utente
+// (HKCU). Prima di scriverci controllo che nessun pezzo del percorso sia un collegamento o una
+// giunzione e che non sia una cartella di sistema: così Tasso scrive solo dove l'utente stesso
+// potrebbe scrivere. Niente token di altri programmi (gli antivirus lo guardano con sospetto).
+func fotoCartellaSicura(d string) error {
+	d = filepath.Clean(d)
+	if !filepath.IsAbs(d) || strings.HasPrefix(d, `\`) {
+		return errors.New("cartella delle foto strana")
+	}
+	low := strings.ToLower(d) + `\`
+	for _, env := range []string{"SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"} {
+		if v := os.Getenv(env); v != "" && strings.HasPrefix(low, strings.ToLower(filepath.Clean(v))+`\`) {
+			return errors.New("cartella delle foto di sistema")
+		}
+	}
+	vol := filepath.VolumeName(d)
+	cur := vol + `\`
+	for _, pz := range strings.Split(strings.TrimPrefix(d[len(vol):], `\`), `\`) {
+		if pz == "" {
+			continue
+		}
+		cur = filepath.Join(cur, pz)
+		pp, err := windows.UTF16PtrFromString(cur)
+		if err != nil {
+			return err
+		}
+		att, err := windows.GetFileAttributes(pp)
+		if err == windows.ERROR_FILE_NOT_FOUND || err == windows.ERROR_PATH_NOT_FOUND {
+			return nil // il resto lo creo io: cartelle nuove, vere
+		}
+		if err != nil {
+			return err
+		}
+		if att&windows.FILE_ATTRIBUTE_DIRECTORY == 0 {
+			return errors.New("cartella delle foto strana")
+		}
+		if att&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+			// le cartelle di OneDrive sono reparse point "cloud" e vanno bene; collegamenti e
+			// giunzioni (i tag "surrogato di nome", bit 0x20000000) no
+			var fd windows.Win32finddata
+			h, err := windows.FindFirstFile(pp, &fd)
+			if err != nil {
+				return err
+			}
+			windows.FindClose(h)
+			if fd.Reserved0&0x20000000 != 0 {
+				return errors.New("cartella delle foto con un collegamento")
+			}
+		}
+	}
+	return nil
+}
+
+// fotoSalva: salva il PNG in Immagini\Screenshot. Il file è sempre nuovo (O_EXCL): un file che
+// c'è già, o un collegamento con quel nome, non si apre e non si svuota mai.
+func fotoSalva(dati []byte) error {
+	d := cartellaFoto()
+	if d == "" {
+		return errors.New("cartella delle foto sconosciuta")
+	}
+	if err := fotoCartellaSicura(d); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		return err
+	}
+	nome := "Tasso " + time.Now().Format("2006-01-02 15.04.05")
+	for i := 1; i <= 5; i++ {
+		p := filepath.Join(d, nome+".png")
+		if i > 1 {
+			p = filepath.Join(d, nome+" ("+string(rune('0'+i))+").png")
+		}
+		fh, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		if errors.Is(err, os.ErrExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		_, err = fh.Write(dati)
+		if e := fh.Close(); err == nil {
+			err = e
+		}
+		if err != nil {
+			os.Remove(p)
+		}
+		return err
+	}
+	return os.ErrExist
+}
+
 // dockFoto: il tasto Foto. Risponde subito; il risultato arriva come evento "foto".
 func dockFoto() string {
 	f := dockImp().Foto
@@ -198,14 +307,25 @@ func dockFoto() string {
 	}
 	go func() {
 		defer guard("dock:foto")
-		dockVai(dkNascosto) // l'isola non deve finire nella foto
-		time.Sleep(350 * time.Millisecond)
-		x, y, w, h, ok := fotoSchermoDock()
+		dkFotoInCorso.Store(true) // dockGuardaDavanti non rimostra l'isola mentre scatto
 		var img *image.RGBA
 		err := errors.New("schermo")
-		if ok {
+		// l'isola non deve finire nella foto: se un altro giro l'ha rimostrata, la rinascondo e riscatto
+		for prova := 0; prova < 3; prova++ {
+			dockVai(dkNascosto)
+			time.Sleep(350 * time.Millisecond)
+			x, y, w, h, ok := fotoSchermoDock()
+			if !ok {
+				img, err = nil, errors.New("schermo")
+				break
+			}
 			img, err = fotoScatta(x, y, w, h)
+			if !fotoIsolaVisibile() {
+				break
+			}
+			img, err = nil, errors.New("schermo") // l'isola era sullo schermo: questa foto non va
 		}
+		dkFotoInCorso.Store(false)
 		dockVai(dkFilo)
 		ev := map[string]interface{}{"ok": false}
 		switch {
@@ -219,26 +339,30 @@ func dockFoto() string {
 				ev["perche"] = "errore"
 				break
 			}
+			copiaKo := false
 			if f.Fa != "salva" {
 				if e := fotoAppunti(img, buf.Bytes()); e == nil {
 					ev["copiata"] = true
 				} else {
+					copiaKo = true
 					logPanic("dock:foto", "appunti: "+e.Error(), nil)
 				}
 			}
 			if f.Fa != "copia" {
-				if d := cartellaFoto(); d != "" && os.MkdirAll(d, 0o755) == nil {
-					p := filepath.Join(d, "Tasso "+time.Now().Format("2006-01-02 15.04.05")+".png")
-					if e := os.WriteFile(p, buf.Bytes(), 0o644); e == nil {
-						ev["salvata"] = true
-					} else {
-						logPanic("dock:foto", "salva: "+e.Error(), nil)
-					}
+				if e := fotoSalva(buf.Bytes()); e == nil {
+					ev["salvata"] = true
+				} else {
+					logPanic("dock:foto", "salva: "+e.Error(), nil)
 				}
 			}
 			ev["ok"] = ev["copiata"] == true || ev["salvata"] == true
 			if ev["ok"] != true {
-				ev["perche"] = "errore"
+				// la foto c'era: dico cosa non è andato (gli appunti o la cartella), non "Windows"
+				if copiaKo {
+					ev["perche"] = "appunti"
+				} else {
+					ev["perche"] = "salva"
+				}
 			}
 		}
 		if !dockEventoMostra("foto", ev, 6*time.Second, false) {

@@ -755,6 +755,13 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		// quello che Windows e i programmi scrivono o tolgono nel frattempo (es. "liberati 20 KB"
 		// dopo un controllo in sola lettura), quindi non la uso.
 		soloRisolvi := soloPassiRisolvi(sel)
+		// Tutti i passaggi di pulizia contano da soli quello che tolgono (anche DISM e Ottimizzazione
+		// recapito): la differenza dei dischi la uso solo se c'è un passaggio che non sa contarlo. Se
+		// no sarebbe anche lo spazio liberato da Windows o da altri programmi in quei minuti, e
+		// "Liberati" direbbe più di quello che Tasso ha fatto (e non tornerebbe con "Da liberare").
+		if !contieneUnPasso(sel, passoSenzaConto) {
+			freePrima = nil
+		}
 		if len(freePrima) > 0 && !soloRisolvi {
 			select {
 			case <-runCtx().Done():
@@ -814,6 +821,20 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				logLine("Windows non ha accettato il riavvio o lo spegnimento: lo puoi chiedere da Tasso con il pulsante.")
 			}
 		}
+		if !soloRisolvi || total > 0 {
+			// L'analisi di prima della pulizia non vale più: finché non arriva quella nuova "Da
+			// liberare" dice "—" (non il numero appena tolto). La nuova la chiede la pagina di Tasso
+			// su onRunDone; se la pagina non c'è, la chiedo io.
+			letturaAnalisi.vecchia()
+			time.AfterFunc(3*time.Second, func() {
+				letturaAnalisi.mu.Lock()
+				serve := !letturaAnalisi.inCorso && !letturaAnalisi.riuscita
+				letturaAnalisi.mu.Unlock()
+				if serve {
+					analyze(false)
+				}
+			})
+		}
 		emit("onRunDone", map[string]interface{}{
 			"freed":     total,
 			"seconds":   int(dur.Seconds()),
@@ -840,6 +861,20 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 }
 
 // soloPassiRisolvi: true se tutti i passaggi sono di Risolvi (livello 0, nessuna pulizia).
+// passoSenzaConto: passaggi che possono liberare spazio senza saperlo contare (aggiornamenti e
+// riparazioni di Windows). dism_cleanup non c'è: conta da solo lo spazio che libera.
+var passoSenzaConto = map[string]bool{"winupdate": true, "drivers": true, "repair": true}
+
+// contieneUnPasso: fra i passaggi scelti ce n'è almeno uno dell'insieme.
+func contieneUnPasso(sel []Step, ids map[string]bool) bool {
+	for _, x := range sel {
+		if ids[x.ID] {
+			return true
+		}
+	}
+	return false
+}
+
 func soloPassiRisolvi(sel []Step) bool {
 	for _, x := range sel {
 		if x.Level > 0 {
@@ -926,8 +961,8 @@ func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interfac
 			if d != nil {
 				l.dati = d
 			}
-			l.riuscita = d != nil
 			di := l.ancora
+			l.riuscita = d != nil && !di // chiesta di nuovo: questo giro è già vecchio
 			l.ancora = false
 			l.mu.Unlock()
 			if !di {
@@ -936,6 +971,17 @@ func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interfac
 			}
 		}
 	}()
+}
+
+// vecchia: i dati non valgono più (es. dopo una pulizia): chi mostra un numero dal vivo dice "—"
+// finché non arriva il giro nuovo. Se un giro sta già girando, è partito prima: lo rifaccio.
+func (l *lettura) vecchia() {
+	l.mu.Lock()
+	l.riuscita = false
+	if l.inCorso {
+		l.ancora = true
+	}
+	l.mu.Unlock()
 }
 
 var letturaAnalisi, letturaHardware lettura

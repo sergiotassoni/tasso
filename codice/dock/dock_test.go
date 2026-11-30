@@ -303,3 +303,33 @@ func TestFotoBase(t *testing.T) {
 		t.Errorf("foto: %+v", im.Foto)
 	}
 }
+
+// Oltre MaxPromemoria restano quelli che scadono prima, anche se sono in fondo all'elenco,
+// e la chiave del colore per gioco segue ChiaveProfilo.
+func TestPromemoriaTenutiPerScadenza(t *testing.T) {
+	var l []Promemoria
+	for i := 0; i < MaxPromemoria+5; i++ {
+		l = append(l, Promemoria{ID: int64(i + 1), Testo: "p", Ora: int64(10000 - i)})
+	}
+	im := Normalizza(Impostazioni{Promemoria: l}, false)
+	if len(im.Promemoria) != MaxPromemoria {
+		t.Fatalf("promemoria: %d, attesi %d", len(im.Promemoria), MaxPromemoria)
+	}
+	for _, p := range im.Promemoria {
+		if p.Ora > 10000-5 {
+			t.Errorf("tenuto %d, che scade tra gli ultimi", p.Ora)
+		}
+	}
+	for i := 1; i < len(im.Promemoria); i++ {
+		if im.Promemoria[i-1].Ora > im.Promemoria[i].Ora {
+			t.Errorf("promemoria non in ordine di ora")
+		}
+	}
+	if k := ChiaveProfilo("  Città DEL Gioco  "); k != "città del gioco" {
+		t.Errorf("ChiaveProfilo = %q", k)
+	}
+	im = Normalizza(Impostazioni{Profili: map[string]Profilo{" Fortnite ": {Colore: "oceano"}}}, false)
+	if _, ok := im.Profili["fortnite"]; !ok {
+		t.Errorf("profilo non normalizzato: %v", im.Profili)
+	}
+}

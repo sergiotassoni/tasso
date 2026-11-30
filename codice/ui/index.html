@@ -1660,7 +1660,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
   </div>
   <!-- 3.3 Tasso Dock: la barra laterale (dock_finestra.go). Il contenuto lo disegna paintDock(). -->
   <div class="card" id="dockCard" style="display:flex;flex-direction:column;gap:14px">
-    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h2 style="margin:0">Tasso Dock</h2><p class="sub" style="margin:4px 0 0">L'isola sul bordo dello schermo: la apri passandoci sopra col mouse. Gaming e Ufficio hanno ognuna la sua isola.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
+    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h2 style="margin:0">Tasso Island</h2><p class="sub" style="margin:4px 0 0">L'isola sul bordo dello schermo: la apri passandoci sopra col mouse. Gaming e Ufficio hanno ognuna la sua isola.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
     <div id="dockSet"></div>
   </div>
   <div class="row wrap" style="align-items:stretch;gap:18px">
@@ -2524,6 +2524,8 @@ window.tasso = {
     const ultima = $('#doneLog').textContent.trim().split('\n').pop();
     if (meetHome) { show('home'); toast(ultima || _t('Finito.'), 'var(--a3)'); }
     else toast(p.cancelled ? _t('Interrotto.') : prob ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
+    // dopo una pulizia vera il numero di prima non vale più: "—" in Da liberare finché arriva l'analisi nuova
+    if (!lvl0 && AN) { AN = Object.assign({}, AN, {junk: null, cat: null, vecchia: true}); paintHero(); }
     paintLast(); call('goAnalyze'); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
     try { if (!lvl0) fbAskOnce(p); } catch (e) {} // la domanda sulla prima pulizia solo dopo una pulizia vera
   },
@@ -2653,7 +2655,7 @@ function paintHero(){
     // Analisi e Salute del PC non riuscite: niente voto né numeri inventati (come la Home Gaming).
     $('#scoreArc').setAttribute('stroke-dasharray', '641 641');
     $('#scoreArc').setAttribute('stroke', 'var(--muted)');
-    $('#heroTitle').textContent = _t('Controllo non riuscito: riprova tra poco.');
+    $('#heroTitle').textContent = AN.vecchia ? '…' : _t('Controllo non riuscito: riprova tra poco.'); // vecchia: analisi nuova in arrivo
     $('#heroSub').textContent = '';
     $('#fJunk').textContent = '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? AN.startup : '—';
     paintGHome(0);
@@ -2691,6 +2693,7 @@ function paintGHome(score){
     ['gScore', 'gJunk', 'gStart'].forEach(id => { g(id).textContent = '—'; g(id).style.color = ''; });
     if (AN && typeof AN.startup === 'number') g('gStart').textContent = AN.startup;
     g('gDot').style.background = 'var(--muted)'; g('gDot').style.boxShadow = 'none';
+    if (AN && AN.vecchia) { g('gState').textContent = '…'; gStateRiprova(false); return; } // analisi nuova in arrivo dopo la pulizia
     g('gState').textContent = _t('Controllo non riuscito') + ' · ' + _t('Controlla di nuovo');
     gStateRiprova(true);
     return;
@@ -4962,7 +4965,7 @@ function repaintLook(){ renderLevels(); paintModes(); paintTools(); paintIndex()
 function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffice() ? _t('Scrivi il problema: stampante, Word, PDF, zip, Wi-Fi, lento…') : _t('Scrivi il problema: Wi-Fi, audio, lento, mouse…'); }
 /* ---------- 3.3 Tasso Dock: la sezione delle Impostazioni (dock_finestra.go, dock/dock.go) ---------- */
 let DOCK = null, DOCK_TAB = null;
-const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 // #34: gli strumenti che si vedono solo con la loro funzione accesa (Funzioni dell'isola)
 const DOCK_ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis','sconti']};
 const DOCK_UFF_IN_GAMING = ['statoUfficio', 'azioniUfficio'];
@@ -4997,10 +5000,10 @@ function paintDock(){
   const riga = (tit, sub, dx) => '<div class="dkriga"><div class="dkt"><b>' + esc(_t(tit)) + '</b>' + (sub ? '<span>' + esc(_t(sub)) + '</span>' : '') + '</div>' + dx + '</div>';
   // In alto: sullo schermo o nascosta, il tasto e gli eventuali problemi.
   top.innerHTML = '<span class="dkstato' + (im.nascosta ? ' no' : '') + '"><i></i>' + esc(im.nascosta ? _t('Nascosta') : _t('Sullo schermo')) + '</span>' +
-    '<button class="btn ' + (im.nascosta ? 'primary' : 'ghost') + '" data-dkbtn="' + (im.nascosta ? 'mostra' : 'nascondi') + '">' + esc(im.nascosta ? _t('Mostra Tasso Dock') : _t('Nascondi')) + '</button>';
+    '<button class="btn ' + (im.nascosta ? 'primary' : 'ghost') + '" data-dkbtn="' + (im.nascosta ? 'mostra' : 'nascondi') + '">' + esc(im.nascosta ? _t('Mostra Tasso Island') : _t('Nascondi')) + '</button>';
   let h = '';
-  if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('Tasso Dock non è partita: ') + DOCK.errore + '. ' + _t('Chiudi Tasso e riaprilo.')) + '</div>';
-  h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === false ? '' : 'Funziona anche dentro i giochi.', '<span class="dkkey">Ctrl+Alt+B</span>');
+  if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('L\'isola non è partita: ') + DOCK.errore + '. ' + _t('Chiudi Tasso e riaprilo.')) + '</div>';
+  h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === true ? 'Funziona anche dentro i giochi.' : '', '<span class="dkkey">Ctrl+Alt+B</span>');
   if (DOCK.tastoOK === false) h += '<div class="dkerr">' + esc(_t('Ctrl+Alt+B lo usa già un altro programma: l\'isola la apri passandoci sopra col mouse o dal menu dell\'icona vicino all\'orologio.')) + '</div>';
   if (!BOOT.modoFisso) h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale isola')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Isola Gaming'], ['ufficio', 'Isola Ufficio']]) + '</div>';
   const tr = b.trasparenza == null ? (uff ? 20 : 35) : b.trasparenza;
@@ -5016,8 +5019,13 @@ function paintDock(){
     ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'].map(p => p ? '<button data-dkposto="' + p + '" class="' + (p === posto ? 'on' : '') + '" aria-pressed="' + (p === posto) + '" title="' + esc(_t(DOCK_POSTI[p])) + '" aria-label="' + esc(_t(DOCK_POSTI[p])) + '"></button>' : '<span></span>').join('') + '</span>');
   // Colore dell'isola
   const col = b.colore || '', mio = /^#[0-9a-f]{6}$/i.test(col);
+  // l'anteprima di "Come il tema" come la disegna l'isola: il fondo quasi nero sui temi scuri, il pannello del tema
+  // sui chiari, e il colore del tema dell'isola (non quello di questa pagina)
+  const tIs = THEMES.find(t => t.id === (b.tema || curThemeOf(uff))) || THEMES[0];
+  const lumH = (x) => { const c = String(x).replace('#', ''), f = (i) => { const v = parseInt(c.substr(i, 2), 16) / 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(0) + 0.7152 * f(2) + 0.0722 * f(4); };
+  const fondoIs = lumH(tIs.v.panel) > 0.5 ? tIs.v.panel : '#08090C';
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Colore dell\'isola')) + '</b><span>' + esc(_t('"Come il tema" usa i colori del tema. Il cerchio colorato alla fine: scegli un colore tuo.')) + '</span></div><div class="dkchips">' +
-    '<button class="dkcol' + (!col ? ' on' : '') + '" aria-pressed="' + !col + '" data-dkcol="" title="' + esc(_t('Come il tema')) + '" aria-label="' + esc(_t('Come il tema')) + '" style="background:linear-gradient(135deg,#08090C 50%,var(--a1) 50%)"></button>' +
+    '<button class="dkcol' + (!col ? ' on' : '') + '" aria-pressed="' + !col + '" data-dkcol="" title="' + esc(_t('Come il tema')) + '" aria-label="' + esc(_t('Come il tema')) + '" style="background:linear-gradient(135deg,' + fondoIs + ' 50%,' + tIs.v.a1 + ' 50%)"></button>' +
     Object.keys(DOCK_COLORI).map(k => '<button class="dkcol' + (col === k ? ' on' : '') + '" aria-pressed="' + (col === k) + '" data-dkcol="' + k + '" title="' + esc(_t(DOCK_COLORI[k][1])) + '" aria-label="' + esc(_t(DOCK_COLORI[k][1])) + '" style="background:' + DOCK_COLORI[k][0] + '"></button>').join('') +
     '<label class="dkcol' + (mio ? ' on' : '') + '" title="' + esc(_t('Scegli un colore tuo')) + '"' + (mio ? ' style="background:' + col + '"' : '') + '><input type="color" id="dkColMio" value="' + (mio ? col : '#1e2a4a') + '" aria-label="' + esc(_t('Scegli un colore tuo')) + '"></label></div></div>';
   const sc = DOCK.schermi || [];
@@ -5026,7 +5034,8 @@ function paintDock(){
   if (!uff && DOCK.tastoOK !== false) h += sw('soloTasto', b.soloTasto, 'Nei giochi solo il tasto', 'Sopra i giochi l\'isola non c\'è: si apre solo con Ctrl+Alt+B.');
   // Strumenti: quelli accesi nell'ordine della barra, poi gli altri. In Gaming anche i pezzi di Tasso Ufficio.
   const base = uff ? (DOCK.strumentiUfficio || []) : (DOCK.strumentiGaming || []);
-  const tutti = base.concat((uff ? ['volume'] : ['ventole', 'batteria', 'micro']).filter(x => base.indexOf(x) < 0));
+  // gli stessi strumenti che l'isola offre (ST_UFFICIO e ST_GAMING in dock.html): "Testi copiati" non è di base ma c'è
+  const tutti = base.concat((uff ? ['appunti', 'volume'] : ['ventole', 'batteria', 'micro']).filter(x => base.indexOf(x) < 0));
   const accesi = (b.strumenti && b.strumenti.length) ? b.strumenti : base;
   const fz = im.funzioni || {}, fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
   const chip = (id) => {
@@ -5052,7 +5061,7 @@ function paintDock(){
   { const fo = im.foto || {}, zona = fo.prende === 'zona';
     h += riga('Tasto Foto', zona ? 'Si apre lo strumento di cattura di Windows: scegli la zona col mouse e Windows la copia negli appunti, pronta da incollare con Ctrl+V.' : 'Un tocco fotografa lo schermo dove sta l\'isola (l\'isola non si vede nella foto). Salvata va in Immagini, cartella Screenshot.',
       seg('fotoPrende', zona ? 'zona' : 'tutto', [['tutto', 'Tutto lo schermo'], ['zona', 'Una zona']]) + (zona ? '' : seg('fotoFa', fo.fa || 'entrambi', [['entrambi', 'Copia e salva'], ['copia', 'Solo copia'], ['salva', 'Solo salva']]))); }
-  h += riga('Tasto Pulisci', 'Il livello che parte subito premendo Pulisci nell\'isola, senza aprire Tasso. Accanto al tasto vedi quanto libera quel livello; durante la pulizia l\'isola mostra la percentuale e alla fine quanto ha liberato davvero.', seg('livello', im.livelloPulizia || 3, [[1, 'Classica'], [2, 'Normale'], [3, 'Media'], [4, 'Profonda'], [5, 'Eccezionale']]));
+  h += riga('Tasto Pulisci', 'Il livello che parte premendo Pulisci nell\'isola, senza aprire Tasso (Profonda ed Eccezionale chiedono un secondo tocco, perché durano a lungo). Accanto al tasto vedi quanto libera almeno quel livello; durante la pulizia l\'isola mostra la percentuale e alla fine quanto ha liberato davvero.', seg('livello', im.livelloPulizia || 3, [[1, 'Classica'], [2, 'Normale'], [3, 'Media'], [4, 'Profonda'], [5, 'Eccezionale']]));
   (uff ? DOCK_FUNZ_UFFICIO : DOCK_FUNZ_GAMING).forEach(k => { h += sw('fz:' + k, fa(k), DOCK_FUNZ[k][0], DOCK_FUNZ[k][1]); });
   if (!uff && fa('mirino')) {
     const m = im.mirino || {};
@@ -5093,11 +5102,11 @@ function paintDock(){
 }
 // le funzioni dell'isola: uguali a dock.FunzioniBase in Go (spiegazione per ognuna)
 const DOCK_FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:true, download:true, agenda:true, micCam:true, riunione:true, batteria:true};
-const DOCK_FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','batteria'];
+const DOCK_FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','micCam','batteria'];
 const DOCK_FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
 const DOCK_FUNZ = {
   caldo:['Avviso di surriscaldamento', 'Se la scheda video supera 85 °C o il processore 90 °C per più di 10 secondi, l\'isola si colora di arancione e te lo dice.'],
-  ping:['Ping accanto agli FPS', 'Quanto risponde internet, in millisecondi: giallo da 60, rosso da 100.'],
+  ping:['Ping verso internet', 'Quanto risponde internet (non il server del gioco), in millisecondi: giallo da 60, rosso da 100.'],
   riepilogo:['Riepilogo a fine partita', 'Quando chiudi un gioco dopo almeno 2 minuti: durata, FPS medi e temperature massime.'],
   pausa:['Ricorda una pausa', 'Dopo 2 ore di gioco di fila l\'isola ti ricorda di fare una pausa.'],
   clip:['Clip tenendo premuta l\'isola', 'In un gioco tieni premuta l\'isola per un attimo: la Game Bar di Windows salva gli ultimi momenti di gioco (quanti, lo scegli nelle impostazioni di Windows). Serve la registrazione in sottofondo di Windows accesa.'],
@@ -5141,7 +5150,7 @@ document.addEventListener('click', (e) => {
   }
   switch (d.dkbtn) {
     case 'mostra': call('goDockMostra'); DOCK.imp.nascosta = false; paintDock(); return;
-    case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(DOCK.tastoOK === false ? _t('Tasso Dock nascosta. La riapri dal menu dell\'icona vicino all\'orologio o da qui.') : _t('Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
+    case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(DOCK.tastoOK === false ? _t('L\'isola è nascosta. La riapri dal menu dell\'icona vicino all\'orologio o da qui.') : _t('L\'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
     case 'stbase': dockSalvaImp(im => { bar(im).strumenti = []; }); return;
     case 'traduttore': // lo stesso scaricamento del traduttore veloce di Giochi → Impostazioni giochi
       if (TT && (TT.scaricando || TT.scaricando_chat)) { toast(_t('Un attimo: sto già scaricando un\'altra cosa.'), 'var(--a4)'); return; }

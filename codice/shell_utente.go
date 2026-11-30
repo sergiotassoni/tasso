@@ -33,10 +33,15 @@ var (
 
 var errShellDesktop = errors.New("shell del desktop non raggiungibile")
 
+// Le variabili dove Windows scrive la risposta (out, hwnd, disp…) stanno sullo stack: il loro
+// indirizzo va calcolato dentro la chiamata a syscall.SyscallN, che li tiene fermi e vivi. Passati
+// a comObj.call (una funzione Go normale) potrebbero spostarsi se lo stack cresce, e Windows
+// scriverebbe nella memoria vecchia.
+
 // interfaccia: QueryInterface (0 se l'oggetto non la offre).
 func interfaccia(o comObj, iid *windows.GUID) comObj {
 	var out comObj
-	if r := o.call(0, uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&out))); !hrOK(r) {
+	if r, _, _ := syscall.SyscallN(metodo(o, 0), uintptr(o), uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&out))); !hrOK(r) {
 		return 0
 	}
 	return out
@@ -56,7 +61,7 @@ func shellDispatchDesktop() comObj {
 	var vuoto variant
 	var hwnd int32
 	var disp comObj
-	r = sw.call(15, uintptr(unsafe.Pointer(&loc)), uintptr(unsafe.Pointer(&vuoto)), 8,
+	r, _, _ = syscall.SyscallN(metodo(sw, 15), uintptr(sw), uintptr(unsafe.Pointer(&loc)), uintptr(unsafe.Pointer(&vuoto)), 8,
 		uintptr(unsafe.Pointer(&hwnd)), 1, uintptr(unsafe.Pointer(&disp)))
 	if r != 0 || disp == 0 { // S_FALSE = nessuna finestra del desktop
 		return 0
@@ -68,17 +73,17 @@ func shellDispatchDesktop() comObj {
 	}
 	defer sp.release()
 	var br comObj
-	if r = sp.call(3, uintptr(unsafe.Pointer(&sidSTopLevelBrowser)), uintptr(unsafe.Pointer(&iidIShellBrowser)), uintptr(unsafe.Pointer(&br))); !hrOK(r) || br == 0 {
+	if r, _, _ = syscall.SyscallN(metodo(sp, 3), uintptr(sp), uintptr(unsafe.Pointer(&sidSTopLevelBrowser)), uintptr(unsafe.Pointer(&iidIShellBrowser)), uintptr(unsafe.Pointer(&br))); !hrOK(r) || br == 0 {
 		return 0
 	}
 	defer br.release()
 	var vista comObj
-	if r = br.call(15, uintptr(unsafe.Pointer(&vista))); !hrOK(r) || vista == 0 { // QueryActiveShellView
+	if r, _, _ = syscall.SyscallN(metodo(br, 15), uintptr(br), uintptr(unsafe.Pointer(&vista))); !hrOK(r) || vista == 0 { // QueryActiveShellView
 		return 0
 	}
 	defer vista.release()
 	var sfondo comObj
-	if r = vista.call(15, 0, uintptr(unsafe.Pointer(&iidIDispatch)), uintptr(unsafe.Pointer(&sfondo))); !hrOK(r) || sfondo == 0 { // GetItemObject(SVGIO_BACKGROUND)
+	if r, _, _ = syscall.SyscallN(metodo(vista, 15), uintptr(vista), 0, uintptr(unsafe.Pointer(&iidIDispatch)), uintptr(unsafe.Pointer(&sfondo))); !hrOK(r) || sfondo == 0 { // GetItemObject(SVGIO_BACKGROUND)
 		return 0
 	}
 	defer sfondo.release()
@@ -88,7 +93,7 @@ func shellDispatchDesktop() comObj {
 	}
 	defer dual.release()
 	var app comObj
-	if r = dual.call(7, uintptr(unsafe.Pointer(&app))); !hrOK(r) || app == 0 { // get_Application
+	if r, _, _ = syscall.SyscallN(metodo(dual, 7), uintptr(dual), uintptr(unsafe.Pointer(&app))); !hrOK(r) || app == 0 { // get_Application
 		return 0
 	}
 	defer app.release()

@@ -250,10 +250,14 @@ func TestoPronto() bool { return mozillaPresente() || chatPresente() }
 // i messaggi per l'isola (Tasso li traduce con il suo dizionario): il traduttore si scarica in
 // Impostazioni → Tasso Dock, che c'è anche in Tasso Ufficio (la pagina Giochi no)
 const (
-	msgMancaTraduttore       = "Manca il traduttore: scaricalo in Impostazioni → Tasso Dock → Scarica il traduttore."
-	msgMancaTraduttoreLingua = "Manca il traduttore per questa lingua: scaricalo in Impostazioni → Tasso Dock → Scarica il traduttore."
-	msgLinguaIncerta         = "Non capisco in che lingua è: prova con una frase più lunga."
-	msgNonInTempo            = "il traduttore non ha risposto in tempo" // già nel dizionario
+	msgMancaTraduttore       = "Manca il traduttore: scaricalo in Impostazioni → Tasso Island → Scarica il traduttore."
+	msgMancaTraduttoreLingua = "Manca il traduttore per questa lingua: scaricalo in Impostazioni → Tasso Island → Scarica il traduttore."
+	// il primo pezzo c'è: in Impostazioni il pulsante si chiama "Scarica la seconda parte"
+	msgMancaSecondaParte = "Manca il traduttore per questa lingua: scaricalo in Impostazioni → Tasso Island → Scarica la seconda parte."
+	// una lingua che da Impostazioni → Tasso Dock non si scarica: non rimando a un pulsante che non c'è
+	msgSoloItEn      = "Manca il traduttore per questa lingua: qui traduco solo tra italiano e inglese."
+	msgLinguaIncerta = "Non capisco in che lingua è: prova con una frase più lunga."
+	msgNonInTempo    = "il traduttore non ha risposto in tempo" // già nel dizionario
 )
 
 // linguaBreve: per un testo troppo corto per RilevaLingua, italiano o inglese secondo le parole
@@ -321,16 +325,7 @@ func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err er
 	if !TestoPronto() {
 		return "", "", errors.New(msgMancaTraduttore)
 	}
-	if !mozOK.Load() {
-		go assicuraMotore()
-		for i := 0; i < 40 && !mozOK.Load(); i++ {
-			select {
-			case <-ctx.Done():
-				return "", "", errors.New(msgNonInTempo)
-			case <-time.After(250 * time.Millisecond):
-			}
-		}
-	}
+	// prima la lingua e il traduttore che serve: se manca, lo dico subito, senza aspettare il motore
 	da := RilevaLingua([]string{testo})
 	if da == "" {
 		if da = linguaBreve(testo); da == "" {
@@ -344,16 +339,38 @@ func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err er
 			a = "it"
 		}
 	}
-	var t string
+	itEn := da == "it" && a == "en"
 	switch {
-	case da == "it" && a == "en":
-		if !chatPresente() {
-			return "", "", errors.New(msgMancaTraduttoreLingua)
+	case itEn && !chatPresente():
+		if mozillaPresente() {
+			return "", "", errors.New(msgMancaSecondaParte)
 		}
-		t, err = traduciChat(ctx, testo)
-	case !coppiaPronta(da, a):
 		return "", "", errors.New(msgMancaTraduttoreLingua)
-	default:
+	case !itEn && !coppiaPronta(da, a):
+		if da == "en" && a == "it" {
+			return "", "", errors.New(msgMancaTraduttoreLingua) // si scarica da Impostazioni → Tasso Dock
+		}
+		return "", "", errors.New(msgSoloItEn)
+	}
+	// il motore (la prima volta deve partire WebView2 e caricare il modello): aspetto fin quando
+	// c'è tempo, ma smetto subito se il motore dice che non parte
+	if !mozOK.Load() {
+		assicuraMotore()
+		for !mozOK.Load() {
+			if e, _ := mozErr.Load().(string); e != "" {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return "", "", errors.New(msgNonInTempo)
+			case <-time.After(250 * time.Millisecond):
+			}
+		}
+	}
+	var t string
+	if itEn {
+		t, err = traduciChat(ctx, testo)
+	} else {
 		t, err = moz.traduciCoppia(ctx, testo, da, a)
 	}
 	if errors.Is(err, context.DeadlineExceeded) || (err != nil && ctx.Err() != nil) {

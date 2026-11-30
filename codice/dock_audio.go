@@ -122,11 +122,22 @@ namespace TassoAudio {
       if (l.Count == 0) l.Add(Manager(Dispositivo(0, 1))); // riserva: l'uscita predefinita
       return l;
     }
-    static IAudioEndpointVolume Microfono(int role) {
-      var d = Dispositivo(1, role); // 0 = predefinito (giochi), 2 = quello delle chiamate
-      Guid iid = typeof(IAudioEndpointVolume).GUID; object o;
-      Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
-      return (IAudioEndpointVolume)o;
+    // tutti i microfoni attivi (webcam, cuffie USB…): Discord o Teams possono usarne uno che non è
+    // il predefinito, e "Microfono spento" deve essere vero per tutti
+    static List<IAudioEndpointVolume> Microfoni() {
+      var l = new List<IAudioEndpointVolume>();
+      var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+      IMMDeviceCollection c;
+      Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(1, 1, out c)); // eCapture, DEVICE_STATE_ACTIVE
+      uint n; Marshal.ThrowExceptionForHR(c.GetCount(out n));
+      for (uint i = 0; i < n; i++) {
+        IMMDevice d; Marshal.ThrowExceptionForHR(c.Item(i, out d));
+        Guid iid = typeof(IAudioEndpointVolume).GUID; object o;
+        Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
+        l.Add((IAudioEndpointVolume)o);
+      }
+      if (l.Count == 0) Marshal.ThrowExceptionForHR(unchecked((int)0x80070490)); // nessun microfono
+      return l;
     }
     public static List<Sessione> Elenco() {
       var l = new List<Sessione>();
@@ -148,7 +159,7 @@ namespace TassoAudio {
       return l;
     }
     public static bool Imposta(uint pid, float vol) {
-      bool fatto = false;
+      bool fatto = false, trovata = false;
       foreach (var m in Managers()) {
         IAudioSessionEnumerator en; if (m.GetSessionEnumerator(out en) != 0 || en == null) continue;
         int n; en.GetCount(out n);
@@ -157,16 +168,25 @@ namespace TassoAudio {
           uint p; s.GetProcessId(out p);
           if (p != pid) continue;
           var v = (ISimpleAudioVolume)s;
-          v.SetMasterVolume(Math.Max(0f, Math.Min(1f, vol)), ref ctx);
-          if (vol > 0) v.SetMute(false, ref ctx);
+          trovata = true;
+          // conta solo se Windows ha accettato davvero (sessione scaduta, cuffie staccate: errore)
+          if (v.SetMasterVolume(Math.Max(0f, Math.Min(1f, vol)), ref ctx) != 0) continue;
+          if (vol > 0 && v.SetMute(false, ref ctx) != 0) continue;
           fatto = true;
         }
       }
+      if (trovata && !fatto) throw new Exception("Windows non ha accettato il volume");
       return fatto;
     }
-    // muto solo se lo sono tutti e due: il microfono predefinito e quello delle chiamate
-    public static bool MicMuto() { bool a, b; Microfono(0).GetMute(out a); Microfono(2).GetMute(out b); return a && b; }
-    public static bool MicImposta(bool m) { Microfono(0).SetMute(m, ref ctx); Microfono(2).SetMute(m, ref ctx); return MicMuto(); }
+    // muto solo se lo sono tutti i microfoni attivi
+    public static bool MicMuto() {
+      foreach (var v in Microfoni()) { bool m; Marshal.ThrowExceptionForHR(v.GetMute(out m)); if (!m) return false; }
+      return true;
+    }
+    public static bool MicImposta(bool m) {
+      foreach (var v in Microfoni()) Marshal.ThrowExceptionForHR(v.SetMute(m, ref ctx));
+      return MicMuto();
+    }
   }
 }
 '@
@@ -199,15 +219,16 @@ while ($true) {
 `
 
 type dkAudio struct {
-	mu      sync.Mutex
-	in      io.WriteCloser
-	risp    chan string
-	vivo    bool
-	errore  string
-	falliti int
-	usato   time.Time
-	proc    *os.Process
-	chiedi  sync.Mutex // un comando alla volta: la risposta è sempre quella del comando giusto
+	mu            sync.Mutex
+	in            io.WriteCloser
+	risp          chan string
+	vivo          bool
+	errore        string
+	falliti       int
+	ultimoFallito time.Time // dopo 3 avvii falliti si riprova una volta ogni 2 minuti
+	usato         time.Time
+	proc          *os.Process
+	chiedi        sync.Mutex // un comando alla volta: la risposta è sempre quella del comando giusto
 }
 
 var dka = &dkAudio{}
@@ -288,9 +309,13 @@ func audioAvvia() error {
 		return nil
 	}
 	if dka.falliti >= 3 {
-		e := dka.errore
-		dka.mu.Unlock()
-		return fmt.Errorf("audio non disponibile: %s", e)
+		if time.Since(dka.ultimoFallito) < 2*time.Minute {
+			e := dka.errore
+			dka.mu.Unlock()
+			return fmt.Errorf("audio non disponibile: %s", e)
+		}
+		// un intoppo passeggero (antivirus all'avvio del PC) si sistema da solo: riprovo una volta
+		dka.falliti = 2
 	}
 	dka.mu.Unlock()
 	path, err := writeScript(psAudio)
@@ -310,6 +335,7 @@ func audioAvvia() error {
 		togliScript(path)
 		dka.mu.Lock()
 		dka.falliti++
+		dka.ultimoFallito = time.Now()
 		dka.errore = err.Error()
 		dka.mu.Unlock()
 		return err
@@ -356,6 +382,7 @@ func audioAvvia() error {
 			_ = cmd.Process.Kill()
 			dka.mu.Lock()
 			dka.falliti++
+			dka.ultimoFallito = time.Now()
 			dka.errore = strings.TrimPrefix(r, "ERR avvio ")
 			dka.mu.Unlock()
 			scriviAvvio("Tasso Dock, audio: " + r)
@@ -365,6 +392,7 @@ func audioAvvia() error {
 		_ = cmd.Process.Kill()
 		dka.mu.Lock()
 		dka.falliti++
+		dka.ultimoFallito = time.Now()
 		dka.errore = "troppo lento"
 		dka.mu.Unlock()
 		return fmt.Errorf("audio non disponibile")
