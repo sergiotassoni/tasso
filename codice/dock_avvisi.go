@@ -36,6 +36,7 @@ type dkAvviso struct {
 	Ora      int64    `json:"ora"`      // ora unix
 	Chiamata bool     `json:"chiamata"` // sembra una chiamata in arrivo
 	Letto    bool     `json:"letto"`
+	Loghi    []string `json:"loghi,omitempty"` // chiavi dell'icona vera dell'app (dock_loghi.go)
 	aumid    string
 }
 
@@ -173,6 +174,15 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 			fine = true
 		case strings.HasPrefix(riga, "AVVISO "):
 			dockAvvisoNuovo(strings.TrimPrefix(riga, "AVVISO "))
+		case strings.HasPrefix(riga, "LOGO "):
+			var l struct {
+				App   string `json:"app"`
+				Aumid string `json:"aumid"`
+				Img   string `json:"img"`
+			}
+			if json.Unmarshal([]byte(strings.TrimPrefix(riga, "LOGO ")), &l) == nil {
+				dockLogoDaWindows(l.Aumid, dock.Riconosci(l.App, l.Aumid, "").ID, l.Img)
+			}
 		case strings.HasPrefix(riga, "VIA "):
 			dockAvvisoVia(strings.TrimSpace(strings.TrimPrefix(riga, "VIA ")))
 		}
@@ -237,6 +247,7 @@ func dockAvvisoNuovo(js string) {
 	a := &dkAvviso{
 		ID: r.ID.String(), App: app.ID, NomeApp: nome, Colori: app.Colori, Anello: app.Anello,
 		Titolo: taglia(titolo, 80), Testo: taglia(testo, 240), Ora: r.T, Chiamata: chiamata, aumid: r.Aumid,
+		Loghi: dockChiaviLogo(app.ID, r.Aumid),
 	}
 	if a.Ora == 0 {
 		a.Ora = time.Now().Unix()
@@ -341,6 +352,7 @@ try {
   $null = [Windows.UI.Notifications.Management.UserNotificationListener, Windows.UI.Notifications, ContentType = WindowsRuntime]
   $null = [Windows.UI.Notifications.UserNotification, Windows.UI.Notifications, ContentType = WindowsRuntime]
   $null = [Windows.UI.Notifications.KnownNotificationBindings, Windows.UI.Notifications, ContentType = WindowsRuntime]
+  $null = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
 } catch { 'ERRORE api ' + $_.Exception.Message; exit 2 }
 $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` + "`" + `1' } | Select-Object -First 1
 function Aspetta($op, [Type]$tipo) {
@@ -356,6 +368,7 @@ try {
 'STATO ' + $acc
 if ($acc -ne 'Allowed') { exit 4 }
 $visti = @{}
+$loghi = @{}
 $primo = $true
 $tipoLista = [System.Collections.Generic.IReadOnlyList[Windows.UI.Notifications.UserNotification]]
 while ($true) {
@@ -375,6 +388,20 @@ while ($true) {
       $b = $n.Notification.Visual.GetBinding([Windows.UI.Notifications.KnownNotificationBindings]::ToastGeneric)
       if ($b) { $testi = @($b.GetTextElements() | ForEach-Object { $_.Text }) }
     } catch {}
+    # il logo dell'app come lo mostra Windows (una volta per app), prima dell'avviso
+    if ($aumid -and -not $loghi.ContainsKey($aumid)) {
+      $loghi[$aumid] = 1
+      try {
+        $rif = $n.AppInfo.DisplayInfo.GetLogo([Windows.Foundation.Size]::new(64, 64))
+        $st = Aspetta ($rif.OpenReadAsync()) ([Windows.Storage.Streams.IRandomAccessStreamWithContentType])
+        $ms = New-Object System.IO.MemoryStream
+        $rs = [System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($st)
+        $rs.CopyTo($ms); $rs.Dispose()
+        if ($ms.Length -gt 0 -and $ms.Length -lt 300000) {
+          'LOGO ' + ([ordered]@{ app = $app; aumid = $aumid; img = [Convert]::ToBase64String($ms.ToArray()) } | ConvertTo-Json -Compress)
+        }
+      } catch {}
+    }
     $o = [ordered]@{ id = $id; app = $app; aumid = $aumid; t = $n.CreationTime.ToUnixTimeSeconds(); testi = $testi }
     'AVVISO ' + ($o | ConvertTo-Json -Compress -Depth 3)
   }

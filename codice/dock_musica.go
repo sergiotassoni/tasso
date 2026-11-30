@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"tasso/dock"
 )
 
 const scriptMusica = `
@@ -183,8 +185,9 @@ func dockMusicaSmtc() (map[string]interface{}, bool) {
 			dockManda("copertina", map[string]string{"id": cop, "img": m.Img})
 		}
 	}
+	da := dockNomeLettore(m.App, m.Titolo)
 	return map[string]interface{}{
-		"titolo": m.Titolo, "artista": m.Artista, "da": dockNomeLettore(m.App, m.Titolo),
+		"titolo": m.Titolo, "artista": m.Artista, "da": da, "loghi": dockChiaviLogo(dock.Riconosci(da, m.App, "").ID, m.App),
 		"suona": m.Stato == "Playing", "cop": cop, "pos": m.Pos, "dur": m.Dur,
 	}, true
 }

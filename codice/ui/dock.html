@@ -121,6 +121,15 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 .apps .div{width:1px;height:40px;background:rgba(127,127,127,.3);align-self:center;margin:0 4px 18px;flex:none}
 .apps .piu{border:1.5px dashed rgba(127,127,127,.55);font-size:22px;color:var(--muted)}
 .copertina{border-radius:12px;flex:none;object-fit:cover;background:conic-gradient(from 210deg,#FF6A88,#FFB86B,#6BE4FF,#9A7BFF,#FF6A88);position:relative;display:block}
+.av.conlogo{background:var(--tileb);box-shadow:0 0 0 2px var(--cav)}
+.av.conlogo img{width:72%;height:72%;object-fit:contain;display:block}
+#piccola img.punto.logo{width:16px;height:16px;border-radius:4px;background:none;object-fit:contain;box-shadow:0 0 0 2px var(--cav),0 0 10px var(--cav)}
+.conlett{position:relative;flex:none;display:block}
+.conlett .copertina{width:100%!important;height:100%!important}
+.conlett .lett{position:absolute;right:-4px;bottom:-4px;width:40%;height:40%;object-fit:contain;border-radius:50%;background:#0A0B10;padding:2px;box-shadow:0 0 0 1.5px rgba(255,255,255,.18)}
+span.copertina.sololo{background:var(--tileb);display:grid;place-items:center}
+span.copertina.sololo::after{display:none}
+span.copertina.sololo img{width:62%;height:62%;object-fit:contain}
 span.copertina::after{content:"";position:absolute;inset:36%;border-radius:50%;background:rgba(0,0,0,.55)}
 .tempo{height:3px;border-radius:3px;background:rgba(127,127,127,.3);margin-top:6px;overflow:hidden}
 .tempo i{display:block;height:100%;background:var(--om,#1ED760);border-radius:3px;transition:width 1s linear}
@@ -381,6 +390,7 @@ let P = {};              // numeri per l'isola piccola
 let AV = {stato:'spento', lista:[]};
 let MUS = {};            // la musica che suona
 const COP = {};          // copertine arrivate (id -> immagine)
+const LOGHI = {};        // icone vere delle app (chiave -> immagine), prese dal PC
 const STORIA = {fps:[], cpuTemp:[], gpuTemp:[], ping:[], cpu:[], gpu:[], ram:[]}; // ultimi 60 secondi
 const APPS = {}; (BOOT.app || []).forEach(a => { APPS[a.id] = a; });
 
@@ -503,7 +513,10 @@ const coloreMusica = (m) => COLORE_LETTORE[m && m.da] || 'var(--a1)';
 function onde(m){ return '<span class="ondem' + (m.suona === false ? ' ferme' : '') + '" style="--om:' + coloreMusica(m) + '"><i style="height:6px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:11px"></i></span>'; }
 function copertina(m, dim){
   const s = dim || 42, img = m && m.cop && COP[m.cop];
-  return img ? '<img class="copertina" alt="" style="width:' + s + 'px;height:' + s + 'px" src="' + esc(img) + '">' : '<span class="copertina" style="width:' + s + 'px;height:' + s + 'px"></span>';
+  const lg = logoDi(m), dimS = 'width:' + s + 'px;height:' + s + 'px';
+  if (!img && lg) return '<span class="copertina sololo" style="' + dimS + '"><img alt="" src="' + esc(lg) + '"></span>';
+  const c = img ? '<img class="copertina" alt="" style="' + dimS + '" src="' + esc(img) + '">' : '<span class="copertina" style="' + dimS + '"></span>';
+  return lg ? '<span class="conlett" style="' + dimS + '">' + c + '<img class="lett" alt="" src="' + esc(lg) + '"></span>' : c;
 }
 function barraTempo(m){
   if (!m || !m.dur || m.dur < 5) return '';
@@ -533,7 +546,7 @@ function disegnaPiccola(){
   if (m.titolo) pezzi.push(onde(m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
   h += pezzi.join('<span class="sep"></span>');
   const a = appColorata();
-  if (a) h += '<span class="punto" title="' + esc(a.nomeApp) + '"></span>';
+  if (a) { const lg = logoDi(a); h += lg ? '<img class="punto logo" alt="" title="' + esc(a.nomeApp) + '" src="' + esc(lg) + '">' : '<span class="punto" title="' + esc(a.nomeApp) + '"></span>'; }
   morph($('#piccola'), h);
 }
 
@@ -545,7 +558,7 @@ function disegnaSbircia(){
     h = copertina(MUS, 46) + '<div class="tt"><div class="t1"><b>' + esc(MUS.titolo) + '</b></div><div class="t2">' + esc([MUS.artista, _t(MUS.da)].filter(Boolean).join(' · ')) + '</div>' + barraTempo(MUS) + '</div>' + comandi(MUS);
   } else if (n.length) {
     const a = n[0], c = sfondoApp(a);
-    h = '<span class="av" style="background:' + c + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span><div class="tt" data-apri="' + esc(a.id) + '"><div class="t1"><b>' + esc(a.titolo || a.nomeApp) + '</b><span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span></div><div class="t2">' + esc(a.chiamata ? _t('Chiamata in arrivo…') : (a.testo || '')) + '</div></div>';
+    h = tondoApp(a) + '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1"><b>' + esc(a.titolo || a.nomeApp) + '</b><span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span></div><div class="t2">' + esc(a.chiamata ? _t('Chiamata in arrivo…') : (a.testo || '')) + '</div></div>';
     if (a.chiamata) h += '<button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button>';
     else h += '<button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button>';
   } else {
@@ -713,7 +726,7 @@ const STRUMENTI = {
     else if (!n.length) t2 = _t('Nessuna notifica nuova');
     else { t1 = n.length === 1 ? _t('1 notifica nuova') : n.length + ' ' + _t('notifiche nuove'); t2 = n.slice(0, 2).map(a => a.titolo || a.nomeApp).join(' · '); }
     const a = n[0];
-    return '<button class="riga" data-vista="avvisi">' + (a ? '<span class="av" style="background:' + sfondoApp(a) + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>' : lin('campana', 'ico')) +
+    return '<button class="riga" data-vista="avvisi">' + (a ? tondoApp(a) : lin('campana', 'ico')) +
       '<div class="tt"><div class="t1">' + esc(t1) + '</div><div class="t2">' + esc(t2) + '</div></div>' + lin('chev', 'chev') + '</button>';
   },
   musica: () => {
@@ -738,6 +751,13 @@ const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
 const ST_UFFICIO = ['statoUfficio','azioniUfficio','avvisi','musica','trasparenza','app'];
 const DEF_GAMING = ['stato','live','azioni','giochi','amici','avvisi','musica','trasparenza','app'];
 const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s : (UFF ? ST_UFFICIO : DEF_GAMING); };
+function logoDi(x){ const l = (x && x.loghi) || []; for (const k of l) if (LOGHI[k]) return LOGHI[k]; return ''; }
+// il tondo dell'app: la sua icona vera se Tasso l'ha trovata sul PC, se no colore + lettera
+function tondoApp(a, extra){
+  const lg = logoDi(a);
+  if (lg) return '<span class="av conlogo" style="--cav:' + coloreApp(a)[0] + (extra || '') + '"><img alt="" src="' + esc(lg) + '"></span>';
+  return '<span class="av" style="background:' + sfondoApp(a) + (extra || '') + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>';
+}
 function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : (p[0] || '')[1] || '')).toUpperCase(); }
 
 function vistaHub(){
@@ -768,7 +788,7 @@ function vistaAvvisi(){
   const adesso = l.filter(a => !a.letto), prima = l.filter(a => a.letto);
   const card = (a, forte) => {
     const c = sfondoApp(a), cav = coloreApp(a)[0];
-    let x = '<div class="av-card' + (forte ? ' forte' : '') + '" style="--cav:' + cav + '"><div class="r"><span class="av" style="background:' + c + (anelloApp(a) ? ';box-shadow:0 0 0 2px ' + a.anello[0] : '') + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>' +
+    let x = '<div class="av-card' + (forte ? ' forte' : '') + '" style="--cav:' + cav + '"><div class="r">' + tondoApp(a, anelloApp(a) && !logoDi(a) ? ';box-shadow:0 0 0 2px ' + a.anello[0] : '') +
       '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1">' + esc(a.titolo || a.nomeApp) + (forte ? '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>' : '') + '</div><div class="t2">' + esc(a.testo || '') + '</div></div>' +
       (a.chiamata ? '<span class="onde"><i></i><i></i><i></i><i></i></span>' : (forte ? '' : '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>')) + (forte ? '' : '') + '</div>';
     if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button></div><div class="nota" style="padding:0">' + esc(_t('"Rispondi" apre l\'app. Il gioco resta aperto.')) + '</div>';
@@ -957,6 +977,7 @@ window.dock = {
     disegnaTutto(); misura();
   },
   copertina(c){ if (c && c.id) { COP[c.id] = c.img; disegnaTutto(); } },
+  logo(l){ if (l && l.k && l.img) { LOGHI[l.k] = l.img; disegnaTutto(); misura(); } },
   imp(b){
     IMP = b.imp || IMP; UFF = !!b.ufficio; ICO = b.icone || ICO; if (b.mieApp) MIE = b.mieApp;
     if (b.temaTasso !== undefined) BOOT.temaTasso = b.temaTasso;
@@ -975,6 +996,7 @@ disegnaTutto();
 misura();
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 call('goDockPronta');
+call('goDockLoghi').then(l => { if (l && typeof l === 'object') { Object.assign(LOGHI, l); disegnaTutto(); misura(); } });
 })();
 </script>
 </body>

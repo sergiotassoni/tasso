@@ -95,6 +95,7 @@ func bindDockTasso(w webview2.WebView) {
 	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
 	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
+	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
 	_ = w.Bind("goDockPermesso", func() string { return dockAzione("permessoAvvisi", "") })
 	_ = w.Bind("goDockMostra", func() string {

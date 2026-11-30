@@ -510,3 +510,9 @@ func AttaccaIsola(area Rett, cx, cy int32) string {
 	v := []string{"su", "", "giu"}[riga]
 	return v + []string{"-sx", "", "-dx"}[col]
 }
+
+// Parole: come si riconosce l'app (minuscolo). Servono anche per trovare il suo programma sul PC.
+func (a App) Parole() []string { return append([]string(nil), a.parole...) }
+
+// IsBrowser: il nome o l'identificativo è quello di un browser.
+func IsBrowser(t string) bool { return isBrowser(strings.ToLower(t)) }
