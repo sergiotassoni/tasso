@@ -209,8 +209,8 @@ func main() {
 	w := newWindow()
 	if w == nil && dllSafe {
 		// Per sicurezza le DLL si cercano solo in System32. Se così la finestra non si apre
-		// (caso raro), riprovo con la ricerca sicura standard di Windows. WebView2Loader.dll
-		// resta comunque solo quella interna (vedi third_party/go-webview2).
+		// (caso raro), riprovo con la ricerca sicura standard di Windows. Il WebView2 si carica
+		// sempre dal percorso completo della sua installazione (vedi third_party/go-webview2/webviewloader).
 		_ = windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
 		w = newWindow()
 	}

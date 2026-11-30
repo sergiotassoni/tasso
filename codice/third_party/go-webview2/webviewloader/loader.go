@@ -160,11 +160,14 @@ func CreateCoreWebView2EnvironmentWithOptions(browserExecutableFolder, userDataF
 	if err != nil {
 		return 0, fmt.Errorf("WebView2 non trovato: %w", err)
 	}
-	// percorso completo: Windows carica proprio quel file, mai uno con lo stesso nome altrove
-	dll, err := windows.LoadDLL(dllPath)
+	// percorso completo: Windows carica proprio quel file, mai uno con lo stesso nome altrove; le
+	// DLL che servono a lei si cercano solo nella sua cartella e in System32 (Tasso all'avvio
+	// limita la ricerca a System32, che da sola non basterebbe).
+	h, err := windows.LoadLibraryEx(dllPath, 0, windows.LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|windows.LOAD_LIBRARY_SEARCH_SYSTEM32)
 	if err != nil {
 		return 0, fmt.Errorf("Loading DLL failed: %w", err)
 	}
+	dll := &windows.DLL{Name: dllPath, Handle: h}
 	// La DLL resta caricata: la usa il WebView2 finché Tasso è aperto.
 	proc, err := dll.FindProc("CreateWebViewEnvironmentWithOptionsInternal")
 	if err != nil {
