@@ -1676,7 +1676,7 @@ function sfumaApps(){
 }
 document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'apps') sfumaApps(); }, true);
 // grandezza dell'isola aperta (pagina Tasso Island): "" = Media. Si somma all'ingrandimento di Windows (DPI).
-const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:0.95, media:1.1, grande:1.25};
+const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:1, media:1.15, grande:1.3};
 function zoomAp(){ return ZOOMI[(barra() || {}).grandezza] || ZOOMI.media; }
 let ZOOM_AP = ZOOM_MEDIA;
 // nomi sotto le icone dell'isola aperta (in alto): mai tagliati. Se il nome non ci sta si prova la
