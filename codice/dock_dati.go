@@ -10,14 +10,17 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -31,11 +34,22 @@ import (
 	"tasso/traduce"
 )
 
+// Le chiamate che girano in un filo loro (Subito), mai in coda dietro un lavoro lento: i tasti
+// veloci dell'isola; traduzione, meteo e audio, che possono metterci qualche secondo; la finestra
+// per scegliere una cartella, che può restare aperta minuti. Si scrivono qui, all'avvio, prima di
+// ogni finestra: dopo la mappa si legge soltanto (scriverla mentre un'altra finestra la legge
+// chiuderebbe Tasso di colpo).
+func init() {
+	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockApri", "goDockChiudi", "goDockTrascina", "goDockDati",
+		"goDockVolumi", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
+		"goDockInfo", "goDockAggiungiCartella", "goDockAggiungiApp",
+		"goOttSalta", "goOttFerma", "goOttInfo"} {
+		webview2.Subito[n] = true
+	}
+}
+
 // dockBind collega i pulsanti della pagina del Dock.
 func dockBind(w webview2.WebView) {
-	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockApri", "goDockChiudi", "goDockTrascina", "goDockDati"} {
-		webview2.Subito[n] = true // veloci: mai in coda dietro un lavoro lento
-	}
 	_ = w.Bind("goDockPronta", func() string {
 		dk.mu.Lock()
 		dk.pronta = true
@@ -94,11 +108,6 @@ func dockBind(w webview2.WebView) {
 	_ = w.Bind("goDockAvvisiLetti", func() string { dockAvvisiLetti(); return "ok" })
 	_ = w.Bind("goDockAvvisoTogli", func(id string) string { dockAvvisoTogli(id); return "ok" })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
-	// Le funzioni nuove dell'isola. Traduzione, meteo e audio possono metterci qualche secondo:
-	// girano in un filo loro (Subito), così non fermano i numeri e i tasti dell'isola.
-	for _, n := range []string{"goDockVolumi", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta"} {
-		webview2.Subito[n] = true
-	}
 	_ = w.Bind("goDockVolumi", func() map[string]interface{} {
 		l, err := dockVolumi()
 		if err != nil {
@@ -128,9 +137,6 @@ func dockBind(w webview2.WebView) {
 
 // bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
 func bindDockTasso(w webview2.WebView) {
-	webview2.Subito["goDockInfo"] = true
-	// la finestra per scegliere la cartella può restare aperta minuti: non deve fermare la coda di Tasso
-	webview2.Subito["goDockAggiungiCartella"] = true
 	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
 	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
@@ -204,6 +210,7 @@ func dockDati(aperto bool) map[string]interface{} {
 	}
 	out["discoLibero"] = ls["diskFree"]
 	out["discoTotale"] = ls["diskTotal"]
+	out["discoLettera"] = os.Getenv("SystemDrive") // il disco di Windows, quello che misura liveStats
 	if g, ok := ls["gpu"].(map[string]interface{}); ok && g != nil {
 		out["gpu"] = g["util"]
 		out["gpuTemp"] = g["temp"]
@@ -474,6 +481,9 @@ func dockTastoMusica(cosa string) {
 
 // dockAzione: i pulsanti del Dock. Risposta "ok" o un messaggio da mostrare (in italiano: la
 // pagina lo traduce).
+// dkScegliAperta: la finestra per scegliere un programma o una cartella è aperta (una alla volta).
+var dkScegliAperta atomic.Bool
+
 func dockAzione(nome, arg string) string {
 	switch nome {
 	case "app":
@@ -499,10 +509,27 @@ func dockAzione(nome, arg string) string {
 		}
 	case "mia":
 		return dockApriMia(arg)
-	case "aggiungiApp":
-		return dockAggiungiApp()
-	case "aggiungiCartella":
-		return dockAggiungiCartella()
+	case "aggiungiApp", "aggiungiCartella":
+		// la finestra per scegliere può restare aperta minuti: in un filo a parte, così gli altri
+		// tasti dell'isola non restano in coda dietro di lei. Il risultato arriva come messaggio
+		// (e la lista nuova con "imp").
+		if !dkScegliAperta.CompareAndSwap(false, true) {
+			return "ok" // la finestra per scegliere è già aperta
+		}
+		go func() {
+			defer guard("dock:aggiungi")
+			defer dkScegliAperta.Store(false)
+			r := ""
+			if nome == "aggiungiApp" {
+				r = dockAggiungiApp()
+			} else {
+				r = dockAggiungiCartella()
+			}
+			if r != "" && r != "ok" && r != "no" {
+				dockManda("messaggio", r)
+			}
+		}()
+		return "ok"
 	case "aggiungiSito":
 		return dockAggiungiSito(arg)
 	case "boost":
@@ -601,7 +628,7 @@ func dockAzione(nome, arg string) string {
 				im.Gaming.Trasparenza = v
 			}
 		})
-		emit("onDock", dockInfo()) // le Impostazioni di Tasso si aggiornano subito
+		emitRaw("onDock", dockInfo()) // le Impostazioni di Tasso si aggiornano subito
 		return "ok"
 	case "fissa":
 		dk.mu.Lock()
@@ -777,7 +804,9 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 			chiudiSessioneDock(pid)
 		}
 	}()
-	defer func() { _ = cmd.Wait() }()
+	// prima di aspettare la fine leggo (e butto) quello che resta: se no PresentMon resterebbe fermo
+	// a scrivere in un tubo che nessuno legge, e Wait non tornerebbe mai
+	defer func() { _, _ = io.Copy(io.Discard, out); _ = cmd.Wait() }()
 	cr := csv.NewReader(bufio.NewReader(out))
 	cr.FieldsPerRecord = -1
 	cr.ReuseRecord = true
@@ -806,6 +835,9 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 	inizio := time.Now()
 	for {
 		rec, err := cr.Read()
+		if pe := (*csv.ParseError)(nil); errors.As(err, &pe) {
+			continue // una riga rovinata: si salta, le altre vanno bene
+		}
 		if err != nil {
 			return
 		}

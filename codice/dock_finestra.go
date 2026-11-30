@@ -251,7 +251,7 @@ func dockFinestraLoop() {
 		dk.errore = trGo("WebView2 si è chiuso troppe volte")
 	}
 	dk.mu.Unlock()
-	emit("onDock", dockInfo())
+	emitRaw("onDock", dockInfo())
 }
 
 // dockChiusura: Tasso si sta chiudendo (la finestra del Dock non si rifà).
@@ -737,7 +737,7 @@ func dockTasto() {
 	if dockImp().Nascosta {
 		dockSalva(func(im *dock.Impostazioni) { im.Nascosta = false })
 		dockManda("imp", dockBoot())
-		emit("onDock", dockInfo())
+		emitRaw("onDock", dockInfo())
 	}
 	dockApri(true)
 }
@@ -1073,7 +1073,9 @@ func dockImposta(js string) string {
 	}
 	prima := dockImp()
 	nuove.MieApp = dock.TieniMieApp(nuove.MieApp, prima.MieApp) // un programma nuovo solo da "Aggiungi"
-	im := dockSalva(func(im *dock.Impostazioni) { *im = nuove })
+	// i promemoria li cambiano solo le loro azioni (aggiungi, togli, scattato): una copia vecchia
+	// della pagina non deve farne tornare uno già suonato o sparire uno appena aggiunto
+	im := dockSalva(func(im *dock.Impostazioni) { pm := im.Promemoria; *im = nuove; im.Promemoria = pm })
 	dockDopoCambio(prima, im)
 	return "ok"
 }
@@ -1081,7 +1083,7 @@ func dockImposta(js string) string {
 // dockDopoCambio: aggiorna la finestra e le due pagine dopo un cambio delle impostazioni.
 func dockDopoCambio(prima, im dock.Impostazioni) {
 	dockManda("imp", dockBoot())
-	emit("onDock", dockInfo())
+	emitRaw("onDock", dockInfo())
 	dockFzColoreGioco(im) // "Colore per gioco" scelto o tolto durante la partita: l'isola cambia subito
 	if prima.AvvisiNo != im.AvvisiNo {
 		if im.AvvisiNo {

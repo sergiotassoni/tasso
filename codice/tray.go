@@ -226,15 +226,17 @@ func trayAvviso(titolo, testo string, quiet bool) {
 
 // trayAvvisoTesto: come trayAvviso, ma traduce solo il titolo: il testo è dell'utente (un
 // promemoria, un appunto…) e resta com'è. Mai silenzioso.
-func trayAvvisoTesto(titolo, testo string) {
+// false se non si può mostrare (l'icona vicino all'orologio è spenta o non c'è ancora).
+func trayAvvisoTesto(titolo, testo string) bool {
 	h := trayHwnd.Load()
 	if h == 0 || !trayIcona.Load() {
-		return
+		return false
 	}
 	trayAvvMu.Lock()
 	trayAvvTit, trayAvvTxt, trayAvvQuiet = trGo(titolo), testo, false
 	trayAvvMu.Unlock()
 	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
+	return true
 }
 
 // trayTesto: testo di una voce del menu, tradotto e con la prima lettera maiuscola.

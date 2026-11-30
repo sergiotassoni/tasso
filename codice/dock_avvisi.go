@@ -208,7 +208,7 @@ func dockAvvisiMetti(stato, errore string) {
 	if errore != "" {
 		scriviAvvio("Tasso Dock, avvisi: " + stato + " " + errore)
 	}
-	emit("onDock", dockInfo())
+	emitRaw("onDock", dockInfo())
 }
 
 func dockAvvisoNuovo(js string) {

@@ -1536,9 +1536,7 @@ func ottGuardiaGiochi() {
 // ---------------- Collegamenti con la finestra ----------------
 
 func bindOttimizza(w webview2.WebView) {
-	webview2.Subito["goOttSalta"] = true
-	webview2.Subito["goOttFerma"] = true
-	webview2.Subito["goOttInfo"] = true
+	// goOttSalta, goOttFerma e goOttInfo sono Subito: vedi init() in dock_dati.go
 	_ = w.Bind("goOttInfo", func() map[string]interface{} { return infoOtt() })
 	_ = w.Bind("goOttAvvia", func(modo string) string {
 		if modo != ottimizza.ModoGioco && modo != ottimizza.ModoUfficio {

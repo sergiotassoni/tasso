@@ -226,36 +226,7 @@ func main() {
 	}
 	scriviAvvio("finestra creata")
 
-	// Le finestre "Scegli un file" vogliono il filo della finestra: tutte le altre chiamate
-	// girano in un filo a parte, così la finestra non si blocca mai (vedi third_party/go-webview2).
-	for _, n := range []string{"goPickFiles", "goFeedbackPhoto", "goAddGame"} {
-		webview2.SuFinestra[n] = true
-	}
-	// Chiamate veloci di sola lettura (e "Ferma"): partono subito, senza aspettare in coda dietro un
-	// lavoro lento, così il tasto Ferma funziona sempre e i numeri dal vivo non si bloccano.
-	// Anche i tasti "Ferma" del driver video e del clic automatico e "Spegni tutto il Boost": sono
-	// protetti dai loro lucchetti (gdMu, acMu, e async per il Boost), quindi possono partire subito.
-	// Anche il cambio di lingua (i18n.go): è veloce e non deve aspettare dietro un lavoro lento,
-	// se no i pulsanti delle lingue restano spenti per qualche secondo.
-	for _, n := range []string{"goCancel", "goIsRunning", "goLive", "goHwWatch", "goGpuDrvCancel", "goAutoClickStop", "goBoostAllOff", "goPronto", "goIconaTema", "goSetLang", "goRiapriLingua"} {
-		webview2.Subito[n] = true
-	}
-	// Blocco al primo avvio (FIX-BLOCCO-AVVIO): anche queste non devono aspettare dietro una chiamata
-	// ferma. goJsErrore scrive solo una riga nei registri; ttCronologia copia una lista sotto il suo
-	// lucchetto; goBoostInfo legge boost.json e lo stato della batteria; goQuit guarda solo se Tasso
-	// sta lavorando e poi chiude in un filo a parte (chiudiTasso), così "Chiudi Tasso" funziona sempre.
-	// Girano ognuna nel suo filo: nessuna blocca mai il filo della finestra.
-	for _, n := range []string{"goJsErrore", "ttCronologia", "goBoostInfo", "goQuit"} {
-		webview2.Subito[n] = true
-	}
-	// Una chiamata in coda che dura più di 5 secondi lascia il suo nome in logs\avvio.txt.
-	webview2.LentaHook = func(nome string, d time.Duration, finita bool) {
-		if finita {
-			scriviAvvio(fmt.Sprintf("chiamata lenta finita: %s dopo %.1f s", nome, d.Seconds()))
-			return
-		}
-		scriviAvvio("chiamata lenta, la coda aspetta: " + nome)
-	}
+	// SuFinestra, Subito e LentaHook: impostati in init() qui sotto, prima di ogni finestra.
 	bindAll(w)
 	bindTray(w) // tray.go: interruttore "Resta acceso vicino all'orologio"
 	_ = w.Bind("goPronto", func() string { scriviAvvio("pagina pronta"); return "ok" })
@@ -474,6 +445,42 @@ func startCrashLog() {
 	// Una riga a ogni apertura: se poi sotto compare un errore, si sa con quale versione e quando.
 	_, _ = f.WriteString("--- Tasso " + appVersion + " aperto il " + time.Now().Format("02/01/2006 15:04:05") + "\r\n")
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+
+// Le mappe di go-webview2 si scrivono solo qui, all'avvio, prima di ogni finestra: dopo si
+// leggono soltanto (scriverle mentre la finestra dell'isola le legge chiuderebbe Tasso di colpo).
+func init() {
+	// Una chiamata in coda che dura più di 5 secondi lascia il suo nome in logs\avvio.txt.
+	webview2.LentaHook = func(nome string, d time.Duration, finita bool) {
+		if finita {
+			scriviAvvio(fmt.Sprintf("chiamata lenta finita: %s dopo %.1f s", nome, d.Seconds()))
+			return
+		}
+		scriviAvvio("chiamata lenta, la coda aspetta: " + nome)
+	}
+	// Le finestre "Scegli un file" vogliono il filo della finestra: tutte le altre chiamate
+	// girano in un filo a parte, così la finestra non si blocca mai (vedi third_party/go-webview2).
+	for _, n := range []string{"goPickFiles", "goFeedbackPhoto", "goAddGame"} {
+		webview2.SuFinestra[n] = true
+	}
+	// Chiamate veloci di sola lettura (e "Ferma"): partono subito, senza aspettare in coda dietro un
+	// lavoro lento, così il tasto Ferma funziona sempre e i numeri dal vivo non si bloccano.
+	// Anche i tasti "Ferma" del driver video e del clic automatico e "Spegni tutto il Boost": sono
+	// protetti dai loro lucchetti (gdMu, acMu, e async per il Boost), quindi possono partire subito.
+	// Anche il cambio di lingua (i18n.go): è veloce e non deve aspettare dietro un lavoro lento,
+	// se no i pulsanti delle lingue restano spenti per qualche secondo.
+	for _, n := range []string{"goCancel", "goIsRunning", "goLive", "goHwWatch", "goGpuDrvCancel", "goAutoClickStop", "goBoostAllOff", "goPronto", "goIconaTema", "goSetLang", "goRiapriLingua"} {
+		webview2.Subito[n] = true
+	}
+	// Blocco al primo avvio (FIX-BLOCCO-AVVIO): anche queste non devono aspettare dietro una chiamata
+	// ferma. goJsErrore scrive solo una riga nei registri; ttCronologia copia una lista sotto il suo
+	// lucchetto; goBoostInfo legge boost.json e lo stato della batteria; goQuit guarda solo se Tasso
+	// sta lavorando e poi chiude in un filo a parte (chiudiTasso), così "Chiudi Tasso" funziona sempre.
+	// Girano ognuna nel suo filo: nessuna blocca mai il filo della finestra.
+	for _, n := range []string{"goJsErrore", "ttCronologia", "goBoostInfo", "goQuit"} {
+		webview2.Subito[n] = true
+	}
 }
 
 // emit invia un evento all'interfaccia: window.tasso.<name>(payload)

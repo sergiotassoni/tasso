@@ -168,6 +168,46 @@ func ancoraValide(l []fzOfferta, letta time.Time, maxEta time.Duration) []fzOffe
 	return out
 }
 
+// cambioSteam: l'ultimo cambio degli sconti di Steam fino a t (alle 10:00 ora del Pacifico, cioè
+// le 17:00 UTC con l'ora legale americana e le 18:00 UTC senza). Calcolato qui: su Windows Go
+// non ha il fuso America/Los_Angeles.
+func cambioSteam(t time.Time) time.Time {
+	t = t.UTC()
+	for d := 0; d < 3; d++ {
+		g := time.Date(t.Year(), t.Month(), t.Day()-d, 0, 0, 0, 0, time.UTC)
+		c := g.Add(18 * time.Hour)
+		if oraLegaleUSA(g) {
+			c = g.Add(17 * time.Hour)
+		}
+		if !c.After(t) {
+			return c
+		}
+	}
+	return t
+}
+
+// prossimoCambioSteam: il primo cambio degli sconti dopo t (tra un cambio e l'altro passano 23-25 ore).
+func prossimoCambioSteam(t time.Time) time.Time {
+	c := cambioSteam(t.Add(26 * time.Hour))
+	if p := cambioSteam(c.Add(-time.Second)); p.After(t) {
+		c = p
+	}
+	return c
+}
+
+// oraLegaleUSA: il giorno g (UTC) è nell'ora legale americana (dalla seconda domenica di marzo
+// alla prima domenica di novembre)? Il cambio avviene di notte, molto prima delle 10:00.
+func oraLegaleUSA(g time.Time) bool {
+	domenica := func(m time.Month, n int) time.Time {
+		d := time.Date(g.Year(), m, 1, 0, 0, 0, 0, time.UTC)
+		for d.Weekday() != time.Sunday {
+			d = d.AddDate(0, 0, 1)
+		}
+		return d.AddDate(0, 0, 7*(n-1))
+	}
+	return !g.Before(domenica(time.March, 2)) && g.Before(domenica(time.November, 1))
+}
+
 func dockNegoziOra(im dock.Impostazioni) ([]fzOfferta, []fzOfferta) {
 	if officeMode() {
 		return nil, nil
@@ -179,7 +219,10 @@ func dockNegoziOra(im dock.Impostazioni) ([]fzOfferta, []fzOfferta) {
 		g = ancoraValide(fzGratis, fzGratisAt, 12*time.Hour)
 	}
 	if im.Fa("sconti") {
-		s = ancoraValide(fzSconti, fzScontiAt, 90*time.Minute)
+		// letti prima dell'ultimo cambio di Steam: possono essere finiti, non si mostrano
+		if fzScontiAt.After(cambioSteam(time.Now())) {
+			s = ancoraValide(fzSconti, fzScontiAt, 65*time.Minute)
+		}
 	}
 	return g, s
 }
@@ -217,6 +260,10 @@ func dockNegoziLoop() {
 					fzNegMu.Unlock()
 					// ogni ora: uno sconto finito non deve restare nell'isola con un prezzo non più vero
 					prossSconti = time.Now().Add(time.Hour)
+					// e subito dopo il prossimo cambio delle 10:00 del Pacifico, se arriva prima
+					if c := prossimoCambioSteam(time.Now()).Add(2 * time.Minute); c.Before(prossSconti) {
+						prossSconti = c
+					}
 				} else {
 					prossSconti = time.Now().Add(15 * time.Minute)
 				}

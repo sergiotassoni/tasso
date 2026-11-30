@@ -443,7 +443,7 @@ func dockFzPromemoria(im dock.Impostazioni) {
 	ora := time.Now().Unix()
 	var arrivati []dock.Promemoria
 	for _, p := range im.Promemoria {
-		if p.Ora <= ora {
+		if p.Scade() <= ora {
 			arrivati = append(arrivati, p)
 		}
 	}
@@ -454,7 +454,7 @@ func dockFzPromemoria(im dock.Impostazioni) {
 	nuove := dockSalva(func(im *dock.Impostazioni) {
 		var l []dock.Promemoria
 		for _, p := range im.Promemoria {
-			if p.Ora > ora {
+			if p.Scade() > ora {
 				l = append(l, p)
 			}
 		}
@@ -465,19 +465,53 @@ func dockFzPromemoria(im dock.Impostazioni) {
 	// insieme in una sola notifica di Windows (una notifica nuova sostituirebbe la precedente)
 	go func() {
 		defer guard("dock:promemoria")
-		var nonVisti []string
+		var nonVisti []dock.Promemoria
 		for _, p := range arrivati {
 			if dockEventoMostra("promemoria", p, 20*time.Second, false) {
 				time.Sleep(20*time.Second + 500*time.Millisecond)
 			} else {
-				nonVisti = append(nonVisti, p.Testo)
+				nonVisti = append(nonVisti, p)
 			}
 		}
-		if len(nonVisti) > 0 {
+		// una notifica di Windows tiene al massimo 255 caratteri: se non ci stanno tutti, più
+		// notifiche una dopo l'altra (così nessun promemoria si perde a metà)
+		var gruppi []string
+		for _, p := range nonVisti {
+			if n := len(gruppi); n > 0 && len([]rune(gruppi[n-1]))+3+len([]rune(p.Testo)) <= 250 {
+				gruppi[n-1] += " · " + p.Testo
+			} else {
+				gruppi = append(gruppi, p.Testo)
+			}
+		}
+		for i, g := range gruppi {
+			if i > 0 {
+				time.Sleep(6 * time.Second)
+			}
 			// il testo l'ha scritto l'utente: si traduce solo il titolo
-			trayAvvisoTesto("Promemoria", strings.Join(nonVisti, " · "))
+			if !trayAvvisoTesto("Promemoria", g) {
+				// niente icona vicino all'orologio: i promemoria non visti tornano e si riprova tra
+				// un minuto (appena l'isola li può mostrare, compaiono lì)
+				dockPromemoriaRimetti(nonVisti)
+				return
+			}
 		}
 	}()
+}
+
+// dockPromemoriaRimetti: i promemoria che nessuno ha potuto mostrare tornano nell'elenco, per
+// riprovare tra un minuto (l'ora mostrata resta quella scelta dall'utente).
+func dockPromemoriaRimetti(l []dock.Promemoria) {
+	riprova := time.Now().Unix() + 60
+	prima := dockImp()
+	nuove := dockSalva(func(im *dock.Impostazioni) {
+		for _, p := range l {
+			if p.Riprova < riprova {
+				p.Riprova = riprova
+			}
+			im.Promemoria = append(im.Promemoria, p)
+		}
+	})
+	dockDopoCambio(prima, nuove)
 }
 
 // ------------------------------------------------------------------ microfono, webcam, riunione
@@ -1021,7 +1055,7 @@ func oreAggiungiSenzaLucchetto(gioco string, da, a time.Time) {
 		if oreDati[g] == nil {
 			oreDati[g] = map[string]int64{}
 		}
-		if len(oreDati[g]) < 200 {
+		if _, c := oreDati[g][gioco]; c || len(oreDati[g]) < 200 { // il limite vale solo per i giochi nuovi
 			oreDati[g][gioco] += int64(fine.Sub(t) / time.Second)
 		}
 		t = fine

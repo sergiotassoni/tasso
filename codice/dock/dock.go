@@ -105,6 +105,16 @@ type Promemoria struct {
 	ID    int64  `json:"id"`
 	Testo string `json:"testo"`
 	Ora   int64  `json:"ora"`
+	// Riprova: già scattato ma nessuno l'ha potuto mostrare; si riprova a quest'ora (unix).
+	Riprova int64 `json:"riprova,omitempty"`
+}
+
+// Scade: quando deve comparire (l'ora scelta, o quella del nuovo tentativo).
+func (p Promemoria) Scade() int64 {
+	if p.Riprova > p.Ora {
+		return p.Riprova
+	}
+	return p.Ora
 }
 
 // FunzioniBase: le funzioni in più e se sono accese di base. Il mirino è spento: alcuni giochi

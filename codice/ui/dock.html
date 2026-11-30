@@ -92,6 +92,8 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 #sbircia .tt{flex:1 1 auto;min-width:0}
 #sbircia .t1{font-weight:700;font-size:14px;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}
 #sbircia .t1 b{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#sbircia .t1.lungo{white-space:normal}
+#sbircia .t1.lungo b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-height:1.3;overflow-wrap:anywhere}
 #sbircia .t2{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 #sbircia .btn{flex:none;border-radius:14px}
 #sbircia .cop{width:46px;height:46px}
@@ -168,6 +170,10 @@ body.vert.p-dx #grande{flex-direction:row-reverse}
 .colonna .sep{width:30px;height:1px;background:rgba(127,127,127,.3);flex:none;margin:2px 0}
 .colonna .apps{flex-direction:column;flex-wrap:nowrap;align-items:center;justify-content:flex-start;padding:6px 0;min-height:0;gap:7px;background:none;max-height:var(--maxapps,520px);overflow-y:auto;overflow-x:visible;scrollbar-width:none;width:100%}
 .colonna .apps::-webkit-scrollbar{display:none}
+/* altre app sotto: la colonna sfuma in basso, così si capisce che scorre */
+.colonna .apps.scorre{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
+.colonna .apps.piuFuori{padding-top:0;max-height:none;overflow:visible}
+.az[data-az=foto] svg{width:26px;height:26px;padding:2px}
 .colonna .apps .a{width:100%;gap:0}
 .colonna .apps .a .i{width:38px;height:38px;border-radius:11px}
 .colonna .apps .a .n{display:none}
@@ -687,7 +693,7 @@ function disegnaPiccola(){
   if (!UFF && x.fps) pezzi.push('<span class="t acc">' + Math.round(x.fps) + '<small>FPS</small></span>');
   if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '">' + Math.round(FZ.ping) + '<small>ms</small></span>');
   if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t">' + Math.round(x.gpuTemp) + '°<small>GPU</small></span>');
-  if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.floor(PUL.perc) + '%</span>');
+  if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.round(PUL.perc) + '%</span>');
   if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span>');
   if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
   if (FZ.download) pezzi.push('<span class="t" title="' + esc(FZ.download.nome) + '">' + lin('giu', '') + Math.floor(FZ.download.perc) + '%</span>');
@@ -725,7 +731,7 @@ function anello(){
 }
 function sbirciaEvento(ev){
   const d = ev.dati || {}, ico = (n, c) => '<span class="av ev ' + (c || '') + '">' + lin(n, '') + '</span>';
-  const riga = (av, t1, t2, dopo) => av + '<div class="tt"><div class="t1"><b>' + esc(t1) + '</b></div>' + (t2 ? '<div class="t2">' + esc(t2) + '</div>' : '') + '</div>' + (dopo || '');
+  const riga = (av, t1, t2, dopo, lungo) => av + '<div class="tt"><div class="t1' + (lungo ? ' lungo' : '') + '"><b>' + esc(t1) + '</b></div>' + (t2 ? '<div class="t2">' + esc(t2) + '</div>' : '') + '</div>' + (dopo || '');
   switch (ev.cosa) {
     case 'riepilogo': {
       const pz = [oreMin(d.fine - d.inizio)];
@@ -741,7 +747,7 @@ function sbirciaEvento(ev){
       if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>');
       if (d.annullata) return riga(ico('pulisci', 'caldo'), _t('Pulizia fermata'), d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : '');
       return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio saltato o non riuscito' : 'passaggi saltati o non riusciti') : d.secondi > 0 ? ' · ' + oreMin(d.secondi) : ''), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
-    case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora));
+    case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora), '', true); // tutto il testo: dopo l'avviso il promemoria non c'è più
     case 'agenda': return riga(ico('cal', 'blu'), d.titolo || _t('Appuntamento'), _t('Alle') + ' ' + oraDi(d.inizio) + (d.luogo ? ' · ' + d.luogo : ''));
     case 'foto':
       if (d.ok) return riga(ico('foto', 'verde'), d.copiata && d.salvata ? _t('Foto copiata e salvata') : d.copiata ? _t('Foto copiata') : _t('Foto salvata'),
@@ -794,8 +800,9 @@ function filaApp(){
     const ic = iconaMia(m, 'i');
     h += '<button class="a' + (m.c === false ? ' persa' : '') + '" data-mia="' + m.n + '" data-k="m' + m.n + esc(m.nome) + '" title="' + esc(m.nome) + '">' + ic + '<span class="n">' + esc(m.nome) + '</span></button>';
   });
-  h += '<button class="a" data-vista="aggiungi" data-k="piu" title="' + esc(_t('Aggiungi all\'isola')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
-  return h + '</div>';
+  const piu = '<button class="a" data-vista="aggiungi" data-k="piu" title="' + esc(_t('Aggiungi all\'isola')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
+  // di lato le app possono scorrere: il "+" sta fuori, così si vede sempre
+  return vert() ? h + '</div><div class="apps piuFuori" data-k="piuF">' + piu + '</div>' : h + piu + '</div>';
 }
 const vert = () => POSTO === 'sx' || POSTO === 'dx';
 // di lato: la colonna come la prima barra (logo, app, numeri, notifiche, impostazioni)
@@ -836,6 +843,7 @@ function disegnaGrande(){
   const g = $('#grande');
   const c0 = g.querySelector('.corpo'), sc = c0 ? c0.scrollTop : 0, v0 = g.querySelector('.vista'), k0 = v0 ? v0.dataset.k : '';
   morph(g, vert() ? colonna() + (VISTA ? '<div class="pannelloV" data-k="pv">' + vistaIn() + '</div>' : '') : testaIsola() + filaApp() + (VISTA ? vistaIn() : ''));
+  sfumaApps();
   // lo scorrimento resta solo se la vista è la stessa: una vista nuova parte dall'alto
   const c = g.querySelector('.corpo'), v1 = g.querySelector('.vista');
   if (c) c.scrollTop = (v1 ? v1.dataset.k : '') === k0 ? sc : 0;
@@ -916,7 +924,7 @@ const STRUMENTI = {
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
     tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) +
-    tessera('Disco C:', 'disco', D.discoLibero ? Math.round(D.discoLibero / 1073741824) : null, _t('GB liberi'), []) +
+    tessera(!D.discoLettera || /^c:$/i.test(D.discoLettera) ? 'Disco C:' : _t('Disco') + ' ' + D.discoLettera.toUpperCase(), 'disco', D.discoLibero ? Math.round(D.discoLibero / 1073741824) : null, _t('GB liberi'), []) +
     tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) +
     tessera('Internet', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   live: () => {
@@ -943,7 +951,7 @@ const STRUMENTI = {
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button></div>',
   azioniUfficio: () => '<div class="azioni">' +
-    (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.floor(PUL.perc) + '%<span class="lib">' + esc(_t('in corso')) + '</span></button>'
+    (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + '%<span class="lib">' + esc(_t('in corso')) + '</span></button>'
       : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia') + ' ' + _t(NOMI_LIVELLI[livello() - 1])) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
     '<button class="az' + (D.zip === false ? ' spento' : '') + '" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' +
     '<button class="az' + (D.pdf === false ? ' spento' : '') + '" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' +
@@ -1097,7 +1105,9 @@ async function caricaMic(){ MIC = 'attesa'; const r = await call('goDockMicro', 
 /* ---------- widget: calcolatrice, meteo, orologio, note ---------- */
 const widget = () => IMP.widget || [];
 // calcolatrice: conti semplici, senza eval (+ − × ÷ e parentesi)
-function calcola(exp){
+// base: il risultato di prima ({txt, v}); se il conto comincia da lì, uso il valore esatto e non
+// quello arrotondato sullo schermo (1÷3 = poi ×3 = dà 1, come la calcolatrice di Windows)
+function calcola(exp, base){
   const t = String(exp).replace(/×/g, '*').replace(/÷/g, '/').replace(/−/g, '-').replace(/,/g, '.');
   let i = 0;
   const spazi = () => { while (t[i] === ' ') i++; };
@@ -1107,10 +1117,11 @@ function calcola(exp){
     if (t[i] === '-') { i++; return -numero(); }
     if (t[i] === '+') { i++; return numero(); }
     const m = /^(\d+\.?\d*|\.\d+)/.exec(t.slice(i)); if (!m) throw 0;
+    if (i === 0 && base && m[0] === base.txt) { i += m[0].length; return base.v; }
     i += m[0].length;
     // oltre 15 cifre il PC non tiene più il numero esatto: meglio dirlo che dare un conto sbagliato
     let c = m[0]; if (c.indexOf('.') >= 0) c = c.replace(/0+$/, '');
-    if (c.replace('.', '').replace(/^0+/, '').length > 15) throw 'grande';
+    if (c.replace('.', '').replace(/^0+/, '').length > 15) throw 'cifre';
     return parseFloat(m[0]);
   }
   const ok = (v) => { if (Math.abs(v) > Number.MAX_SAFE_INTEGER) throw 'grande'; return v; };
@@ -1118,14 +1129,16 @@ function calcola(exp){
   function somma(){ let v = prodotto(); for (;;) { spazi(); const o = t[i]; if (o !== '+' && o !== '-') return v; i++; const w = prodotto(); v = ok(o === '+' ? v + w : v - w); } }
   let v = somma(); spazi(); if (i < t.length || !isFinite(v)) throw 0;
   ok(v);
-  // lo schermo mostra 12 decimali: un risultato più piccolo sembrerebbe 0
+  // sotto questo valore lo schermo mostrerebbe troppi zeri per leggerlo
   if (v !== 0 && Math.abs(v) < 1e-12) throw 'piccolo';
   if (Object.is(v, -0)) v = 0;
+  calcola.esatto = v;
   return Number.isInteger(v) ? v : parseFloat(v.toPrecision(15));
 }
 // la virgola o il punto, come si scrive nella lingua scelta
 const DEC = (1.5).toLocaleString(LOC).replace(/\d/g, '') || ',';
-const numCalc = (v) => v.toLocaleString('en-US', {useGrouping: false, maximumFractionDigits: 12}).replace('.', DEC);
+// 15 cifre significative, come tiene calcola: così un conto che riparte dal risultato resta giusto
+const numCalc = (v) => (Number.isInteger(v) ? v.toLocaleString('en-US', {useGrouping: false}) : v.toLocaleString('en-US', {useGrouping: false, maximumSignificantDigits: 15})).replace('.', DEC);
 const numIt = (v) => v.toLocaleString(LOC, {maximumFractionDigits: 10});
 function tastoCalc(k){
   // dopo "=" una cifra comincia un conto nuovo, un operatore continua dal risultato
@@ -1134,11 +1147,15 @@ function tastoCalc(k){
   if (k === '⌫') { CALC.exp = CALC.exp.slice(0, -1); return; }
   if (k === '=') {
     if (!CALC.exp) return;
-    try { const v = calcola(CALC.exp); CALC = {exp: numCalc(v), ris: CALC.exp + ' =', fatto: true}; }
-    catch (e) { CALC.ris = e === 'zero' ? _t('Non si divide per zero') : e === 'grande' ? _t('Numero troppo grande') : e === 'piccolo' ? _t('Numero troppo piccolo') : _t('Conto non valido'); }
+    try {
+      const v = calcola(CALC.exp, CALC.base), txt = numCalc(v);
+      CALC = {exp: txt, ris: CALC.exp + ' =', fatto: true, base: {txt: txt.replace(DEC, '.'), v: calcola.esatto}};
+    }
+    catch (e) { CALC.ris = e === 'zero' ? _t('Non si divide per zero') : e === 'grande' ? _t('Numero troppo grande') : e === 'piccolo' ? _t('Numero troppo piccolo') : e === 'cifre' ? _t('Troppe cifre') : _t('Conto non valido'); }
     return;
   }
   if (dopoUguale && '÷×−+'.indexOf(k) < 0) CALC = {exp:'', ris:''};
+  if (!dopoUguale && CALC.base && CALC.exp.indexOf(CALC.base.txt.replace('.', DEC)) !== 0) CALC.base = null;
   if (CALC.exp.length < 40) CALC.exp += k;
 }
 const METEO_ICO = (c) => c === 0 ? '☀️' : c <= 2 ? '🌤️' : c === 3 ? '☁️' : c <= 48 ? '🌫️' : c <= 57 ? '🌦️' : c <= 67 ? '🌧️' : c <= 77 ? '🌨️' : c <= 82 ? '🌧️' : c <= 86 ? '🌨️' : '⛈️';
@@ -1197,7 +1214,7 @@ function vistaAggiungi(){
     h += '<button class="opz" data-az="aggiungiCartella"><span class="ic">' + lin('cartella', '') + '</span><div class="tt"><div class="t1">' + esc(_t('Aggiungi una cartella')) + '</div></div>' + lin('chev', 'chev') + '</button>';
     const gia = new Set(MIE.filter(m => m.tipo === 'sito').map(m => m.sito));
     const pronti = SITI_PRONTI.filter(x => !gia.has(x[2]));
-    if (pronti.length) h += '<div class="opz siti">' + pronti.map(x => '<button class="sito" data-sito="' + x[0] + '" title="' + esc(_t('Aggiungi') + ' ' + x[1]) + '"><span class="mia" style="background:' + COLORI_SITI[x[2]] + '">' + esc(inizialeSito(x[1])) + '</span>' + esc(x[1]) + '</button>').join('') + '</div>';
+    if (pronti.length) h += '<div class="opz siti">' + pronti.map(x => '<button class="sito" data-sito="' + x[0] + '" title="' + esc(_t('Aggiungi') + ' ' + x[1]) + '"><span class="mia" style="background:' + COLORI_SITI[x[2]] + '">' + esc(inizialeSito(x[1])) + '</span>+ ' + esc(x[1]) + '</button>').join('') + '</div>';
     h += '<div class="opz campo" data-k="sitoCampo"><span class="ic">' + lin('globo', '') + '</span><input type="text" id="sitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '"><button class="btn acc" data-sito-mio="1">' + esc(_t('Aggiungi')) + '</button></div>';
   }
   MIE.forEach(m => { h += '<div class="opz">' + iconaMia(m, 'ic') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div></div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
@@ -1218,7 +1235,7 @@ let pulConferma = 0;
 const livello = () => (IMP.livelloPulizia >= 1 && IMP.livelloPulizia <= 5) ? IMP.livelloPulizia : 3;
 function rigaPulizia(){
   if (!PUL) return '';
-  return '<div class="riga">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pulizia')) + ' ' + Math.floor(PUL.perc) + '%</div><div class="t2">' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</div><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div></div>' +
+  return '<div class="riga">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pulizia')) + ' ' + Math.round(PUL.perc) + '%</div><div class="t2">' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</div><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div></div>' +
     '<span class="mini"><button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button><button class="btn" data-az="fermaPulizia">' + esc(_t('Ferma')) + '</button></span></div>';
 }
 // circa quanto dura un livello (minuti stimati dai passaggi veri)
@@ -1490,13 +1507,21 @@ const ORDINE = {nascosto:0, filo:1, avviso:2, aperto:3};
 const MIS = {};
 function MIS_RESET(){ for (const k in MIS) delete MIS[k]; }
 let misT = 0;
+// di lato, con altre app più sotto, la colonna delle app sfuma in basso (si capisce che scorre)
+function sfumaApps(){
+  const ap = $('#apps'); if (!ap) return;
+  ap.classList.toggle('scorre', vert() && ap.scrollTop + ap.clientHeight < ap.scrollHeight - 2);
+}
+document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'apps') sfumaApps(); }, true);
 function misura(){
   cancelAnimationFrame(misT);
   misT = requestAnimationFrame(() => {
     const ah = screen.availHeight || 900;
     document.documentElement.style.setProperty('--maxcorpo', Math.max(240, ah - 300) + 'px');
     document.documentElement.style.setProperty('--maxcorpoV', Math.max(240, ah - 160) + 'px');
-    document.documentElement.style.setProperty('--maxapps', Math.max(160, ah - 290) + 'px');
+    // un numero intero di icone (45 px l'una): nessuna resta tagliata a metà; 45 px sono del "+"
+    document.documentElement.style.setProperty('--maxapps', Math.max(160, Math.floor((ah - 290 - 45 - 12) / 45) * 45 + 12) + 'px');
+    sfumaApps();
     for (const st in STRATI) {
       const el = $(STRATI[st]);
       const w = Math.ceil(el.offsetWidth), h = Math.ceil(el.offsetHeight);

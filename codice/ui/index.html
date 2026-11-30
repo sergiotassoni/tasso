@@ -592,6 +592,7 @@ nav [data-sub="gio"] button{--ic:#FF4D6D}
 #dockSet .dkmia{display:flex;align-items:center;gap:10px;padding:8px 0;flex:1 1 100%}
 #dockSet .dkmia img,#dockSet .dkmia .ini{width:28px;height:28px;border-radius:8px;flex:none}
 #dockSet .dkmia .ini{display:grid;place-items:center;background:var(--line);font-weight:800}
+#dockSet .dkmia input[type=text]{flex:1 1 auto;min-width:0;padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2,transparent);color:var(--text);font:inherit;font-size:14px;user-select:text}
 #dockSet .dkmia b{flex:1 1 auto;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dockSet .dkgruppo{font-size:12px;color:var(--muted);flex:1 1 100%;margin-top:4px}
 #dockTop .dkstato{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:99px;padding:6px 11px}
@@ -2331,6 +2332,8 @@ function modal(html, buttons){
 let MODAL_BACK = null;
 function closeModal(){ $('#modal').classList.remove('on'); $$('#modal .cardmodo').forEach(x => x.remove()); document.body.classList.remove('cardsfondo'); const b = MODAL_BACK; MODAL_BACK = null; if (b && b.isConnected && typeof b.focus === 'function') { try { b.focus(); } catch (e) {} } }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('#modal').classList.contains('on')) { closeModal(); e.stopImmediatePropagation(); } });
+// Invio nel campo del sito (Impostazioni → Tasso Dock → Le tue app) = Aggiungi
+document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target && e.target.id === 'dkSitoUrl') { e.preventDefault(); const b = document.querySelector('[data-dkbtn="sitoMio"]'); if (b) b.click(); } });
 // Tab resta dentro la finestra di conferma: dall'ultimo pulsante si torna al primo (e al contrario con Maiusc).
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Tab' || !$('#modal').classList.contains('on')) return;
@@ -2462,7 +2465,8 @@ function paintRun(){
 }
 window.tasso = {
   // 3.3 Tasso Dock: le impostazioni sono cambiate (dalla barra o da qui) / la barra apre una pagina di Tasso.
-  onDock(p){ DOCK = p; paintDock(); },
+  // come loadDock: i testi dell'utente (promemoria, città, nomi delle app) non si traducono
+  onDock(p){ if (!p) return; DOCK = Object.assign(tx(p), {imp: p.imp, mieApp: p.mieApp}); paintDock(); },
   async onDockApri(p){
     if (p.look === 'ufficio' || p.look === 'gioco') await setLook(p.look);
     if (p.pagina) show(p.pagina);
@@ -2481,13 +2485,15 @@ window.tasso = {
     $('#runLog').textContent = ''; $('#btnCancel').disabled = false; $('#btnCancel').textContent = _t('Interrompi');
     runUI(true); paintRun();
     let k = 0; clearInterval(msgTimer); msgTimer = setInterval(() => { const c = RUN && RUN.steps[RUN.cur]; $('#runMsg').textContent = (c && c.id === 'winupdate') ? _t('Ultimo passaggio: aggiorno Windows.') + (RUN.end === 'riavvia' ? ' ' + _t('Quando ha finito, riavvio il PC.') : RUN.end === 'spegni' ? ' ' + _t('Quando ha finito, spengo il PC.') : '') : (() => { const ms = MSGS.filter(m => m !== MSG_BK || (RUN && RUN.bk)); return ms[++k % ms.length]; })(); }, 4000);
-    clearInterval(creepTimer); creepTimer = setInterval(() => { if (!RUN || RUN.prog) return; const m = RUN.steps[RUN.cur] ? RUN.steps[RUN.cur].minutes : 1; RUN.creep = Math.min(0.92, RUN.creep + (2 / (Math.max(0.1, m) * 60)) * (1 - RUN.creep) * 1.6); paintRun(); }, 2000);
+    RUN.passoDa = Date.now();
+    // la stessa stima dell'isola (dock_pulizia.go, stimaOra): 1-e^(-1,6·t/durata), al massimo 0,92
+    clearInterval(creepTimer); creepTimer = setInterval(() => { if (!RUN || RUN.prog) return; const m = RUN.steps[RUN.cur] ? RUN.steps[RUN.cur].minutes : 1; RUN.creep = Math.min(0.92, 1 - Math.exp(-1.6 * ((Date.now() - (RUN.passoDa || Date.now())) / 1000) / (60 * Math.max(0.1, m)))); paintRun(); }, 1000);
   },
-  onStepStart(p){ if (!RUN) return; RUN.cur = p.index; RUN.creep = 0; RUN.prog = false; RUN.info = ''; paintRun(); },
+  onStepStart(p){ if (!RUN) return; RUN.cur = p.index; RUN.creep = 0; RUN.passoDa = Date.now(); RUN.prog = false; RUN.info = ''; paintRun(); },
   onStepInfo(p){ if (!RUN || p.index !== RUN.cur) return; RUN.info = String(p.text || ''); paintRun(); },
   // Avanzamento vero del passaggio lungo (es. DISM 37%): la barra segue quello invece della stima.
   onStepProgress(p){ if (!RUN || p.index !== RUN.cur) return; const f = Number(p.frac); if (!(f >= 0)) return; RUN.prog = true; RUN.creep = Math.max(RUN.creep, Math.min(0.99, f)); paintRun(); },
-  onStepDone(p){ if (!RUN) return; RUN.freed += p.freed || 0; RUN.freedBy[p.index] = p.freed || 0; RUN.statoBy[p.index] = p.stato || 'ok'; RUN.cur = p.index + 1; RUN.creep = 0; RUN.prog = false; RUN.info = ''; paintRun(); },
+  onStepDone(p){ if (!RUN) return; RUN.freed += p.freed || 0; RUN.freedBy[p.index] = p.freed || 0; RUN.statoBy[p.index] = p.stato || 'ok'; RUN.cur = p.index + 1; RUN.creep = 0; RUN.passoDa = Date.now(); RUN.prog = false; RUN.info = ''; paintRun(); },
   // Una riga in più senza riscrivere tutto il registro (con migliaia di righe la finestra si bloccava); al massimo 4000 righe a schermo, il registro completo resta nel file.
   onLog(t){ if (LOG_NOMI[t]) t = LOG_NOMI[t]; if (RUN && RUN.steps[RUN.cur] && RUN.steps[RUN.cur].id === 'backup') { const tt = String(t).trim(); if (BK_OK.some(k => tt.startsWith(TG[k] || k))) RUN.bk = true; if (tt === (TG[SR_ON] || SR_ON)) RUN.srOn = tt; } const rm = /\s*\[ripara:([a-z_,]+)\]\s*$/.exec(t); if (rm) { RIPARA = rm[1].split(',').filter(x => STEP[x]); t = t.slice(0, rm.index); } const l = $('#runLog'); l.appendChild(document.createTextNode(t + '\n')); while (l.childNodes.length > 4000) l.removeChild(l.firstChild); if (!LOG_RAF) LOG_RAF = requestAnimationFrame(() => { LOG_RAF = 0; l.scrollTop = l.scrollHeight; }); },
   onRunDone(p){
@@ -4970,10 +4976,9 @@ async function loadDock(){
   if (!TT && typeof ttRefresh === 'function') { try { await ttRefresh(); } catch (e) {} }
   paintDock();
 }
-// il traduttore dei testi copiati nell'isola (Traduci) c'è? Go lo dice in DOCK.traduttore; se no, dallo stato del traduttore
+// il traduttore dei testi copiati nell'isola (Traduci): manca una delle due parti?
 function dockTraduttoreManca(){
-  if (DOCK && typeof DOCK.traduttore === 'boolean') return !DOCK.traduttore;
-  return !!(TT && !TT.mozilla_ok && !TT.mozilla_file && !TT.chat_file);
+  return !!(TT && (!(TT.mozilla_ok || TT.mozilla_file) || !TT.chat_file));
 }
 function dockSalvaImp(f){
   if (!DOCK) return;
@@ -5035,7 +5040,13 @@ function paintDock(){
   // #18: "Testi copiati" legge gli appunti: qui si dice cosa ne fa Tasso
   if (uff) h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Testi copiati')) + '</b><span>' + esc(_t('Se lo accendi, Tasso tiene gli ultimi 5 testi che copi solo in memoria, mai sul disco, e salta quelli che i programmi segnano come segreti (di solito le password). Se lo spegni o chiudi Tasso, si cancellano.')) + '</span></div></div>';
   // #29: Traduci nell'isola funziona solo con il traduttore sul PC
-  if (uff && dockTraduttoreManca()) h += riga('Traduttore per i testi copiati', 'Serve per il tasto Traduci nell\'isola (circa 35 MB, una volta sola). Traduce sul tuo PC, senza internet.', (TT && TT.scaricando) ? '<span class="small muted">' + esc(_t('Sto scaricando: aspetta che finisca.')) + '</span>' : '<button class="btn ghost" data-dkbtn="traduttore">' + esc(_t('Scarica il traduttore')) + '</button>');
+  // il tasto Traduci usa due parti: dall'inglese all'italiano e dall'italiano all'inglese. Finché ne
+  // manca una il pulsante resta, e scarica quella che manca (il messaggio dell'isola rimanda qui)
+  if (dockTraduttoreManca()) {
+    const manca1 = !(TT && (TT.mozilla_ok || TT.mozilla_file));
+    const occ = TT && (TT.scaricando || TT.scaricando_chat);
+    h += riga('Traduttore per i testi copiati', manca1 ? 'Serve per il tasto Traduci nell\'isola (circa 35 MB, una volta sola). Traduce sul tuo PC, senza internet.' : 'Per tradurre i tuoi testi dall\'italiano all\'inglese serve un\'altra parte (circa 37 MB, una volta sola).', occ ? '<span class="small muted">' + esc(_t('Sto scaricando: aspetta che finisca.')) + '</span>' : '<button class="btn ghost" data-dkbtn="traduttore">' + esc(_t(manca1 ? 'Scarica il traduttore' : 'Scarica la seconda parte')) + '</button>');
+  }
   // Le funzioni dell'isola: qui le spiegazioni, nell'isola niente scritte.
   h += '<div class="dkriga" style="border-bottom:0;padding-bottom:0"><div class="dkt"><b>' + esc(_t('Funzioni dell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. Valgono subito.')) + '</span></div></div>';
   { const fo = im.foto || {}, zona = fo.prende === 'zona';
@@ -5051,13 +5062,13 @@ function paintDock(){
   // Le tue app (uguali per le due isole)
   const mie = DOCK.mieApp || [];
   const giaSiti = new Set(mie.filter(m => m.tipo === 'sito').map(m => m.sito));
-  const icoMia = m => m.tipo === 'cartella' ? '<span class="ini" style="background:#C98A1B;color:#fff">' + esc((m.nome || '?')[0]) + '</span>'
+  const icoMia = m => m.tipo === 'cartella' ? '<span class="ini" style="background:#C98A1B"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>'
     : m.tipo === 'sito' ? '<span class="ini" style="background:' + (DOCK_SITI_COL[m.sito] || 'var(--a1)') + ';color:#fff">' + esc((m.nome || '?')[0]) + '</span>'
     : m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ini">' + esc((m.nome || '?')[0]) + '</span>';
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('I programmi, le cartelle e i siti che usi di più, accanto alle app di Tasso. Al massimo 8.')) + '</span></div>' +
     (mie.length < 8 ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Programma')) + '</button><button class="btn ghost" data-dkbtn="aggiungiCartella">+ ' + esc(_t('Cartella')) + '</button>' +
       DOCK_SITI.filter(x => !giaSiti.has(x[2])).map(x => '<button class="btn ghost" data-dksito="' + x[0] + '">+ ' + esc(x[1]) + '</button>').join('') +
-      '<span class="dkmia"><input type="text" id="dkSitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '" style="flex:1 1 auto;min-width:0"><button class="btn ghost" data-dkbtn="sitoMio">' + esc(_t('Aggiungi')) + '</button></span>' : '') +
+      '<span class="dkmia"><input type="text" id="dkSitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '"><button class="btn ghost" data-dkbtn="sitoMio">' + esc(_t('Aggiungi')) + '</button></span>' : '') +
     mie.map(m => '<div class="dkmia">' + icoMia(m) + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
   // Notifiche (uguali per le due isole).
   const av = DOCK.avvisi || {};
@@ -5112,7 +5123,7 @@ document.addEventListener('click', (e) => {
   if (d.dkseg === 'tab') { DOCK_TAB = d.v; paintDock(); return; }
   if (d.dkposto) { dockSalvaImp(im => { bar(im).posto = d.dkposto; }); return; }
   if (d.dkcol !== undefined) { dockSalvaImp(im => { bar(im).colore = d.dkcol; }); return; }
-  if (d.dksito) { call('goDockAggiungiSito', d.dksito).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--a1)'); loadDock(); }); return; }
+  if (d.dksito) { call('goDockAggiungiSito', d.dksito).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); loadDock(); }); return; }
   if (d.dktogli !== undefined) { const n = Number(d.dktogli); dockSalvaImp(im => { im.mieApp = (im.mieApp || []).filter((x, i) => i !== n); }); return; }
   if (d.dkseg === 'fotoPrende' || d.dkseg === 'fotoFa') { const k = d.dkseg === 'fotoPrende' ? 'prende' : 'fa'; dockSalvaImp(im => { im.foto = Object.assign({}, im.foto || {}, {[k]: d.v}); }); return; }
   if (d.dkseg === 'livello') { dockSalvaImp(im => { im.livelloPulizia = Number(d.v); }); return; }
@@ -5133,13 +5144,14 @@ document.addEventListener('click', (e) => {
     case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(DOCK.tastoOK === false ? _t('Tasso Dock nascosta. La riapri dal menu dell\'icona vicino all\'orologio o da qui.') : _t('Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
     case 'stbase': dockSalvaImp(im => { bar(im).strumenti = []; }); return;
     case 'traduttore': // lo stesso scaricamento del traduttore veloce di Giochi → Impostazioni giochi
-      if (TT && TT.scaricando) { toast(_t('Un attimo: sto già scaricando un\'altra cosa.'), 'var(--a4)'); return; }
-      ttc('ttScaricaMozilla'); if (TT) TT.scaricando = true; toast(_t('Inizio a scaricare…'), 'var(--a1)'); paintDock(); return;
+      if (TT && (TT.scaricando || TT.scaricando_chat)) { toast(_t('Un attimo: sto già scaricando un\'altra cosa.'), 'var(--a4)'); return; }
+      if (TT && (TT.mozilla_ok || TT.mozilla_file)) { ttc('ttScaricaChat'); TT.scaricando_chat = true; } else { ttc('ttScaricaMozilla'); if (TT) TT.scaricando = true; } toast(_t('Inizio a scaricare…'), 'var(--a1)'); paintDock(); return;
     case 'permesso': call('goDockPermesso'); return;
-    case 'aggiungiCartella': call('goDockAggiungiCartella').then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--a1)'); loadDock(); }); return;
-    case 'sitoMio': { const u = ((document.getElementById('dkSitoUrl') || {}).value || '').trim(); if (!u) { toast(_t('Scrivi l\'indirizzo di un sito, per esempio gmail.com.'), 'var(--a1)'); return; }
-      call('goDockAggiungiSito', JSON.stringify({url: u})).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--a1)'); loadDock(); }); return; }
-    case 'aggiungiApp': call('goDockAggiungiApp').then(r => { if (r && r !== 'ok' && r !== 'no') toast(_t(r), 'var(--a1)'); loadDock(); }); return;
+    // un errore in rosso: non deve sembrare una conferma
+    case 'aggiungiCartella': call('goDockAggiungiCartella').then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); loadDock(); }); return;
+    case 'sitoMio': { const u = ((document.getElementById('dkSitoUrl') || {}).value || '').trim(); if (!u) { toast(_t('Scrivi l\'indirizzo di un sito, per esempio gmail.com.'), 'var(--a4)'); return; }
+      call('goDockAggiungiSito', JSON.stringify({url: u})).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); loadDock(); }); return; }
+    case 'aggiungiApp': call('goDockAggiungiApp').then(r => { if (r && r !== 'ok' && r !== 'no') toast(_t(r), 'var(--red)'); loadDock(); }); return;
   }
 });
 
@@ -6080,7 +6092,7 @@ function gpRepaintTr(){
 window.tt = {
   aggiorna(st){ if (st) { const prima = TT; TT = st; paintTr(); ttRepaint();
     // "Scarica il traduttore" in Impostazioni → Tasso Dock: si ridisegna solo quando cambia qualcosa che mostra
-    if (DOCK && CURVIEW === 'settings' && (!prima || !!prima.scaricando !== !!st.scaricando || !!prima.mozilla_ok !== !!st.mozilla_ok || !!prima.mozilla_file !== !!st.mozilla_file)) paintDock(); } },
+    if (DOCK && CURVIEW === 'settings' && (!prima || !!prima.scaricando !== !!st.scaricando || !!prima.mozilla_ok !== !!st.mozilla_ok || !!prima.mozilla_file !== !!st.mozilla_file || !!prima.scaricando_chat !== !!st.scaricando_chat || !!prima.chat_file !== !!st.chat_file)) paintDock(); } },
   info(x){ if (x && x.testo && !document.body.classList.contains('office')) toast(tx(x.testo)); },
   avanzamento(x){
     if (!x) return; const pc = x.totale ? Math.round(x.fatti * 100 / x.totale) : 0;
