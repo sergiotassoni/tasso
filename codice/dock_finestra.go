@@ -243,6 +243,18 @@ func stopDock() {
 	if t != 0 {
 		dkPostThreadMsg.Call(uintptr(t), 0x0012, 0, 0) // WM_QUIT al filo del tasto
 	}
+	// il pezzo di ore di gioco non ancora salvato (si salva ogni 5 minuti)
+	fz.mu.Lock()
+	var nome string
+	var da int64
+	if p := fz.partita; p != nil && time.Now().Unix() > p.salvato {
+		nome, da = p.Nome, p.salvato
+		p.salvato = time.Now().Unix()
+	}
+	fz.mu.Unlock()
+	if nome != "" {
+		oreAggiungi(nome, time.Unix(da, 0), time.Now())
+	}
 	dockFpsFerma()
 	dockAvvisiFerma()
 }
@@ -264,6 +276,8 @@ func dockBoot() map[string]interface{} {
 		"mieApp":   dockMieApp(im),
 		// le app di Tasso installate (Zip, PDF, Cattura…): nell'isola compaiono solo queste
 		"eco": map[string]bool{"zip": ecoHa("zip"), "pdf": ecoHa("pdf"), "studio": ecoHa("studio")},
+		// "gioco"/"ufficio": l'installatore ha messo una sola modalità, l'altra non si mostra
+		"modoFisso": modalitaFissa(),
 	}
 }
 
@@ -411,6 +425,11 @@ func dkPid(h uintptr) uint32 {
 
 // dkSchermoInteroDavanti: la finestra davanti copre tutto lo schermo s (film, gioco senza bordi,
 // presentazione). Il desktop, la barra delle applicazioni e le finestre di Tasso non contano.
+var (
+	dkIsZoomed      = user32.NewProc("IsZoomed")
+	dkGetWindowLong = user32.NewProc("GetWindowLongPtrW")
+)
+
 func dkSchermoInteroDavanti(s dkSchermo) (bool, uintptr) {
 	fg, _, _ := dkGetFg.Call()
 	if fg == 0 {
@@ -422,6 +441,13 @@ func dkSchermoInteroDavanti(s dkSchermo) (bool, uintptr) {
 	}
 	if dkPid(fg) == uint32(os.Getpid()) {
 		return false, fg
+	}
+	// una finestra normale ingrandita (con la barra del titolo) non è un film a schermo intero,
+	// anche quando copre tutto perché la barra delle applicazioni è nascosta
+	if z, _, _ := dkIsZoomed.Call(fg); z != 0 {
+		if st, _, _ := dkGetWindowLong.Call(fg, ^uintptr(15)); st&0x00C00000 == 0x00C00000 { // GWL_STYLE, WS_CAPTION
+			return false, fg
+		}
 	}
 	var r dock.Rett
 	if ok, _, _ := dkGetWindowRect.Call(fg, uintptr(unsafe.Pointer(&r))); ok == 0 {
@@ -575,7 +601,7 @@ func dockGuardaMouse() {
 		// finestra non la apre per sbaglio)
 		dk.mu.Lock()
 		premuto := false
-		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 != 0 { // tasto premuto: forse la trascini
+		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 != 0 { // tasto premuto: forse la trascini
 			premuto = true
 		}
 		if !r.Dentro(p.X, p.Y, 0) || premuto {
@@ -594,7 +620,7 @@ func dockGuardaMouse() {
 	case dkAperto:
 		dentro := r.Dentro(p.X, p.Y, 24)
 		premuto := false
-		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 != 0 { // VK_LBUTTON
+		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 != 0 { // VK_LBUTTON
 			premuto = true
 		}
 		if v, _, _ := dkGetAsyncKey.Call(0x02); v&0x8000 != 0 { // VK_RBUTTON
@@ -844,7 +870,7 @@ func dockTrascinaPallino() {
 	mosso := false
 	inizio := time.Now()
 	for i := 0; i < 4000; i++ { // al massimo 60 secondi
-		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 == 0 {
+		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 == 0 {
 			break
 		}
 		var p struct{ X, Y int32 }
@@ -1019,6 +1045,22 @@ func dockTemaCambiato() {
 	dockRiposiziona()
 }
 
+// dockRicaricaLingua: dopo un cambio di lingua l'isola ricarica la pagina con testi e date nuovi.
+func dockRicaricaLingua() {
+	dk.mu.Lock()
+	w := dk.wv
+	dk.mu.Unlock()
+	if w == nil {
+		return
+	}
+	b, _ := json.Marshal(dockBoot())
+	js := "window.__DOCK_BOOT__ = " + string(b) + "; window.__TASSO_I18N__ = " + uiDictJSON() + ";"
+	w.Dispatch(func() {
+		w.Init(js)
+		w.SetHtml(dockPagina())
+	})
+}
+
 // dockPagina: ui/dock.html con i caratteri di Tasso (le @font-face di ui/index.html, già nell'exe):
 // così la barra usa le stesse scritte della finestra senza una seconda copia dei caratteri.
 func dockPagina() string {
@@ -1030,4 +1072,14 @@ func dockPagina() string {
 		}
 	}
 	return strings.Replace(dockHTML, "/*FONTS*/", f.String(), 1)
+}
+
+var dkGetSysMetrics = user32.NewProc("GetSystemMetrics")
+
+// tastoSinistro: il tasto principale del mouse (con i tasti invertiti per i mancini è il destro).
+func tastoSinistro() uintptr {
+	if v, _, _ := dkGetSysMetrics.Call(23); v != 0 { // SM_SWAPBUTTON
+		return 0x02 // VK_RBUTTON
+	}
+	return 0x01 // VK_LBUTTON
 }

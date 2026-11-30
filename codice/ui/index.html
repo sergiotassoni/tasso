@@ -1658,7 +1658,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
   </div>
   <!-- 3.3 Tasso Dock: la barra laterale (dock_finestra.go). Il contenuto lo disegna paintDock(). -->
   <div class="card" id="dockCard" style="display:flex;flex-direction:column;gap:14px">
-    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h2 style="margin:0">Tasso Dock</h2><p class="sub" style="margin:4px 0 0">La barra trasparente sul bordo dello schermo: la apri passando col mouse sul filo o con Ctrl+Alt+B. Gaming e Ufficio hanno ognuna la sua barra.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
+    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h2 style="margin:0">Tasso Dock</h2><p class="sub" style="margin:4px 0 0">L'isola in alto sullo schermo: la apri passandoci sopra col mouse o con Ctrl+Alt+B. Gaming e Ufficio hanno ognuna la sua isola.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
     <div id="dockSet"></div>
   </div>
   <div class="row wrap" style="align-items:stretch;gap:18px">
@@ -2776,20 +2776,23 @@ function paintLive(){
   const g = LIVE.gpu;
   // 3.3: gli FPS del gioco aperto anche in Tasso (Gaming), solo con una lettura vera
   const fpsT = !isOffice() && LIVE.fps > 0 ? sensorTile('FPS' + (LIVE.gioco ? ' · ' + esc(LIVE.gioco) : ''), String(Math.round(LIVE.fps)), Math.min(100, LIVE.fps / 240 * 100), LIVE.fps >= 60 ? 'var(--a1)' : LIVE.fps >= 30 ? 'var(--a4)' : 'var(--red)') : '';
-  let tiles = fpsT + sensorTile(_t('Processore in uso'), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', cpuSrcNote()) +
+  // nella Home gli FPS stanno dentro la casella della scheda video: sempre 4 caselle, la griglia non salta
+  const fpsTxt = !isOffice() && LIVE.fps > 0 ? ' · ' + Math.round(LIVE.fps) + ' FPS' : '';
+  let tiles = sensorTile(_t('Processore in uso'), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', cpuSrcNote()) +
     sensorTile(_t('RAM in uso'), fmtBytes(LIVE.ramUsed) + ' / ' + fmtBytes(LIVE.ramTotal), ramPct, 'var(--a2)') +
     sensorTile(_t('Disco di sistema pieno al'), Math.round(diskPct) + '%', diskPct, diskPct > 90 ? 'var(--red)' : 'var(--a3)');
-  if (g && g.temp != null) tiles += sensorTile(_t('Scheda video'), Math.round(g.temp) + '°C · ' + (g.util != null ? Math.round(g.util) + '%' : '—'), g.temp, tempColor(g.temp));
-  else if (g && g.util != null) tiles += sensorTile(_t('Scheda video in uso'), Math.round(g.util) + '%', g.util, 'var(--a3)');
-  else tiles += sensorTile(_t('Scheda video'), HW ? _t('non leggibile') : '…', 0, 'var(--a3)');
+  if (g && g.temp != null) tiles += sensorTile(_t('Scheda video'), Math.round(g.temp) + '°C · ' + (g.util != null ? Math.round(g.util) + '%' : '—') + fpsTxt, g.temp, tempColor(g.temp));
+  else if (g && g.util != null) tiles += sensorTile(_t('Scheda video in uso'), Math.round(g.util) + '%' + fpsTxt, g.util, 'var(--a3)');
+  else tiles += fpsTxt ? sensorTile(_t('Scheda video'), fpsTxt.slice(3), 0, 'var(--a3)') : sensorTile(_t('Scheda video'), HW ? _t('non leggibile') : '…', 0, 'var(--a3)');
   if (CURVIEW === 'home' && tiles !== LAST_SENS) { LAST_SENS = tiles; $('#sensors').innerHTML = tiles; }
   const cpuName = HW && HW.cpu && HW.cpu.name ? String(HW.cpu.name).replace(/\s+/g, ' ').trim() : '';
   const gpuName = (g && g.name) ? String(g.name) : (HW && HW.gpus && HW.gpus.length === 1 && HW.gpus[0].name ? HW.gpus[0].name : '');
   // cpuTemp: da HWiNFO, LibreHardwareMonitor, OpenHardwareMonitor o (stima) la zona termica di Windows; la fonte si vede in piccolo.
-  let hw = fpsT + sensorTile(_t('Processore') + (cpuName ? ' · ' + esc(cpuName) : ''), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', LIVE.cpuTemp ? cpuSrcNote() : LIVE.cpuTempNone ? esc(CPU_TEMP_HINT()) : '') +
+  let hw = sensorTile(_t('Processore') + (cpuName ? ' · ' + esc(cpuName) : ''), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', LIVE.cpuTemp ? cpuSrcNote() : LIVE.cpuTempNone ? esc(CPU_TEMP_HINT()) : '') +
     (g && (g.temp != null || g.util != null) ? sensorTile(_t('Scheda video') + (gpuName ? ' · ' + esc(gpuName) : ''), (g.util != null ? Math.round(g.util) + '%' : '') + (g.temp != null ? (g.util != null ? ' · ' : '') + Math.round(g.temp) + '°C' : ''), g.util != null ? g.util : g.temp, g.temp != null ? tempColor(g.temp) : 'var(--a3)') : sensorTile(_t('Scheda video') + (gpuName ? ' · ' + esc(gpuName) : ''), HW ? _t('non leggibile') : '…', 0, 'var(--a3)')) +
     sensorTile(_t('RAM in uso'), fmtBytes(LIVE.ramUsed) + ' / ' + fmtBytes(LIVE.ramTotal), ramPct, 'var(--a2)') +
     sensorTile(_t('Disco di sistema pieno al'), Math.round(diskPct) + '%', diskPct, diskPct > 90 ? 'var(--red)' : 'var(--a3)');
+  hw += fpsT; // in Hardware la casella FPS va in fondo
   if (g && g.fan != null) hw += sensorTile(_t('Ventola scheda video'), Math.round(g.fan) + '%', g.fan, 'var(--a3)');
   if (g && g.memTot) hw += sensorTile(_t('Memoria video'), Math.round(g.memUsed) + ' / ' + Math.round(g.memTot) + ' ' + BYTE_U[1], g.memUsed / g.memTot * 100, 'var(--a2)');
   const hwNew = hwFresh();
@@ -4974,7 +4977,7 @@ function paintDock(){
   if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('Tasso Dock non è partita: ')) + esc(_t(DOCK.errore)) + '</div>';
   h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === false ? '' : 'Funziona anche dentro i giochi.', '<span class="dkkey">Ctrl+Alt+B</span>');
   if (DOCK.tastoOK === false) h += '<div class="dkerr">' + esc(_t('Ctrl+Alt+B lo usa già un altro programma: la barra la apri dal filo sul bordo o dal menu dell\'icona vicino all\'orologio.')) + '</div>';
-  h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale isola')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Isola Gaming'], ['ufficio', 'Isola Ufficio']]) + '</div>';
+  if (!BOOT.modoFisso) h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale isola')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Isola Gaming'], ['ufficio', 'Isola Ufficio']]) + '</div>';
   const tr = b.trasparenza == null ? (uff ? 20 : 35) : b.trasparenza;
   h += riga('Trasparenza', uff ? 'Più alta: si vede di più quello che c\'è dietro.' : 'Più alta: si vede di più il gioco dietro l\'isola.', '<input type="range" min="0" max="80" step="5" value="' + tr + '" id="dkTr" aria-label="' + esc(_t('Trasparenza')) + '"><span class="small muted" id="dkTrV" style="width:38px;text-align:right">' + tr + '%</span>');
   const ordine = (uff ? OFFICE_THEMES.concat(GAME_THEMES) : GAME_THEMES.concat(OFFICE_THEMES));
@@ -5047,8 +5050,8 @@ const DOCK_FUNZ = {
   ping:['Ping accanto agli FPS', 'Quanto risponde internet, in millisecondi: giallo da 60, rosso da 100.'],
   riepilogo:['Riepilogo a fine partita', 'Quando chiudi un gioco dopo almeno 2 minuti: durata, FPS medi e temperature massime.'],
   pausa:['Ricorda una pausa', 'Dopo 2 ore di gioco di fila l\'isola ti ricorda di fare una pausa.'],
-  clip:['Clip tenendo premuta l\'isola', 'In un gioco tieni premuta l\'isola per un secondo: la Game Bar di Windows salva gli ultimi 30 secondi. Serve la registrazione in sottofondo di Windows accesa.'],
-  mirino:['Mirino', 'Un mirino al centro dello schermo nei giochi in finestra o a schermo intero senza bordi. Non entra nel gioco e non si vede nelle catture.'],
+  clip:['Clip tenendo premuta l\'isola', 'In un gioco tieni premuta l\'isola per un attimo: la Game Bar di Windows salva gli ultimi momenti di gioco (quanti, lo scegli nelle impostazioni di Windows). Serve la registrazione in sottofondo di Windows accesa.'],
+  mirino:['Mirino', 'Un mirino al centro del gioco, in finestra o a schermo intero senza bordi. Non entra nel gioco, ma alcuni giochi online non permettono i mirini esterni: usalo solo dove è permesso.'],
   gratis:['Giochi gratis di Epic', 'Ti avvisa una volta quando Epic regala un gioco.'],
   sconti:['Sconti della lista desideri Steam', 'Ti avvisa quando un gioco della tua lista desideri è in sconto. Serve la lista desideri pubblica su Steam: per leggerla Tasso manda a Steam il numero del tuo account.'],
   download:['Download di Steam', 'La percentuale dei giochi che Steam sta scaricando.'],

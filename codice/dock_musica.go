@@ -65,6 +65,8 @@ while ($true) {
   $j = ConvertTo-Json -Compress $o
   $senzaPos = $o.app + '|' + $o.titolo + '|' + $o.artista + '|' + $o.stato + '|' + $o.img.Length
   if ($senzaPos -ne $ultima -or $giri -ge 5) { $ultima = $senzaPos; $giri = 0; [Console]::Out.WriteLine('INFO ' + $j); [Console]::Out.Flush() }
+  # Tasso chiuso (anche di colpo): mi chiudo anch'io
+  if (($giri % 5) -eq 0 -and -not (Get-Process -Id $TassoPid -ErrorAction SilentlyContinue)) { exit 0 }
   Start-Sleep -Milliseconds 900
 }
 `

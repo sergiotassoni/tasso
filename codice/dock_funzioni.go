@@ -34,7 +34,7 @@ import (
 
 // soglie del caldo (gradi): sopra per 10 secondi di fila l'isola si colora d'arancione
 const (
-	fzCaldoGPU   = 85.0
+	fzCaldoGPU   = 85.0 // le stesse soglie in ui/dock.html (CALDO_GPU, CALDO_CPU)
 	fzCaldoCPU   = 90.0
 	fzPausaDopo  = 2 * time.Hour
 	fzMinPartita = 2 * time.Minute // partite più corte non hanno riepilogo
@@ -583,6 +583,7 @@ var (
 	pIsClipFormat    = user32.NewProc("IsClipboardFormatAvailable")
 	fzFormatoEscludi uintptr
 	fzFormatoStoria  uintptr
+	fzFormatoIgnora  uintptr
 	fzFormatiOnce    sync.Once
 )
 
@@ -608,20 +609,30 @@ func dockFzAppunti(im dock.Impostazioni) {
 		b, _ := windows.UTF16PtrFromString("CanIncludeInClipboardHistory")
 		fzFormatoEscludi, _, _ = pRegClipFormat.Call(uintptr(unsafe.Pointer(a)))
 		fzFormatoStoria, _, _ = pRegClipFormat.Call(uintptr(unsafe.Pointer(b)))
+		c, _ := windows.UTF16PtrFromString("Clipboard Viewer Ignore") // il segno dei programmi più vecchi
+		fzFormatoIgnora, _, _ = pRegClipFormat.Call(uintptr(unsafe.Pointer(c)))
 	})
 	if fzFormatoEscludi != 0 {
 		if r, _, _ := pIsClipFormat.Call(fzFormatoEscludi); r != 0 {
 			return
 		}
 	}
-	if fzFormatoStoria != 0 {
-		if r, _, _ := pIsClipFormat.Call(fzFormatoStoria); r != 0 {
-			return // l'app ha detto "non metterlo nella cronologia" (di solito una password)
+	for _, f := range []uintptr{fzFormatoStoria, fzFormatoIgnora} {
+		if f != 0 {
+			if r, _, _ := pIsClipFormat.Call(f); r != 0 {
+				return // l'app ha detto "non metterlo nella cronologia" (di solito una password)
+			}
 		}
 	}
 	t, err := leggiAppuntiTesto()
 	t = strings.TrimSpace(t)
-	if err != nil || t == "" {
+	if err != nil {
+		fz.mu.Lock()
+		fz.appSeq = 0 // appunti occupati da un altro programma: riprovo al giro dopo
+		fz.mu.Unlock()
+		return
+	}
+	if t == "" {
 		return
 	}
 	// ricontrollo dopo averli letti: un gestore di password può aggiungere il segno "da non
@@ -629,16 +640,14 @@ func dockFzAppunti(im dock.Impostazioni) {
 	if s2, _, _ := pGetClipSeq.Call(); s2 != seq {
 		return
 	}
-	for _, f := range []uintptr{fzFormatoEscludi, fzFormatoStoria} {
+	for _, f := range []uintptr{fzFormatoEscludi, fzFormatoStoria, fzFormatoIgnora} {
 		if f != 0 {
 			if r, _, _ := pIsClipFormat.Call(f); r != 0 {
 				return
 			}
 		}
 	}
-	if r := []rune(t); len(r) > 2000 {
-		t = string(r[:2000])
-	}
+	// il testo resta intero (Copia rimette tutto); la pagina ne vede solo l'inizio
 	fz.mu.Lock()
 	l := []string{t}
 	for _, x := range fz.appunti {
@@ -666,14 +675,32 @@ func dockAppuntiServono(im dock.Impostazioni) bool {
 }
 
 // dockAppuntiRimetti: rimette negli appunti uno dei testi copiati prima.
-func dockAppuntiRimetti(n int) string {
-	fz.mu.Lock()
-	if n < 0 || n >= len(fz.appunti) {
-		fz.mu.Unlock()
-		return "no"
+// appuntoCorto: come la pagina vede un testo copiato (l'inizio, se è lungo).
+func appuntoCorto(t string) string {
+	if r := []rune(t); len(r) > 300 {
+		return string(r[:300]) + "…"
 	}
-	t := fz.appunti[n]
-	fz.mu.Unlock()
+	return t
+}
+
+// dockAppuntoDa: il testo intero che la pagina mostra come vista (per testo, non per posizione:
+// se intanto la lista è cambiata non si lavora su un altro testo).
+func dockAppuntoDa(vista string) (string, bool) {
+	fz.mu.Lock()
+	defer fz.mu.Unlock()
+	for _, t := range fz.appunti {
+		if appuntoCorto(t) == vista {
+			return t, true
+		}
+	}
+	return "", false
+}
+
+func dockAppuntiRimetti(vista string) string {
+	t, ok := dockAppuntoDa(vista)
+	if !ok {
+		return "Questo testo non c'è più."
+	}
 	if err := scriviAppuntiTesto(t); err != nil {
 		return "Non riesco a scrivere negli appunti."
 	}
@@ -693,7 +720,7 @@ func dockFzBatteria() {
 	var b map[string]interface{}
 	// 128 = nessuna batteria, 255 = sconosciuto
 	if r != 0 && s.Flag != 128 && s.Flag != 255 && s.Percent <= 100 {
-		b = map[string]interface{}{"perc": int(s.Percent), "carica": s.ACLine == 1}
+		b = map[string]interface{}{"perc": int(s.Percent), "carica": s.ACLine == 1 && s.Flag&8 != 0, "rete": s.ACLine == 1} // 8 = in carica davvero (con la batteria piena non lo è)
 		if s.ACLine != 1 && s.LifeTime != 0xFFFFFFFF {
 			b["minuti"] = int(s.LifeTime / 60)
 		}
@@ -729,7 +756,11 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 	}
 	if aperto {
 		if len(fz.appunti) > 0 {
-			out["appunti"] = fz.appunti
+			corti := make([]string, len(fz.appunti))
+			for i, t := range fz.appunti {
+				corti[i] = appuntoCorto(t)
+			}
+			out["appunti"] = corti
 		}
 		if fz.ultima != nil {
 			out["ultima"] = fz.ultima
@@ -935,13 +966,27 @@ func oreRiepilogo() map[string]interface{} {
 	oreMu.Unlock()
 	fz.mu.Lock()
 	if p := fz.partita; p != nil {
-		n := time.Now().Unix() - p.salvato
-		if n > 0 {
-			og[p.Nome] += n
+		ora := time.Now()
+		if n := ora.Unix() - p.salvato; n > 0 {
 			se[p.Nome] += n
+			// in "oggi" solo il pezzo dopo mezzanotte
+			mezzanotte := time.Date(ora.Year(), ora.Month(), ora.Day(), 0, 0, 0, 0, ora.Location()).Unix()
+			da := p.salvato
+			if da < mezzanotte {
+				da = mezzanotte
+			}
+			if ora.Unix() > da {
+				og[p.Nome] += ora.Unix() - da
+			}
 		}
 	}
 	fz.mu.Unlock()
+	totale := func(m map[string]int64) (t int64) {
+		for _, v := range m {
+			t += v
+		}
+		return
+	}
 	lista := func(m map[string]int64) []map[string]interface{} {
 		var l []map[string]interface{}
 		for k, v := range m {
@@ -955,7 +1000,8 @@ func oreRiepilogo() map[string]interface{} {
 		}
 		return l
 	}
-	return map[string]interface{}{"oggi": lista(og), "settimana": lista(se)}
+	// i totali contano tutti i giochi, anche quelli fuori dai primi 5
+	return map[string]interface{}{"oggi": lista(og), "settimana": lista(se), "totOggi": totale(og), "totSett": totale(se)}
 }
 
 // ------------------------------------------------------------------ clip (Game Bar)
@@ -970,6 +1016,9 @@ func dockClipPronta() bool {
 // cartellaCatture: dove la Game Bar salva le clip.
 func cartellaCatture() string {
 	if v, ok := regString(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureFolder"); ok && v != "" {
+		if e, err := registry.ExpandString(v); err == nil && e != "" {
+			v = e // può essere "%USERPROFILE%\Videos\Captures"
+		}
 		return v
 	}
 	if p := cartellaNota(windows.FOLDERID_Videos); p != "" {
@@ -1050,14 +1099,11 @@ func dockApriCatture() string {
 }
 
 // dockTraduciAppunto: traduce uno dei testi copiati (in italiano, o in inglese se è già italiano).
-func dockTraduciAppunto(n int) map[string]interface{} {
-	fz.mu.Lock()
-	if n < 0 || n >= len(fz.appunti) {
-		fz.mu.Unlock()
-		return map[string]interface{}{"errore": "Questo testo non c'è più."}
+func dockTraduciAppunto(vista string) map[string]interface{} {
+	t, ok := dockAppuntoDa(vista)
+	if !ok {
+		return map[string]interface{}{"errore": trGo("Questo testo non c'è più.")}
 	}
-	t := fz.appunti[n]
-	fz.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	tr, a, err := traduce.TraduciTesto(ctx, t)

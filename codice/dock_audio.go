@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -69,8 +70,8 @@ namespace TassoAudio {
   interface ISimpleAudioVolume {
     int SetMasterVolume(float level, ref Guid ctx);
     int GetMasterVolume(out float level);
-    int SetMute(bool mute, ref Guid ctx);
-    int GetMute(out bool mute);
+    int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
+    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
   }
   [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IAudioEndpointVolume {
@@ -102,8 +103,8 @@ namespace TassoAudio {
       Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
       return (IAudioSessionManager2)o;
     }
-    static IAudioEndpointVolume Microfono() {
-      var d = Dispositivo(1, 2); // microfono, quello delle chiamate
+    static IAudioEndpointVolume Microfono(int role) {
+      var d = Dispositivo(1, role); // 0 = predefinito (giochi), 2 = quello delle chiamate
       Guid iid = typeof(IAudioEndpointVolume).GUID; object o;
       Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
       return (IAudioEndpointVolume)o;
@@ -139,8 +140,9 @@ namespace TassoAudio {
       }
       return fatto;
     }
-    public static bool MicMuto() { bool m; Microfono().GetMute(out m); return m; }
-    public static bool MicImposta(bool m) { Microfono().SetMute(m, ref ctx); return MicMuto(); }
+    // muto solo se lo sono tutti e due: il microfono predefinito e quello delle chiamate
+    public static bool MicMuto() { bool a, b; Microfono(0).GetMute(out a); Microfono(2).GetMute(out b); return a && b; }
+    public static bool MicImposta(bool m) { Microfono(0).SetMute(m, ref ctx); Microfono(2).SetMute(m, ref ctx); return MicMuto(); }
   }
 }
 '@
@@ -180,6 +182,8 @@ type dkAudio struct {
 	errore  string
 	falliti int
 	usato   time.Time
+	proc    *os.Process
+	chiedi  sync.Mutex // un comando alla volta: la risposta è sempre quella del comando giusto
 }
 
 var dka = &dkAudio{}
@@ -189,8 +193,16 @@ func audioChiedi(cmd string, timeout time.Duration) (string, error) {
 	if err := audioAvvia(); err != nil {
 		return "", err
 	}
+	dka.chiedi.Lock()
+	defer dka.chiedi.Unlock()
+	pref := strings.Fields(cmd)[0]
+	if pref == "LISTA" {
+		pref = "VOL"
+	} else if pref == "MICMUTO" {
+		pref = "MIC"
+	}
 	dka.mu.Lock()
-	in, risp := dka.in, dka.risp
+	in, risp, proc := dka.in, dka.risp, dka.proc
 	dka.usato = time.Now()
 	dka.mu.Unlock()
 	// svuoto risposte vecchie rimaste (un comando andato oltre il tempo)
@@ -205,17 +217,30 @@ func audioChiedi(cmd string, timeout time.Duration) (string, error) {
 	if _, err := io.WriteString(in, cmd+"\n"); err != nil {
 		return "", err
 	}
-	select {
-	case r, ok := <-risp:
-		if !ok {
-			return "", fmt.Errorf("audio chiuso")
+	scade := time.After(timeout)
+	for {
+		select {
+		case r, ok := <-risp:
+			if !ok {
+				return "", fmt.Errorf("audio chiuso")
+			}
+			if strings.HasPrefix(r, "ERR ") {
+				return "", fmt.Errorf("%s", strings.TrimPrefix(r, "ERR "+strings.Fields(cmd)[0]+" "))
+			}
+			if !strings.HasPrefix(r, pref+" ") {
+				continue // risposta di un comando vecchio
+			}
+			return r, nil
+		case <-scade:
+			// bloccato: lo chiudo, al prossimo comando riparte pulito
+			dka.mu.Lock()
+			if dka.proc == proc && proc != nil {
+				_ = proc.Kill()
+				dka.vivo = false
+			}
+			dka.mu.Unlock()
+			return "", fmt.Errorf("Windows non risponde")
 		}
-		if strings.HasPrefix(r, "ERR ") {
-			return "", fmt.Errorf("%s", strings.TrimPrefix(r, "ERR "))
-		}
-		return r, nil
-	case <-time.After(timeout):
-		return "", fmt.Errorf("Windows non risponde")
 	}
 }
 
@@ -250,6 +275,10 @@ func audioAvvia() error {
 	}
 	if err := cmd.Start(); err != nil {
 		togliScript(path)
+		dka.mu.Lock()
+		dka.falliti++
+		dka.errore = err.Error()
+		dka.mu.Unlock()
 		return err
 	}
 	job := jobCheMuore(cmd.Process.Pid)
@@ -275,11 +304,16 @@ func audioAvvia() error {
 			default:
 			}
 		}
+		if primo {
+			pronto <- "ERR avvio PowerShell si è chiuso subito"
+		}
 		_ = cmd.Wait()
 		job.close()
 		togliScript(path)
 		dka.mu.Lock()
-		dka.vivo = false
+		if dka.risp == risp { // solo se sono ancora io: non spengo un lettore nuovo già partito
+			dka.vivo = false
+		}
 		dka.mu.Unlock()
 		close(risp)
 	}()
@@ -303,7 +337,7 @@ func audioAvvia() error {
 		return fmt.Errorf("audio non disponibile")
 	}
 	dka.mu.Lock()
-	dka.in, dka.risp, dka.vivo, dka.usato = in, risp, true, time.Now()
+	dka.in, dka.risp, dka.vivo, dka.usato, dka.proc = in, risp, true, time.Now(), cmd.Process
 	dka.mu.Unlock()
 	// si chiude da solo dopo 3 minuti senza comandi (l'isola chiusa non lo usa)
 	go func() {
@@ -345,11 +379,14 @@ func dockVolumi() ([]map[string]interface{}, error) {
 	gioco := gamePid.Load()
 	// lo stesso programma con più sessioni (Chrome, Discord): una riga sola
 	visti := map[string]int{}
-	var out []map[string]interface{}
+	out := []map[string]interface{}{} // nessun programma con l'audio = lista vuota, non un errore
 	for _, s := range l {
 		k := strings.ToLower(s.Nome)
 		if i, ok := visti[k]; ok {
 			out[i]["pids"] = append(out[i]["pids"].([]uint32), s.Pid)
+			if gioco != 0 && uint32(gioco) == s.Pid {
+				out[i]["gioco"] = true
+			}
 			continue
 		}
 		visti[k] = len(out)
@@ -389,10 +426,18 @@ func dockVolume(js string) string {
 	if a.Vol > 1 {
 		a.Vol = 1
 	}
+	fatto := false
 	for _, p := range a.Pids {
-		if _, err := audioChiedi(fmt.Sprintf("SET %d %.3f", p, a.Vol), 5*time.Second); err != nil {
+		r, err := audioChiedi(fmt.Sprintf("SET %d %.3f", p, a.Vol), 5*time.Second)
+		if err != nil {
 			return "Windows non ha cambiato il volume: " + err.Error()
 		}
+		if strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "SET ")), "True") {
+			fatto = true
+		}
+	}
+	if !fatto {
+		return "Questo programma non ha più l'audio aperto."
 	}
 	return "ok"
 }

@@ -388,7 +388,8 @@ textarea.note{width:100%;min-height:90px;resize:vertical;line-height:1.4}
 .meteo .ic{font-size:30px;line-height:1}
 .orologio{text-align:center;padding:6px 0}
 .orologio .h{font-family:var(--display);font-weight:800;font-size:38px;letter-spacing:.02em;line-height:1}
-.orologio .d{color:var(--muted);font-size:12.5px;margin-top:4px;text-transform:capitalize}
+.orologio .d{color:var(--muted);font-size:12.5px;margin-top:4px}
+.orologio .d::first-letter{text-transform:uppercase}
 .wid{position:relative}
 .wid .togli{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;opacity:0;transition:opacity .15s}
 .wid:hover .togli{opacity:.8}
@@ -405,6 +406,7 @@ textarea.note{width:100%;min-height:90px;resize:vertical;line-height:1.4}
 .forme.livelli button{width:auto;height:30px;padding:0 10px;font-size:12px;font-weight:600}
 .aggiungi .opz img,.aggiungi .opz .ic{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;background:var(--tileb)}
 .aggiungi .opz .ic svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+body.vert #piccola .t .lbl{display:none}
 </style>
 </head>
 <body class="p-su nascosta">
@@ -426,6 +428,8 @@ const TG = EN ? (I18N.g || {}) : {};
 // _t: i testi dell'isola, nella lingua di Tasso (lo stesso dizionario della finestra di Tasso).
 const _t = (s) => (EN && typeof s === 'string') ? (TD[s] !== undefined ? TD[s] : (TG[s] !== undefined ? TG[s] : s)) : s;
 const LANG = BOOT.lang || 'it';
+// i due punti come si scrivono nella lingua (in francese con lo spazio prima)
+const DUE = LANG === 'fr' ? '\u00a0: ' : ': ';
 const LOC = ({it:'it-IT', en:'en-GB', es:'es-ES', fr:'fr-FR', de:'de-DE'})[LANG] || 'it-IT';
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -533,7 +537,7 @@ function applicaTema(){
 }
 function b0(v, d){ return (v === undefined || v === null) ? d : v; }
 let rgbAng = 0;
-setInterval(() => { if (document.body.classList.contains('rgb') && STATO !== 'nascosto') { rgbAng = (rgbAng + 3) % 360; document.documentElement.style.setProperty('--rgbang', rgbAng + 'deg'); } }, 60);
+setInterval(() => { if (document.body.classList.contains('rgb') && STATO !== 'nascosto' && !(P && P.gioco && STATO !== 'aperto')) { rgbAng = (rgbAng + 3) % 360; document.documentElement.style.setProperty('--rgbang', rgbAng + 'deg'); } }, 60);
 
 /* ---------- icone lineari ---------- */
 const L = {
@@ -658,28 +662,29 @@ function disegnaPiccola(){
   const x = P, m = MUS;
   let h = '<img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '">';
   const pezzi = [];
-  if (FZ.riunione) pezzi.push('<span class="t" data-k="riun"><i class="rec"></i>' + esc(_t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione')) + ' <small>' + esc(mmss(Date.now() / 1000 - FZ.riunione.da)) + '</small></span>');
-  if (FZ.pomodoro) pezzi.push('<span class="t" data-k="pomo">' + lin('timer', '') + esc(mmss(FZ.pomodoro.fine - Date.now() / 1000)) + '<small>' + esc(FZ.pomodoro.fase === 'pausa' ? _t('PAUSA') : 'FOCUS') + '</small></span>');
+  if (FZ.riunione) pezzi.push('<span class="t" data-k="riun"><i class="rec"></i><span class="lbl">' + esc(_t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione')) + ' </span><small>' + esc(mmss(Date.now() / 1000 - FZ.riunione.da)) + '</small></span>');
+  if (FZ.pomodoro) pezzi.push('<span class="t" data-k="pomo">' + lin('timer', '') + esc(mmss(FZ.pomodoro.fine - Date.now() / 1000)) + '<small>' + esc(FZ.pomodoro.fase === 'pausa' ? _t('PAUSA') : _t('LAVORO')) + '</small></span>');
   if (!UFF && x.fps) pezzi.push('<span class="t acc">' + Math.round(x.fps) + '<small>FPS</small></span>');
-  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '">' + Math.round(FZ.ping) + '<small>MS</small></span>');
+  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '">' + Math.round(FZ.ping) + '<small>ms</small></span>');
   if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t">' + Math.round(x.gpuTemp) + '°<small>GPU</small></span>');
   if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.floor(PUL.perc) + '%</span>');
   if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span>');
   if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
   if (FZ.download) pezzi.push('<span class="t" title="' + esc(FZ.download.nome) + '">' + lin('giu', '') + Math.floor(FZ.download.perc) + '%</span>');
   const bt = FZ.batteria;
-  if (bt && !bt.carica && bt.perc <= 20) pezzi.push('<span class="t rosso">' + bt.perc + '%<small>' + esc(_t('BATT')) + '</small></span>');
-  if (m.titolo) pezzi.push(onde(m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
+  if (bt && !bt.rete && bt.perc <= 20) pezzi.push('<span class="t rosso">' + bt.perc + '%<small>' + esc(_t('BATT')) + '</small></span>');
+  // in partita le onde stanno ferme: niente animazione che si ridisegna sopra il gioco
+  if (m.titolo) pezzi.push(onde(x.gioco ? Object.assign({}, m, {suona: false}) : m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
   h += pezzi.join('<span class="sep"></span>');
   const u = FZ.uso;
-  if (u && (u.mic || u.cam)) h += '<span class="uso" title="' + esc([u.mic ? _t('Microfono') + ': ' + (u.micDa || '') : '', u.cam ? _t('Webcam') + ': ' + (u.camDa || '') : ''].filter(Boolean).join(' · ')) + '">' + (u.mic ? lin('mic', '') : '') + (u.cam ? lin('cam', '') : '') + '</span>';
+  if (u && (u.mic || u.cam)) h += '<span class="uso" title="' + esc([u.mic ? _t('Microfono') + DUE + (u.micDa || '') : '', u.cam ? _t('Webcam') + DUE + (u.camDa || '') : ''].filter(Boolean).join(' · ')) + '">' + (u.mic ? lin('mic', '') : '') + (u.cam ? lin('cam', '') : '') + '</span>';
   const a = appColorata();
   if (a) { const lg = logoDi(a); h += lg ? '<img class="punto logo" alt="" title="' + esc(a.nomeApp) + '" src="' + esc(lg) + '">' : '<span class="punto" title="' + esc(a.nomeApp) + '"></span>'; }
   morph($('#piccola'), h);
 }
 
 function mmss(sec){ sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s2 = sec % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s2).padStart(2, '0'); }
-function oreMin(sec){ sec = Math.max(0, Math.round(sec)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; }
+function oreMin(sec){ sec = Math.max(0, Math.round(sec)); if (sec < 60) return _t('meno di 1 min'); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60); return h ? h + ' h' + (m ? ' ' + m + ' min' : '') : m + ' min'; }
 const oraDi = (unix) => new Date(unix * 1000).toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'});
 const giornoDi = (unix) => new Date(unix * 1000).toLocaleDateString(LOC, {weekday:'long', day:'numeric', month:'long'});
 // l'anello del timer di concentrazione: gira intorno all'isola
@@ -714,17 +719,17 @@ function sbirciaEvento(ev){
     case 'pulizia':
       if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>');
       if (d.annullata) return riga(ico('pulisci', 'caldo'), _t('Pulizia fermata'), d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : '');
-      return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio non riuscito' : 'passaggi non riusciti') : ' · ' + oreMin(Math.max(60, d.secondi))), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
+      return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio non riuscito' : 'passaggi non riusciti') : d.secondi > 0 ? ' · ' + oreMin(d.secondi) : ''), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
     case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora));
     case 'agenda': return riga(ico('cal', 'blu'), d.titolo || _t('Appuntamento'), _t('Alle') + ' ' + oraDi(d.inizio) + (d.luogo ? ' · ' + d.luogo : ''));
     case 'clip':
-      if (d.ok) return riga(ico('clip', 'verde'), _t('Clip salvata'), _t('Gli ultimi 30 secondi sono nella cartella Catture'), '<button class="btn" data-az="catture">' + esc(_t('Apri')) + '</button>');
+      if (d.ok) return riga(ico('clip', 'verde'), _t('Clip salvata'), _t('La clip è nella cartella Catture'), '<button class="btn" data-az="catture">' + esc(_t('Apri')) + '</button>');
       if (d.perche === 'spenta') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('La registrazione in sottofondo è spenta'), '<button class="btn" data-az="gamedvr">' + esc(_t('Accendila')) + '</button>');
       return riga(ico('clip', 'caldo'), _t('Clip non salvata'), _t('Windows non ha salvato nessun video'));
     case 'gratis': {
       const o = (d.lista || [])[0] || {};
       const piu = (d.lista || []).length > 1 ? ' +' + ((d.lista || []).length - 1) : '';
-      return riga(ico('regalo', 'verde'), _t('Gratis su Epic') + ': ' + o.titolo + piu, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+      return riga(ico('regalo', 'verde'), _t('Gratis su Epic') + DUE + o.titolo + piu, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
     }
     case 'sconto': {
       const o = (d.lista || [])[0] || {};
@@ -744,9 +749,9 @@ function disegnaSbircia(){
     h = copertina(MUS, 46) + '<div class="tt"><div class="t1"><b>' + esc(MUS.titolo) + '</b></div><div class="t2">' + esc([MUS.artista, _t(MUS.da)].filter(Boolean).join(' · ')) + '</div>' + barraTempo(MUS) + '</div>' + comandi(MUS);
   } else if (n.length) {
     const a = n[0], c = sfondoApp(a);
-    h = tondoApp(a) + '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1"><b>' + esc(a.titolo || a.nomeApp) + '</b><span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span></div><div class="t2">' + esc(a.chiamata ? _t('Chiamata in arrivo…') : (a.testo || '')) + '</div></div>';
+    h = tondoApp(a) + '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1"><b>' + esc(a.titolo || a.nomeApp) + '</b><span class="app-tag" style="background:' + c + ';color:' + inchiostro(a) + '">' + esc(a.nomeApp) + '</span></div><div class="t2">' + esc(a.chiamata ? _t('Chiamata in arrivo…') : (a.testo || '')) + '</div></div>';
     if (a.chiamata) h += '<button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Nascondi')) + '</button>';
-    else h += '<button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button>';
+    else h += '<button class="btn app" style="background:' + c + ';color:' + inchiostro(a) + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button>';
   } else {
     h = '<span class="av" style="background:var(--tileb)">' + lin('campana', '') + '</span><div class="tt"><div class="t1"><b>' + esc(_t('Nessuna notifica nuova')) + '</b></div></div>';
   }
@@ -754,7 +759,7 @@ function disegnaSbircia(){
 }
 
 /* ---------- l'isola aperta ---------- */
-function appTasso(){ return APP_TASSO.filter(a => a.id === 'gaming' || a.id === 'ufficio' || D[a.id] === true || (D[a.id] === undefined && BOOT.eco && BOOT.eco[a.id])); }
+function appTasso(){ const fx = BOOT.modoFisso || ''; return APP_TASSO.filter(a => (a.id === 'gaming' && fx !== 'ufficio') || (a.id === 'ufficio' && fx !== 'gioco') || D[a.id] === true || (D[a.id] === undefined && BOOT.eco && BOOT.eco[a.id])); }
 function filaApp(){
   let h = '<div class="apps" id="apps">';
   appTasso().forEach(a => { h += '<button class="a" data-app="' + a.id + '" data-k="t' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '"><img class="i" alt="" src="' + icona(a.id) + '"><span class="n">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</span></button>'; });
@@ -782,7 +787,7 @@ function coloreNome(s){ let h = 0; for (const c of String(s)) h = (h * 31 + c.co
 function testaIsola(){
   const n = avvisiNuovi();
   let chip = '';
-  if (UFF) chip = '<button class="chip acc" data-vista="prestazioni">' + (D.cpu != null ? Math.round(D.cpu) : '—') + '%<small>CPU</small></button><button class="chip" data-vista="prestazioni">' + (D.ram != null ? Math.round(D.ram) : '—') + '%<small>RAM</small></button>';
+  if (UFF) chip = '<button class="chip acc" data-vista="prestazioni">' + (D.cpu != null ? Math.round(D.cpu) + '%' : '—') + '<small>CPU</small></button><button class="chip" data-vista="prestazioni">' + (D.ram != null ? Math.round(D.ram) + '%' : '—') + '<small>RAM</small></button>';
   else chip = '<button class="chip acc" data-vista="prestazioni">' + (D.fps ? Math.round(D.fps) : '—') + '<small>FPS</small></button><button class="chip" data-vista="prestazioni">' + (D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—') + '<small>GPU</small></button>';
   return '<div class="testa" data-k="testa"><img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '"><div class="tt"><h1>Tasso</h1><div class="sub">' + esc(sottotitolo()) + '</div></div>' + chip +
     '<button class="ico' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" aria-label="' + esc(_t('Notifiche')) + '" title="' + esc(_t('Notifiche')) + '">' + lin('campana', '') + (n.length ? '<i class="d"></i>' : '') + '</button>' +
@@ -836,13 +841,17 @@ function tessera(k, ico, n, u, storia, cls, delta){
     '<svg class="spark" viewBox="0 0 70 26" preserveAspectRatio="none">' + (p ? '<path d="' + p + '"/>' : '') + '</svg></div></div>';
 }
 // come fmtBytes di Tasso: 3,4 GB · 512 MB · 30 KB
-const fmtByte = (b) => { b = Number(b) || 0; const v = (x, d) => x.toFixed(d).replace('.', LANG === 'en' ? '.' : ','); return b >= 1073741824 ? v(b / 1073741824, 1) + ' GB' : b >= 1048576 ? Math.round(b / 1048576) + ' MB' : Math.round(b / 1024) + ' KB'; };
+// come Tasso (fmtBytes): stesse unità (Ko/Mo/Go/To in francese) e stessi arrotondamenti
+const BYTE_U = LANG === 'fr' ? ['Ko', 'Mo', 'Go', 'To'] : ['KB', 'MB', 'GB', 'TB'];
+const fmtByte = (b) => { b = Number(b) || 0; const v = (x) => x.toFixed(1).replace('.', LANG === 'en' ? '.' : ','); return b >= 1099511627776 ? v(b / 1099511627776) + ' ' + BYTE_U[3] : b >= 1073741824 ? v(b / 1073741824) + ' ' + BYTE_U[2] : b >= 1048576 ? Math.round(b / 1048576) + ' ' + BYTE_U[1] : Math.round(b / 1024) + ' ' + BYTE_U[0]; };
+// le stesse soglie dell'avviso di caldo (dock_funzioni.go: fzCaldoCPU, fzCaldoGPU)
+const CALDO_CPU = 90, CALDO_GPU = 85;
 const caldo = (t, w, h) => t >= h ? 'rovente' : t >= w ? 'caldo' : '';
 function delta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, a.length - 1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round(v - m); return d === 0 ? '' : (d > 0 ? '+' : '') + d; }
 function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, -1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round((v - m) / m * 100); return d === 0 ? '' : (d > 0 ? '+' : '') + d + '%'; }
 
 function statoGenerale(){
-  if (D.cpuTemp >= 90 || D.gpuTemp >= 87) return ['rosso', _t('Molto caldo')];
+  if (D.cpuTemp >= CALDO_CPU || D.gpuTemp >= CALDO_GPU) return ['rosso', _t('Molto caldo')];
   if (D.cpuTemp >= 80 || D.gpuTemp >= 80 || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
   // "Tutto ok" solo se Tasso ha letto davvero qualcosa: senza numeri non lo dice
   if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && typeof D.ram !== 'number') return ['giallo', _t('Sto leggendo i sensori…')];
@@ -863,8 +872,8 @@ function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s
 const STRUMENTI = {
   stato: () => '<div class="griglia">' +
     tessera('FPS', 'fps', D.fps ? Math.round(D.fps) : null, '', STORIA.fps, '', pDelta(STORIA.fps)) +
-    tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, caldo(D.cpuTemp, 80, 90)) +
-    tessera('Temp. GPU', 'term', D.gpuTemp ? Math.round(D.gpuTemp) : null, '°C', STORIA.gpuTemp, caldo(D.gpuTemp, 78, 86), delta(STORIA.gpuTemp) ? delta(STORIA.gpuTemp) + '°' : '') +
+    tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, caldo(D.cpuTemp, 80, CALDO_CPU)) +
+    tessera('Temp. GPU', 'term', D.gpuTemp ? Math.round(D.gpuTemp) : null, '°C', STORIA.gpuTemp, caldo(D.gpuTemp, 78, CALDO_GPU), delta(STORIA.gpuTemp) ? delta(STORIA.gpuTemp) + '°' : '') +
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
     tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) +
@@ -878,7 +887,7 @@ const STRUMENTI = {
     if (conFps) {
       const a = STORIA.fps.filter(x => typeof x === 'number');
       const media = Math.round(a.reduce((s, x) => s + x, 0) / a.length), min = Math.round(Math.min(...a));
-      m = esc(_t('media')) + ' <b>' + media + '</b> · min <b>' + min + '</b>';
+      m = esc(_t('valore medio')) + ' <b>' + media + '</b> · ' + esc(_t('minimo')) + ' <b>' + min + '</b>';
       const p = sparkPath(STORIA.fps, W, H);
       corpo = '<defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2FF3A6" stop-opacity=".35"/><stop offset="1" stop-color="#2FF3A6" stop-opacity="0"/></linearGradient></defs>' +
         (p ? '<path d="' + p + ' L' + W + ' ' + H + ' L0 ' + H + 'Z" fill="url(#lg)"/><path d="' + p + '" fill="none" stroke="#2FF3A6" stroke-width="2"/>' : '');
@@ -912,6 +921,8 @@ const STRUMENTI = {
     let t1 = _t('Notifiche'), t2 = '';
     if (AV.stato === 'negato') t2 = _t('Serve il permesso di Windows: tocca qui');
     else if (AV.stato === 'errore') t2 = _t('Su questo PC Windows non le fa leggere');
+    else if (AV.stato === 'spento') t2 = _t('Non riesco a leggere le notifiche adesso');
+    else if (AV.stato === 'avvio') t2 = '…';
     else if (!n.length) t2 = _t('Nessuna notifica nuova');
     else { t1 = n.length === 1 ? _t('1 notifica nuova') : n.length + ' ' + _t('notifiche nuove'); t2 = n.slice(0, 2).map(a => a.titolo || a.nomeApp).join(' · '); }
     const a = n[0];
@@ -950,8 +961,8 @@ const STRUMENTI = {
   },
   ore: () => {
     const o = FZ.ore; if (!o) return '';
-    const col = (titolo, l) => { const tot = (l || []).reduce((a, x) => a + x.sec, 0); return '<div class="blocco"><div class="k">' + esc(_t(titolo)) + '</div><div class="tot">' + esc(oreMin(tot)) + '</div>' + (l || []).slice(0, 3).map(x => '<div class="g"><span>' + esc(x.nome) + '</span><b>' + esc(oreMin(x.sec)) + '</b></div>').join('') + '</div>'; };
-    return '<div class="sez">' + esc(_t('Ore di gioco')) + '</div><div class="ore">' + col('Oggi', o.oggi) + col('7 giorni', o.settimana) + '</div>';
+    const col = (titolo, l, totGo) => { const tot = totGo != null ? totGo : (l || []).reduce((a, x) => a + x.sec, 0); return '<div class="blocco"><div class="k">' + esc(_t(titolo)) + '</div><div class="tot">' + esc(oreMin(tot)) + '</div>' + (l || []).slice(0, 3).map(x => '<div class="g"><span>' + esc(x.nome) + '</span><b>' + esc(oreMin(x.sec)) + '</b></div>').join('') + '</div>'; };
+    return '<div class="sez">' + esc(_t('Ore di gioco')) + '</div><div class="ore">' + col('Oggi', o.oggi, o.totOggi) + col('7 giorni', o.settimana, o.totSett) + '</div>';
   },
   negozi: () => {
     const n = FZ.negozi; if (!n) return '';
@@ -965,20 +976,21 @@ const STRUMENTI = {
     const a = FZ.agenda;
     if (!fa('agenda')) return '';
     if (!a) return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(_t('Apri Outlook: qui vedrai il prossimo appuntamento')) + '</div></div></div>';
+    if (a.perche) return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(a.perche === 'chiuso' ? _t('Apri Outlook: qui vedrai il prossimo appuntamento') : _t('Outlook adesso non risponde')) + '</div></div></div>';
     if (a.vuota) return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(_t('Nessun altro appuntamento oggi')) + '</div></div></div>';
     return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(a.titolo || _t('Appuntamento')) + '</div><div class="t2">' + esc(oraDi(a.inizio) + '–' + oraDi(a.fine) + (a.luogo ? ' · ' + a.luogo : '')) + '</div></div>' + (a.adesso ? '<span class="badge gratis">' + esc(_t('ADESSO')) + '</span>' : '<span class="badge su">' + esc(fraQuanto(a.inizio)) + '</span>') + '</div>';
   },
   pomodoro: () => {
     const p = FZ.pomodoro;
     if (!p) return '<div class="riga">' + lin('timer', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Concentrazione 25 + 5')) + '</div><div class="t2">' + esc(_t('25 minuti di lavoro, 5 di pausa')) + '</div></div><button class="btn acc" data-pomo="via">' + esc(_t('Avvia')) + '</button></div>';
-    return '<div class="riga">' + lin(p.fase === 'pausa' ? 'pausa' : 'timer', 'ico') + '<div class="tt"><div class="t1">' + esc(mmss(p.fine - Date.now() / 1000)) + ' · ' + esc(p.fase === 'pausa' ? _t('Pausa') : _t('Concentrazione')) + '</div><div class="barraP"><i style="width:' + Math.max(0, Math.min(100, 100 - (p.fine - Date.now() / 1000) / p.durata * 100)).toFixed(1) + '%"></i></div></div><button class="btn" data-pomo="stop">' + esc(_t('Ferma')) + '</button></div>';
+    return '<div class="riga">' + lin(p.fase === 'pausa' ? 'pausa' : 'timer', 'ico') + '<div class="tt"><div class="t1">' + esc(mmss(p.fine - Date.now() / 1000)) + ' · ' + esc(p.fase === 'pausa' ? _t('Pausa del timer') : _t('Concentrazione')) + '</div><div class="barraP"><i style="width:' + Math.max(0, Math.min(100, 100 - (p.fine - Date.now() / 1000) / p.durata * 100)).toFixed(1) + '%"></i></div></div><button class="btn" data-pomo="stop">' + esc(_t('Ferma')) + '</button></div>';
   },
   micro: () => {
     if (MIC === null) caricaMic();
     const u = FZ.uso || {};
-    const t2 = u.mic ? _t('In uso da') + ' ' + (u.micDa || '') : (MIC === 'errore' ? _t('Non trovo il microfono') : '');
+    const t2 = u.mic ? _t('In uso da') + ' ' + (u.micDa || '') : (MIC === 'errore' ? _t(MICERR || 'Non trovo il microfono') : '');
     return '<div class="riga">' + lin(MIC === true ? 'micno' : 'mic', 'ico') + '<div class="tt"><div class="t1">' + esc(MIC === true ? _t('Microfono spento') : _t('Microfono')) + '</div>' + (t2 ? '<div class="t2">' + esc(t2) + '</div>' : '') + '</div>' +
-      (MIC === 'errore' ? '' : '<button class="sw' + (MIC === false ? ' on' : '') + '" role="switch" aria-checked="' + (MIC === false) + '" data-mic="1" aria-label="' + esc(_t('Microfono')) + '"></button>') + '</div>';
+      (MIC === 'errore' ? '' : '<button class="sw' + (MIC === false ? ' on' : '') + '"' + (typeof MIC === 'boolean' ? '' : ' disabled') + ' role="switch" aria-checked="' + (MIC === false) + '" data-mic="1" aria-label="' + esc(_t('Microfono')) + '"></button>') + '</div>';
   },
   promemoria: () => {
     const l = IMP.promemoria || [];
@@ -1004,14 +1016,14 @@ const STRUMENTI = {
     const b = FZ.batteria, c = FZ.cuffie || [];
     if (!b && !c.length) return '';
     let h = '<div class="blocco">';
-    if (b) h += '<div class="opz">' + lin('batt', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Batteria')) + ' ' + b.perc + '%</div><div class="t2">' + esc(b.carica ? _t('In carica') : b.minuti ? _t('Circa') + ' ' + oreMin(b.minuti * 60) : _t('A batteria')) + '</div><div class="barraP"><i style="width:' + b.perc + '%;' + (b.perc <= 20 && !b.carica ? 'background:#FF6B6B' : '') + '"></i></div></div></div>';
+    if (b) h += '<div class="opz">' + lin('batt', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Batteria')) + ' ' + b.perc + '%</div><div class="t2">' + esc(b.carica ? _t('In carica') : b.rete ? _t('Collegato alla corrente') : b.minuti ? _t('Circa') + ' ' + oreMin(b.minuti * 60) : _t('A batteria')) + '</div><div class="barraP"><i style="width:' + b.perc + '%;' + (b.perc <= 20 && !b.carica ? 'background:#FF6B6B' : '') + '"></i></div></div></div>';
     c.forEach(x => { h += '<div class="opz">' + lin('cuffie', 'ico') + '<div class="tt"><div class="t1">' + esc(x.nome) + '</div><div class="barraP"><i style="width:' + x.perc + '%"></i></div></div><span class="p" style="font-family:var(--mono);font-size:12px">' + x.perc + '%</span></div>'; });
     return h + '</div>';
   },
   ventole: () => {
     const v = D.ventole || [];
     return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice(0, 4).map(f => '<div class="vent"><svg class="elica" viewBox="0 0 24 24" style="--vel:' + Math.max(0.25, 1200 / Math.max(f.giri, 1)).toFixed(2) + 's">' + L.elica + '</svg><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri) + '<small>' + esc(_t('giri/min')) + '</small></span></div>').join('')
-      : '<div class="nota">' + esc(_t('Apri HWiNFO con "Shared Memory Support" acceso: Tasso legge le ventole da lì (solo in lettura).')) + '</div>') + '</div>';
+      : '<div class="nota">' + esc(_t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
 const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', amici:'Amici', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza', app:'App di Tasso'};
@@ -1029,10 +1041,11 @@ function fraQuanto(unix){ const m = Math.round((unix - Date.now() / 1000) / 60);
 async function caricaVolumi(){
   VOLUMI = VOLUMI || null; VOLERR = '';
   const r = await call('goDockVolumi');
-  if (r && r.lista) VOLUMI = r.lista; else { VOLUMI = []; VOLERR = (r && r.errore) || 'errore'; }
+  if (r && Array.isArray(r.lista)) VOLUMI = r.lista; else { VOLUMI = []; VOLERR = (r && r.errore) || 'errore'; }
   disegnaTutto(); misura();
 }
-async function caricaMic(){ MIC = 'attesa'; const r = await call('goDockMicro', 'stato'); MIC = r && r.errore === undefined && r.muto !== undefined ? !!r.muto : 'errore'; disegnaTutto(); }
+let MICERR = '';
+async function caricaMic(){ MIC = 'attesa'; const r = await call('goDockMicro', 'stato'); MIC = r && r.errore === undefined && r.muto !== undefined ? !!r.muto : 'errore'; MICERR = r && r.errore !== undefined && !r.nonTrovato ? 'Windows non risponde' : 'Non trovo il microfono'; disegnaTutto(); }
 
 /* ---------- widget: calcolatrice, meteo, orologio, note ---------- */
 const widget = () => IMP.widget || [];
@@ -1113,7 +1126,7 @@ const ICO_WIDGET = {calcolatrice:'calc', meteo:'meteo', orologio:'orologio', not
 function vistaAggiungi(){
   const w = widget().map(x => x.tipo);
   let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('isola Ufficio') : _t('isola Gaming'), '', true) + '<div class="corpo aggiungi">';
-  h += '<div class="sez">' + esc(_t('Widget')) + '</div><div class="blocco">';
+  h += '<div class="sez">' + esc(_t('Strumenti in più')) + '</div><div class="blocco">';
   ['calcolatrice','meteo','orologio','note'].forEach(t => { const on = w.indexOf(t) >= 0; h += '<div class="opz"><span class="ic">' + lin(ICO_WIDGET[t], '') + '</span><div class="tt"><div class="t1">' + esc(_t(NOMI_WIDGET[t])) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-wid="' + t + '" aria-label="' + esc(_t(NOMI_WIDGET[t])) + '"></button></div>'; });
   h += '</div><div class="sez">' + esc(_t('Programmi')) + '</div><div class="blocco">';
   if (MIE.length < 8) h += '<button class="opz" data-az="aggiungiApp"><span class="ic">' + lin('piu', '') + '</span><div class="tt"><div class="t1">' + esc(_t('Aggiungi un programma')) + '</div></div>' + lin('chev', 'chev') + '</button>';
@@ -1123,10 +1136,12 @@ function vistaAggiungi(){
 }
 
 /* ---------- le funzioni dell'isola (nelle impostazioni) ---------- */
-const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping accanto agli FPS','Rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Clip tenendo premuta l\'isola','Salva gli ultimi 30 secondi con la Game Bar di Windows'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis di Epic','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom…: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
+const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping accanto agli FPS','Rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Clip tenendo premuta l\'isola','Salva gli ultimi momenti con la Game Bar di Windows'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis di Epic','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom…: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
 const FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','batteria'];
 const FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
 const FORME = {'croce':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>', 'croce-punto':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', 'punto':'<circle cx="12" cy="12" r="2.5" fill="currentColor"/>', 'cerchio':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'};
+const NOMI_FORME = {'croce':'Croce', 'croce-punto':'Croce con punto', 'punto':'Punto', 'cerchio':'Cerchio'};
+const NOMI_COL_MIRINO = {'#39ff88':'verde', '#ff3b3b':'rosso', '#ffffff':'bianco', '#ffd23b':'giallo', '#3bd5ff':'azzurro', '#ff4fd8':'rosa'};
 const COLORI_MIRINO = ['#39ff88','#ff3b3b','#ffffff','#ffd23b','#3bd5ff','#ff4fd8'];
 const NOMI_LIVELLI = ['Classica', 'Normale', 'Media', 'Profonda', 'Eccezionale'];
 let pulConferma = 0;
@@ -1151,8 +1166,8 @@ function bloccoFunzioni(){
     if (k === 'clip' && on && FZ.clipPronta === false) h += '<button class="btn" style="margin-top:6px" data-az="gamedvr">' + esc(_t('Accendi la registrazione in sottofondo')) + '</button>';
     if (k === 'mirino' && on) {
       const m = IMP.mirino || {}, f = m.forma || 'croce-punto', c = (m.colore || '#39ff88').toLowerCase(), mis = m.misura || 22;
-      h += '<div class="forme">' + Object.keys(FORME).map(x => '<button class="' + (x === f ? 'on' : '') + '" data-mirforma="' + x + '" aria-label="' + esc(x) + '"><svg viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round" style="color:' + c + '">' + FORME[x] + '</svg></button>').join('') + '</div>' +
-        '<div class="colori piccoli">' + COLORI_MIRINO.map(x => '<button class="tondo' + (x === c ? ' on' : '') + '" data-mircol="' + x + '" style="background:' + x + '" aria-label="' + x + '"></button>').join('') + '</div>' +
+      h += '<div class="forme">' + Object.keys(FORME).map(x => '<button class="' + (x === f ? 'on' : '') + '" data-mirforma="' + x + '" aria-label="' + esc(_t(NOMI_FORME[x] || x)) + '"><svg viewBox="0 0 24 24" fill="none" stroke="' + c + '" stroke-width="2" stroke-linecap="round" style="color:' + c + '">' + FORME[x] + '</svg></button>').join('') + '</div>' +
+        '<div class="colori piccoli">' + COLORI_MIRINO.map(x => '<button class="tondo' + (x === c ? ' on' : '') + '" data-mircol="' + x + '" style="background:' + x + '" aria-label="' + esc(_t('Colore') + ' ' + (NOMI_COL_MIRINO[x] ? _t(NOMI_COL_MIRINO[x]) : x)) + '"></button>').join('') + '</div>' +
         '<div class="campo" style="margin-top:6px"><input type="range" min="8" max="60" step="2" value="' + mis + '" id="mirMis" aria-label="' + esc(_t('Grandezza')) + '" style="flex:1;accent-color:var(--a1)"></div>';
     }
     h += '</div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-fz="' + k + '" aria-label="' + esc(_t(NOMI_FUNZ[k][0])) + '"></button></div>';
@@ -1164,7 +1179,7 @@ function logoDi(x){ const l = (x && x.loghi) || []; for (const k of l) if (LOGHI
 function tondoApp(a, extra){
   const lg = logoDi(a);
   if (lg) return '<span class="av conlogo" style="--cav:' + coloreApp(a)[0] + (extra || '') + '"><img alt="" src="' + esc(lg) + '"></span>';
-  return '<span class="av" style="background:' + sfondoApp(a) + (extra || '') + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>';
+  return '<span class="av" style="background:' + sfondoApp(a) + ';color:' + inchiostro(a) + (extra || '') + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span>';
 }
 function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : (p[0] || '')[1] || '')).toUpperCase(); }
 
@@ -1178,6 +1193,8 @@ function coloreApp(a){
   if (a && a.colori && a.colori.length) return a.colori;
   const t = TEMI[temaInUso()]; return [t.a1];
 }
+// testo scuro sui colori chiari (es. il verde del tema), bianco sugli altri: sempre leggibile
+function inchiostro(a){ const c = coloreApp(a), l = c.reduce((t, x) => t + (/^#[0-9a-f]{6}$/i.test(x) ? lum(x) : 0), 0) / c.length; return l > 0.3 ? '#0A0B10' : '#fff'; }
 function sfondoApp(a){ const c = coloreApp(a); return c.length > 1 ? 'linear-gradient(135deg,' + c.join(',') + ')' : c[0]; }
 function anelloApp(a){ return a && a.anello && a.anello.length ? (a.anello.length > 1 ? 'linear-gradient(135deg,' + a.anello.join(',') + ')' : a.anello[0]) : ''; }
 function quando(t){ const s = Math.max(0, Date.now() / 1000 - t); if (s < 60) return _t('adesso'); if (s < 3600) return _t('{0} min fa').replace('{0}', Math.round(s / 60)); return new Date(t * 1000).toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'}); }
@@ -1187,20 +1204,21 @@ function vistaAvvisi(){
   const conc = !!IMP.concentrazione;
   let h = testa(_t('Notifiche'), l.length ? (avvisiNuovi().length + ' ' + _t('nuove') + (conc ? ' · ' + _t('le altre restano in coda') : '')) : _t('Nessuna notifica'), '<button class="pill" data-az2="letto">' + lin('ok', '') + esc(_t('Letto')) + '</button>', true);
   h += '<div class="corpo">';
-  h += '<div class="riga"><span style="opacity:.85">' + lin('luna', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Concentrazione')) + '</div><div class="t2">' + esc(_t('Solo chiamate e preferiti in partita')) + '</div></div><button class="sw' + (conc ? ' on' : '') + '" role="switch" aria-checked="' + conc + '" data-az2="concentrazione" aria-label="' + esc(_t('Concentrazione')) + '"></button></div>';
+  if (!UFF) h += '<div class="riga"><span style="opacity:.85">' + lin('luna', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Concentrazione')) + '</div><div class="t2">' + esc(_t('In partita solo le chiamate')) + '</div></div><button class="sw' + (conc ? ' on' : '') + '" role="switch" aria-checked="' + conc + '" data-az2="concentrazione" aria-label="' + esc(_t('Concentrazione')) + '"></button></div>';
   if (AV.stato === 'negato') {
     h += '<div class="riga"><div class="tt"><div class="t1">' + esc(_t('Serve il permesso di Windows')) + '</div><div class="t2" style="white-space:normal">' + esc(_t('Per vedere qui WhatsApp, Telegram, Discord e le altre app, permetti a Tasso di leggere le notifiche nelle Impostazioni di Windows.')) + '</div></div></div><button class="btn" data-az2="permesso">' + esc(_t('Apri le Impostazioni di Windows')) + '</button>';
   } else if (AV.stato === 'errore') {
     h += '<div class="nota">' + esc(_t('Su questo PC Windows non lascia leggere le notifiche a Tasso. Le altre funzioni della barra vanno lo stesso.')) + '</div>';
   }
-  const adesso = l.filter(a => !a.letto), prima = l.filter(a => a.letto);
+  const nuova = (a) => !a.letto || (AV_NUOVE && AV_NUOVE.has(a.id));
+  const adesso = l.filter(nuova), prima = l.filter(a => !nuova(a));
   const card = (a, forte) => {
     const c = sfondoApp(a), cav = coloreApp(a)[0];
     let x = '<div class="av-card' + (forte ? ' forte' : '') + '" style="--cav:' + cav + '"><div class="r">' + tondoApp(a, anelloApp(a) && !logoDi(a) ? ';box-shadow:0 0 0 2px ' + a.anello[0] : '') +
-      '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1">' + esc(a.titolo || a.nomeApp) + (forte ? '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>' : '') + '</div><div class="t2">' + esc(a.testo || '') + '</div></div>' +
-      (a.chiamata ? '<span class="onde"><i></i><i></i><i></i><i></i></span>' : (forte ? '' : '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>')) + (forte ? '' : '') + '</div>';
+      '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1">' + esc(a.titolo || a.nomeApp) + (forte ? '<span class="app-tag" style="background:' + c + ';color:' + inchiostro(a) + '">' + esc(a.nomeApp) + '</span>' : '') + '</div><div class="t2">' + esc(a.testo || '') + '</div></div>' +
+      (a.chiamata ? '<span class="onde"><i></i><i></i><i></i><i></i></span>' : (forte ? '' : '<span class="app-tag" style="background:' + c + ';color:' + inchiostro(a) + '">' + esc(a.nomeApp) + '</span>')) + (forte ? '' : '') + '</div>';
     if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Nascondi')) + '</button></div>';
-    else if (forte) x += '<div class="bott"><button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Più tardi')) + '</button></div>';
+    else if (forte) x += '<div class="bott"><button class="btn app" style="background:' + c + ';color:' + inchiostro(a) + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Più tardi')) + '</button></div>';
     return x + '</div>';
   };
   if (adesso.length) h += '<div class="sez">' + esc(_t('Adesso')) + '</div>' + adesso.slice(0, 3).map(a => card(a, true)).join('') + adesso.slice(3).map(a => card(a, false)).join('');
@@ -1225,8 +1243,8 @@ function vistaStrumenti(){
   const sel = strumenti();
   const tutti = UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING);
   let h = testa(_t('Strumenti'), UFF ? _t('barra Ufficio') : _t('barra Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
-  sel.forEach((s, i) => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '"></button></div>'; });
-  tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '"></button></div>'; });
+  sel.forEach((s, i) => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '" aria-label="' + esc(_t(NOMI_STRUMENTI[s] || s)) + '"></button></div>'; });
+  tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(_t(NOMI_STRUMENTI[s] || s)) + '"></button></div>'; });
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
 }
 
@@ -1245,23 +1263,26 @@ function vistaImpostazioni(){
     Object.keys(COLORI).map(k => '<button data-colore="' + k + '" class="' + (col === k ? 'on' : '') + '" style="background:' + COLORI[k] + '" title="' + esc(_t(NOMI_COLORI[k])) + '" aria-label="' + esc(_t(NOMI_COLORI[k])) + '"></button>').join('') +
     '<label class="' + (mio ? 'on' : '') + '" title="' + esc(_t('Scegli un colore tuo')) + '"' + (mio ? ' style="background:' + col + '"' : '') + '><input type="color" id="coloreMio" value="' + (mio ? col : '#1e2a4a') + '" aria-label="' + esc(_t('Scegli un colore tuo')) + '"></label>' +
     '</div></div></div>';
-  h += (UFF ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Nei giochi solo il tasto')) + '</div><div class="t2">' + esc(_t('Sopra i giochi l\'isola non c\'è: si apre solo col tasto.')) + '</div></div><button class="sw' + (b.soloTasto ? ' on' : '') + '" role="switch" aria-checked="' + !!b.soloTasto + '" data-sw="soloTasto" aria-label="' + esc(_t('Nei giochi solo il tasto')) + '"></button></div>') +
-    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div></div>';
+  h += (UFF || D.tastoOK === false ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Nei giochi solo il tasto')) + '</div><div class="t2">' + esc(_t('Sopra i giochi l\'isola non c\'è: si apre solo col tasto.')) + '</div></div><button class="sw' + (b.soloTasto ? ' on' : '') + '" role="switch" aria-checked="' + !!b.soloTasto + '" data-sw="soloTasto" aria-label="' + esc(_t('Nei giochi solo il tasto')) + '"></button></div>') +
+    (D.tastoOK === false ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div>') + '</div>';
   h += bloccoFunzioni();
   // le tue app
   h += '<div class="sez">' + esc(_t('Le tue app')) + (MIE.length < 8 ? '<button data-az="aggiungiApp">+ ' + esc(_t('Aggiungi un programma')) + '</button>' : '') + '</div><div class="blocco mie">';
   if (!MIE.length) h += '<div class="nota">' + esc(_t('Aggiungi i programmi che usi di più (Spotify, Discord, Chrome…): li trovi nell\'isola accanto alle app di Tasso.')) + '</div>';
   MIE.forEach(m => { h += '<div class="opz" data-k="mie' + m.n + '">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div>' + (m.c === false ? '<div class="t2">' + esc(_t('Non si trova più sul PC')) + '</div>' : '') + '</div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
   h += '</div>';
-  h += '<div class="blocco" style="padding:12px"><button class="btnrosso" data-az2="nascondi">' + lin('occhio', '') + esc(_t('Nascondi Tasso Dock')) + '</button><div class="nota">' + esc(_t('L\'isola sparisce dallo schermo. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.')) + '</div></div>';
+  h += '<div class="blocco" style="padding:12px"><button class="btnrosso" data-az2="nascondi">' + lin('occhio', '') + esc(_t('Nascondi Tasso Dock')) + '</button><div class="nota">' + esc(D.tastoOK === false ? _t('L\'isola sparisce dallo schermo. La riapri dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.') : _t('L\'isola sparisce dallo schermo. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.')) + '</div></div>';
   h += '<button class="riga" data-az="impostazioni">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Tutte le impostazioni in Tasso')) + '</div></div>' + lin('chev', 'chev') + '</button>';
   return h + '</div>';
 }
 const NOMI_POSTI = {'su':'In alto al centro', 'su-sx':'In alto a sinistra', 'su-dx':'In alto a destra', 'sx':'A sinistra', 'dx':'A destra', 'giu':'In basso al centro', 'giu-sx':'In basso a sinistra', 'giu-dx':'In basso a destra'};
 
 /* ---------- clic ---------- */
+let AV_NUOVE = null;
 function apriVista(v){
   VISTA = v;
+  // le nuove restano in "Adesso" (con Apri e Più tardi) finché la vista è aperta, anche se ora sono lette
+  AV_NUOVE = v === 'avvisi' ? new Set((AV.lista || []).filter(a => !a.letto).map(a => a.id)) : null;
   if (v === 'avvisi') call('goDockAvvisiLetti').then(() => { (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); });
   // Con una vista aperta l'isola non rientra togliendo il mouse finché non la chiudi o clicchi fuori.
   if (v) { FISSO = true; call('goDockAzione', 'fissa', 'on'); }
@@ -1279,9 +1300,9 @@ $('#isola').addEventListener('click', (e) => {
   if (d.app) { azione('app', d.app); return; }
   if (d.mia !== undefined) { azione('mia', d.mia); return; }
   // i livelli lunghi (Profonda, Eccezionale) partono al secondo tocco: prima l'isola dice quanto durano
-  if (d.az === 'pulisci' && livello() >= 4 && !(pulConferma && Date.now() - pulConferma < 6000)) { pulConferma = Date.now(); msg(_t(NOMI_LIVELLI[livello() - 1]) + ': ' + durataLivello(livello()) + '. ' + _t('Premi di nuovo Pulisci per partire.')); return; }
+  if (d.az === 'pulisci' && livello() >= 4 && !(pulConferma && Date.now() - pulConferma < 6000)) { pulConferma = Date.now(); msg(_t(NOMI_LIVELLI[livello() - 1]) + DUE + durataLivello(livello()) + '. ' + _t('Premi di nuovo Pulisci per partire.')); return; }
   if (d.az === 'pulisci') pulConferma = 0;
-  if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia') + ' ' + _t(NOMI_LIVELLI[livello() - 1]) + ': ' + _t('partita')); setTimeout(chiediDati, 600); }); return; }
+  if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia {0} avviata').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))); setTimeout(chiediDati, 600); }); return; }
   if (d.gioco) { azione('gioco', d.gioco); return; }
   if (d.mus) { azione('musica', d.mus).then(() => setTimeout(chiediDati, 700)); return; }
   if (d.apri) { call('goDockAvvisoApri', d.apri).then(r => { if (r && r !== 'ok') msg(r); }); return; }
@@ -1309,25 +1330,25 @@ $('#isola').addEventListener('click', (e) => {
     return;
   }
   if (d.memotogli) { azione('togliPromemoria', d.memotogli); return; }
-  if (d.rimetti !== undefined) { azione('appunto', d.rimetti).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
+  if (d.rimetti !== undefined) { const t = (FZ.appunti || [])[+d.rimetti]; if (t === undefined) return; azione('appunto', t).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
   if (d.trad !== undefined) {
     const t = (FZ.appunti || [])[+d.trad]; if (!t) return;
     TRAD[t] = {attesa: true}; disegnaTutto(); misura();
-    call('goDockTraduci', +d.trad).then(r => { TRAD[t] = r && r.testo ? r : {errore: (r && r.errore) || _t('Non riesco a tradurre adesso.')}; disegnaTutto(); misura(); });
+    call('goDockTraduci', t).then(r => { TRAD[t] = r && r.testo ? r : {errore: (r && r.errore) || _t('Non riesco a tradurre adesso.')}; disegnaTutto(); misura(); });
     return;
   }
   if (d.copiatr !== undefined) { const t = (FZ.appunti || [])[+d.copiatr], tr = TRAD[t]; if (tr && tr.testo) azione('copia', tr.testo).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
   if (d.calc) { tastoCalc(d.calc); disegnaGrande(); return; }
-  if (d.cerca) { const n = ($('#cittaIn') || {}).value || ''; call('goDockCitta', n).then(r => { CITTE = r && r.lista ? r.lista : (r && r.errore ? {errore: _t('Non trovo la città adesso.')} : []); disegnaGrande(); misura(); }); return; }
+  if (d.cerca) { const n = (($('#cittaIn') || {}).value || '').trim(); if (n.length < 2) { msg('Scrivi almeno 2 lettere della città.'); return; } call('goDockCitta', n).then(r => { CITTE = r && r.lista ? r.lista : (r && r.errore ? {errore: _t('Non trovo la città adesso.')} : []); disegnaGrande(); misura(); }); return; }
   if (d.citta !== undefined) { const c = (CITTE || [])[+d.citta]; if (!c) return; CITTE = null; METEO = null; meteoT = 0; meteoAttendi = true; salvaImp(im => { im.widget = (im.widget || []).map(w => w.tipo === 'meteo' ? {tipo:'meteo', citta: c.nome, lat: c.lat, lon: c.lon} : w); }).finally(() => { meteoAttendi = false; caricaMeteo(); }); return; }
   if (d.wid) { const t = d.wid; salvaImp(im => { const l = im.widget || []; im.widget = l.some(w => w.tipo === t) ? l.filter(w => w.tipo !== t) : l.concat([{tipo: t}]); }); return; }
   if (d.wtogli) { const t = d.wtogli; salvaImp(im => { im.widget = (im.widget || []).filter(w => w.tipo !== t); }); return; }
   if (d.profcol !== undefined) { const g = String(D.gioco || (FZ.partita && FZ.partita.nome) || '').toLowerCase().trim(); if (!g) return; const c = d.profcol; salvaImp(im => { im.profili = Object.assign({}, im.profili || {}); if (c) im.profili[g] = {colore: c}; else delete im.profili[g]; }); return; }
   if (d.mirforma) { salvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {forma: d.mirforma}); }); return; }
   if (d.mircol) { salvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {colore: d.mircol}); }); return; }
-  if (d.mic) { const v = MIC === true ? 'attivo' : 'muto'; call('goDockMicro', v).then(r => { MIC = r && r.muto !== undefined ? !!r.muto : 'errore'; if (r && r.errore) msg('Non trovo il microfono'); disegnaTutto(); }); return; }
+  if (d.mic) { if (typeof MIC !== 'boolean') return; const v = MIC === true ? 'attivo' : 'muto'; call('goDockMicro', v).then(r => { MIC = r && r.muto !== undefined ? !!r.muto : 'errore'; if (r && r.errore) { MICERR = r.nonTrovato ? 'Non trovo il microfono' : 'Windows non risponde'; msg(MICERR); } disegnaTutto(); }); return; }
   switch (d.az2) {
-    case 'letto': call('goDockAvvisiLetti'); (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); break;
+    case 'letto': call('goDockAvvisiLetti'); AV_NUOVE = null; (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); break;
     case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaGrande(); break;
     case 'permesso': azione('permessoAvvisi'); break;
     case 'nascondi': azione('nascondi'); break;
@@ -1338,7 +1359,7 @@ $('#isola').addEventListener('click', (e) => {
 function mettiVolume(i, p){
   const v = (VOLUMI || [])[i]; if (!v) return;
   v.vol = Math.max(0, Math.min(100, p)) / 100;
-  call('goDockAzione', 'volume', JSON.stringify({pids: v.pids, vol: v.vol})).then(r => { if (r && r !== 'ok' && r !== 'no') msg(r); });
+  call('goDockAzione', 'volume', JSON.stringify({pids: v.pids, vol: v.vol})).then(r => { if (r && r !== 'ok' && r !== 'no') { msg(r); caricaVolumi(); } });
 }
 $('#isola').addEventListener('change', (e) => {
   const t = e.target;
@@ -1421,6 +1442,8 @@ window.dock = {
   stato(s){
     const prima = STATO;
     STATO = s.stato; FISSO = !!s.fisso; COSA = s.cosa || 'avviso';
+    // il grafico "ultimi 60 s" riparte da zero a ogni apertura: niente numeri di minuti prima
+    if (prima !== 'aperto' && STATO === 'aperto') for (const k in STORIA) STORIA[k].length = 0;
     const posto = s.posto || 'su';
     if (posto !== POSTO) { document.body.classList.remove('p-' + POSTO); POSTO = posto; MIS_RESET(); }
     document.body.classList.add('p-' + POSTO);
@@ -1445,7 +1468,7 @@ window.dock = {
     if (d.musica) MUS = d.musica;
     if (d.piccola) P = d.piccola;
     if ('pulizia' in d) PUL = d.pulizia || null;
-    if (d.fz) { FZ = d.fz; if (FZ.uso && MIC !== null && STATO !== 'aperto') MIC = null; }
+    if (d.fz) { FZ = d.fz; if (FZ.appunti) for (const k in TRAD) if (FZ.appunti.indexOf(k) < 0) delete TRAD[k]; if (FZ.uso && MIC !== null && STATO !== 'aperto') MIC = null; }
     if (d.cpu !== undefined) {
       D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco};
       spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
@@ -1471,7 +1494,8 @@ window.dock = {
     giroColori = 0;
     disegnaTutto(); misura();
   },
-  copertina(c){ if (c && c.id) { COP[c.id] = c.img; disegnaTutto(); } },
+  messaggio(t){ if (t) msg(String(t)); },
+  copertina(c){ if (c && c.id) { for (const k in COP) delete COP[k]; COP[c.id] = c.img; disegnaTutto(); } },
   logo(l){ if (l && l.k && l.img) { LOGHI[l.k] = l.img; disegnaTutto(); misura(); } },
   imp(b){
     IMP = b.imp || IMP; UFF = !!b.ufficio; ICO = b.icone || ICO; if (b.mieApp) MIE = b.mieApp;

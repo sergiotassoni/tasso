@@ -369,6 +369,7 @@ func setLang(l string) string {
 	}
 	updateSettings(func(s *Settings) { s.Lang = l })
 	scriviLinguaEcosistema(l) // ecosistema.go: Tasso Zip e Tasso PDF seguono la lingua di Tasso
+	dockRicaricaLingua()      // anche l'isola parla subito la lingua nuova
 	if wv == nil {
 		return "ok-manual"
 	}

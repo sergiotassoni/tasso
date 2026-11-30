@@ -1,5 +1,5 @@
 // "Da liberare" e Salute del PC dal vivo: l'analisi (la stessa del pulsante e dell'avvio) si rifà da sola ogni
-// minuto e mezzo mentre Tasso è acceso, così se si accumulano altri MB il numero sale da solo, in
+// minuto e mezzo mentre guardi Tasso o l'isola aperta (altrimenti ogni 15 minuti), così se si accumulano altri MB il numero sale da solo, in
 // Tasso e nell'isola. Mai durante una partita, il Boost, una pulizia o Ottimizza tutto: lì il
 // disco serve ad altro (il numero si rifà subito dopo).
 
@@ -20,7 +20,13 @@ func startAnalisiViva() {
 		ultima, salute := time.Now(), time.Now()
 		for {
 			time.Sleep(10 * time.Second)
-			if time.Since(ultima) < analisiOgni {
+			// ogni minuto e mezzo se qualcuno guarda il numero (Tasso o l'isola aperti),
+			// altrimenti ogni 15 minuti: l'analisi fa lavorare il disco
+			ogni := analisiOgni
+			if !dockGuarda() && !tassoVisibile() {
+				ogni = 15 * time.Minute
+			}
+			if time.Since(ultima) < ogni {
 				continue
 			}
 			if gamePid.Load() != 0 || isRunning() || ottInCorso.Load() {

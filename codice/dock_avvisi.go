@@ -98,9 +98,13 @@ func dockAvvisiAvvia() {
 			dkAvMu.Unlock()
 		}()
 		for tentativi := 0; tentativi < 3; tentativi++ {
+			inizio := time.Now()
 			fine := dockAvvisiGiro(ferma)
 			if fine {
 				return
+			}
+			if time.Since(inizio) > 10*time.Minute {
+				tentativi = -1 // è andato a lungo: una caduta ogni tanto non spegne gli avvisi per sempre
 			}
 			select {
 			case <-ferma:
@@ -270,6 +274,11 @@ func dockAvvisoNuovo(js string) {
 		dkAvLista = dkAvLista[len(dkAvLista)-dkAvMax:]
 	}
 	dkAvMu.Unlock()
+	for _, sp := range dockImp().AppSpente {
+		if sp == a.App {
+			return // app di cui hai spento gli avvisi: niente puntino e niente isola allargata
+		}
+	}
 	dockManda("avviso", a) // il puntino dell'isola si colora subito
 	go dockMostraAvviso(a.Chiamata)
 }
@@ -413,6 +422,7 @@ while ($true) {
   foreach ($k in @($visti.Keys)) { if (-not $ora.ContainsKey($k)) { $visti.Remove($k); 'VIA ' + $k } }
   $primo = $false
   [Console]::Out.Flush()
+  if (-not (Get-Process -Id $TassoPid -ErrorAction SilentlyContinue)) { exit 0 } # Tasso chiuso: mi chiudo anch'io
   Start-Sleep -Seconds 2
 }
 `

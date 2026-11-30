@@ -145,6 +145,7 @@ var (
 	fzGratisAt    time.Time // ultima lettura riuscita
 	fzScontiAt    time.Time
 	fzNegVisti    map[string]bool
+	fzNegOrdine   []string // le chiavi viste, dalla più vecchia: si tengono le 500 più recenti
 	fzNegCaricati bool
 )
 
@@ -234,14 +235,24 @@ func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 			var v []string
 			if json.Unmarshal(b, &v) == nil {
 				for _, x := range v {
-					fzNegVisti[x] = true
+					if !fzNegVisti[x] {
+						fzNegVisti[x] = true
+						fzNegOrdine = append(fzNegOrdine, x)
+					}
 				}
 			}
 		}
 	}
+	// uno sconto nuovo sullo stesso gioco (es. da -20% a -50%) è una notizia nuova
+	chiave := func(o fzOfferta) string {
+		if cosa == "sconto" {
+			return cosa + ":" + o.ID + ":" + strconv.Itoa(o.Sconto)
+		}
+		return cosa + ":" + o.ID
+	}
 	var nuove []fzOfferta
 	for _, o := range l {
-		if !fzNegVisti[cosa+":"+o.ID] {
+		if !fzNegVisti[chiave(o)] {
 			nuove = append(nuove, o)
 		}
 	}
@@ -252,13 +263,12 @@ func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 	fzNegMu.Lock()
 	defer fzNegMu.Unlock()
 	for _, o := range nuove {
-		fzNegVisti[cosa+":"+o.ID] = true
+		if k := chiave(o); !fzNegVisti[k] {
+			fzNegVisti[k] = true
+			fzNegOrdine = append(fzNegOrdine, k)
+		}
 	}
-	var v []string
-	for k := range fzNegVisti {
-		v = append(v, k)
-	}
-	sort.Strings(v)
+	v := fzNegOrdine
 	if len(v) > 500 {
 		v = v[len(v)-500:]
 	}
@@ -538,19 +548,29 @@ var (
 	fzAgMu       sync.Mutex
 	fzAgenda     []fzAppuntamento
 	fzAgOk       bool
+	fzAgPerche   string    // perché non si legge: "chiuso" (Outlook chiuso) o "errore"
+	fzAgAt       time.Time // ultima lettura arrivata
 	fzAgAvvisati = map[string]bool{}
 )
+
+// fzAgFresca: i dati di Outlook valgono solo se letti da poco e in Tasso Ufficio.
+func fzAgFresca() bool { return officeMode() && time.Since(fzAgAt) < 12*time.Minute }
 
 func dockAgendaOra() map[string]interface{} {
 	fzAgMu.Lock()
 	defer fzAgMu.Unlock()
-	if !fzAgOk {
+	if !fzAgFresca() {
 		return nil
 	}
-	ora := time.Now().Unix()
+	if !fzAgOk {
+		return map[string]interface{}{"perche": fzAgPerche}
+	}
+	ora := time.Now()
+	mezzanotte := time.Date(ora.Year(), ora.Month(), ora.Day()+1, 0, 0, 0, 0, ora.Location()).Unix()
 	for _, a := range fzAgenda {
-		if a.Fine > ora && !a.Tutto {
-			return map[string]interface{}{"titolo": a.Titolo, "inizio": a.Inizio, "fine": a.Fine, "luogo": a.Luogo, "adesso": a.Inizio <= ora}
+		// solo quelli di oggi: l'isola scrive "Nessun altro appuntamento oggi"
+		if a.Fine > ora.Unix() && !a.Tutto && a.Inizio < mezzanotte {
+			return map[string]interface{}{"titolo": a.Titolo, "inizio": a.Inizio, "fine": a.Fine, "luogo": a.Luogo, "adesso": a.Inizio <= ora.Unix()}
 		}
 	}
 	return map[string]interface{}{"vuota": true}
@@ -562,18 +582,23 @@ func dockAgendaLoop() {
 	dir := filepath.Join(appDir, "agenda")
 	for !dockChiusura.Load() {
 		im := dockImp()
-		if im.Fa("agenda") && officeMode() {
+		// solo con Outlook aperto e l'isola sullo schermo
+		if im.Fa("agenda") && officeMode() && !im.Nascosta && processiAccesi()["outlook.exe"] {
 			dockAgendaLeggi(dir)
 		}
 		// avviso 10 minuti prima
 		fzAgMu.Lock()
 		ora := time.Now().Unix()
 		var prossimo *fzAppuntamento
-		for i, a := range fzAgenda {
+		lista := fzAgenda
+		if !fzAgFresca() {
+			lista = nil
+		}
+		for i, a := range lista {
 			k := fmt.Sprint(a.Inizio, a.Titolo)
 			if !a.Tutto && a.Inizio-ora <= 600 && a.Inizio-ora > 0 && !fzAgAvvisati[k] {
 				fzAgAvvisati[k] = true
-				prossimo = &fzAgenda[i]
+				prossimo = &lista[i]
 				break
 			}
 		}
@@ -583,11 +608,9 @@ func dockAgendaLoop() {
 				trayAvviso("Tra poco", prossimo.Titolo, false)
 			}
 		}
-		for i := 0; i < 5*60 && !dockChiusura.Load(); i += 30 {
+		// il controllo dei 10 minuti ogni minuto (la lettura di Outlook al massimo ogni 5)
+		for i := 0; i < 2 && !dockChiusura.Load(); i++ {
 			time.Sleep(30 * time.Second)
-			if i%60 == 0 {
-				break // il controllo dei 10 minuti ogni minuto, la lettura di Outlook ogni 5
-			}
 		}
 	}
 }
@@ -615,27 +638,38 @@ func dockAgendaLeggi(dir string) {
 			return
 		}
 	}
+	partito := time.Now().Unix()
 	openPath(explorerExe(), "\""+lnk+"\"")
-	time.Sleep(20 * time.Second)
-	b, err := leggiFileApp(filepath.Join(dir, "agenda.json"))
-	if err != nil || len(b) > 64<<10 {
-		return
-	}
-	b = []byte(strings.TrimPrefix(string(b), "\ufeff"))
+	// aspetto il file nuovo (di solito arriva in pochi secondi; al massimo un minuto)
 	var r struct {
-		Ok    bool             `json:"ok"`
-		Lista []fzAppuntamento `json:"lista"`
-		T     int64            `json:"t"`
+		Ok     bool             `json:"ok"`
+		Perche string           `json:"perche"`
+		Lista  []fzAppuntamento `json:"lista"`
+		T      int64            `json:"t"`
 	}
-	if json.Unmarshal(b, &r) != nil || time.Now().Unix()-r.T > 120 {
-		return // file vecchio: lo script non è partito
+	trovato := false
+	for i := 0; i < 30 && !dockChiusura.Load(); i++ {
+		time.Sleep(2 * time.Second)
+		b, err := leggiFileApp(filepath.Join(dir, "agenda.json"))
+		if err != nil || len(b) > 64<<10 {
+			continue
+		}
+		b = []byte(strings.TrimPrefix(string(b), "\ufeff"))
+		r.Lista = nil
+		if json.Unmarshal(b, &r) == nil && r.T >= partito-1 {
+			trovato = true
+			break
+		}
+	}
+	if !trovato {
+		return // lo script non è partito: i dati vecchi scadono da soli
 	}
 	for i := range r.Lista {
 		r.Lista[i].Titolo = taglia(r.Lista[i].Titolo, 80)
 		r.Lista[i].Luogo = taglia(r.Lista[i].Luogo, 60)
 	}
 	fzAgMu.Lock()
-	fzAgOk, fzAgenda = r.Ok, r.Lista
+	fzAgOk, fzAgenda, fzAgPerche, fzAgAt = r.Ok, r.Lista, r.Perche, time.Now()
 	fzAgMu.Unlock()
 }
 
@@ -669,11 +703,11 @@ func dockCuffieOra() []map[string]interface{} {
 func dockCuffieLoop() {
 	defer guard("dock:cuffie")
 	time.Sleep(60 * time.Second)
+	var ultima time.Time
 	for !dockChiusura.Load() {
-		dk.mu.Lock()
-		visibile := dk.stato != dkNascosto
-		dk.mu.Unlock()
-		if visibile && dockImp().Fa("batteria") {
+		// solo quando l'isola è aperta (lì si vede), al massimo ogni 3 minuti, mai col gioco davanti
+		if dockGuarda() && time.Since(ultima) >= 3*time.Minute && !gameInFront() && dockImp().Fa("batteria") {
+			ultima = time.Now()
 			var l []struct {
 				Nome string `json:"nome"`
 				Perc int    `json:"perc"`
@@ -697,7 +731,7 @@ func dockCuffieLoop() {
 			fzCuf, fzCufAt = out, time.Now()
 			fzCufMu.Unlock()
 		}
-		time.Sleep(3 * time.Minute)
+		time.Sleep(3 * time.Second)
 	}
 }
 
@@ -768,7 +802,7 @@ func dockCercaCitta(nome string) ([]map[string]interface{}, error) {
 	if len([]rune(nome)) < 2 || len([]rune(nome)) > 60 {
 		return nil, fmt.Errorf("scrivi il nome della città")
 	}
-	b, err := httpGet("https://geocoding-api.open-meteo.com/v1/search?count=5&language=it&format=json&name="+url.QueryEscape(nome), 256<<10, 15*time.Second)
+	b, err := httpGet("https://geocoding-api.open-meteo.com/v1/search?count=5&language="+curLang()+"&format=json&name="+url.QueryEscape(nome), 256<<10, 15*time.Second)
 	if err != nil {
 		return nil, err
 	}

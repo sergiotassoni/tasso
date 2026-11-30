@@ -88,10 +88,36 @@ func pulisciScriptVecchi(d string) {
 	l2, _ := filepath.Glob(filepath.Join(d, "tt_*.ps1"))
 	l = append(l, l2...)
 	for _, f := range l {
-		if fi, err := os.Stat(f); err == nil && !fi.IsDir() && time.Since(fi.ModTime()) > 24*time.Hour {
+		fi, err := os.Stat(f)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		// tasso_<pid>_…: se quel Tasso non è più acceso, il file è rimasto da una chiusura: via subito
+		if time.Since(fi.ModTime()) > 24*time.Hour || scriptDiTassoChiuso(filepath.Base(f)) {
 			_ = os.Remove(f)
 		}
 	}
+}
+
+func scriptDiTassoChiuso(nome string) bool {
+	p := strings.Split(strings.TrimPrefix(nome, "tasso_"), "_")
+	if !strings.HasPrefix(nome, "tasso_") || len(p) < 3 {
+		return false
+	}
+	pid, err := strconv.Atoi(p[0])
+	if err != nil || pid <= 0 || pid == os.Getpid() {
+		return false
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return true // nessun programma con quel numero: Tasso chiuso
+	}
+	defer windows.CloseHandle(h)
+	var code uint32
+	if windows.GetExitCodeProcess(h, &code) == nil && code != 259 { // 259 = STILL_ACTIVE
+		return true
+	}
+	return false
 }
 
 // writeScript salva lo script come normale file .ps1 (UTF-8 con BOM, così PowerShell 5.1 legge bene le lettere accentate).
@@ -103,6 +129,7 @@ func writeScript(script string) (string, error) {
 		auto = "$TassoAuto = $true"
 	}
 	auto += "\n$TassoLang = '" + curLang() + "'"
+	auto += "\n$TassoPid = " + strconv.Itoa(os.Getpid()) // gli script che girano a lungo si chiudono se Tasso non c'è più
 	if runSingle.Load() {
 		auto += "\n$TassoSingle = $true"
 	} else {

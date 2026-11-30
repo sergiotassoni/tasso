@@ -226,9 +226,10 @@ func scriviAppunti(s string) error {
 }
 
 // paroleItaliane: parole molto comuni solo in italiano (per capire se il testo copiato è già italiano).
-var paroleItaliane = map[string]bool{"il": true, "che": true, "non": true, "per": true, "sono": true, "della": true,
-	"gli": true, "una": true, "questo": true, "anche": true, "perché": true, "ciao": true, "grazie": true, "come": true,
-	"nel": true, "alla": true, "degli": true, "delle": true, "dei": true, "sei": true, "hai": true, "cosa": true}
+// (niente "il", "non", "per", "una", "come", "sei": esistono anche in francese, spagnolo, inglese o tedesco)
+var paroleItaliane = map[string]bool{"che": true, "sono": true, "della": true,
+	"gli": true, "questo": true, "anche": true, "perché": true, "ciao": true, "grazie": true,
+	"nel": true, "alla": true, "degli": true, "delle": true, "hai": true, "cosa": true}
 
 // SembraItaliano: almeno 2 parole italiane comuni (o 1 su un testo cortissimo).
 func SembraItaliano(t string) bool {
@@ -242,8 +243,9 @@ func SembraItaliano(t string) bool {
 	return n >= 2 || (tot <= 3 && n >= 1)
 }
 
-// TraduciTesto: il testo copiato in italiano (o dall'italiano all'inglese se è già italiano), con
-// i traduttori di Tasso che girano sul PC (niente internet). a = lingua del risultato.
+// TraduciTesto: il testo copiato nella lingua di Tasso (se è già in quella lingua, in inglese;
+// se è inglese e Tasso è in inglese, in italiano), con i traduttori di Tasso che girano sul PC
+// (niente internet). a = lingua del risultato.
 func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err error) {
 	testo = strings.TrimSpace(testo)
 	if testo == "" {
@@ -252,11 +254,7 @@ func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err er
 	if len([]rune(testo)) > 2000 {
 		return "", "", errors.New("testo troppo lungo: al massimo 2000 lettere")
 	}
-	if SembraItaliano(testo) {
-		t, err := traduciChat(ctx, testo)
-		return t, "en", err
-	}
-	if !mozillaPresente() {
+	if !mozillaPresente() && !chatPresente() {
 		return "", "", errors.New("manca il traduttore: scaricalo in Tasso, Giochi, Traduttore")
 	}
 	if !mozOK.Load() {
@@ -264,15 +262,36 @@ func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err er
 		for i := 0; i < 40 && !mozOK.Load(); i++ {
 			select {
 			case <-ctx.Done():
-				return "", "", ctx.Err()
+				return "", "", errors.New("il traduttore non ha risposto in tempo")
 			case <-time.After(250 * time.Millisecond):
 			}
 		}
 	}
 	da := RilevaLingua([]string{testo})
-	if da == "" || da == "it" {
-		da = "en"
+	if da == "" {
+		if SembraItaliano(testo) {
+			da = "it"
+		} else {
+			da = "en"
+		}
 	}
-	t, err := moz.traduciCoppia(ctx, testo, da, "it")
-	return t, "it", err
+	a = arrivoDiBase()
+	if da == a {
+		a = "en"
+		if da == "en" {
+			a = "it"
+		}
+	}
+	if da == "it" && a == "en" {
+		t, err := traduciChat(ctx, testo)
+		return t, a, err
+	}
+	if !coppiaPronta(da, a) {
+		return "", "", errors.New("manca il traduttore per questa lingua: scaricalo in Tasso, Giochi, Traduttore")
+	}
+	t, err := moz.traduciCoppia(ctx, testo, da, a)
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = errors.New("il traduttore non ha risposto in tempo")
+	}
+	return t, a, err
 }

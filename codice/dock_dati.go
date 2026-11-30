@@ -38,6 +38,9 @@ func dockBind(w webview2.WebView) {
 		dk.mu.Lock()
 		dk.pronta = true
 		dk.mu.Unlock()
+		dkSmMu.Lock()
+		dkSmCop = "" // pagina nuova (ricaricata): la copertina va rimandata
+		dkSmMu.Unlock()
 		go func() {
 			defer guard("dock:pronta")
 			dockGuardaDavanti()
@@ -103,11 +106,13 @@ func dockBind(w webview2.WebView) {
 	_ = w.Bind("goDockMicro", func(arg string) map[string]interface{} {
 		m, err := dockMicrofono(arg)
 		if err != nil {
-			return map[string]interface{}{"errore": err.Error()}
+			// 0x80070490 = Windows non ha un microfono predefinito
+			nt := strings.Contains(strings.ToUpper(err.Error()), "80070490")
+			return map[string]interface{}{"errore": err.Error(), "nonTrovato": nt}
 		}
 		return map[string]interface{}{"muto": m}
 	})
-	_ = w.Bind("goDockTraduci", func(n int) map[string]interface{} { return dockTraduciAppunto(n) })
+	_ = w.Bind("goDockTraduci", func(vista string) map[string]interface{} { return dockTraduciAppunto(vista) })
 	_ = w.Bind("goDockMeteo", func() map[string]interface{} { return dockMeteoPagina() })
 	_ = w.Bind("goDockCitta", func(nome string) map[string]interface{} {
 		l, err := dockCercaCitta(nome)
@@ -213,8 +218,12 @@ func dockDati(aperto bool) map[string]interface{} {
 		out["fps"] = f
 	}
 	b := boostInfo()
-	out["boost"] = b["on"]
+	g, _ := b["game"].(string)
+	out["boost"] = b["on"] == true || g != "" // anche il Boost automatico acceso da un gioco
 	out["traduttore"] = traduceAccesa()
+	dk.mu.Lock()
+	out["tastoOK"] = dk.tastoOK // Ctrl+Alt+B registrato davvero (se no la pagina non lo promette)
+	dk.mu.Unlock()
 	out["recenti"] = dockRecenti()
 	out["studio"] = ecoHa("studio")
 	out["zip"] = ecoHa("zip")
@@ -433,6 +442,9 @@ func dockAzione(nome, arg string) string {
 		return async("boostall", func() {
 			msgs, ok := boostOnOK()
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+			if !ok && len(msgs) > 0 {
+				dockManda("messaggio", msgs[0]) // l'isola dice perché il Boost non è partito
+			}
 			if ok {
 				fpsAutoFix(false) // la finestra di Tasso di solito non si vede: niente prova dello schermo
 			}
@@ -521,11 +533,7 @@ func dockAzione(nome, arg string) string {
 	case "togliPromemoria":
 		return dockPromemoriaTogli(arg)
 	case "appunto":
-		n, err := strconv.Atoi(arg)
-		if err != nil {
-			return "no"
-		}
-		return dockAppuntiRimetti(n)
+		return dockAppuntiRimetti(arg)
 	case "cattura":
 		openURL("ms-screenclip:") // la cattura di una zona di Windows: finisce negli appunti
 		return "ok"

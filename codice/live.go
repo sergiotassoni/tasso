@@ -332,6 +332,16 @@ func copyMap(m map[string]interface{}) map[string]interface{} {
 }
 
 // gpuWatched: la finestra di Tasso è aperta (non a icona) oppure il pannellino è visibile.
+// tassoVisibile: la finestra di Tasso è sullo schermo (non a icona, non nascosta vicino all'orologio).
+func tassoVisibile() bool {
+	if wv == nil {
+		return false
+	}
+	r, _, _ := pIsIconic.Call(uintptr(wv.Window()))
+	v, _, _ := pIsWindowVisible.Call(uintptr(wv.Window()))
+	return r == 0 && v != 0
+}
+
 func gpuWatched() bool {
 	ovMu.Lock()
 	ov := ovShown

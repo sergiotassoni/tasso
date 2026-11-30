@@ -40,6 +40,8 @@ func startMirino() {
 	mirOnce.Do(func() { go mirinoThread() })
 }
 
+var pClientToScreen = user32.NewProc("ClientToScreen")
+
 func mirinoThread() {
 	defer guard("mirino")
 	runtime.LockOSThread()
@@ -55,7 +57,7 @@ func mirinoThread() {
 		return
 	}
 	pSetLayeredAttr.Call(h, mirKey, 255, 1) // COLORKEY
-	pSetWndDisplayAffinity.Call(h, 0x11)    // non compare nelle catture (né nella traduzione dello schermo)
+	// niente "escluso dalle catture": è il segno che gli anti-cheat cercano negli overlay dei trucchi
 	pSetTimer.Call(h, 1, 500, 0)
 	mirMu.Lock()
 	mirHwnd = h
@@ -113,6 +115,14 @@ func mirControlla(hwnd uintptr) {
 	}
 	cx := (mi.monitor.Left + mi.monitor.Right) / 2
 	cy := (mi.monitor.Top + mi.monitor.Bottom) / 2
+	// al centro dell'area del gioco (anche in finestra), non del monitor
+	var cr rect
+	if r, _, _ := pGetClientRect.Call(fg, uintptr(unsafe.Pointer(&cr))); r != 0 && cr.Right > 0 && cr.Bottom > 0 {
+		pt := struct{ X, Y int32 }{cr.Right / 2, cr.Bottom / 2}
+		if r, _, _ := pClientToScreen.Call(fg, uintptr(unsafe.Pointer(&pt))); r != 0 {
+			cx, cy = pt.X, pt.Y
+		}
+	}
 	x, y := cx-mirLato/2, cy-mirLato/2
 	pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), mirLato, mirLato, 0x10|0x40)
 	if !mirShown {
