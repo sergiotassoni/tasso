@@ -4956,7 +4956,7 @@ function repaintLook(){ renderLevels(); paintModes(); paintTools(); paintIndex()
 function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffice() ? _t('Scrivi il problema: stampante, Word, PDF, zip, Wi-Fi, lento…') : _t('Scrivi il problema: Wi-Fi, audio, lento, mouse…'); }
 /* ---------- 3.3 Tasso Dock: la sezione delle Impostazioni (dock_finestra.go, dock/dock.go) ---------- */
 let DOCK = null, DOCK_TAB = null;
-const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 // #34: gli strumenti che si vedono solo con la loro funzione accesa (Funzioni dell'isola)
 const DOCK_ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis','sconti']};
 const DOCK_UFF_IN_GAMING = ['statoUfficio', 'azioniUfficio'];
@@ -4980,6 +4980,9 @@ function dockSalvaImp(f){
   const im = JSON.parse(JSON.stringify(DOCK.imp)); f(im); DOCK.imp = im; paintDock();
   call('goDockImposta', JSON.stringify(im)).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); });
 }
+// siti pronti per l'isola (come in dock.html): id, nome, sito
+const DOCK_SITI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com']];
+const DOCK_SITI_COL = {'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4'};
 function paintDock(){
   const box = $('#dockSet'), top = $('#dockTop'); if (!box || !DOCK) return;
   const im = DOCK.imp || {}, uff = (DOCK_TAB || (isOffice() ? 'ufficio' : 'gaming')) === 'ufficio';
@@ -5035,6 +5038,9 @@ function paintDock(){
   if (uff && dockTraduttoreManca()) h += riga('Traduttore per i testi copiati', 'Serve per il tasto Traduci nell\'isola (circa 35 MB, una volta sola). Traduce sul tuo PC, senza internet.', (TT && TT.scaricando) ? '<span class="small muted">' + esc(_t('Sto scaricando: aspetta che finisca.')) + '</span>' : '<button class="btn ghost" data-dkbtn="traduttore">' + esc(_t('Scarica il traduttore')) + '</button>');
   // Le funzioni dell'isola: qui le spiegazioni, nell'isola niente scritte.
   h += '<div class="dkriga" style="border-bottom:0;padding-bottom:0"><div class="dkt"><b>' + esc(_t('Funzioni dell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. Valgono subito.')) + '</span></div></div>';
+  { const fo = im.foto || {}, zona = fo.prende === 'zona';
+    h += riga('Tasto Foto', zona ? 'Si apre lo strumento di cattura di Windows: scegli la zona col mouse e Windows la copia negli appunti, pronta da incollare con Ctrl+V.' : 'Un tocco fotografa lo schermo dove sta l\'isola (l\'isola non si vede nella foto). Salvata va in Immagini, cartella Screenshot.',
+      seg('fotoPrende', zona ? 'zona' : 'tutto', [['tutto', 'Tutto lo schermo'], ['zona', 'Una zona']]) + (zona ? '' : seg('fotoFa', fo.fa || 'entrambi', [['entrambi', 'Copia e salva'], ['copia', 'Solo copia'], ['salva', 'Solo salva']]))); }
   h += riga('Tasto Pulisci', 'Il livello che parte subito premendo Pulisci nell\'isola, senza aprire Tasso. Accanto al tasto vedi quanto libera quel livello; durante la pulizia l\'isola mostra la percentuale e alla fine quanto ha liberato davvero.', seg('livello', im.livelloPulizia || 3, [[1, 'Classica'], [2, 'Normale'], [3, 'Media'], [4, 'Profonda'], [5, 'Eccezionale']]));
   (uff ? DOCK_FUNZ_UFFICIO : DOCK_FUNZ_GAMING).forEach(k => { h += sw('fz:' + k, fa(k), DOCK_FUNZ[k][0], DOCK_FUNZ[k][1]); });
   if (!uff && fa('mirino')) {
@@ -5044,9 +5050,15 @@ function paintDock(){
   }
   // Le tue app (uguali per le due isole)
   const mie = DOCK.mieApp || [];
-  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('I programmi che usi di più (Spotify, Discord, Chrome…), accanto alle app di Tasso. Al massimo 8.')) + '</span></div>' +
-    (mie.length < 8 ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Aggiungi un programma')) + '</button>' : '') +
-    mie.map(m => '<div class="dkmia">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ini">' + esc((m.nome || '?')[0]) + '</span>') + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
+  const giaSiti = new Set(mie.filter(m => m.tipo === 'sito').map(m => m.sito));
+  const icoMia = m => m.tipo === 'cartella' ? '<span class="ini" style="background:#C98A1B;color:#fff">' + esc((m.nome || '?')[0]) + '</span>'
+    : m.tipo === 'sito' ? '<span class="ini" style="background:' + (DOCK_SITI_COL[m.sito] || 'var(--a1)') + ';color:#fff">' + esc((m.nome || '?')[0]) + '</span>'
+    : m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ini">' + esc((m.nome || '?')[0]) + '</span>';
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('I programmi, le cartelle e i siti che usi di più, accanto alle app di Tasso. Al massimo 8.')) + '</span></div>' +
+    (mie.length < 8 ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Programma')) + '</button><button class="btn ghost" data-dkbtn="aggiungiCartella">+ ' + esc(_t('Cartella')) + '</button>' +
+      DOCK_SITI.filter(x => !giaSiti.has(x[2])).map(x => '<button class="btn ghost" data-dksito="' + x[0] + '">+ ' + esc(x[1]) + '</button>').join('') +
+      '<span class="dkmia"><input type="text" id="dkSitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '" style="flex:1 1 auto;min-width:0"><button class="btn ghost" data-dkbtn="sitoMio">' + esc(_t('Aggiungi')) + '</button></span>' : '') +
+    mie.map(m => '<div class="dkmia">' + icoMia(m) + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
   // Notifiche (uguali per le due isole).
   const av = DOCK.avvisi || {};
   const avTxt = im.avvisiNo ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nell\'isola con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte l\'isola.';
@@ -5100,7 +5112,9 @@ document.addEventListener('click', (e) => {
   if (d.dkseg === 'tab') { DOCK_TAB = d.v; paintDock(); return; }
   if (d.dkposto) { dockSalvaImp(im => { bar(im).posto = d.dkposto; }); return; }
   if (d.dkcol !== undefined) { dockSalvaImp(im => { bar(im).colore = d.dkcol; }); return; }
+  if (d.dksito) { call('goDockAggiungiSito', d.dksito).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--a1)'); loadDock(); }); return; }
   if (d.dktogli !== undefined) { const n = Number(d.dktogli); dockSalvaImp(im => { im.mieApp = (im.mieApp || []).filter((x, i) => i !== n); }); return; }
+  if (d.dkseg === 'fotoPrende' || d.dkseg === 'fotoFa') { const k = d.dkseg === 'fotoPrende' ? 'prende' : 'fa'; dockSalvaImp(im => { im.foto = Object.assign({}, im.foto || {}, {[k]: d.v}); }); return; }
   if (d.dkseg === 'livello') { dockSalvaImp(im => { im.livelloPulizia = Number(d.v); }); return; }
   if (d.dkseg === 'mirforma') { dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {forma: d.v}); }); return; }
   if (d.dkmircol) { dockSalvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {colore: d.dkmircol}); }); return; }
@@ -5122,6 +5136,9 @@ document.addEventListener('click', (e) => {
       if (TT && TT.scaricando) { toast(_t('Un attimo: sto già scaricando un\'altra cosa.'), 'var(--a4)'); return; }
       ttc('ttScaricaMozilla'); if (TT) TT.scaricando = true; toast(_t('Inizio a scaricare…'), 'var(--a1)'); paintDock(); return;
     case 'permesso': call('goDockPermesso'); return;
+    case 'aggiungiCartella': call('goDockAggiungiCartella').then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--a1)'); loadDock(); }); return;
+    case 'sitoMio': { const u = ((document.getElementById('dkSitoUrl') || {}).value || '').trim(); if (!u) { toast(_t('Scrivi l\'indirizzo di un sito, per esempio gmail.com.'), 'var(--a1)'); return; }
+      call('goDockAggiungiSito', JSON.stringify({url: u})).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--a1)'); loadDock(); }); return; }
     case 'aggiungiApp': call('goDockAggiungiApp').then(r => { if (r && r !== 'ok' && r !== 'no') toast(_t(r), 'var(--a1)'); loadDock(); }); return;
   }
 });

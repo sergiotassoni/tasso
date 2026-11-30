@@ -9,6 +9,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"io"
 	"net"
 	"os/exec"
@@ -128,9 +129,13 @@ func dockBind(w webview2.WebView) {
 // bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
 func bindDockTasso(w webview2.WebView) {
 	webview2.Subito["goDockInfo"] = true
+	// la finestra per scegliere la cartella può restare aperta minuti: non deve fermare la coda di Tasso
+	webview2.Subito["goDockAggiungiCartella"] = true
 	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
 	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
+	_ = w.Bind("goDockAggiungiCartella", func() string { return dockAggiungiCartella() })
+	_ = w.Bind("goDockAggiungiSito", func(arg string) string { return dockAggiungiSito(arg) })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
 	_ = w.Bind("goDockPermesso", func() string { return dockAzione("permessoAvvisi", "") })
@@ -496,6 +501,10 @@ func dockAzione(nome, arg string) string {
 		return dockApriMia(arg)
 	case "aggiungiApp":
 		return dockAggiungiApp()
+	case "aggiungiCartella":
+		return dockAggiungiCartella()
+	case "aggiungiSito":
+		return dockAggiungiSito(arg)
 	case "boost":
 		if officeMode() {
 			return "In modalità Ufficio il Boost è spento."
@@ -519,7 +528,11 @@ func dockAzione(nome, arg string) string {
 			return perche
 		}
 		return "ok"
-	case "foto", "clip":
+	case "foto":
+		return dockFoto()
+	case "fotoCartella":
+		return dockApriFoto()
+	case "clip":
 		if ecoHa("studio") {
 			return ecoApri("studio")
 		}
@@ -876,6 +889,14 @@ var (
 func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 	out := []map[string]interface{}{}
 	for i, a := range im.MieApp {
+		if dock.ESito(a.Percorso) { // un sito: niente icona dal disco, la pagina disegna la sua
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "sito", "sito": dock.NomeDaSito(a.Percorso)})
+			continue
+		}
+		if dirExists(a.Percorso) {
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "cartella"})
+			continue
+		}
 		k := strings.ToLower(a.Percorso)
 		dkIconeMu.Lock()
 		ic, ok := dkIconeMie[k]
@@ -886,7 +907,7 @@ func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 			dkIconeMie[k] = ic
 			dkIconeMu.Unlock()
 		}
-		out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "icona": ic, "c": fileExists(a.Percorso)})
+		out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "icona": ic, "c": fileExists(a.Percorso), "tipo": "programma"})
 	}
 	return out
 }
@@ -899,6 +920,20 @@ func dockApriMia(arg string) string {
 		return "Programma non trovato."
 	}
 	p := im.MieApp[n].Percorso
+	if dock.ESito(p) {
+		u, ok := dock.SitoValido(p)
+		if !ok {
+			return "Indirizzo non valido: toglilo e aggiungilo di nuovo."
+		}
+		openURL(u) // nel browser di sempre, come utente normale
+		return "ok"
+	}
+	if dirExists(p) {
+		if !openUser(p, "") {
+			return "Non riesco ad aprire la cartella."
+		}
+		return "ok"
+	}
 	switch strings.ToLower(filepath.Ext(p)) {
 	case ".exe", ".lnk", ".url":
 	default:
@@ -912,6 +947,75 @@ func dockApriMia(arg string) string {
 		return "Non riesco ad aprire il programma."
 	}
 	return "ok"
+}
+
+// dockAggiungiMia: mette nella barra un programma, una cartella o un sito già controllati.
+func dockAggiungiMia(a dock.MiaApp) string {
+	prima := dockImp()
+	if len(prima.MieApp) >= dock.MaxMieApp {
+		return "Ci sono già 8 elementi: togline uno prima di aggiungerne un altro."
+	}
+	for _, x := range prima.MieApp {
+		if strings.EqualFold(strings.TrimSpace(x.Percorso), a.Percorso) {
+			return "È già nell'isola."
+		}
+	}
+	im := dockSalva(func(im *dock.Impostazioni) { im.MieApp = append(im.MieApp, a) })
+	dockDopoCambio(prima, im)
+	return "ok"
+}
+
+// dockAggiungiSito: arg = l'id di un sito pronto (gmail, outlook, proton, google) oppure
+// {"url": "...", "nome": "..."} scritto dall'utente.
+func dockAggiungiSito(arg string) string {
+	if a, ok := dock.SitiPronti[arg]; ok {
+		return dockAggiungiMia(a)
+	}
+	var in struct {
+		URL  string `json:"url"`
+		Nome string `json:"nome"`
+	}
+	if json.Unmarshal([]byte(arg), &in) != nil {
+		return "Indirizzo non valido."
+	}
+	u, ok := dock.SitoValido(in.URL)
+	if !ok {
+		return "Scrivi l'indirizzo di un sito, per esempio gmail.com."
+	}
+	nome := strings.TrimSpace(in.Nome)
+	if nome == "" {
+		nome = dock.NomeDaSito(u)
+	}
+	return dockAggiungiMia(dock.MiaApp{Nome: nome, Percorso: u})
+}
+
+const scegliCartellaScript = `
+$sh = New-Object -ComObject Shell.Application
+$f = $sh.BrowseForFolder(0, [string]$A.t, 0x11)
+$p = ''
+if ($f) { try { $p = [string]$f.Self.Path } catch {} }
+if ($p -and -not (Test-Path -LiteralPath $p -PathType Container)) { $p = '' }
+[Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ path = $p }) -Compress))
+`
+
+// dockAggiungiCartella: la finestra di Windows per scegliere una cartella. "" se hai annullato.
+func dockAggiungiCartella() string {
+	if len(dockImp().MieApp) >= dock.MaxMieApp {
+		return "Ci sono già 8 elementi: togline uno prima di aggiungerne un altro."
+	}
+	dockChiudi() // l'isola sta sempre sopra: la chiudo, se no copre la finestra per scegliere
+	r := runPSArgs(scegliCartellaScript, map[string]interface{}{"t": trGo("Scegli la cartella da mettere nell'isola")}, 10*time.Minute, nil)
+	m, _ := decodeJSON(r.JSON).(map[string]interface{})
+	p, _ := m["path"].(string)
+	if p == "" || !dirExists(p) || strings.ContainsAny(p, "\"\r\n") {
+		return ""
+	}
+	p = filepath.Clean(p)
+	nome := filepath.Base(p)
+	if v := filepath.VolumeName(p); nome == string(filepath.Separator) || nome == "." || nome == v || nome == v+string(filepath.Separator) {
+		nome = v // un disco intero: "D:"
+	}
+	return dockAggiungiMia(dock.MiaApp{Nome: nome, Percorso: p})
 }
 
 // dockAggiungiApp: la finestra di Windows per scegliere un programma (o un collegamento del

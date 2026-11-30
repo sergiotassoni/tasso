@@ -5,6 +5,7 @@ package dock
 
 import (
 	"math"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode"
@@ -57,6 +58,8 @@ type Impostazioni struct {
 	Funzioni map[string]bool `json:"funzioni,omitempty"`
 	// Mirino: il mirino sopra i giochi (solo se la funzione "mirino" è accesa).
 	Mirino Mirino `json:"mirino"`
+	// Foto: cosa fa il tasto Foto dell'isola (vedi Foto).
+	Foto Foto `json:"foto"`
 	// Profili: per ogni gioco (nome in minuscolo) il colore dell'isola mentre giochi.
 	Profili map[string]Profilo `json:"profili,omitempty"`
 	// Promemoria: "ricordami alle 15…", compaiono nell'isola all'ora giusta.
@@ -135,8 +138,76 @@ type MiaApp struct {
 	Percorso string `json:"percorso"`
 }
 
+// Foto: il tasto Foto dell'isola. Prende: "tutto" (lo schermo dove sta l'isola, di base) o "zona"
+// (la scegli col mouse, con lo strumento di cattura di Windows). Fa: "entrambi" (copia negli appunti
+// e salva in Immagini\Screenshot, di base), "copia" o "salva". Con "zona" Windows la copia sempre.
+type Foto struct {
+	Prende string `json:"prende,omitempty"`
+	Fa     string `json:"fa,omitempty"`
+}
+
+func normalizzaFoto(f Foto) Foto {
+	if f.Prende != "zona" {
+		f.Prende = "tutto"
+	}
+	if f.Fa != "copia" && f.Fa != "salva" {
+		f.Fa = "entrambi"
+	}
+	return f
+}
+
 // MaxMieApp: oltre non ci stanno nella colonna della barra.
 const MaxMieApp = 8
+
+// Le tue app possono essere anche cartelle e siti: Percorso è allora la cartella o l'indirizzo
+// (sempre https:// o http://). Un sito si apre nel browser di sempre, una cartella in Esplora file.
+
+// SitiPronti: i siti che si aggiungono con un tocco (posta e ricerca).
+var SitiPronti = map[string]MiaApp{
+	"gmail":   {Nome: "Gmail", Percorso: "https://mail.google.com/"},
+	"outlook": {Nome: "Outlook", Percorso: "https://outlook.office.com/mail/"},
+	"proton":  {Nome: "Proton Mail", Percorso: "https://mail.proton.me/"},
+	"google":  {Nome: "Google", Percorso: "https://www.google.com/"},
+}
+
+// ESito: il percorso è un indirizzo web.
+func ESito(p string) bool {
+	l := strings.ToLower(strings.TrimSpace(p))
+	return strings.HasPrefix(l, "https://") || strings.HasPrefix(l, "http://")
+}
+
+// SitoValido: l'indirizzo scritto dall'utente, sistemato (senza "https://" lo aggiunge). ok =
+// false se non è un sito: solo http e https, con un nome di dominio, senza spazi né virgolette.
+func SitoValido(s string) (string, bool) {
+	s = strings.TrimSpace(s)
+	if s == "" || len(s) > 500 || strings.ContainsAny(s, " \t\r\n\"<>`") {
+		return "", false
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil {
+		return "", false
+	}
+	h := u.Hostname()
+	if h == "" || (!strings.Contains(h, ".") && h != "localhost") || strings.HasPrefix(h, ".") || strings.HasSuffix(h, ".") {
+		return "", false
+	}
+	if u.Path == "" {
+		u.Path = "/"
+	}
+	return u.String(), true
+}
+
+// NomeDaSito: "https://www.repubblica.it/x" -> "repubblica.it".
+func NomeDaSito(s string) string {
+	u, err := url.Parse(s)
+	if err != nil {
+		return s
+	}
+	return strings.TrimPrefix(u.Hostname(), "www.")
+}
 
 // Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
 // di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
@@ -256,6 +327,7 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 	}
 	im.Funzioni = fz
 	im.Mirino = normalizzaMirino(im.Mirino)
+	im.Foto = normalizzaFoto(im.Foto)
 	if im.LivelloPulizia < 1 || im.LivelloPulizia > 5 {
 		im.LivelloPulizia = LivelloPuliziaBase
 	}
@@ -348,7 +420,9 @@ func normalizzaMieApp(l []MiaApp) []MiaApp {
 		if r := []rune(a.Nome); len(r) > 40 {
 			a.Nome = string(r[:40])
 		}
-		if a.Nome == "" {
+		if a.Nome == "" && ESito(a.Percorso) {
+			a.Nome = NomeDaSito(a.Percorso)
+		} else if a.Nome == "" {
 			a.Nome = NomeDaPercorso(a.Percorso)
 		}
 		out = append(out, a)

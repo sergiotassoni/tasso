@@ -117,6 +117,8 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 .apps .a .n{font-size:10.5px;color:var(--muted);max-width:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .15s}
 .apps .a:hover .n{color:var(--text)}
 .apps .a .mia{font-family:var(--display);font-weight:800;font-size:17px;color:#fff}
+.apps .a .miaSvg svg,.miaSvg svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.miaSvg{display:grid;place-items:center;color:#fff}
 .apps .a.persa{opacity:.45}
 .apps .div{width:1px;height:40px;background:rgba(127,127,127,.3);align-self:center;margin:0 4px 18px;flex:none}
 .apps .piu{border:1.5px dashed rgba(127,127,127,.55);font-size:22px;color:var(--muted)}
@@ -149,9 +151,9 @@ body.chiaro .posti{background:rgba(20,30,60,.06)}
 .colori label{width:26px;height:26px;border-radius:50%;background:conic-gradient(#FF5A5A,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#FF6AD5,#FF5A5A);position:relative;cursor:pointer;overflow:hidden}
 .colori label.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--a1)}
 .colori input{position:absolute;inset:0;opacity:0;cursor:pointer}
-.mie .opz img,.mie .opz .mia{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center;font-weight:800;color:#fff}
-.mie .opz .x{width:28px;height:28px;border-radius:8px;background:var(--tile);display:grid;place-items:center;flex:none}
-.mie .opz .x svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round}
+.mie .opz img,.mie .opz .mia0{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center;font-weight:800;color:#fff}
+.mie .opz .x,.aggiungi .opz .x{width:28px;height:28px;border-radius:8px;background:var(--tile);display:grid;place-items:center;flex:none}
+.mie .opz .x svg,.aggiungi .opz .x svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round}
 
 /* ---------- di lato (a destra o a sinistra): l'isola diventa verticale e si apre in colonna ---------- */
 body.vert #piccola{flex-direction:column;height:auto;width:48px;padding:6px 0 10px;gap:8px}
@@ -412,6 +414,10 @@ body.chiaro .calc .schermo,body.chiaro .appunto .tr{background:#fff;border:1px s
 .forme.livelli{flex-wrap:wrap}
 .corpo.aggiungi > .sez:first-child{margin-top:10px}
 .forme.livelli button{width:auto;height:30px;padding:0 10px;font-size:12px;font-weight:600}
+.aggiungi .siti{flex-wrap:wrap;gap:6px}
+.aggiungi .opz .mia{font-weight:800;color:#fff}
+.aggiungi .sito{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:999px;background:var(--tileb);font-size:12.5px;color:var(--text)}
+.aggiungi .sito .mia{width:22px;height:22px;border-radius:7px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:11px}
 .aggiungi .opz img,.aggiungi .opz .ic{width:30px;height:30px;border-radius:9px;flex:none;display:grid;place-items:center;background:var(--tileb)}
 .aggiungi .opz .ic svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 body.vert #piccola .t .lbl{display:none}
@@ -572,6 +578,8 @@ const L = {
   ok:'<path d="M20 6L9 17l-5-5"/>',
   elica:'<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-2 7M14 12c4 0 7 1 7 4s-5 2-7-2M12 14c0 4-1 7-4 7s-2-5 2-7M10 12c-4 0-7-1-7-4s5-2 7 2"/>',
   piu:'<path d="M12 5v14M5 12h14"/>',
+  cartella:'<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  globo:'<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
   x:'<path d="M6 6l12 12M18 6L6 18"/>',
   pallino:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
   mic:'<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>',
@@ -735,6 +743,11 @@ function sbirciaEvento(ev){
       return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio saltato o non riuscito' : 'passaggi saltati o non riusciti') : d.secondi > 0 ? ' · ' + oreMin(d.secondi) : ''), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
     case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora));
     case 'agenda': return riga(ico('cal', 'blu'), d.titolo || _t('Appuntamento'), _t('Alle') + ' ' + oraDi(d.inizio) + (d.luogo ? ' · ' + d.luogo : ''));
+    case 'foto':
+      if (d.ok) return riga(ico('foto', 'verde'), d.copiata && d.salvata ? _t('Foto copiata e salvata') : d.copiata ? _t('Foto copiata') : _t('Foto salvata'),
+        d.copiata ? _t('Incollala dove vuoi con Ctrl+V') : _t('È in Immagini, cartella Screenshot'), d.salvata ? '<button class="btn" data-az="fotoCartella">' + esc(_t('Apri')) + '</button>' : '');
+      if (d.perche === 'nera') return riga(ico('foto', 'caldo'), _t('Foto non riuscita'), _t('Questo gioco non si lascia fotografare così: usa Win+Alt+Stamp'));
+      return riga(ico('foto', 'caldo'), _t('Foto non riuscita'), _t('Windows non ha dato l\'immagine dello schermo'));
     case 'clip':
       if (d.ok) return riga(ico('clip', 'verde'), _t('Clip salvata'), _t('La clip è nella cartella Catture'), '<button class="btn" data-az="catture">' + esc(_t('Apri')) + '</button>');
       if (d.perche === 'spenta') return riga(ico('clip', 'caldo'), _t('Clip non fatta'), _t('La registrazione in sottofondo è spenta'), '<button class="btn" data-az="gamedvr">' + esc(_t('Accendila')) + '</button>');
@@ -778,7 +791,7 @@ function filaApp(){
   appTasso().forEach(a => { h += '<button class="a" data-app="' + a.id + '" data-k="t' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '"><img class="i" alt="" src="' + icona(a.id) + '"><span class="n">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</span></button>'; });
   h += '<span class="div"></span>';
   MIE.forEach(m => {
-    const ic = m.icona ? '<img class="i" alt="" src="' + esc(m.icona) + '">' : '<span class="i mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>';
+    const ic = iconaMia(m, 'i');
     h += '<button class="a' + (m.c === false ? ' persa' : '') + '" data-mia="' + m.n + '" data-k="m' + m.n + esc(m.nome) + '" title="' + esc(m.nome) + '">' + ic + '<span class="n">' + esc(m.nome) + '</span></button>';
   });
   h += '<button class="a" data-vista="aggiungi" data-k="piu" title="' + esc(_t('Aggiungi all\'isola')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
@@ -794,6 +807,16 @@ function colonna(){
   h += '<button class="ico' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" aria-label="' + esc(_t('Notifiche')) + '" title="' + esc(_t('Notifiche')) + '">' + lin('campana', '') + (n.length ? '<i class="d"></i>' : '') + '</button>' +
     '<button class="ico' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Dock')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button></div>';
   return h;
+}
+// colori dei siti pronti (lettere su un tondo colorato: niente loghi presi da internet)
+const COLORI_SITI = {'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4'};
+const SITI_PRONTI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com']];
+// iconaMia: l'icona di una delle tue app (programma, cartella o sito); cls = classe del riquadro
+const inizialeSito = n => (Array.from(String(n || '?').trim())[0] || '?').toUpperCase();
+function iconaMia(m, cls){
+  if (m.tipo === 'cartella') return '<span class="' + cls + ' miaSvg" style="background:#C98A1B">' + lin('cartella', '') + '</span>';
+  if (m.tipo === 'sito') return '<span class="' + cls + ' mia" style="background:' + (COLORI_SITI[m.sito] || coloreNome(m.nome)) + '">' + esc(inizialeSito(m.nome)) + '</span>';
+  return m.icona ? '<img class="' + cls + '" alt="" src="' + esc(m.icona) + '">' : '<span class="' + cls + ' mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>';
 }
 function coloreNome(s){ let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) % 360; return 'hsl(' + h + ',62%,46%)'; }
 function testaIsola(){
@@ -917,14 +940,14 @@ const STRUMENTI = {
   azioni: () => '<div class="azioni">' +
     '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' +
     '<button class="az' + (D.traduttore ? ' acceso' : '') + '" data-az="traduttore"><span class="beta">BETA</span>' + lin('trad', '') + esc(_t('Traduttore')) + '</button>' +
-    '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
+    '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button></div>',
   azioniUfficio: () => '<div class="azioni">' +
     (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.floor(PUL.perc) + '%<span class="lib">' + esc(_t('in corso')) + '</span></button>'
       : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia') + ' ' + _t(NOMI_LIVELLI[livello() - 1])) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
     '<button class="az' + (D.zip === false ? ' spento' : '') + '" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' +
     '<button class="az' + (D.pdf === false ? ' spento' : '') + '" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' +
-    '<button class="az' + (D.studio ? '' : ' spento') + '" data-app="studio"><img alt="" src="' + icona('studio') + '">' + esc(_t('Cattura')) + '</button></div>',
+    '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button></div>',
   giochi: () => {
     const g = D.recenti || [];
     return '<div class="sez">' + esc(_t('Giochi recenti')) + '<button data-az="giochi">' + esc(_t('Tutti i giochi')) + ' ›</button></div>' +
@@ -1043,7 +1066,7 @@ const STRUMENTI = {
       : '<div class="nota">' + esc(_t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico LIVE', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 const ST_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
 const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','avvisi','musica','trasparenza'];
@@ -1168,9 +1191,16 @@ function vistaAggiungi(){
   let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('isola Ufficio') : _t('isola Gaming'), '', true) + '<div class="corpo aggiungi">';
   h += '<div class="sez">' + esc(_t('Strumenti in più')) + '</div><div class="blocco">';
   ['calcolatrice','meteo','orologio','note'].forEach(t => { const on = w.indexOf(t) >= 0; h += '<div class="opz"><span class="ic">' + lin(ICO_WIDGET[t], '') + '</span><div class="tt"><div class="t1">' + esc(_t(NOMI_WIDGET[t])) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-wid="' + t + '" aria-label="' + esc(_t(NOMI_WIDGET[t])) + '"></button></div>'; });
-  h += '</div><div class="sez">' + esc(_t('Programmi')) + '</div><div class="blocco">';
-  if (MIE.length < 8) h += '<button class="opz" data-az="aggiungiApp"><span class="ic">' + lin('piu', '') + '</span><div class="tt"><div class="t1">' + esc(_t('Aggiungi un programma')) + '</div></div>' + lin('chev', 'chev') + '</button>';
-  MIE.forEach(m => { h += '<div class="opz">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ic" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div></div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
+  h += '</div><div class="sez">' + esc(_t('Programmi, cartelle e siti')) + '</div><div class="blocco">';
+  if (MIE.length < 8) {
+    h += '<button class="opz" data-az="aggiungiApp"><span class="ic">' + lin('piu', '') + '</span><div class="tt"><div class="t1">' + esc(_t('Aggiungi un programma')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+    h += '<button class="opz" data-az="aggiungiCartella"><span class="ic">' + lin('cartella', '') + '</span><div class="tt"><div class="t1">' + esc(_t('Aggiungi una cartella')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+    const gia = new Set(MIE.filter(m => m.tipo === 'sito').map(m => m.sito));
+    const pronti = SITI_PRONTI.filter(x => !gia.has(x[2]));
+    if (pronti.length) h += '<div class="opz siti">' + pronti.map(x => '<button class="sito" data-sito="' + x[0] + '" title="' + esc(_t('Aggiungi') + ' ' + x[1]) + '"><span class="mia" style="background:' + COLORI_SITI[x[2]] + '">' + esc(inizialeSito(x[1])) + '</span>' + esc(x[1]) + '</button>').join('') + '</div>';
+    h += '<div class="opz campo" data-k="sitoCampo"><span class="ic">' + lin('globo', '') + '</span><input type="text" id="sitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '"><button class="btn acc" data-sito-mio="1">' + esc(_t('Aggiungi')) + '</button></div>';
+  }
+  MIE.forEach(m => { h += '<div class="opz">' + iconaMia(m, 'ic') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div></div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
   h += '</div><button class="riga" data-vista="strumenti">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button>';
   return h + '</div>';
 }
@@ -1311,9 +1341,9 @@ function vistaImpostazioni(){
     (D.tastoOK === false ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div>') + '</div>';
   h += bloccoFunzioni();
   // le tue app
-  h += '<div class="sez">' + esc(_t('Le tue app')) + (MIE.length < 8 ? '<button data-az="aggiungiApp">+ ' + esc(_t('Aggiungi un programma')) + '</button>' : '') + '</div><div class="blocco mie">';
-  if (!MIE.length) h += '<div class="nota">' + esc(_t('Aggiungi i programmi che usi di più (Spotify, Discord, Chrome…): li trovi nell\'isola accanto alle app di Tasso.')) + '</div>';
-  MIE.forEach(m => { h += '<div class="opz" data-k="mie' + m.n + '">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div>' + (m.c === false ? '<div class="t2">' + esc(_t('Non si trova più sul PC')) + '</div>' : '') + '</div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
+  h += '<div class="sez">' + esc(_t('Le tue app')) + (MIE.length < 8 ? '<button data-vista="aggiungi">+ ' + esc(_t('Aggiungi')) + '</button>' : '') + '</div><div class="blocco mie">';
+  if (!MIE.length) h += '<div class="nota">' + esc(_t('Aggiungi i programmi, le cartelle e i siti che usi di più (Spotify, Download, Gmail…): li trovi nell\'isola accanto alle app di Tasso.')) + '</div>';
+  MIE.forEach(m => { h += '<div class="opz" data-k="mie' + m.n + '">' + iconaMia(m, 'mia0') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div>' + (m.c === false ? '<div class="t2">' + esc(_t('Non si trova più sul PC')) + '</div>' : '') + '</div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
   h += '</div>';
   h += '<div class="blocco" style="padding:12px"><button class="btnrosso" data-az2="nascondi">' + lin('occhio', '') + esc(_t('Nascondi Tasso Dock')) + '</button><div class="nota">' + esc(D.tastoOK === false ? _t('L\'isola sparisce dallo schermo. La riapri dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.') : _t('L\'isola sparisce dallo schermo. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.')) + '</div></div>';
   h += '<button class="riga" data-az="impostazioni">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Tutte le impostazioni in Tasso')) + '</div></div>' + lin('chev', 'chev') + '</button>';
@@ -1343,6 +1373,8 @@ $('#isola').addEventListener('click', (e) => {
   if (d.vista) { apriVista(VISTA === d.vista && d.vista !== 'hub' ? 'hub' : d.vista); return; }
   if (d.app) { azione('app', d.app); return; }
   if (d.mia !== undefined) { azione('mia', d.mia); return; }
+  if (d.sito) { azione('aggiungiSito', d.sito).then(r => { if (r === 'ok') msg('Aggiunto all\'isola'); }); return; }
+  if (d.sitoMio) { const u = (($('#sitoUrl') || {}).value || '').trim(); if (!u) { msg('Scrivi l\'indirizzo di un sito, per esempio gmail.com.'); return; } azione('aggiungiSito', JSON.stringify({url: u})).then(r => { if (r === 'ok') { const i = $('#sitoUrl'); if (i) i.value = ''; msg('Aggiunto all\'isola'); } }); return; }
   // i livelli lunghi (Profonda, Eccezionale) partono al secondo tocco: prima l'isola dice quanto durano
   // (il secondo tocco vale solo dopo 0,8 s: un doppio clic non salta la conferma)
   const dtPul = Date.now() - pulConferma;
@@ -1437,6 +1469,7 @@ $('#isola').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (e.target.id === 'cittaIn') { const b = $('[data-cerca]'); if (b) b.click(); }
   else if (e.target.id === 'memoTesto' || e.target.id === 'memoOra') { const b = $('[data-memo]'); if (b) b.click(); }
+  else if (e.target.id === 'sitoUrl') { const b = $('[data-sito-mio]'); if (b) b.click(); }
 });
 // mentre si scrive (note, promemoria, città) l'isola aperta non si ridisegna sotto le dita
 // (solo se ha scritto negli ultimi 3 secondi: col cursore fermo nel campo i numeri restano dal vivo)

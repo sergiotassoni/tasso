@@ -266,3 +266,40 @@ func TestStrumentiAmiciAppunti(t *testing.T) {
 		t.Fatalf("con solo amici salvato servono gli strumenti di base: %v", s)
 	}
 }
+
+func TestSitoValido(t *testing.T) {
+	buoni := map[string]string{
+		"gmail.com":                      "https://gmail.com/",
+		" https://www.google.com ":       "https://www.google.com/",
+		"http://192.168.1.1/admin":       "http://192.168.1.1/admin",
+		"store.steampowered.com/app/570": "https://store.steampowered.com/app/570",
+	}
+	for in, want := range buoni {
+		if got, ok := SitoValido(in); !ok || got != want {
+			t.Errorf("SitoValido(%q) = %q, %v; voglio %q", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"", "ciao", "file:///C:/Windows", "javascript:alert(1)", "https://a b.com", "https://x.com/\"", "ftp://x.com", "https://user:pw@x.com", "https://.com"} {
+		if got, ok := SitoValido(in); ok {
+			t.Errorf("SitoValido(%q) = %q: doveva rifiutarlo", in, got)
+		}
+	}
+	if n := NomeDaSito("https://www.repubblica.it/x"); n != "repubblica.it" {
+		t.Errorf("NomeDaSito = %q", n)
+	}
+	l := normalizzaMieApp([]MiaApp{{Percorso: "https://mail.google.com/"}})
+	if len(l) != 1 || l[0].Nome != "mail.google.com" {
+		t.Errorf("nome del sito: %+v", l)
+	}
+}
+
+func TestFotoBase(t *testing.T) {
+	im := Normalizza(Impostazioni{}, true)
+	if im.Foto.Prende != "tutto" || im.Foto.Fa != "entrambi" {
+		t.Errorf("foto di base: %+v", im.Foto)
+	}
+	im = Normalizza(Impostazioni{Foto: Foto{Prende: "zona", Fa: "boh"}}, false)
+	if im.Foto.Prende != "zona" || im.Foto.Fa != "entrambi" {
+		t.Errorf("foto: %+v", im.Foto)
+	}
+}
