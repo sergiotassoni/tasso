@@ -153,6 +153,7 @@ func dockDati(aperto bool) map[string]interface{} {
 		out["piccola"] = p
 		return out
 	}
+	out["daLiberare"] = daLiberareOra()
 	out["cpu"] = ls["cpu"]
 	if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
 		used, _ := ls["ramUsed"].(uint64)

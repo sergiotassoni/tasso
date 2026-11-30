@@ -218,6 +218,7 @@ body.chiaro .live{background:rgba(255,255,255,.55)}
 .az.boost{background:#FFFFFF;color:#0A0B10;font-family:var(--display);font-weight:800;letter-spacing:.08em}
 body.bordoTema .az.boost,body.rgb .az.boost{background:var(--tg);color:var(--tgink)}
 .az.boost.on{box-shadow:0 0 0 2px var(--a1),0 0 18px color-mix(in srgb,var(--a1) 60%,transparent)}
+.az .lib{font-family:var(--mono);font-size:10px;font-weight:600;opacity:.8;margin-top:-3px;letter-spacing:0}
 .az.primo{background:var(--a1);color:var(--ink);font-family:var(--display);font-weight:800;letter-spacing:.04em}
 .az.acceso{box-shadow:inset 0 0 0 1.5px var(--a1)}
 .az .beta{position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:var(--a4);color:#241500;font-family:var(--mono);font-size:9.5px;font-weight:500;letter-spacing:.06em;border-radius:6px;padding:1px 6px}
@@ -633,6 +634,8 @@ function tessera(k, ico, n, u, storia, cls, delta){
     '<div class="val">' + (n === null ? '<span class="n vuoto">—</span>' : '<span class="n">' + n + '</span><span class="u">' + u + '</span>') +
     '<svg class="spark" viewBox="0 0 70 26" preserveAspectRatio="none">' + (p ? '<path d="' + p + '"/>' : '') + '</svg></div></div>';
 }
+// come fmtBytes di Tasso: 3,4 GB · 512 MB · 30 KB
+const fmtByte = (b) => { b = Number(b) || 0; const v = (x, d) => x.toFixed(d).replace('.', LANG === 'en' ? '.' : ','); return b >= 1073741824 ? v(b / 1073741824, 1) + ' GB' : b >= 1048576 ? Math.round(b / 1048576) + ' MB' : Math.round(b / 1024) + ' KB'; };
 const caldo = (t, w, h) => t >= h ? 'rovente' : t >= w ? 'caldo' : '';
 function delta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, a.length - 1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round(v - m); return d === 0 ? '' : (d > 0 ? '+' : '') + d; }
 function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, -1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round((v - m) / m * 100); return d === 0 ? '' : (d > 0 ? '+' : '') + d + '%'; }
@@ -640,6 +643,8 @@ function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.le
 function statoGenerale(){
   if (D.cpuTemp >= 90 || D.gpuTemp >= 87) return ['rosso', _t('Molto caldo')];
   if (D.cpuTemp >= 80 || D.gpuTemp >= 80 || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
+  // "Tutto ok" solo se Tasso ha letto davvero qualcosa: senza numeri non lo dice
+  if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && typeof D.ram !== 'number') return ['giallo', _t('Sto leggendo i sensori…')];
   return ['', _t('Tutto ok')];
 }
 function durata(da){ const s = Math.max(0, Date.now() / 1000 - da); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; }
@@ -689,7 +694,7 @@ const STRUMENTI = {
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button></div>',
   azioniUfficio: () => '<div class="azioni">' +
-    '<button class="az primo" data-az="pulisci">' + lin('pulisci', '') + esc(_t('Pulisci')) + '</button>' +
+    '<button class="az primo" data-az="pulisci">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>' +
     '<button class="az' + (D.zip === false ? ' spento' : '') + '" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' +
     '<button class="az' + (D.pdf === false ? ' spento' : '') + '" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' +
     '<button class="az' + (D.studio ? '' : ' spento') + '" data-app="studio"><img alt="" src="' + icona('studio') + '">' + esc(_t('Cattura')) + '</button></div>',

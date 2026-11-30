@@ -340,7 +340,8 @@ func main() {
 	startLiveMonitor()
 	startGameWatcher()
 	startOverlay()
-	startDock() // dock_finestra.go: Tasso Dock, la barra laterale (3.3)
+	startAnalisiViva() // analisi_viva.go: "Da liberare" si aggiorna da solo
+	startDock()        // dock_finestra.go: Tasso Dock, la barra laterale (3.3)
 	startDiscordReporter()
 	go refreshScheduledTasks()
 	go cleanOldExe()
