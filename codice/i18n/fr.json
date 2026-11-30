@@ -6440,7 +6440,6 @@
   "Un pallino bianco con il tasso: lo trascini dove vuoi e si attacca al bordo più vicino.": "Une bulle blanche avec le blaireau : fais-la glisser où tu veux, elle se colle au bord le plus proche.",
   "Una riga sottile sul bordo: ci passi sopra col mouse e la barra si apre.": "Un trait fin sur le bord : passe la souris dessus et la barre s'ouvre.",
   "Uso · ultimi 60 s": "Utilisation · 60 dernières s",
-  "WhatsApp, Telegram, Discord e le altre: un pallino del colore dell'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.": "WhatsApp, Telegram, Discord et les autres : un point de la couleur de l'appli. Tasso les lit seulement, ne répond pas et ne les envoie nulle part.",
   "Windows non dà il permesso: premi \"Permesso di Windows\" e accendi l'accesso alle notifiche.": "Windows ne donne pas l'autorisation : appuie sur « Autorisation Windows » et active l'accès aux notifications.",
   "Zip": "Zip",
   "adesso": "maintenant",
@@ -6484,6 +6483,9 @@
   "Più alta: si vede di più il gioco dietro l'isola.": "Plus haute : on voit davantage le jeu derrière l'île.",
   "Vino": "Bordeaux",
   "Viola": "Violet",
-  "Sto leggendo i sensori…": "Je lis les capteurs…"
+  "Sto leggendo i sensori…": "Je lis les capteurs…",
+  "WhatsApp, Telegram, Discord e le altre, con l'icona e il colore dell'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.": "WhatsApp, Telegram, Discord et les autres, avec l’icône et la couleur de l’app. Tasso les lit seulement, ne répond pas et ne les envoie nulle part.",
+  "Come rispondere": "Comment répondre",
+  "Nell'isola premi Apri: si apre l'app, per esempio WhatsApp o Discord. Per rispondere al volo usa il riquadro della notifica di Windows, nell'angolo dello schermo. Tasso non scrive mai al posto tuo.": "Dans l’île, appuie sur Ouvrir : l’app s’ouvre, par exemple WhatsApp ou Discord. Pour répondre vite, utilise la notification de Windows, dans le coin de l’écran. Tasso n’écrit jamais à ta place."
  }
 }

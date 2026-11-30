@@ -5009,8 +5009,9 @@ function paintDock(){
   // Notifiche (uguali per le due isole).
   const av = DOCK.avvisi || {};
   const avTxt = im.avvisiNo ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nella barra con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte la barra.';
-  h += sw('avvisi', !im.avvisiNo, 'Notifiche delle app nella barra', 'WhatsApp, Telegram, Discord e le altre: un pallino del colore dell\'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.');
+  h += sw('avvisi', !im.avvisiNo, 'Notifiche delle app nella barra', 'WhatsApp, Telegram, Discord e le altre, con l\'icona e il colore dell\'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.');
   h += '<div class="dkriga"><div class="dkt"><span>' + esc(_t(avTxt)) + '</span></div>' + (av.stato === 'negato' || av.stato === 'errore' ? '<button class="btn ghost" data-dkbtn="permesso">' + esc(_t('Permesso di Windows')) + '</button>' : '') + '</div>';
+  if (!im.avvisiNo) h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Come rispondere')) + '</b><span>' + esc(_t('Nell\'isola premi Apri: si apre l\'app, per esempio WhatsApp o Discord. Per rispondere al volo usa il riquadro della notifica di Windows, nell\'angolo dello schermo. Tasso non scrive mai al posto tuo.')) + '</span></div></div>';
   if (!im.avvisiNo) {
     const spente = im.appSpente || [];
     h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Da quali app')) + '</b><span>' + esc(_t('Tocca un\'app per non vedere più le sue notifiche nella barra.')) + '</span></div><div class="dkchips">' +

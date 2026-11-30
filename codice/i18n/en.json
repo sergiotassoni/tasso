@@ -6440,7 +6440,6 @@
   "Un pallino bianco con il tasso: lo trascini dove vuoi e si attacca al bordo più vicino.": "A white bubble with the badger: drag it anywhere and it sticks to the nearest edge.",
   "Una riga sottile sul bordo: ci passi sopra col mouse e la barra si apre.": "A thin line on the edge: move the mouse over it and the bar opens.",
   "Uso · ultimi 60 s": "Usage · last 60 s",
-  "WhatsApp, Telegram, Discord e le altre: un pallino del colore dell'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.": "WhatsApp, Telegram, Discord and others: a dot in the app's colour. Tasso only reads them, never replies and never sends them anywhere.",
   "Windows non dà il permesso: premi \"Permesso di Windows\" e accendi l'accesso alle notifiche.": "Windows doesn't give permission: press \"Windows permission\" and turn on notification access.",
   "Zip": "Zip",
   "adesso": "now",
@@ -6484,6 +6483,9 @@
   "Più alta: si vede di più il gioco dietro l'isola.": "Higher: you see more of the game behind the island.",
   "Vino": "Wine",
   "Viola": "Purple",
-  "Sto leggendo i sensori…": "Reading the sensors…"
+  "Sto leggendo i sensori…": "Reading the sensors…",
+  "WhatsApp, Telegram, Discord e le altre, con l'icona e il colore dell'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.": "WhatsApp, Telegram, Discord and the others, with the app's icon and colour. Tasso only reads them, never replies and never sends them anywhere.",
+  "Come rispondere": "How to reply",
+  "Nell'isola premi Apri: si apre l'app, per esempio WhatsApp o Discord. Per rispondere al volo usa il riquadro della notifica di Windows, nell'angolo dello schermo. Tasso non scrive mai al posto tuo.": "In the island press Open: the app opens, for example WhatsApp or Discord. To reply quickly, use the Windows notification box in the corner of the screen. Tasso never writes for you."
  }
 }

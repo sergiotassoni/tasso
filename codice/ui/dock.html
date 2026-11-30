@@ -791,13 +791,12 @@ function vistaAvvisi(){
     let x = '<div class="av-card' + (forte ? ' forte' : '') + '" style="--cav:' + cav + '"><div class="r">' + tondoApp(a, anelloApp(a) && !logoDi(a) ? ';box-shadow:0 0 0 2px ' + a.anello[0] : '') +
       '<div class="tt" data-apri="' + esc(a.id) + '"><div class="t1">' + esc(a.titolo || a.nomeApp) + (forte ? '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>' : '') + '</div><div class="t2">' + esc(a.testo || '') + '</div></div>' +
       (a.chiamata ? '<span class="onde"><i></i><i></i><i></i><i></i></span>' : (forte ? '' : '<span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span>')) + (forte ? '' : '') + '</div>';
-    if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button></div><div class="nota" style="padding:0">' + esc(_t('"Rispondi" apre l\'app. Il gioco resta aperto.')) + '</div>';
+    if (a.chiamata) x += '<div class="bott"><button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button></div>';
     else if (forte) x += '<div class="bott"><button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button><button class="btn" data-togli="' + esc(a.id) + '">' + esc(_t('Più tardi')) + '</button></div>';
     return x + '</div>';
   };
   if (adesso.length) h += '<div class="sez">' + esc(_t('Adesso')) + '</div>' + adesso.slice(0, 3).map(a => card(a, true)).join('') + adesso.slice(3).map(a => card(a, false)).join('');
   if (prima.length) h += '<div class="sez">' + esc(_t('Prima')) + '</div>' + prima.slice(0, 12).map(a => card(a, false)).join('');
-  if (!l.length && AV.stato === 'ok') h += '<div class="nota">' + esc(_t('Quando arriva un messaggio su WhatsApp, Telegram, Discord o un\'altra app, lo vedi qui con il colore dell\'app.')) + '</div>';
   return h + '</div>';
 }
 
