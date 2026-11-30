@@ -295,8 +295,16 @@ func netUsage() {
 }
 
 func wifiList() {
-	r := runPSArgs(wifiScript, map[string]string{"base": scriptDir()}, 2*time.Minute, nil)
-	emitRaw("onWifi", wifiRisultato(decodeJSON(r.JSON))) // nomi delle reti e password: mai tradotti
+	// nomi delle reti e password: mai tradotti
+	if l, ok := retiWifi(); ok {
+		v := make([]interface{}, len(l))
+		for i := range l {
+			v[i] = l[i]
+		}
+		emitRaw("onWifi", v)
+		return
+	}
+	emitRaw("onWifi", wifiRisultato(nil))
 }
 
 // wifiRisultato: l'elenco delle reti, oppure {error} se la lettura non è riuscita (prima un errore

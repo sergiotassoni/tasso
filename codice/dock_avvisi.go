@@ -62,8 +62,8 @@ func dockAvvisiStato() map[string]interface{} {
 // dockAvvisiElenco: gli avvisi per la pagina, dal più nuovo, senza quelli delle app spente.
 func dockAvvisiElenco() map[string]interface{} {
 	im := dockImp()
-	if im.AvvisiNo {
-		// spente da te: niente messaggi e niente "non riesco a leggerle" (non è un errore)
+	if !im.AvvisiSi {
+		// spente (di base, o da te): niente messaggi e niente "non riesco a leggerle" (non è un errore)
 		return map[string]interface{}{"stato": "tolte", "lista": []dkAvviso{}}
 	}
 	spente := map[string]bool{}

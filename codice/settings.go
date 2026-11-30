@@ -505,7 +505,6 @@ func getSettings() map[string]interface{} {
 	m := map[string]interface{}{}
 	_ = json.Unmarshal(b, &m)
 	// Il token del bot (anche se protetto) non va mai all'interfaccia: basta sapere se c'è.
-	m["discordBotSaved"] = settings.DiscordBot != ""
 	// Il webhook neanche: la finestra vede l'indirizzo senza il token (setDiscord lo riconosce).
 	m["discordWebhook"] = segreti.Maschera(settings.DiscordWebhook)
 	delete(m, "discordWebhookEnc")

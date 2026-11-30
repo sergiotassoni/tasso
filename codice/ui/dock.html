@@ -659,7 +659,7 @@ const APP_TASSO = [
   {id:'gaming', nome:'Gaming'}, {id:'ufficio', nome:'Ufficio'}, {id:'zip', nome:'Zip'}, {id:'pdf', nome:'PDF'}, {id:'studio', nome:'Studio'}
 ];
 // "Notifiche delle app nell'isola" spente: Go non le legge e la riga non si mostra
-const avvisiTolti = () => AV.stato === 'tolte' || !!IMP.avvisiNo;
+const avvisiTolti = () => AV.stato === 'tolte' || !IMP.avvisiSi;
 function avvisiNuovi(){ return (AV.lista || []).filter(a => !a.letto); }
 const ora = () => new Date().toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'});
 const COLORE_LETTORE = {Spotify:'#1ED760', 'Apple Music':'#FA2D48', 'YouTube Music':'#FF0033', YouTube:'#FF0033', Deezer:'#A238FF', TIDAL:'#FFFFFF', 'Amazon Music':'#25D1DA'};

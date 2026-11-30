@@ -180,7 +180,7 @@ func TestReportDiscordTradotto(t *testing.T) {
 	}
 	src := string(b)
 	etichette := []string{"💯 Salute", "⚙️ Modalità", "⏱️ Acceso da", "🧹 Ultima pulizia", "🔁 Prossimo report", "💾 Dischi",
-		"Il PC è a posto 👍", "Già a posto:", "🦡 Stato del PC", " · solo lettura", " · scrivi !stato per un report"}
+		"Il PC è a posto 👍", "Già a posto:", "🦡 Stato del PC", " · solo lettura"}
 	tutte := map[string]diz{"en": leggi(t, "en")}
 	for _, l := range lingue {
 		tutte[l] = leggi(t, l)
@@ -192,16 +192,6 @@ func TestReportDiscordTradotto(t *testing.T) {
 		for l, d := range tutte {
 			if d["go"][e] == "" {
 				t.Errorf("%s.json/go: manca l'etichetta del report Discord %q", l, e)
-			}
-		}
-	}
-	// Nelle altre lingue il comando del bot è !report (lo accetta anche il bot, discord.go: botAsk).
-	for l, d := range tutte {
-		for sez, m := range d {
-			for k, v := range m {
-				if strings.Contains(k, "!stato") && strings.Contains(v, "!stato") {
-					t.Errorf("%s.json/%s: %q dice ancora !stato", l, sez, k)
-				}
 			}
 		}
 	}

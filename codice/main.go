@@ -895,8 +895,6 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goSetDiscord", func(url string, on bool) string { return setDiscord(url, on) })
 	_ = w.Bind("goDiscordTest", func() string { return async("discord", discordSendNow) })
 	_ = w.Bind("goDiscordEvery", func(h int) string { return setDiscordEvery(h) })
-	_ = w.Bind("goDiscordBot", func(token string, on bool) string { return async("discordbot", func() { setDiscordBot(token, on) }) })
-	_ = w.Bind("goDiscordBotState", func() map[string]interface{} { return getBotState() })
 	_ = w.Bind("goOverlaySet", func(on bool, pos string) string { return setOverlay(on, pos) })
 	_ = w.Bind("goOverlayShow", func(show bool) string { return overlayShow(show) })
 	_ = w.Bind("goOverlayItems", func(items []string) string { return setOverlayItems(items) })

@@ -1698,19 +1698,6 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
         <div class="row wrap" style="gap:8px"><span class="small muted">Manda il report ogni</span><span class="row" style="gap:6px" id="dcEvery"></span></div>
         <div class="row wrap"><button class="btn ghost" id="btnDcSave">Salva e accendi</button><button class="btn ghost" id="btnDcTest">Invia una prova</button><button class="btn ghost" id="btnDcOff">Spegni</button></div>
         <span class="small muted" id="dcState"></span>
-        <details class="guide" id="dcBotBox"><summary>💬 Report quando lo chiedi tu, scrivendo <b>!stato</b> (facoltativo)</summary>
-          <p class="small muted" style="margin:0 0 8px;line-height:1.55">Onestamente: un webhook può solo <b>scrivere</b>, non leggere. Per avere il report quando scrivi <b>!stato</b> nel canale serve un piccolo <b>bot tuo</b> (gratis). Tasso lo usa solo per leggere quel canale e rispondere, e solo mentre Tasso è aperto. Il bot non può comandare il PC.</p>
-          <ol>
-            <li>Apri il <a href="#" id="dcDevPortal" style="color:var(--a1t)">Developer Portal di Discord</a> → <b>New Application</b> → scrivi "Tasso" → <b>Create</b>.</li>
-            <li>Nel menu a sinistra vai su <b>Bot</b> → <b>Reset Token</b> → <b>Copy</b>. Nella stessa pagina accendi <b>Message Content Intent</b> e premi <b>Save Changes</b>.</li>
-            <li>Incolla il token qui sotto e premi <b>Collega il bot</b>.</li>
-            <li>Premi <b>Invita il bot</b>, scegli il tuo server e autorizza. Se il canale è privato, aggiungi il bot ai membri del canale (Modifica canale → Autorizzazioni).</li>
-            <li>Scrivi <b>!stato</b> nel canale: Tasso mette 👀 ed entro un minuto arriva il report.</li>
-          </ol>
-          <input id="dcBotTok" type="password" autocomplete="off" spellcheck="false" placeholder="Incolla qui il token del bot" style="width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg2,transparent);color:inherit;font:inherit;margin-top:6px">
-          <div class="row wrap" style="margin-top:8px"><button class="btn ghost" id="btnBotSave">Collega il bot</button><button class="btn ghost" id="btnBotInvite" style="display:none">Invita il bot</button><button class="btn ghost" id="btnBotOff">Spegni il bot</button></div>
-          <span class="small muted" id="dcBotState" style="display:block;margin-top:8px">Il token viene salvato protetto da Windows: si può leggere solo dal tuo account su questo PC.</span>
-        </details>
       </div>
       <button role="switch" aria-checked="false" class="toggle" id="tgStats" style="display:none"><span><b>📊 Aiuta a migliorare Tasso</b><span>Manda numeri anonimi: versione, Windows, marca di processore e scheda video, RAM, spazio liberato, pulsanti usati, errori. Niente nome, niente file.</span></span><span class="sw"><i></i></span></button>
       <div class="small" id="statsWhatRow" style="display:none;padding:10px 0;border-bottom:1px solid var(--line)"><a href="#" id="lnkStatsWhat">📄 Cosa manda Tasso, nel dettaglio</a></div>
@@ -3481,7 +3468,7 @@ const INDEX = [
   {t:_t('Riparazione e sicurezza'), c:'var(--red)', i:[_t('<b>Punto di ripristino di Windows</b> prima delle pulizie importanti (non è una copia dei tuoi documenti)'),_t('<b>Risolvi problemi</b> di audio, internet, Windows Update, stampante, Store e ricerca'),_t('<b>Problemi nei giochi</b> (con un pulsante): scatti, pochi FPS, ping alto, il gioco non parte (Visual C++, DirectX), launcher, schermo nero, controller e cuffie, Xbox e Game Pass, anti-cheat, Discord, mira del mouse, gioco che si riduce a icona, download lenti'),_t('<b>Driver di tutto il PC</b>: scheda video AMD, NVIDIA, Intel, audio, mouse, tastiera, rete; Windows Update e siti ufficiali'),_t('<b>Riparazione di Windows</b> (DISM + SFC) e <b>controllo errori del disco</b>'),_t('<b>Controllo periferiche</b>, <b>salute dei dischi</b>, <b>antivirus</b> Defender'),_t('<b>Controllo sicurezza</b> (firewall, Secure Boot, TPM, SMBv1…) e <b>controllo stabilità</b> (crash, schermate blu, errori hardware)'),_t('<b>Privacy</b>: stop a pubblicità e tracciamento di Windows, con ripristino, e <b>tracce di attività</b>')]},
   {t:_t('Problemi di tutti i giorni'), gm:1, c:'var(--a4)', i:[_t('<b>Problemi di tutti i giorni</b> in Risolvi un problema, ognuno con un pulsante: Wi-Fi che si stacca, file zip, programma bloccato, secondo schermo, tastiera e touchpad, Win + V, batteria, ora sbagliata'),_t('<b>Prova microfono e cuffie</b> e <b>Chi usa webcam e microfono</b>')]},
   {t:'Giochi', c:'var(--a2)', i:[_t('<b>Libreria</b> Steam, Epic e Riot con copertine'),_t('<b>Impostazioni consigliate</b> (pagina del gioco → Prestazioni): grafica consigliata per ogni gioco in base al tipo di gioco e al tuo PC'),_t('<b>Comandi gaming</b>: registrazione in background spenta, pianificazione GPU, giochi in finestra, memoria in standby, riavvio del driver video'),_t('<b>Ottimizza prima di giocare</b>, <b>pannellino in gioco</b>, <b>autoclick</b>'),_t('<b>Profilo gioco</b> con un interruttore: resta acceso anche dopo il riavvio finché non lo spegni'),_t('<b>Potenza per ogni gioco</b>: Potenza alta o Massima potenza, messa da sola quando apri il gioco'),_t('<b>Ping ai server dei giochi</b> (LoL, Valorant, CS2, Fortnite…) per scegliere il server migliore'),_t('<b>Problemi nei giochi</b>: in Risolvi un problema, ') + (Object.keys(STEP).filter(k => k.indexOf('fix_game_') === 0).length || 26) + _t(' riparazioni con un pulsante spiegate semplici')]},
-  {t:'Portachiavi e Discord', c:'var(--a1)', i:[_t('<b>Portachiavi</b> con PIN da 4 a 12 numeri o senza PIN: cifrato sul PC, generatore di password, password deboli o usate più volte'),_t('<b>Controllo password rubate</b> senza mandare la password'),_t('<b>Stato del PC su Discord</b>: report con spunte verdi e temperature, ogni 3/6/12/24 ore'),_t('<b>Report su richiesta</b> scrivendo !stato (con un bot tuo, facoltativo)')]},
+  {t:'Portachiavi e Discord', c:'var(--a1)', i:[_t('<b>Portachiavi</b> con PIN da 4 a 12 numeri o senza PIN: cifrato sul PC, generatore di password, password deboli o usate più volte'),_t('<b>Controllo password rubate</b> senza mandare la password'),_t('<b>Stato del PC su Discord</b>: report con spunte verdi e temperature, ogni 3/6/12/24 ore')]},
   {t:_t('Hardware e comodità'), c:'var(--a3)', i:[_t('<b>Componenti</b>: processore, scheda video, scheda madre, RAM, dischi'),_t('<b>Sensori</b>: uso di processore e RAM, scheda video, temperatura dei dischi'),_t('<b>BIOS</b>: versione e pagina ufficiale del produttore'),_t('<b>Temi</b> chiari e scuri, <b>avvisi intelligenti</b>, <b>avvio con Windows</b>'),_t('<b>Interruttore Tasso acceso/spento</b>: da spento non fa nulla in automatico'),_t('<b>Torna indietro</b>: l\'elenco di tutto quello che Tasso ha cambiato, con un pulsante per rimettere com\'era ogni cosa o tutto insieme. Spegnere o riavviare il PC non cambia niente: torna indietro solo quando lo decidi tu')]},
   // F14-16: le novità della 3.3 e della 3.2 (come in INDICE.txt), in Gaming e in Ufficio; nv: solo nei 14 giorni (novitaOn)
   {t:_t('Novità della 3.3'), nv:1, c:'var(--a2)', i:[_t('<b>Traduttore dei giochi migliorato</b>: come se il gioco fosse nato in italiano, con la scritta sopra il testo, un glossario per tipo di gioco, le stesse voci tradotte sempre uguali e più velocità'),_t('<b>Temperatura del processore</b> da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor, senza installare niente, con la fonte scritta in piccolo'),_t('<b>Correzioni dopo la prova su Hytale</b>: riconosciuti i giochi che partono da un launcher, mai tradotte le finestre di Tasso o il browser, riquadro pieno con la X')]},
@@ -3498,7 +3485,7 @@ OFFICE_IDX_ALT[_t('<b>Resti dei driver</b> (C:\\AMD, C:\\NVIDIA), <b>driver vide
 // ogni lingua (e "colle-game-nti" faceva sparire la riga dei file doppi).
 let IDX_IT = null;
 function idxIt(x){ if (!EN) return x; if (!IDX_IT) { IDX_IT = {}; Object.keys(TD).forEach(k => { if (IDX_IT[TD[k]] === undefined) IDX_IT[TD[k]] = k; }); } return IDX_IT[x] || x; }
-const IDX_GAMEY = /(?:^|[^\p{L}])(?:gioc|game|gaming|fps|ping|discord|turbo|autoclick|pannellino|overlay|anti-?cheat|steam|epic|afterburner|reflex|anti-lag|overclock|!stato)/iu;
+const IDX_GAMEY = /(?:^|[^\p{L}])(?:gioc|game|gaming|fps|ping|discord|turbo|autoclick|pannellino|overlay|anti-?cheat|steam|epic|afterburner|reflex|anti-lag|overclock)/iu;
 function paintIndex(){
   const nv = novitaOn(), idx = isOffice() ? [OFFICE_INDEX].concat(INDEX.filter(s => s.t !== 'Giochi' && !s.gm && (nv || !s.nv)).map(s => ({t: s.t.replace(/ e Discord$/, ''), c: s.c, i: s.i.map(x => OFFICE_IDX_ALT[x] || x).filter(x => !IDX_GAMEY.test(idxIt(x)))})).filter(s => s.i.length)) : INDEX.filter(s => nv || !s.nv);
   $('#indexCards').innerHTML = idx.map(s => '<div class="card idx" style="--c:' + s.c + ';--cx:' + cTesto(s.c) + '"><h3>' + _t(s.t) + '</h3><ul>' + s.i.map(x => '<li>' + x + '</li>').join('') + '</ul></div>').join('');
@@ -4533,25 +4520,9 @@ function paintDiscord(){
   if (!S.discordWebhook) { st.textContent = _t('Spento. Segui i 4 passi della guida qui sopra.'); if (!DC_GUIDE_SHOWN) { DC_GUIDE_SHOWN = true; $('#dcGuide').open = true; } }
   else if (!S.discordOn) st.textContent = _t('Webhook salvato, invio automatico spento.');
   else st.textContent = _t('Acceso: un report ogni ') + every + _t(' ore e dopo ogni pulizia') + (S.discordLast ? _t('. Ultimo invio: ') + new Date(S.discordLast).toLocaleString(LOC, {day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit'}) : '') + '.';
-  const bs = $('#dcBotState');
-  if (S.discordBotSaved && S.discordBotOn && !S.discordOn) { bs.textContent = _t('Bot fermo: riaccendi lo Stato su Discord con "Salva e accendi" e torna a rispondere a !stato.'); bs.style.color = ''; } // il bot ascolta solo con l'invio acceso (discord.go)
-  else if (!BOT_MSG) bs.textContent = S.discordBotSaved ? (S.discordBotOn ? _t('Bot collegato: scrivi !stato nel canale per ricevere il report.') : _t('Token salvato (protetto da Windows), bot spento.')) : _t('Il token viene salvato protetto da Windows: si può leggere solo dal tuo account su questo PC.');
 }
-let BOT_MSG = '', BOT_INVITE = '';
-function paintBot(r){
-  if (!r) return;
-  BOT_MSG = r.msg || '';
-  if (r.invite) BOT_INVITE = r.invite;
-  const bs = $('#dcBotState'); bs.textContent = BOT_MSG; bs.style.color = r.ok ? 'var(--a1)' : (r.off ? '' : 'var(--a4)');
-  $('#btnBotInvite').style.display = BOT_INVITE ? '' : 'none';
-  $('#btnBotSave').disabled = false;
-}
-$('#dcDevPortal').onclick = (e) => { e.preventDefault(); call('goOpenURL', 'https://discord.com/developers/applications'); };
-$('#btnBotSave').onclick = async () => { const t = $('#dcBotTok').value.trim(); if (!t && !S.discordBotSaved) { toast(_t('Prima incolla il token del bot.')); return; } $('#btnBotSave').disabled = true; $('#dcBotState').textContent = _t('Controllo il bot su Discord…'); const r = await call('goDiscordBot', t, true); if (r === 'busy') { $('#btnBotSave').disabled = false; return; } $('#dcBotTok').value = ''; };
-$('#btnBotInvite').onclick = () => { if (BOT_INVITE) call('goOpenURL', BOT_INVITE); };
-$('#btnBotOff').onclick = async () => { await call('goDiscordBot', '', false); BOT_INVITE = ''; };
 $('#btnDcSave').onclick = async () => { if (!$('#dcHook').value.trim()) { toast(_t("Prima incolla l'indirizzo del webhook.")); return; } const r = await call('goSetDiscord', $('#dcHook').value, true); if (r !== 'ok') { toast(r || _t('Non salvato.')); return; } await refreshS(); paintDiscord(); toast(_t('Stato su Discord acceso.')); };
-$('#btnDcOff').onclick = async () => { await call('goSetDiscord', S.discordWebhook || '', false); BOT_MSG = ''; await refreshS(); paintDiscord(); toast(_t('Stato su Discord spento.')); };
+$('#btnDcOff').onclick = async () => { await call('goSetDiscord', S.discordWebhook || '', false); await refreshS(); paintDiscord(); toast(_t('Stato su Discord spento.')); };
 $('#btnDcTest').onclick = async () => {
   const typed = $('#dcHook').value.trim();
   if (typed && typed !== (S.discordWebhook || '')) { const r = await call('goSetDiscord', typed, !!S.discordOn || !S.discordWebhook); if (r !== 'ok') { toast(r || _t('Non riuscito, riprova.')); return; } await refreshS(); }
@@ -4559,8 +4530,6 @@ $('#btnDcTest').onclick = async () => {
   $('#btnDcTest').disabled = true; $('#dcState').textContent = _t('Invio in corso… (controllo salute, componenti e temperature, circa 30 secondi)');
   await call('goDiscordTest');
 };
-Object.assign(window.tasso, { onDiscordBot: async (r) => { await refreshS(); paintBot(r); paintDiscord(); } });
-call('goDiscordBotState').then(r => { if (r && r.msg) paintBot(r); });
 Object.assign(window.tasso, { onDiscord: async (r) => { $('#btnDcTest').disabled = false; await refreshS(); paintDiscord(); toast(r && r.ok ? _t('Messaggio inviato su Discord.') : _t('Non inviato: ') + ((r && r.error) || _t('errore sconosciuto'))); } });
 $('#tgGame').onclick = async () => { const on = !BST.auto; const r = await call('goBoostAuto', on); if (r) toast(String(r).replace(/^ok:/, ''), 'var(--a3)'); call('goBoostInfo').then(x => { BST = x || BST; boostPaintState(); }); };
 async function copySecret(t){ const r = await call('goCopySecret', t); if (r === 'ok') { toast(_t('Copiata. Non finisce nella cronologia degli appunti e si cancella dopo 30 secondi.')); return; } return copyText(t); }
@@ -5081,11 +5050,11 @@ function paintDock(){
     mie.map(m => '<div class="dkmia">' + icoMia(m) + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
   // Notifiche (uguali per le due isole).
   const av = DOCK.avvisi || {};
-  const avTxt = im.avvisiNo ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nell\'isola con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte l\'isola.';
-  h += sw('avvisi', !im.avvisiNo, 'Notifiche delle app nell\'isola', 'WhatsApp, Telegram, Discord e le altre, con l\'icona e il colore dell\'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.');
+  const avTxt = !im.avvisiSi ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nell\'isola con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte l\'isola.';
+  h += sw('avvisi', im.avvisiSi, 'Notifiche delle app nell\'isola', 'WhatsApp, Telegram, Discord e le altre, con l\'icona e il colore dell\'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.');
   h += '<div class="dkriga"><div class="dkt"><span>' + esc(_t(avTxt)) + '</span></div>' + (av.stato === 'negato' || av.stato === 'errore' ? '<button class="btn ghost" data-dkbtn="permesso">' + esc(_t('Permesso di Windows')) + '</button>' : '') + '</div>';
-  if (!im.avvisiNo) h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Come rispondere')) + '</b><span>' + esc(_t('Nell\'isola premi Apri: si apre l\'app, per esempio WhatsApp o Discord. Per rispondere al volo usa il riquadro della notifica di Windows, nell\'angolo dello schermo. Tasso non scrive mai al posto tuo.')) + '</span></div></div>';
-  if (!im.avvisiNo) {
+  if (im.avvisiSi) h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Come rispondere')) + '</b><span>' + esc(_t('Nell\'isola premi Apri: si apre l\'app, per esempio WhatsApp o Discord. Per rispondere al volo usa il riquadro della notifica di Windows, nell\'angolo dello schermo. Tasso non scrive mai al posto tuo.')) + '</span></div></div>';
+  if (im.avvisiSi) {
     const spente = im.appSpente || [];
     h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Da quali app')) + '</b><span>' + esc(_t('Tocca un\'app per non vedere più le sue notifiche nell\'isola.')) + '</span></div><div class="dkchips">' +
       (DOCK.app || []).map(a => '<button class="chip dkapp' + (spente.indexOf(a.id) >= 0 ? ' off' : '') + '" aria-pressed="' + (spente.indexOf(a.id) < 0) + '" data-dkapp="' + esc(a.id) + '"><i style="background:' + (a.colori.length > 1 ? 'linear-gradient(135deg,' + a.colori.join(',') + ')' : a.colori[0]) + '"></i>' + esc(a.nome) + '</button>').join('') + '</div></div>';
@@ -5145,7 +5114,7 @@ document.addEventListener('click', (e) => {
   if (d.dkapp) { dockSalvaImp(im => { const s = (im.appSpente || []).slice(); const i = s.indexOf(d.dkapp); if (i >= 0) s.splice(i, 1); else s.push(d.dkapp); im.appSpente = s; }); return; }
   switch (d.dk) {
     case 'soloTasto': dockSalvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return;
-    case 'avvisi': dockSalvaImp(im => { im.avvisiNo = !im.avvisiNo; }); return;
+    case 'avvisi': dockSalvaImp(im => { im.avvisiSi = !im.avvisiSi; }); return;
     case 'concentrazione': dockSalvaImp(im => { im.concentrazione = !im.concentrazione; }); return;
   }
   switch (d.dkbtn) {

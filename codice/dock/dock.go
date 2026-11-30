@@ -44,9 +44,11 @@ type Impostazioni struct {
 	PallinoY    float64 `json:"pallinoY,omitempty"`
 	Gaming      Barra   `json:"gaming"`
 	Ufficio     Barra   `json:"ufficio"`
-	// AvvisiOn: Tasso legge gli avvisi di Windows (WhatsApp, Discord…). Di base acceso: Windows
-	// chiede comunque il permesso la prima volta.
-	AvvisiNo bool `json:"avvisiNo,omitempty"`
+	// AvvisiSi: Tasso legge gli avvisi di Windows (WhatsApp, Discord…). Di base SPENTO (3.3,
+	// antivirus): un programma che legge da solo i messaggi delle altre app agli antivirus sembra
+	// un virus. Si accende dalle impostazioni dell'isola; Windows chiede comunque il permesso.
+	// (Il vecchio "avvisiNo" salvato non conta più.)
+	AvvisiSi bool `json:"avvisiSi,omitempty"`
 	// AppSpente: le app di cui non vuoi vedere gli avvisi nel Dock (id di Colori, es. "whatsapp").
 	AppSpente []string `json:"appSpente,omitempty"`
 	// Concentrazione: in partita solo chiamate e preferiti, il resto si vede dopo.
@@ -128,11 +130,13 @@ func (p Promemoria) Scade() int64 {
 }
 
 // FunzioniBase: le funzioni in più e se sono accese di base. Il mirino è spento: alcuni giochi
-// competitivi non lo vogliono.
+// competitivi non lo vogliono. Sconti e agenda sono spenti di base (3.3, antivirus): leggono
+// l'account Steam e il calendario di Outlook, e agli antivirus questo sembra un furto di dati se
+// l'utente non l'ha chiesto. Si accendono con un tocco dalle impostazioni dell'isola.
 var FunzioniBase = map[string]bool{
 	"caldo": true, "ping": true, "riepilogo": true, "pausa": true, "clip": true, "mirino": false,
-	"gratis": true, "sconti": true, "download": true,
-	"agenda": true, "micCam": true, "riunione": true, "batteria": true,
+	"gratis": true, "sconti": false, "download": true,
+	"agenda": false, "micCam": true, "riunione": true, "batteria": true,
 }
 
 // Fa: la funzione k è accesa.

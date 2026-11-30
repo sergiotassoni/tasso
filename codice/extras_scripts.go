@@ -181,43 +181,6 @@ $o = [pscustomobject]@{ hours = [math]::Round($up.TotalHours, 1); adapters = @($
 // 3.1: la cartella sta in Programmi\Tasso\lavoro ($A.base), dove i programmi normali non possono
 // preparare trappole, e nasce già con permessi solo per SYSTEM e amministratori (lavoro eredita la
 // lettura per tutti da Programmi); si cancella con Remove-Safe (non segue i collegamenti).
-const wifiScript = `
-# Se una volta precedente (anche della 3.0, in TEMP) è stata interrotta, tolgo i file rimasti.
-foreach ($old in @([string]$A.base, [string]$env:TEMP)) {
-  if (-not $old) { continue }
-  Get-ChildItem -LiteralPath $old -Directory -Filter 'tasso_wifi_*' -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Safe $_.FullName }
-}
-$base = [string]$A.base
-if (-not $base -or -not (Test-Path -LiteralPath $base)) { $base = $env:TEMP }
-$dir = Join-Path $base ('tasso_wifi_' + [guid]::NewGuid().ToString('N'))
-try {
-  $sec = New-Object System.Security.AccessControl.DirectorySecurity
-  $sec.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
-  [void][System.IO.Directory]::CreateDirectory($dir, $sec)
-} catch {
-  # Senza permessi privati non esporto le password (e lo dico: non è "nessuna rete salvata").
-  [Console]::Out.WriteLine('JSON {"error":"cartella"}'); return
-}
-$list = New-Object System.Collections.ArrayList
-try {
-  & netsh.exe wlan export profile key=clear ('folder=' + $dir) | Out-Null
-  foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.xml' -ErrorAction SilentlyContinue)) {
-    try {
-      [xml]$x = Get-Content -Raw -Encoding UTF8 -LiteralPath $f.FullName
-      $name = [string]$x.WLANProfile.SSIDConfig.SSID.name
-      if (-not $name) { $name = [string]$x.WLANProfile.name }
-      $key = [string]$x.WLANProfile.MSM.security.sharedKey.keyMaterial
-      $auth = [string]$x.WLANProfile.MSM.security.authEncryption.authentication
-      # Reti dell'ufficio o della scuola (WPA2/WPA3-Enterprise): non c'è una password della rete,
-      # si entra con il proprio account.
-      $ent = ($auth -match '^WPA') -and ($auth -notmatch 'PSK|SAE') -and -not $key
-      [void]$list.Add([pscustomobject]@{ name = $name; password = $key; open = ($auth -eq 'open'); enterprise = $ent })
-    } catch {}
-  }
-} finally { Remove-Safe $dir }
-$sorted = @($list | Sort-Object -Property name)
-[Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject $sorted -Compress -Depth 3))
-`
 
 // Mappa del disco: dimensione delle cartelle principali con robocopy in modalità "solo elenco"
 // (veloce, non copia niente, salta le cartelle protette). /XA:O salta i file "solo online" di

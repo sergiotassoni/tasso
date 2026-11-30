@@ -68,7 +68,7 @@ func dockBind(w webview2.WebView) {
 			if motivo == "" && st == dkNascosto {
 				dockVai(dockStatoChiuso(dockImp()))
 			}
-			if im := dockImp(); !im.AvvisiNo && !im.Nascosta {
+			if im := dockImp(); im.AvvisiSi && !im.Nascosta {
 				dockAvvisiAvvia()
 			}
 		}()

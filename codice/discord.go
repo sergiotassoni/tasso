@@ -2,14 +2,15 @@ package main
 
 // Stato del PC su Discord: Tasso scrive un riepilogo in un canale privato
 // tramite un webhook. Solo lettura: da Discord non si può comandare il PC.
-// Facoltativo: un bot (tuo) che legge il canale, così scrivendo "!stato" arriva il report subito.
+// 3.3 (antivirus): tolto il bot che leggeva il canale ogni 15 secondi per rispondere a "!stato": un
+// programma che legge comandi da un canale Discord agli antivirus sembra un virus che si comanda
+// a distanza. Il report resta, spento di base, e si accende dalle Impostazioni.
 
 import (
 	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -56,7 +57,7 @@ func setDiscord(url string, on bool) string {
 	if url == "" {
 		on = false
 	}
-	// su disco solo protetto con Windows (DPAPI), come il token del bot: mai in chiaro
+	// su disco solo protetto con Windows (DPAPI): mai in chiaro
 	enc := ""
 	if url != "" {
 		if enc = protectString(url); enc == "" {
@@ -64,9 +65,6 @@ func setDiscord(url string, on bool) string {
 		}
 	}
 	updateSettings(func(s *Settings) {
-		if s.DiscordWebhook != url {
-			s.DiscordChannel = "" // canale nuovo: lo rileggo dal webhook
-		}
 		s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio = url, enc, ""
 		s.DiscordOn = on
 	})
@@ -92,8 +90,16 @@ func discordSendNow() {
 }
 
 // startDiscordReporter: invio automatico ogni 3/6/12/24 ore (solo con Tasso acceso e l'invio attivo),
-// più il bot facoltativo che risponde a "!stato".
+// Il token di un bot salvato dalle versioni di prima si cancella (il bot non c'è più).
 func startDiscordReporter() {
+	setMu.Lock()
+	vecchioBot := settings.DiscordBot != "" || settings.DiscordBotOn || settings.DiscordChannel != ""
+	setMu.Unlock()
+	if vecchioBot {
+		updateSettings(func(s *Settings) {
+			s.DiscordBot, s.DiscordBotOn, s.DiscordBotID, s.DiscordChannel, s.DiscordLastMsg = "", false, "", "", ""
+		})
+	}
 	go func() {
 		defer guard("discord.go:81")
 		time.Sleep(3 * time.Minute)
@@ -115,7 +121,6 @@ func startDiscordReporter() {
 			time.Sleep(10 * time.Minute)
 		}
 	}()
-	go discordBotLoop()
 }
 
 // discordAfterClean: dopo una pulizia completa manda il riepilogo, se attivo.
@@ -317,7 +322,6 @@ func buildReport(note string) map[string]interface{} {
 	setMu.Lock()
 	lc := settings.LastClean
 	mode := settings.Mode
-	botOn := settings.DiscordBotOn && settings.DiscordBot != ""
 	setMu.Unlock()
 
 	sampleGPUNow()
@@ -528,9 +532,6 @@ func buildReport(note string) map[string]interface{} {
 		desc = desc[:3900]
 	}
 	footer := "Tasso " + appVersion + " · solo lettura"
-	if botOn {
-		footer += " · scrivi !stato per un report"
-	}
 	return map[string]interface{}{
 		"username":         "Tasso",
 		"allowed_mentions": map[string]interface{}{"parse": []string{}},
@@ -576,259 +577,6 @@ func sendDiscordStatus(note string) error {
 	}
 	updateSettings(func(s *Settings) { s.DiscordLast = time.Now().Format(time.RFC3339) })
 	return nil
-}
-
-// ---------------- Bot facoltativo: report su richiesta ----------------
-//
-// Un webhook può solo scrivere. Per far arrivare il report quando lo chiedi serve un bot che
-// legga il canale: lo crei tu (gratis) sul sito sviluppatori di Discord e incolli qui il suo token.
-// Tasso controlla il canale ogni 15 secondi, solo mentre è aperto, e risponde a "!stato".
-// Il bot non può fare nient'altro: Tasso non esegue mai comandi ricevuti da Discord.
-
-var botTokenRe = regexp.MustCompile(`^[A-Za-z0-9_\-]{20,40}\.[A-Za-z0-9_\-]{4,10}\.[A-Za-z0-9_\-]{20,60}$`)
-var botAsk = regexp.MustCompile(`(?i)^\s*(!stato|!report|!tasso|/stato)\b`)
-
-var (
-	botMu    sync.Mutex
-	botState = map[string]interface{}{}
-)
-
-func discordAPI(method, path, token string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequest(method, "https://discord.com/api/v10"+path, body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Authorization", "Bot "+token)
-	req.Header.Set("User-Agent", "DiscordBot (https://github.com/sergiotassoni/tasso, "+appVersion+")")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	client := &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return client.Do(req)
-}
-
-// webhookChannel legge dal webhook in quale canale scrive (non serve nessun permesso).
-func webhookChannel(url string) (string, error) {
-	client := &http.Client{Timeout: 15 * time.Second}
-	resp, err := client.Get(url)
-	if err != nil {
-		return "", fmt.Errorf("Discord non risponde: controlla la connessione")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != 200 {
-		return "", errWebhookGone
-	}
-	var w struct {
-		ChannelID string `json:"channel_id"`
-	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&w) != nil || w.ChannelID == "" {
-		return "", fmt.Errorf("non riesco a leggere il canale del webhook")
-	}
-	return w.ChannelID, nil
-}
-
-func setBotState(m map[string]interface{}) {
-	botMu.Lock()
-	botState = m
-	botMu.Unlock()
-	emit("onDiscordBot", m)
-}
-
-func getBotState() map[string]interface{} {
-	botMu.Lock()
-	defer botMu.Unlock()
-	out := map[string]interface{}{}
-	for k, v := range botState {
-		out[k] = v
-	}
-	return out
-}
-
-// setDiscordBot salva (protetto con Windows) il token del bot e controlla che funzioni.
-// token vuoto + on=false: spegne il bot e cancella il token.
-func setDiscordBot(token string, on bool) {
-	token = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(token), "Bot "))
-	if !on && token == "" {
-		updateSettings(func(s *Settings) { s.DiscordBot = ""; s.DiscordBotOn = false })
-		setBotState(map[string]interface{}{"ok": true, "off": true, "msg": "Bot spento e token cancellato."})
-		return
-	}
-	if token == "" {
-		setMu.Lock()
-		token = unprotectString(settings.DiscordBot)
-		setMu.Unlock()
-	}
-	if !botTokenRe.MatchString(token) {
-		setBotState(map[string]interface{}{"ok": false, "msg": "Questo non sembra il token di un bot. Su Discord: Developer Portal > la tua app > Bot > Reset Token > Copia."})
-		return
-	}
-	setMu.Lock()
-	hook := settings.DiscordWebhook
-	setMu.Unlock()
-	if hook == "" {
-		setBotState(map[string]interface{}{"ok": false, "msg": "Prima collega il webhook (passi 1-3), poi il bot."})
-		return
-	}
-	resp, err := discordAPI("GET", "/users/@me", token, nil)
-	if err != nil {
-		setBotState(map[string]interface{}{"ok": false, "msg": "Discord non risponde: controlla la connessione."})
-		return
-	}
-	var me struct {
-		ID       string `json:"id"`
-		Username string `json:"username"`
-	}
-	_ = json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&me)
-	resp.Body.Close()
-	if resp.StatusCode != 200 && resp.StatusCode != 401 {
-		setBotState(map[string]interface{}{"ok": false, "msg": fmt.Sprintf(trGo("Discord ora non risponde bene (errore %d): riprova tra un minuto."), resp.StatusCode)})
-		return
-	}
-	if resp.StatusCode == 401 || me.ID == "" {
-		setBotState(map[string]interface{}{"ok": false, "msg": "Token non valido: rigeneralo (Reset Token) e incollalo di nuovo."})
-		return
-	}
-	ch, err := webhookChannel(hook)
-	if err != nil {
-		setBotState(map[string]interface{}{"ok": false, "msg": err.Error()})
-		return
-	}
-	invite := "https://discord.com/oauth2/authorize?client_id=" + me.ID + "&scope=bot&permissions=68672"
-	resp, err = discordAPI("GET", "/channels/"+ch+"/messages?limit=1", token, nil)
-	if err != nil {
-		setBotState(map[string]interface{}{"ok": false, "msg": "Discord non risponde: controlla la connessione."})
-		return
-	}
-	resp.Body.Close()
-	enc := protectString(token)
-	if enc == "" {
-		setBotState(map[string]interface{}{"ok": false, "msg": "Windows non mi lascia proteggere il token: non lo salvo."})
-		return
-	}
-	updateSettings(func(s *Settings) {
-		s.DiscordBot = enc
-		s.DiscordBotOn = on
-		s.DiscordBotID = me.ID
-		s.DiscordChannel = ch
-		s.DiscordLastMsg = ""
-	})
-	if resp.StatusCode == 403 || resp.StatusCode == 404 {
-		setBotState(map[string]interface{}{"ok": false, "name": me.Username, "invite": invite, "msg": "Token giusto (bot " + me.Username + "), ma il bot non vede il canale. Premi \"Invita il bot\", scegli il tuo server e, se il canale è privato, aggiungi il bot ai membri del canale."})
-		return
-	}
-	setBotState(map[string]interface{}{"ok": true, "on": on, "name": me.Username, "invite": invite, "msg": "Bot " + me.Username + " collegato. Scrivi !stato nel canale: il report arriva entro un minuto."})
-}
-
-func discordBotLoop() {
-	time.Sleep(20 * time.Second)
-	lastAsk := time.Time{}
-	fails := 0
-	for {
-		wait := 15 * time.Second
-		setMu.Lock()
-		on := settings.DiscordBotOn && settings.DiscordOn && settings.DiscordBot != "" && settings.DiscordWebhook != "" && !settings.Paused
-		enc, ch, after, botID, hook := settings.DiscordBot, settings.DiscordChannel, settings.DiscordLastMsg, settings.DiscordBotID, settings.DiscordWebhook
-		setMu.Unlock()
-		if on && ch == "" {
-			// Webhook cambiato: rileggo il canale, così il bot continua a rispondere nel canale nuovo.
-			if c, err := webhookChannel(hook); err == nil && c != "" {
-				ch = c
-				updateSettings(func(s *Settings) { s.DiscordChannel = c; s.DiscordLastMsg = "" })
-				after = ""
-			} else {
-				on = false
-				wait = 2 * time.Minute
-			}
-		}
-		if on {
-			wait = botPoll(unprotectString(enc), ch, after, botID, &lastAsk, &fails)
-		}
-		time.Sleep(wait)
-	}
-}
-
-func botPoll(token, ch, after, botID string, lastAsk *time.Time, fails *int) time.Duration {
-	if token == "" {
-		return time.Minute
-	}
-	if after == "" {
-		// Punto di partenza: adesso. Rispondo solo ai messaggi scritti da qui in poi.
-		start := fmt.Sprint((time.Now().UnixMilli() - 1420070400000) << 22)
-		updateSettings(func(s *Settings) { s.DiscordLastMsg = start })
-		return 15 * time.Second
-	}
-	resp, err := discordAPI("GET", "/channels/"+ch+"/messages?limit=20&after="+after, token, nil)
-	if err != nil {
-		*fails++
-		return time.Duration(min(*fails, 8)) * 30 * time.Second
-	}
-	defer resp.Body.Close()
-	switch {
-	case resp.StatusCode == 401:
-		updateSettings(func(s *Settings) { s.DiscordBotOn = false })
-		setBotState(map[string]interface{}{"ok": false, "msg": "Il token del bot non vale più: rigeneralo e incollalo di nuovo."})
-		return time.Minute
-	case resp.StatusCode == 403 || resp.StatusCode == 404:
-		setBotState(map[string]interface{}{"ok": false, "msg": "Il bot non vede più il canale: invitalo di nuovo o aggiungilo ai membri del canale."})
-		return 5 * time.Minute
-	case resp.StatusCode == 429:
-		return time.Minute
-	case resp.StatusCode != 200:
-		return time.Minute
-	}
-	*fails = 0
-	var msgs []struct {
-		ID        string `json:"id"`
-		Content   string `json:"content"`
-		WebhookID string `json:"webhook_id"`
-		Author    struct {
-			ID  string `json:"id"`
-			Bot bool   `json:"bot"`
-		} `json:"author"`
-		Mentions []struct {
-			ID string `json:"id"`
-		} `json:"mentions"`
-	}
-	if json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&msgs) != nil || len(msgs) == 0 {
-		return 15 * time.Second
-	}
-	// Il messaggio più nuovo diventa il nuovo punto di partenza (gli ID di Discord crescono nel tempo).
-	newest := after
-	ask := ""
-	for _, m := range msgs {
-		if idNewer(m.ID, newest) {
-			newest = m.ID
-		}
-		if m.Author.Bot || m.WebhookID != "" {
-			continue
-		}
-		mentioned := false
-		for _, u := range m.Mentions {
-			if u.ID == botID {
-				mentioned = true
-			}
-		}
-		if botAsk.MatchString(m.Content) || mentioned {
-			ask = m.ID
-		}
-	}
-	updateSettings(func(s *Settings) { s.DiscordLastMsg = newest })
-	if ask != "" && time.Since(*lastAsk) > 45*time.Second {
-		*lastAsk = time.Now()
-		if r, err := discordAPI("PUT", "/channels/"+ch+"/messages/"+ask+"/reactions/%F0%9F%91%80/@me", token, nil); err == nil {
-			r.Body.Close()
-		}
-		go func() { defer guard("discord.go:750"); _ = sendDiscordStatus("Report richiesto da Discord") }()
-	}
-	return 15 * time.Second
-}
-
-// idNewer confronta due ID di Discord (numeri lunghi scritti come testo).
-func idNewer(a, b string) bool {
-	if len(a) != len(b) {
-		return len(a) > len(b)
-	}
-	return a > b
 }
 
 // ---------------- Testi ----------------
