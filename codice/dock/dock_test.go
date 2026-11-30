@@ -64,6 +64,7 @@ func TestRiconosci(t *testing.T) {
 		{"Telegram Desktop", "TelegramDesktop", "Ken", "telegram"},
 		{"Discord", "com.squirrel.Discord.Discord", "Marco", "discord"},
 		{"League of Legends", "", "", "lol"},
+		{"Google Chrome", "Chrome", "Pippo www.twitch.tv", "twitch"},
 		{"Riot Client", "", "", "riot"},
 		{"Google Chrome", "Chrome", "WhatsApp Web", "whatsapp"},
 		{"Microsoft Edge", "MSEdge", "Twitch", "twitch"},

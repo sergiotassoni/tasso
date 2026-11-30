@@ -230,7 +230,12 @@ func dockAvvisoNuovo(js string) {
 	if len(r.Testi) > 1 {
 		testo = strings.Join(r.Testi[1:], " · ")
 	}
-	app := dock.Riconosci(r.App, r.Aumid, titolo)
+	// per i browser conta anche l'ultima riga: Chrome ed Edge ci scrivono il sito ("www.twitch.tv")
+	sito := ""
+	if len(r.Testi) > 2 {
+		sito = r.Testi[len(r.Testi)-1]
+	}
+	app := dock.Riconosci(r.App, r.Aumid, strings.TrimSpace(titolo+" "+sito))
 	nome := app.Nome
 	if app.ID == "altro" {
 		nome = r.App
