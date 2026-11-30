@@ -54,24 +54,20 @@ func dockBind(w webview2.WebView) {
 		return "ok"
 	})
 	// la pagina dice quanto spazio le serve da aperta (pixel CSS)
-	_ = w.Bind("goDockMisura", func(larg, alt float64) string {
-		if larg < 40 || alt < 40 || larg > 1400 || alt > 2400 {
+	_ = w.Bind("goDockMisura", func(larg, alt float64, stato string) string {
+		if larg < 40 || alt < 30 || larg > 1400 || alt > 2400 {
 			return "no"
 		}
-		dk.mu.Lock()
-		cambia := dk.misW != larg || dk.misH != alt
-		dk.misW, dk.misH = larg, alt
-		st := dk.stato
-		dk.mu.Unlock()
-		if cambia && st == dkAperto {
-			go func() {
-				defer guard("dock:misura")
-				dockVai(dkAperto)
-			}()
+		if stato != dkFilo && stato != dkSbircia && stato != dkAperto {
+			return "no"
 		}
+		go func() {
+			defer guard("dock:misura")
+			dockMisura(larg, alt, stato)
+		}()
 		return "ok"
 	})
-	_ = w.Bind("goDockApri", func() string { go dockApri(false); return "ok" })
+	_ = w.Bind("goDockApri", func(fisso bool) string { go dockApri(fisso); return "ok" })
 	_ = w.Bind("goDockChiudi", func() string { go dockChiudi(); return "ok" })
 	_ = w.Bind("goDockTrascina", func() string {
 		go func() {
@@ -98,6 +94,7 @@ func bindDockTasso(w webview2.WebView) {
 	webview2.Subito["goDockInfo"] = true
 	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
+	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
 	_ = w.Bind("goDockPermesso", func() string { return dockAzione("permessoAvvisi", "") })
 	_ = w.Bind("goDockMostra", func() string {
@@ -140,11 +137,22 @@ var (
 
 // dockDati: i numeri per la pagina. Da chiusa solo gli avvisi (costa niente).
 func dockDati(aperto bool) map[string]interface{} {
-	out := map[string]interface{}{"avvisi": dockAvvisiElenco()}
+	out := map[string]interface{}{"avvisi": dockAvvisiElenco(), "musica": dockMusica()}
+	ls := liveStats()
 	if !aperto {
+		// l'isola piccola: FPS e temperatura della scheda video (Gaming), processore (Ufficio)
+		p := map[string]interface{}{"cpu": ls["cpu"]}
+		if g, ok := ls["gpu"].(map[string]interface{}); ok && g != nil {
+			p["gpuTemp"] = g["temp"]
+		}
+		if f := dockFpsOra(); f > 0 {
+			p["fps"] = f
+		}
+		gioco, _ := dkGiocoNome.Load().(string)
+		p["gioco"] = gioco
+		out["piccola"] = p
 		return out
 	}
-	ls := liveStats()
 	out["cpu"] = ls["cpu"]
 	if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
 		used, _ := ls["ramUsed"].(uint64)
@@ -175,7 +183,6 @@ func dockDati(aperto bool) map[string]interface{} {
 	b := boostInfo()
 	out["boost"] = b["on"]
 	out["traduttore"] = traduceAccesa()
-	out["musica"] = dockMusica()
 	out["recenti"] = dockRecenti()
 	out["studio"] = ecoHa("studio")
 	out["zip"] = ecoHa("zip")
@@ -300,6 +307,9 @@ var (
 
 // dockMusica: cosa suona (dal titolo della finestra di Spotify o della scheda di YouTube), ogni 3 secondi.
 func dockMusica() map[string]interface{} {
+	if m, ok := dockMusicaSmtc(); ok {
+		return m
+	}
 	dkMusMu.Lock()
 	defer dkMusMu.Unlock()
 	if time.Since(dkMusAt) < 3*time.Second && dkMusOut != nil {
@@ -370,6 +380,10 @@ func dockAzione(nome, arg string) string {
 			}
 			return ecoApri(arg)
 		}
+	case "mia":
+		return dockApriMia(arg)
+	case "aggiungiApp":
+		return dockAggiungiApp()
 	case "boost":
 		if officeMode() {
 			return "In modalità Ufficio il Boost è spento."
@@ -660,4 +674,66 @@ func jobCheMuore(pid int) *killJob {
 	}
 	j.h = h
 	return j
+}
+
+// ------------------------------------------------------------------ le tue app
+
+var (
+	dkIconeMu  sync.Mutex
+	dkIconeMie = map[string]string{} // percorso (minuscolo) -> icona PNG (data:)
+)
+
+// dockMieApp: i programmi aggiunti alla barra, con la loro icona (letta una volta sola).
+func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
+	out := []map[string]interface{}{}
+	for i, a := range im.MieApp {
+		k := strings.ToLower(a.Percorso)
+		dkIconeMu.Lock()
+		ic, ok := dkIconeMie[k]
+		dkIconeMu.Unlock()
+		if !ok {
+			ic = estraiIcona(a.Percorso, 0, 64)
+			dkIconeMu.Lock()
+			dkIconeMie[k] = ic
+			dkIconeMu.Unlock()
+		}
+		out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "icona": ic, "c": fileExists(a.Percorso)})
+	}
+	return out
+}
+
+// dockApriMia: apre un programma aggiunto (per numero: la pagina non manda mai un percorso).
+func dockApriMia(arg string) string {
+	n, err := strconv.Atoi(arg)
+	im := dockImp()
+	if err != nil || n < 0 || n >= len(im.MieApp) {
+		return "Programma non trovato."
+	}
+	p := im.MieApp[n].Percorso
+	if !fileExists(p) {
+		return "Il programma non c'è più in quella cartella: toglilo e aggiungilo di nuovo."
+	}
+	if !openPath(p, "") {
+		return "Non riesco ad aprire il programma."
+	}
+	return "ok"
+}
+
+// dockAggiungiApp: la finestra di Windows per scegliere un programma (o un collegamento del
+// Desktop) e lo mette nella barra. "" se hai annullato.
+func dockAggiungiApp() string {
+	if len(dockImp().MieApp) >= dock.MaxMieApp {
+		return "Ci sono già 8 programmi: togline uno prima di aggiungerne un altro."
+	}
+	dockChiudi() // la barra sta sempre sopra: la chiudo, se no copre la finestra per scegliere
+	p := pickFile(trGo("Scegli il programma da mettere nella barra"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
+	if p == "" {
+		return ""
+	}
+	prima := dockImp()
+	im := dockSalva(func(im *dock.Impostazioni) {
+		im.MieApp = append(im.MieApp, dock.MiaApp{Nome: dock.NomeDaPercorso(p), Percorso: p})
+	})
+	dockDopoCambio(prima, im)
+	return "ok"
 }

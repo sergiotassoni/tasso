@@ -134,3 +134,70 @@ func TestPallino(t *testing.T) {
 		t.Fatalf("attacca fuori: %s %v", lato, f)
 	}
 }
+
+func TestMieApp(t *testing.T) {
+	im := Normalizza(Impostazioni{MieApp: []MiaApp{
+		{Percorso: `C:\Programmi\Spotify\Spotify.exe`},
+		{Nome: "  Doppione ", Percorso: `c:\programmi\spotify\SPOTIFY.exe`},
+		{Nome: "Vuota", Percorso: "  "},
+		{Nome: "Chrome", Percorso: `C:\Users\Sergio\Desktop\Google Chrome.lnk`},
+	}}, false)
+	if len(im.MieApp) != 2 || im.MieApp[0].Nome != "Spotify" || im.MieApp[1].Nome != "Chrome" {
+		t.Fatalf("MieApp normalizzate male: %+v", im.MieApp)
+	}
+	var tante []MiaApp
+	for i := 0; i < 12; i++ {
+		tante = append(tante, MiaApp{Percorso: `C:\a\` + string(rune('a'+i)) + `.exe`})
+	}
+	if n := len(Normalizza(Impostazioni{MieApp: tante}, false).MieApp); n != MaxMieApp {
+		t.Fatalf("massimo %d app, ne restano %d", MaxMieApp, n)
+	}
+	prima := []MiaApp{{Nome: "A", Percorso: `C:\a.exe`}, {Nome: "B", Percorso: `C:\b.exe`}}
+	nuove := []MiaApp{{Nome: "B nuovo nome", Percorso: `C:\B.exe`}, {Nome: "Intrusa", Percorso: `C:\Windows\cmd.exe`}}
+	if got := TieniMieApp(nuove, prima); len(got) != 1 || got[0].Nome != "B nuovo nome" {
+		t.Fatalf("TieniMieApp deve tenere solo i file già scelti: %+v", got)
+	}
+	if NomeDaPercorso(`D:\Giochi\Riot Client.lnk`) != "Riot Client" || NomeDaPercorso("/x/y.url") != "y" {
+		t.Fatal("NomeDaPercorso")
+	}
+}
+
+func TestIsola(t *testing.T) {
+	area := Rett{0, 0, 1920, 1040}
+	for _, c := range []struct {
+		posto      string
+		x, y, w, h int32
+	}{
+		{"su", 830, 0, 260, 56},
+		{"su-sx", 0, 0, 260, 56},
+		{"su-dx", 1660, 0, 260, 56},
+		{"sx", 0, 492, 260, 56},
+		{"dx", 1660, 492, 260, 56},
+		{"giu", 830, 984, 260, 56},
+		{"giu-dx", 1660, 984, 260, 56},
+	} {
+		r := PosizionaIsola(area, c.posto, 260, 56, 1)
+		if r != (Rett{c.x, c.y, c.x + c.w, c.y + c.h}) {
+			t.Errorf("%s: %+v", c.posto, r)
+		}
+	}
+	for _, c := range []struct {
+		x, y  int32
+		posto string
+	}{
+		{960, 10, "su"}, {10, 10, "su-sx"}, {1900, 20, "su-dx"}, {5, 520, "sx"}, {1910, 520, "dx"},
+		{960, 1030, "giu"}, {20, 1000, "giu-sx"}, {1900, 1000, "giu-dx"}, {960, 400, "su"}, {700, 520, "sx"},
+	} {
+		if p := AttaccaIsola(area, c.x, c.y); p != c.posto {
+			t.Errorf("AttaccaIsola(%d,%d) = %s, atteso %s", c.x, c.y, p, c.posto)
+		}
+	}
+	b := normalizzaBarra(Barra{Posto: "boh", Colore: "#ZZ0000"}, false)
+	if b.Posto != "su" || b.Colore != "" {
+		t.Errorf("normalizza: %+v", b)
+	}
+	b = normalizzaBarra(Barra{Posto: "giu-sx", Colore: "#AA00ff"}, false)
+	if b.Posto != "giu-sx" || b.Colore != "#aa00ff" {
+		t.Errorf("normalizza: %+v", b)
+	}
+}

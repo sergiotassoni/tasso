@@ -580,6 +580,18 @@ nav [data-sub="gio"] button{--ic:#FF4D6D}
 #dockSet .dktema i{width:14px;height:14px;border-radius:50%;flex:none;box-shadow:0 0 0 1px rgba(127,127,127,.4)}
 #dockSet .dkapp i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:6px;vertical-align:-1px}
 #dockSet .chip.off{opacity:.55;text-decoration:line-through}
+#dockSet .dkposti{display:grid;grid-template-columns:repeat(3,34px);grid-template-rows:repeat(3,20px);gap:4px;padding:6px;border-radius:12px;border:1px solid var(--line);background:var(--panel)}
+#dockSet .dkposti button{border-radius:6px;background:var(--line);border:0;cursor:pointer;padding:0}
+#dockSet .dkposti button:hover{filter:brightness(1.3)}
+#dockSet .dkposti button.on{background:var(--a1)}
+#dockSet .dkcol{width:28px;height:28px;border-radius:50%;border:0;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(127,127,127,.45);padding:0}
+#dockSet .dkcol.on{box-shadow:0 0 0 2px var(--bg),0 0 0 4px var(--a1)}
+#dockSet label.dkcol{position:relative;overflow:hidden;background:conic-gradient(#FF5A5A,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#FF6AD5,#FF5A5A);display:inline-block}
+#dockSet label.dkcol input{position:absolute;inset:0;opacity:0;cursor:pointer}
+#dockSet .dkmia{display:flex;align-items:center;gap:10px;padding:8px 0;flex:1 1 100%}
+#dockSet .dkmia img,#dockSet .dkmia .ini{width:28px;height:28px;border-radius:8px;flex:none}
+#dockSet .dkmia .ini{display:grid;place-items:center;background:var(--line);font-weight:800}
+#dockSet .dkmia b{flex:1 1 auto;font-size:14px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #dockSet .dkgruppo{font-size:12px;color:var(--muted);flex:1 1 100%;margin-top:4px}
 #dockTop .dkstato{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:700;border:1px solid var(--line);border-radius:99px;padding:6px 11px}
 #dockTop .dkstato i{width:8px;height:8px;border-radius:50%;background:#22C55E}#dockTop .dkstato.no i{background:var(--muted)}
@@ -4960,19 +4972,27 @@ function paintDock(){
   if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('Tasso Dock non è partita: ')) + esc(_t(DOCK.errore)) + '</div>';
   h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === false ? '' : 'Funziona anche dentro i giochi.', '<span class="dkkey">Ctrl+Alt+B</span>');
   if (DOCK.tastoOK === false) h += '<div class="dkerr">' + esc(_t('Ctrl+Alt+B lo usa già un altro programma: la barra la apri dal filo sul bordo o dal menu dell\'icona vicino all\'orologio.')) + '</div>';
-  h += riga('Forma da chiusa', im.stile === 'pallino' ? 'Un pallino bianco con il tasso: lo trascini dove vuoi e si attacca al bordo più vicino.' : 'Una riga sottile sul bordo: ci passi sopra col mouse e la barra si apre.', seg('stile', im.stile || 'filo', [['filo', 'Filo'], ['pallino', 'Pallino']]));
-  h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale barra')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Barra Gaming'], ['ufficio', 'Barra Ufficio']]) + '</div>';
+  h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale isola')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Isola Gaming'], ['ufficio', 'Isola Ufficio']]) + '</div>';
   const tr = b.trasparenza == null ? (uff ? 20 : 35) : b.trasparenza;
-  h += riga('Trasparenza', uff ? 'Più alta: si vede di più quello che c\'è dietro.' : 'Più alta: si vede di più il gioco dietro la barra.', '<input type="range" min="0" max="80" step="5" value="' + tr + '" id="dkTr" aria-label="' + esc(_t('Trasparenza')) + '"><span class="small muted" id="dkTrV" style="width:38px;text-align:right">' + tr + '%</span>');
+  h += riga('Trasparenza', uff ? 'Più alta: si vede di più quello che c\'è dietro.' : 'Più alta: si vede di più il gioco dietro l\'isola.', '<input type="range" min="0" max="80" step="5" value="' + tr + '" id="dkTr" aria-label="' + esc(_t('Trasparenza')) + '"><span class="small muted" id="dkTrV" style="width:38px;text-align:right">' + tr + '%</span>');
   const ordine = (uff ? OFFICE_THEMES.concat(GAME_THEMES) : GAME_THEMES.concat(OFFICE_THEMES));
   const temi = ordine.map(id => THEMES.find(t => t.id === id)).filter(Boolean);
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Colore')) + '</b><span>' + esc(_t('"Come Tasso" segue il tema che hai scelto in Aspetto.')) + '</span></div><div class="dkchips">' +
     '<button class="chip dktema' + (!b.tema ? ' on' : '') + '" data-dktema=""><i style="background:' + (THEMES.find(t => t.id === curThemeOf(uff)) || THEMES[0]).v.a1 + '"></i>' + esc(_t('Come Tasso')) + '</button>' +
     temi.map(t => '<button class="chip dktema' + (b.tema === t.id ? ' on' : '') + '" data-dktema="' + t.id + '"><i style="background:' + (t.g || t.v.a1) + '"></i>' + esc(t.name) + '</button>').join('') + '</div></div>';
-  h += riga('Lato', '', seg('lato', b.lato === 'sx' ? 'sx' : 'dx', [['dx', 'A destra'], ['sx', 'A sinistra']]));
+  // Dove sta l'isola: tutto il bordo dello schermo (lati e angoli). Si può anche trascinare.
+  const posto = b.posto || 'su';
+  h += riga('Dove sta l\'isola', 'Tocca un posto sul bordo. Puoi anche trascinare l\'isola: si attacca al bordo più vicino.', '<span class="dkposti">' +
+    ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'].map(p => p ? '<button data-dkposto="' + p + '" class="' + (p === posto ? 'on' : '') + '" title="' + esc(_t(DOCK_POSTI[p])) + '" aria-label="' + esc(_t(DOCK_POSTI[p])) + '"></button>' : '<span></span>').join('') + '</span>');
+  // Colore dell'isola
+  const col = b.colore || '', mio = /^#[0-9a-f]{6}$/i.test(col);
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Colore dell\'isola')) + '</b><span>' + esc(_t('"Come il tema" usa i colori del tema. Il cerchio colorato alla fine: scegli un colore tuo.')) + '</span></div><div class="dkchips">' +
+    '<button class="dkcol' + (!col ? ' on' : '') + '" data-dkcol="" title="' + esc(_t('Come il tema')) + '" aria-label="' + esc(_t('Come il tema')) + '" style="background:linear-gradient(135deg,#08090C 50%,var(--a1) 50%)"></button>' +
+    Object.keys(DOCK_COLORI).map(k => '<button class="dkcol' + (col === k ? ' on' : '') + '" data-dkcol="' + k + '" title="' + esc(_t(DOCK_COLORI[k][1])) + '" aria-label="' + esc(_t(DOCK_COLORI[k][1])) + '" style="background:' + DOCK_COLORI[k][0] + '"></button>').join('') +
+    '<label class="dkcol' + (mio ? ' on' : '') + '" title="' + esc(_t('Scegli un colore tuo')) + '"' + (mio ? ' style="background:' + col + '"' : '') + '><input type="color" id="dkColMio" value="' + (mio ? col : '#1e2a4a') + '" aria-label="' + esc(_t('Scegli un colore tuo')) + '"></label></div></div>';
   const sc = DOCK.schermi || [];
   if (sc.length > 1) h += riga('Schermo', 'Su quale schermo sta la barra.', seg('schermo', Math.min(b.schermo || 0, sc.length - 1), sc.map((x, i) => [i, _t('Schermo') + ' ' + (i + 1) + (x.principale ? ' · ' + _t('principale') : '')])));
-  if (!uff) h += sw('soloTasto', b.soloTasto, 'Nei giochi solo il tasto', 'Sopra i giochi niente filo né pallino: la barra si apre solo con Ctrl+Alt+B.');
+  if (!uff) h += sw('soloTasto', b.soloTasto, 'Nei giochi solo il tasto', 'Sopra i giochi l\'isola non c\'è: si apre solo con Ctrl+Alt+B.');
   // Strumenti: quelli accesi nell'ordine della barra, poi gli altri. In Gaming anche i pezzi di Tasso Ufficio.
   const base = uff ? (DOCK.strumentiUfficio || []) : (DOCK.strumentiGaming || []);
   const tutti = uff ? base.slice() : base.concat(['ventole'].filter(x => base.indexOf(x) < 0));
@@ -4981,7 +5001,12 @@ function paintDock(){
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Cosa c\'è nella barra')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. L\'ordine lo cambi dalla barra stessa (Aggiungi o togli strumenti).')) + '</span></div><div class="dkchips">' + tutti.map(chip).join('') +
     (uff ? '' : '<span class="dkgruppo">' + esc(_t('Pezzi di Tasso Ufficio anche nella barra Gaming:')) + '</span>' + DOCK_UFF_IN_GAMING.map(chip).join('')) +
     '<span style="flex-basis:100%;height:4px"></span><button class="btn ghost" data-dkbtn="stbase">' + esc(_t('Rimetti quelli di base')) + '</button></div></div>';
-  // Notifiche (uguali per le due barre).
+  // Le tue app (uguali per le due isole)
+  const mie = DOCK.mieApp || [];
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('I programmi che usi di più (Spotify, Discord, Chrome…), accanto alle app di Tasso. Al massimo 8.')) + '</span></div>' +
+    (mie.length < 8 ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Aggiungi un programma')) + '</button>' : '') +
+    mie.map(m => '<div class="dkmia">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ini">' + esc((m.nome || '?')[0]) + '</span>') + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
+  // Notifiche (uguali per le due isole).
   const av = DOCK.avvisi || {};
   const avTxt = im.avvisiNo ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nella barra con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte la barra.';
   h += sw('avvisi', !im.avvisiNo, 'Notifiche delle app nella barra', 'WhatsApp, Telegram, Discord e le altre: un pallino del colore dell\'app. Tasso le legge solo, non risponde e non le manda da nessuna parte.');
@@ -4995,15 +5020,21 @@ function paintDock(){
   box.innerHTML = h;
   const r = $('#dkTr');
   if (r) { let t = 0; r.oninput = () => { $('#dkTrV').textContent = r.value + '%'; clearTimeout(t); t = setTimeout(() => dockSalvaImp(im => { (uff ? im.ufficio : im.gaming).trasparenza = Number(r.value); }), 250); }; }
+  const cm = $('#dkColMio');
+  if (cm) { let t = 0; cm.oninput = () => { clearTimeout(t); t = setTimeout(() => dockSalvaImp(im => { (uff ? im.ufficio : im.gaming).colore = cm.value.toLowerCase(); }), 200); }; }
 }
+const DOCK_POSTI = {'su':'In alto al centro', 'su-sx':'In alto a sinistra', 'su-dx':'In alto a destra', 'sx':'A sinistra', 'dx':'A destra', 'giu':'In basso al centro', 'giu-sx':'In basso a sinistra', 'giu-dx':'In basso a destra'};
+// gli stessi colori di ui/dock.html (COLORI) e di dock/dock.go (ColoriIsola)
+const DOCK_COLORI = {nero:['#08090C','Nero'], grafite:['#2A2C31','Grafite'], notte:['#0E1A3A','Blu notte'], vino:['#3A0E1C','Vino'], bosco:['#0F2A1E','Bosco'], viola:['#26134A','Viola'], oceano:['#08303A','Oceano'], bianco:['#F4F5F8','Bianco']};
 function curThemeOf(uff){ return uff ? (OFFICE_THEMES.indexOf(S.themeOffice) >= 0 ? S.themeOffice : 'ufficio') : (GAME_THEMES.indexOf(S.theme) >= 0 ? S.theme : 'tasso'); }
 document.addEventListener('click', (e) => {
   const t = e.target.closest('#dockCard button'); if (!t || !DOCK) return;
   const d = t.dataset, uff = (DOCK_TAB || (isOffice() ? 'ufficio' : 'gaming')) === 'ufficio';
   const bar = (im) => uff ? im.ufficio : im.gaming;
   if (d.dkseg === 'tab') { DOCK_TAB = d.v; paintDock(); return; }
-  if (d.dkseg === 'stile') { dockSalvaImp(im => { im.stile = d.v; }); return; }
-  if (d.dkseg === 'lato') { dockSalvaImp(im => { bar(im).lato = d.v; }); return; }
+  if (d.dkposto) { dockSalvaImp(im => { bar(im).posto = d.dkposto; }); return; }
+  if (d.dkcol !== undefined) { dockSalvaImp(im => { bar(im).colore = d.dkcol; }); return; }
+  if (d.dktogli !== undefined) { const n = Number(d.dktogli); dockSalvaImp(im => { im.mieApp = (im.mieApp || []).filter((x, i) => i !== n); }); return; }
   if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
   if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
   if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst); if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }
@@ -5018,6 +5049,7 @@ document.addEventListener('click', (e) => {
     case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(_t('Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
     case 'stbase': dockSalvaImp(im => { bar(im).strumenti = []; }); return;
     case 'permesso': call('goDockPermesso'); return;
+    case 'aggiungiApp': call('goDockAggiungiApp').then(r => { if (r && r !== 'ok' && r !== 'no') toast(_t(r), 'var(--a1)'); loadDock(); }); return;
   }
 });
 

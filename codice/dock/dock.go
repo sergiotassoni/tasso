@@ -15,8 +15,14 @@ type Barra struct {
 	Trasparenza int `json:"trasparenza"`
 	// Tema: "" = lo stesso tema di Tasso in quella modalità, altrimenti il nome di un tema di Tasso.
 	Tema string `json:"tema,omitempty"`
-	// Lato: "dx" (destra, di base) o "sx" (sinistra).
+	// Lato: "dx" (destra, di base) o "sx" (sinistra). Prima barra: dalla 3.3 isola conta Posto.
 	Lato string `json:"lato,omitempty"`
+	// Posto: dove sta l'isola sul bordo dello schermo: "su" (in alto al centro, di base), "su-sx",
+	// "su-dx", "sx", "dx", "giu", "giu-sx", "giu-dx" (angoli e lati). Vedi Posti.
+	Posto string `json:"posto,omitempty"`
+	// Colore: il colore dell'isola. "" = nero (di base), il nome di un colore di ColoriIsola o
+	// "#rrggbb" scelto da te.
+	Colore string `json:"colore,omitempty"`
 	// Schermo: 0 = lo schermo principale; 1, 2, 3… = quello schermo nell'ordine di Windows.
 	Schermo int `json:"schermo,omitempty"`
 	// Strumenti: i pezzi del pannello, nell'ordine in cui si vedono (vuoto = quelli di base).
@@ -43,7 +49,19 @@ type Impostazioni struct {
 	AppSpente []string `json:"appSpente,omitempty"`
 	// Concentrazione: in partita solo chiamate e preferiti, il resto si vede dopo.
 	Concentrazione bool `json:"concentrazione,omitempty"`
+	// MieApp: i programmi che hai aggiunto tu alla barra (oltre alle app di Tasso), uguali per
+	// Gaming e Ufficio. Si aggiungono solo scegliendo il file dalla finestra di Windows.
+	MieApp []MiaApp `json:"mieApp,omitempty"`
 }
+
+// MiaApp: un programma aggiunto alla barra: il nome da mostrare e il file (.exe, .lnk o .url).
+type MiaApp struct {
+	Nome     string `json:"nome"`
+	Percorso string `json:"percorso"`
+}
+
+// MaxMieApp: oltre non ci stanno nella colonna della barra.
+const MaxMieApp = 8
 
 // Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
 // di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
@@ -94,6 +112,13 @@ func normalizzaBarra(b Barra, ufficio bool) Barra {
 	if b.Lato != "sx" {
 		b.Lato = "dx"
 	}
+	if !PostoValido(b.Posto) {
+		b.Posto = "su"
+	}
+	if !ColoreValido(b.Colore) {
+		b.Colore = ""
+	}
+	b.Colore = strings.ToLower(b.Colore)
 	if b.Schermo < 0 || b.Schermo > 16 {
 		b.Schermo = 0
 	}
@@ -141,7 +166,58 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 	}
 	sort.Strings(sp)
 	im.AppSpente = sp
+	im.MieApp = normalizzaMieApp(im.MieApp)
 	return im
+}
+
+// normalizzaMieApp: senza vuoti né doppioni (stesso file), nome corto, al massimo MaxMieApp.
+func normalizzaMieApp(l []MiaApp) []MiaApp {
+	var out []MiaApp
+	visti := map[string]bool{}
+	for _, a := range l {
+		a.Percorso = strings.TrimSpace(a.Percorso)
+		k := strings.ToLower(a.Percorso)
+		if a.Percorso == "" || visti[k] || len(out) >= MaxMieApp {
+			continue
+		}
+		visti[k] = true
+		a.Nome = strings.TrimSpace(a.Nome)
+		if r := []rune(a.Nome); len(r) > 40 {
+			a.Nome = string(r[:40])
+		}
+		if a.Nome == "" {
+			a.Nome = NomeDaPercorso(a.Percorso)
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// NomeDaPercorso: `C:\...\Spotify.lnk` -> "Spotify" (funziona anche su Linux, per i test).
+func NomeDaPercorso(p string) string {
+	if i := strings.LastIndexAny(p, `\\/`); i >= 0 {
+		p = p[i+1:]
+	}
+	if i := strings.LastIndex(p, "."); i > 0 {
+		p = p[:i]
+	}
+	return strings.TrimSpace(p)
+}
+
+// TieniMieApp: delle app arrivate dalla pagina tiene solo quelle che c'erano già (per togliere,
+// riordinare o rinominare). Un file nuovo entra solo dalla finestra di Windows, mai dalla pagina.
+func TieniMieApp(nuove, prima []MiaApp) []MiaApp {
+	ok := map[string]bool{}
+	for _, a := range prima {
+		ok[strings.ToLower(strings.TrimSpace(a.Percorso))] = true
+	}
+	var out []MiaApp
+	for _, a := range nuove {
+		if ok[strings.ToLower(strings.TrimSpace(a.Percorso))] {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 // StrumentiDi: gli strumenti da mostrare in una barra (quelli scelti, o quelli di base).
@@ -284,6 +360,14 @@ func Posiziona(area Rett, lato string, w, h float64, scala float64) Rett {
 	return Rett{x, y, x + pw, y + ph}
 }
 
+// PosizionaSu: l'isola, in alto al centro dell'area (w e h in pixel CSS, scala dello schermo).
+func PosizionaSu(area Rett, w, h float64, scala float64) Rett {
+	r := Posiziona(area, "dx", w, h, scala)
+	pw := r.Larg()
+	x := area.L + (area.Larg()-pw)/2
+	return Rett{x, area.T, x + pw, area.T + r.Alt()}
+}
+
 // PosizionaPallino: il pallino (lato in pixel CSS) attaccato al bordo scelto, all'altezza
 // frazione (0 in alto, 1 in basso) dell'area, con un piccolo margine dal bordo.
 func PosizionaPallino(area Rett, lato string, frazione, dim, scala float64) Rett {
@@ -324,4 +408,105 @@ func AttaccaPallino(area Rett, cx, cy int32) (string, float64) {
 		f = 0.98
 	}
 	return lato, f
+}
+
+// Posti: dove si può mettere l'isola, in tutto il bordo dello schermo (lati e angoli).
+var Posti = []string{"su-sx", "su", "su-dx", "sx", "dx", "giu-sx", "giu", "giu-dx"}
+
+// PostoValido: è uno dei Posti.
+func PostoValido(p string) bool {
+	for _, x := range Posti {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// ColoriIsola: i colori pronti dell'isola (il nome resta uguale in tutte le lingue).
+var ColoriIsola = []string{"nero", "grafite", "notte", "vino", "bosco", "viola", "oceano", "bianco"}
+
+// ColoreValido: "" (nero), uno di ColoriIsola o "#rrggbb".
+func ColoreValido(c string) bool {
+	if c == "" {
+		return true
+	}
+	for _, x := range ColoriIsola {
+		if x == c {
+			return true
+		}
+	}
+	if len(c) != 7 || c[0] != '#' {
+		return false
+	}
+	for _, r := range strings.ToLower(c[1:]) {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// PosizionaIsola: la finestra dell'isola (w e h in pixel CSS) nel posto scelto dell'area. La
+// finestra tocca il bordo: lo spazio tra l'isola e il bordo lo lascia la pagina (così c'è posto
+// anche per l'ombra).
+func PosizionaIsola(area Rett, posto string, w, h float64, scala float64) Rett {
+	r := Posiziona(area, "dx", w, h, scala)
+	pw, ph := r.Larg(), r.Alt()
+	x := area.L + (area.Larg()-pw)/2
+	y := area.T + (area.Alt()-ph)/2
+	v, o, _ := strings.Cut(posto, "-")
+	switch v {
+	case "giu":
+		y = area.B - ph
+	case "sx", "dx":
+		o = v
+	default:
+		y = area.T
+	}
+	switch o {
+	case "sx":
+		x = area.L
+	case "dx":
+		x = area.R - pw
+	}
+	return Rett{x, y, x + pw, y + ph}
+}
+
+// AttaccaIsola: dopo il trascinamento l'isola va nel posto più vicino al punto (cx, cy) dove
+// l'hai lasciata: lo schermo è diviso in 3 per 3; al centro vince il bordo più vicino.
+func AttaccaIsola(area Rett, cx, cy int32) string {
+	if area.Larg() <= 0 || area.Alt() <= 0 {
+		return "su"
+	}
+	fx := float64(cx-area.L) / float64(area.Larg())
+	fy := float64(cy-area.T) / float64(area.Alt())
+	col := 1
+	if fx < 1.0/3 {
+		col = 0
+	} else if fx > 2.0/3 {
+		col = 2
+	}
+	riga := 1
+	if fy < 1.0/3 {
+		riga = 0
+	} else if fy > 2.0/3 {
+		riga = 2
+	}
+	if riga == 1 && col == 1 {
+		// al centro: il bordo più vicino
+		d := map[string]float64{"su": fy, "giu": 1 - fy, "sx": fx, "dx": 1 - fx}
+		best := "su"
+		for _, k := range []string{"su", "giu", "sx", "dx"} {
+			if d[k] < d[best] {
+				best = k
+			}
+		}
+		return best
+	}
+	if riga == 1 {
+		return []string{"sx", "", "dx"}[col]
+	}
+	v := []string{"su", "", "giu"}[riga]
+	return v + []string{"-sx", "", "-dx"}[col]
 }

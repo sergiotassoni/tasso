@@ -254,7 +254,8 @@ func dockAvvisoNuovo(js string) {
 		dkAvLista = dkAvLista[len(dkAvLista)-dkAvMax:]
 	}
 	dkAvMu.Unlock()
-	dockManda("avviso", a) // il pallino e il filo si colorano subito
+	dockManda("avviso", a) // il puntino dell'isola si colora subito
+	go dockMostraAvviso(a.Chiamata)
 }
 
 // dockAvvisoVia: l'avviso è stato tolto in Windows (letto sul telefono, chiuso nel centro notifiche).

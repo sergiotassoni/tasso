@@ -6,17 +6,23 @@
 <title>Tasso Dock</title>
 <style>
 /*FONTS*/
-/* Tasso Dock (3.3): la barra laterale. La finestra è trasparente: si vede solo quello che è
-   disegnato qui. La misura e la posizione della finestra le decide Go (dock_finestra.go); la
-   pagina dice solo quanto spazio le serve (goDockMisura). */
+/* Tasso Dock (3.3): l'isola. Una forma arrotondata che sta sul bordo dello schermo (in alto al
+   centro di base, oppure ai lati e negli angoli) e si allarga con morbidezza: piccola con FPS,
+   ora e musica; allargata per un messaggio o un brano nuovo; aperta con le app al passaggio del
+   mouse; tutta aperta con un clic. La finestra è trasparente: si vede solo l'isola.
+   Misura e posizione della finestra le decide Go (dock_finestra.go); la pagina dice solo quanto
+   spazio le serve in ogni stato (goDockMisura). */
 :root{
   --bg:#050506;--panel:#0B0C0F;--line:#1F2128;--text:#F4F5F7;--muted:#8A8F9C;
   --a1:#2FF3A6;--a2:#A97BFF;--a3:#4DA3FF;--a4:#FFB020;--ink:#04140D;--red:#FF4D6D;
   --tg:var(--a1);--tgink:var(--ink);
-  --alpha:.65;           /* quanto è pieno il vetro (dalla Trasparenza) */
-  --vetro:rgba(11,12,15,var(--alpha));
+  --vetro:rgba(8,9,12,.86);
   --tile:rgba(255,255,255,.055);
-  --tileb:rgba(255,255,255,.09);
+  --tileb:rgba(255,255,255,.10);
+  --bordo:rgba(255,255,255,.10);
+  --cav:transparent;      /* colore dell'app dell'ultimo messaggio (contorno) */
+  --molla:cubic-bezier(.32,1.28,.52,1);   /* allargarsi: morbido, con un piccolo rimbalzo */
+  --giu:cubic-bezier(.4,0,.2,1);          /* stringersi: veloce e liscio */
   --display:'TassoArchivo','Bahnschrift','Segoe UI Variable Display','Segoe UI',sans-serif;
   --body:'TassoOnest','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
   --mono:'TassoMono','Cascadia Mono',Consolas,monospace;
@@ -28,63 +34,118 @@ button:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
 svg{display:block}
 .hide{display:none!important}
 
-/* ---------- filo ---------- */
-#filo{position:fixed;top:0;bottom:0;width:100%;display:flex;align-items:center}
-#filo i{display:block;width:4px;height:100%;border-radius:4px;background:color-mix(in srgb,var(--a1) 70%,transparent);box-shadow:0 0 10px color-mix(in srgb,var(--a1) 55%,transparent)}
-body.dx #filo{justify-content:flex-end;padding-right:1px}
-body.sx #filo{justify-content:flex-start;padding-left:1px}
-#filo.avviso i{animation:filoPulsa 1.6s ease-in-out infinite;background:var(--cav,var(--a1));box-shadow:0 0 12px var(--cav,var(--a1))}
-@keyframes filoPulsa{0%,100%{opacity:1}50%{opacity:.45}}
+/* ---------- dove sta l'isola nella finestra (la finestra tocca il bordo dello schermo) ---------- */
+body{display:flex;padding:10px}
+body.p-su{justify-content:center;align-items:flex-start}
+body.p-su-sx{justify-content:flex-start;align-items:flex-start}
+body.p-su-dx{justify-content:flex-end;align-items:flex-start}
+body.p-sx{justify-content:flex-start;align-items:center}
+body.p-dx{justify-content:flex-end;align-items:center}
+body.p-giu{justify-content:center;align-items:flex-end}
+body.p-giu-sx{justify-content:flex-start;align-items:flex-end}
+body.p-giu-dx{justify-content:flex-end;align-items:flex-end}
+body.p-su #isola{margin-top:-2px}
 
-/* ---------- pallino ---------- */
-#pallino{position:fixed;inset:4px;border-radius:50%;background:#FFFFFF;display:grid;place-items:center;cursor:grab;
-  box-shadow:0 4px 14px rgba(0,0,0,.45),0 0 0 2px rgba(255,255,255,.35);transition:background .5s,opacity .3s;opacity:.72}
-#pallino:hover{opacity:1}
-#pallino.avviso{opacity:1}
-#pallino .faccia{width:34px;height:34px}
-#pallino .lettera{font-family:var(--display);font-weight:800;font-size:20px;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35)}
-#pallino .punto{position:absolute;top:2px;right:2px;min-width:16px;height:16px;border-radius:9px;background:#FF3B4E;color:#fff;font-size:10px;font-weight:700;display:grid;place-items:center;padding:0 4px;box-shadow:0 0 0 2px #fff}
-#pallino .anello{position:absolute;inset:-3px;border-radius:50%;padding:3px;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-
-/* ---------- barra aperta ---------- */
-#aperto{position:fixed;top:0;bottom:0;display:flex;align-items:center;gap:10px;padding:8px 6px}
-body.dx #aperto{right:0;flex-direction:row}
-body.sx #aperto{left:0;flex-direction:row-reverse}
-.vetro{background:var(--vetro);border:1px solid rgba(255,255,255,.10);box-shadow:0 18px 48px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.06)}
-body.chiaro .vetro{border-color:rgba(20,30,60,.10);box-shadow:0 18px 48px rgba(30,40,80,.18),inset 0 1px 0 rgba(255,255,255,.7)}
-/* bordo a colori (Oro, Argento, Neon RGB): una cornice disegnata sopra, il vetro resta trasparente */
-.vetro{position:relative}
-body.bordoTema .vetro,body.rgb .vetro{border-color:transparent}
-body.bordoTema .vetro::after,body.rgb .vetro::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;
+/* ---------- l'isola ---------- */
+#isola{position:relative;flex:none;overflow:hidden;width:220px;height:40px;border-radius:20px;
+  background:var(--vetro);border:1px solid var(--bordo);color:var(--text);
+  box-shadow:0 6px 14px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.07);
+  transition:width .46s var(--molla),height .46s var(--molla),border-radius .46s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
+body.stringe #isola{transition:width .26s var(--giu),height .26s var(--giu),border-radius .26s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
+body.nascosta #isola{opacity:0}
+body.chiaro #isola{box-shadow:0 6px 14px rgba(30,40,80,.18),inset 0 1px 0 rgba(255,255,255,.7)}
+/* contorno del colore dell'app (WhatsApp verde, Discord viola...) */
+body.colorata #isola{border-color:var(--cav);box-shadow:0 0 0 1px var(--cav),0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}
+body.colorata.pulsa #isola{animation:pulsa 2.2s ease-in-out infinite}
+@keyframes pulsa{0%,100%{box-shadow:0 0 0 1px var(--cav),0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}50%{box-shadow:0 0 0 1px var(--cav),0 0 6px color-mix(in srgb,var(--cav) 25%,transparent),0 6px 14px rgba(0,0,0,.38)}}
+/* bordo dei temi Oro, Argento, Neon RGB */
+body.bordoTema:not(.colorata) #isola,body.rgb:not(.colorata) #isola{border-color:transparent}
+body.bordoTema:not(.colorata) #isola::after,body.rgb:not(.colorata) #isola::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;z-index:3;
   background:var(--tg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
-body.rgb .vetro::after{background:linear-gradient(var(--rgbang,180deg),#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)}
+body.rgb:not(.colorata) #isola::after{background:linear-gradient(var(--rgbang,180deg),#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)}
 
+/* i tre "strati": uno solo si vede, gli altri sfumano */
+.strato{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);opacity:0;filter:blur(6px);pointer-events:none;
+  transition:opacity .2s ease,transform .46s var(--molla),filter .25s ease}
+.strato.su{opacity:1;transform:translate(-50%,-50%) scale(1);filter:none;pointer-events:auto;transition-delay:.07s,0s,.07s}
+body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 
-#barra{width:62px;border-radius:24px;display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:6px;max-height:100%}
-#barra .sep{width:30px;height:1px;background:rgba(127,127,127,.28);margin:4px 0}
-#barra .ic{position:relative;width:44px;height:44px;border-radius:14px;display:grid;place-items:center;transition:background .15s,transform .15s}
-#barra .ic:hover{background:var(--tileb)}
-#barra .ic.on{background:var(--tileb);box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
-#barra .ic.on::before{content:"";position:absolute;top:10px;bottom:10px;width:3px;border-radius:3px;background:var(--a1)}
-body.dx #barra .ic.on::before{left:-9px}
-body.sx #barra .ic.on::before{right:-9px}
-#barra .ic img{width:32px;height:32px;border-radius:9px}
-#barra .ic .logo{width:36px;height:36px}
-#barra .ic svg.lin{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--text);opacity:.9}
-.badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;border-radius:9px;font-size:10px;font-weight:800;display:grid;place-items:center;padding:0 4px;color:#04140D;background:var(--a1)}
-.puntino{position:absolute;top:7px;right:8px;width:10px;height:10px;border-radius:50%;background:#FF3B4E;box-shadow:0 0 0 2px var(--panel)}
-#barra .spazio{flex:1 1 auto;min-height:8px}
-#barra .orario{font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:.02em;text-align:center;line-height:1.05;cursor:pointer;padding:4px 0;border-radius:10px;width:52px}
-#barra .orario:hover{background:var(--tileb)}
-#barra .orario .v{font-size:13px;margin-top:5px}
-#barra .orario .k{font-family:var(--mono);font-size:8.5px;color:var(--muted);letter-spacing:.08em;font-weight:500}
-#barra .orario .fps{color:var(--a1)}
+/* piccola */
+#piccola{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px 0 6px;white-space:nowrap;cursor:pointer}
+#piccola .logo{width:28px;height:28px;flex:none}
+#piccola .t{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:baseline;gap:3px}
+#piccola .t small{font-family:var(--mono);font-weight:500;font-size:9.5px;color:var(--muted);letter-spacing:.08em}
+#piccola .t.acc{color:var(--a1)}
+#piccola .brano{font-family:var(--body);font-weight:600;font-size:12px;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+#piccola .sep{width:1px;height:16px;background:rgba(127,127,127,.32);flex:none}
+#piccola .punto{width:9px;height:9px;border-radius:50%;flex:none;background:var(--cav);box-shadow:0 0 8px var(--cav);transition:background .5s}
+#piccola .copm{width:22px;height:22px;border-radius:6px;object-fit:cover;flex:none}
+.onde{display:flex;gap:2px;align-items:flex-end;height:14px;flex:none}
+.onde i{width:3px;border-radius:2px;background:var(--om,#1ED760);animation:onda 1s ease-in-out infinite}
+.onde i:nth-child(2){animation-delay:.18s}.onde i:nth-child(3){animation-delay:.36s}.onde i:nth-child(4){animation-delay:.54s}
+.onde.ferme i{animation:none;height:4px!important}
+@keyframes onda{0%,100%{height:4px}50%{height:14px}}
 
-/* ---------- pannello ---------- */
-#pannello{width:316px;border-radius:26px;padding:14px;display:flex;flex-direction:column;gap:10px;max-height:100%;overflow:hidden}
-#pannello .corpo{display:flex;flex-direction:column;gap:10px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;margin:0 -2px;padding:0 2px}
-#pannello .corpo::-webkit-scrollbar{display:none}
-#pannello .corpo>*{flex-shrink:0}
+/* allargata (messaggio o brano) */
+#sbircia{width:440px;display:flex;align-items:center;gap:12px;padding:9px 10px 9px 9px}
+#sbircia .av{width:40px;height:40px}
+#sbircia .tt{flex:1 1 auto;min-width:0}
+#sbircia .t1{font-weight:700;font-size:14px;display:flex;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}
+#sbircia .t1 b{overflow:hidden;text-overflow:ellipsis;min-width:0}
+#sbircia .t2{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+#sbircia .btn{flex:none;border-radius:14px}
+#sbircia .cop{width:46px;height:46px}
+
+/* aperta */
+#grande{width:620px;padding:12px;display:flex;flex-direction:column;gap:10px}
+#grande .testa{padding:0 2px;cursor:grab}
+#grande .testa .chip{display:inline-flex;align-items:baseline;gap:3px;border-radius:14px;padding:7px 10px;background:var(--tile);font-family:var(--display);font-weight:700;font-size:13px;white-space:nowrap}
+#grande .testa .chip small{font-family:var(--mono);font-weight:500;font-size:9.5px;color:var(--muted)}
+#grande .testa .chip.acc{color:var(--a1)}
+#grande .testa .chip:hover,#grande .testa .ico:hover{background:var(--tileb)}
+#grande .testa .ico{width:36px;height:36px;border-radius:12px;background:var(--tile);display:grid;place-items:center;position:relative;flex:none}
+#grande .testa .ico svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+#grande .testa .ico.on{box-shadow:inset 0 0 0 1.5px var(--a1)}
+#grande .testa .ico .d{position:absolute;top:5px;right:6px;width:9px;height:9px;border-radius:50%;background:var(--cav);box-shadow:0 0 0 2px var(--panel)}
+#grande .corpo{max-height:var(--maxcorpo,560px)}
+
+/* le app: quella sotto il mouse si ingrandisce, le vicine un po' meno */
+.apps{display:flex;align-items:flex-end;justify-content:center;gap:4px;padding:20px 8px 8px;border-radius:22px;background:var(--tile);min-height:92px}
+.apps .a{display:flex;flex-direction:column;align-items:center;gap:5px;width:50px;flex:none;border-radius:12px}
+.apps .a .i{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;transform-origin:50% 100%;transition:transform .22s cubic-bezier(.3,1.4,.5,1);will-change:transform;position:relative}
+.apps .a img.i{object-fit:contain}
+.apps .a .n{font-size:10.5px;color:var(--muted);max-width:52px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .15s}
+.apps .a:hover .n{color:var(--text)}
+.apps .a .mia{font-family:var(--display);font-weight:800;font-size:17px;color:#fff}
+.apps .a.persa{opacity:.45}
+.apps .div{width:1px;height:40px;background:rgba(127,127,127,.3);align-self:center;margin:0 4px 18px;flex:none}
+.apps .piu{border:1.5px dashed rgba(127,127,127,.55);font-size:22px;color:var(--muted)}
+.copertina{border-radius:12px;flex:none;object-fit:cover;background:conic-gradient(from 210deg,#FF6A88,#FFB86B,#6BE4FF,#9A7BFF,#FF6A88);position:relative;display:block}
+span.copertina::after{content:"";position:absolute;inset:36%;border-radius:50%;background:rgba(0,0,0,.55)}
+.tempo{height:3px;border-radius:3px;background:rgba(127,127,127,.3);margin-top:6px;overflow:hidden}
+.tempo i{display:block;height:100%;background:var(--om,#1ED760);border-radius:3px;transition:width 1s linear}
+
+/* impostazioni dell'isola */
+.posti{display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,22px);gap:4px;width:132px;height:88px;padding:6px;border-radius:12px;background:rgba(0,0,0,.25);border:1px solid rgba(127,127,127,.25);flex:none}
+body.chiaro .posti{background:rgba(20,30,60,.06)}
+.posti button{border-radius:6px;background:rgba(127,127,127,.22)}
+.posti button:hover{background:rgba(127,127,127,.4)}
+.posti button.on{background:var(--a1)}
+.posti .c{visibility:hidden}
+.colori{display:flex;flex-wrap:wrap;gap:7px;padding:4px 0 2px}
+.colori button{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(127,127,127,.45)}
+.colori button.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--a1)}
+.colori label{width:26px;height:26px;border-radius:50%;background:conic-gradient(#FF5A5A,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#FF6AD5,#FF5A5A);position:relative;cursor:pointer;overflow:hidden}
+.colori label.on{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--a1)}
+.colori input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.mie .opz img,.mie .opz .mia{width:28px;height:28px;border-radius:8px;flex:none;display:grid;place-items:center;font-weight:800;color:#fff}
+.mie .opz .x{width:28px;height:28px;border-radius:8px;background:var(--tile);display:grid;place-items:center;flex:none}
+.mie .opz .x svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round}
+
+/* ---------- pannello (le viste di prima, dentro l'isola) ---------- */
+#grande .corpo{display:flex;flex-direction:column;gap:10px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;margin:0 -2px;padding:0 2px}
+#grande .corpo::-webkit-scrollbar{display:none}
+#grande .corpo>*{flex-shrink:0}
 .testa{display:flex;align-items:center;gap:10px}
 .testa .logo{width:34px;height:34px;flex:none}
 .testa .indietro{width:30px;height:30px;border-radius:10px;background:var(--tile);display:grid;place-items:center;flex:none}
@@ -210,14 +271,18 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 .lista-st .opz .muovi{display:flex;gap:4px}
 .lista-st .opz .muovi button{width:26px;height:26px;border-radius:8px;background:var(--tile);display:grid;place-items:center;font-size:12px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* nell'isola larga i numeri stanno su una riga sola */
+#grande .griglia{grid-template-columns:repeat(4,1fr)}
+#grande .giochi{gap:10px}
+.musica .comandi{flex:none}
+.av{background-size:cover}
 </style>
 </head>
-<body class="dx">
-<div id="filo" class="hide" aria-hidden="true"><i></i></div>
-<div id="pallino" class="hide" role="button" aria-label="Apri Tasso Dock"><span class="anello hide"></span><img class="faccia" alt=""><span class="lettera hide"></span><span class="punto hide"></span></div>
-<div id="aperto" class="hide">
-  <div id="pannello" class="vetro hide" role="dialog" aria-label="Tasso Dock"></div>
-  <nav id="barra" class="vetro" aria-label="Tasso Dock"></nav>
+<body class="p-su nascosta">
+<div id="isola" role="region" aria-label="Tasso Dock">
+  <div id="piccola" class="strato su"></div>
+  <div id="sbircia" class="strato" role="status" aria-live="polite"></div>
+  <div id="grande" class="strato" role="dialog" aria-label="Tasso Dock"></div>
 </div>
 <div class="msg hide" id="msg" role="status" aria-live="polite"></div>
 <script>
@@ -228,7 +293,7 @@ const I18N = window.__TASSO_I18N__ || null;
 const EN = !!(I18N && I18N.t);
 const TD = EN ? I18N.t : {};
 const TG = EN ? (I18N.g || {}) : {};
-// _t: i testi della barra, nella lingua di Tasso (lo stesso dizionario della finestra di Tasso).
+// _t: i testi dell'isola, nella lingua di Tasso (lo stesso dizionario della finestra di Tasso).
 const _t = (s) => (EN && typeof s === 'string') ? (TD[s] !== undefined ? TD[s] : (TG[s] !== undefined ? TG[s] : s)) : s;
 const LANG = BOOT.lang || 'it';
 const LOC = ({it:'it-IT', en:'en-GB', es:'es-ES', fr:'fr-FR', de:'de-DE'})[LANG] || 'it-IT';
@@ -237,6 +302,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&a
 const call = (n, ...a) => (typeof window[n] === 'function') ? Promise.resolve(window[n](...a)).catch(() => '') : Promise.resolve('');
 document.documentElement.lang = LANG;
 
+/* ---------- temi: gli stessi colori di ui/index.html (THEMES), controllati da dock/temi_test.go ---------- */
 /* ---------- temi: gli stessi colori di ui/index.html (THEMES), controllati da dock/temi_test.go ---------- */
 const TEMI = {
   tasso:{bg:'#050506',panel:'#0B0C0F',line:'#1F2128',text:'#F4F5F7',muted:'#8A8F9C',a1:'#2FF3A6',a2:'#A97BFF',a3:'#4DA3FF',a4:'#FFB020',ink:'#04140D',red:'#FF4D6D'},
@@ -266,14 +332,22 @@ const TEMI = {
 const hexRgb = (h) => [0, 2, 4].map(i => parseInt(String(h).replace('#', '').substr(i, 2), 16));
 const lum = (h) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; const c = hexRgb(h); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
 
+/* ---------- colori dell'isola (dock/dock.go, ColoriIsola): "" = come il tema ---------- */
+const COLORI = {nero:'#08090C', grafite:'#2A2C31', notte:'#0E1A3A', vino:'#3A0E1C', bosco:'#0F2A1E', viola:'#26134A', oceano:'#08303A', bianco:'#F4F5F8'};
+const NOMI_COLORI = {nero:'Nero', grafite:'Grafite', notte:'Blu notte', vino:'Vino', bosco:'Bosco', viola:'Viola', oceano:'Oceano', bianco:'Bianco'};
+
 /* ---------- stato ---------- */
 let IMP = BOOT.imp || {};
 let UFF = !!BOOT.ufficio;
 let ICO = BOOT.icone || {};
-let STATO = 'nascosto', LATO = 'dx', FISSO = false;
-let VISTA = '';          // '' = solo icone; 'hub', 'avvisi', 'impostazioni', 'prestazioni', 'amici', 'strumenti'
-let D = {};              // ultimi numeri da Go
+let MIE = BOOT.mieApp || [];
+let STATO = 'nascosto', POSTO = 'su', FISSO = false, COSA = 'avviso';
+let VISTA = '';          // '' = solo le app (passaggio del mouse); 'hub', 'avvisi', 'impostazioni', 'prestazioni', 'amici', 'strumenti'
+let D = {};              // ultimi numeri da Go (da aperta)
+let P = {};              // numeri per l'isola piccola
 let AV = {stato:'spento', lista:[]};
+let MUS = {};            // la musica che suona
+const COP = {};          // copertine arrivate (id -> immagine)
 const STORIA = {fps:[], cpuTemp:[], gpuTemp:[], ping:[], cpu:[], gpu:[], ram:[]}; // ultimi 60 secondi
 const APPS = {}; (BOOT.app || []).forEach(a => { APPS[a.id] = a; });
 
@@ -287,26 +361,40 @@ function temaInUso(){
   if (!TEMI[id]) id = UFF ? 'ufficio' : 'tasso';
   return id;
 }
+function coloreIsola(){
+  const c = barra().colore || '';
+  if (COLORI[c]) return COLORI[c];
+  if (/^#[0-9a-f]{6}$/i.test(c)) return c;
+  return '';
+}
 function applicaTema(){
   const id = temaInUso(), t = TEMI[id], r = document.documentElement.style;
   ['bg','panel','line','text','muted','a1','a2','a3','a4','ink','red'].forEach(k => r.setProperty('--' + k, t[k]));
   r.setProperty('--tg', t.g || t.a1);
   r.setProperty('--tgink', t.g ? (id === 'neonrgb' ? '#0A0912' : t.ink) : t.ink);
-  const chiaro = lum(t.panel) > 0.5;
+  // il colore dell'isola: quello scelto, altrimenti quasi nero sui temi scuri e il pannello del tema sui chiari
+  const scelto = coloreIsola();
+  const fondo = scelto || (lum(t.panel) > 0.5 ? t.panel : '#08090C');
+  const chiaro = lum(fondo) > 0.42;
   document.body.classList.toggle('chiaro', chiaro);
+  if (scelto) { // testo leggibile sul colore scelto
+    r.setProperty('--text', chiaro ? '#14161C' : '#F4F5F7');
+    r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.62)' : 'rgba(244,245,247,.62)');
+    r.setProperty('--panel', fondo);
+  }
   document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
   document.body.classList.toggle('rgb', id === 'neonrgb');
   const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, UFF ? 20 : 35))));
-  // Trasparenza 0% = vetro quasi pieno (0.94); 80% = molto trasparente (0.16).
-  const a = 0.94 - tr / 80 * 0.78;
-  const c = hexRgb(t.panel);
-  r.setProperty('--vetro', 'rgba(' + c.join(',') + ',' + a.toFixed(3) + ')');
-  r.setProperty('--tile', chiaro ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,' + (0.03 + a * 0.04).toFixed(3) + ')');
-  r.setProperty('--tileb', chiaro ? 'rgba(20,30,60,.08)' : 'rgba(255,255,255,.10)');
+  // Trasparenza 0% = isola piena (0.97); 80% = molto trasparente (0.25).
+  const a = 0.97 - tr / 80 * 0.72;
+  r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
+  r.setProperty('--bordo', chiaro ? 'rgba(20,30,60,.12)' : 'rgba(255,255,255,.10)');
+  r.setProperty('--tile', chiaro ? 'rgba(20,30,60,.06)' : 'rgba(255,255,255,' + (0.035 + a * 0.03).toFixed(3) + ')');
+  r.setProperty('--tileb', chiaro ? 'rgba(20,30,60,.11)' : 'rgba(255,255,255,.11)');
 }
 function b0(v, d){ return (v === undefined || v === null) ? d : v; }
 let rgbAng = 0;
-setInterval(() => { if (document.body.classList.contains('rgb') && STATO === 'aperto') { rgbAng = (rgbAng + 3) % 360; document.documentElement.style.setProperty('--rgbang', rgbAng + 'deg'); } }, 60);
+setInterval(() => { if (document.body.classList.contains('rgb') && STATO !== 'nascosto') { rgbAng = (rgbAng + 3) % 360; document.documentElement.style.setProperty('--rgbang', rgbAng + 'deg'); } }, 60);
 
 /* ---------- icone lineari ---------- */
 const L = {
@@ -332,6 +420,7 @@ const L = {
   ok:'<path d="M20 6L9 17l-5-5"/>',
   elica:'<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7s2 5-2 7M14 12c4 0 7 1 7 4s-5 2-7-2M12 14c0 4-1 7-4 7s-2-5 2-7M10 12c-4 0-7-1-7-4s5-2 7 2"/>',
   piu:'<path d="M12 5v14M5 12h14"/>',
+  x:'<path d="M6 6l12 12M18 6L6 18"/>',
   pallino:'<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>'
 };
 const lin = (n, cls) => '<svg class="' + (cls || 'lin') + '" viewBox="0 0 24 24" aria-hidden="true">' + L[n] + '</svg>';
@@ -340,7 +429,7 @@ const PREV = '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></s
 
 /* ---------- messaggi ---------- */
 let msgT = 0;
-function msg(t){ const m = $('#msg'); m.textContent = _t(t); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.add('hide'), 3600); misura(); }
+function msg(t){ const m = $('#msg'); m.textContent = _t(t); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.add('hide'), 3600); }
 async function azione(nome, arg){
   const r = await call('goDockAzione', nome, arg || '');
   if (r === 'busy') msg('Tasso sta lavorando: riprova quando ha finito.');
@@ -348,48 +437,147 @@ async function azione(nome, arg){
   return r;
 }
 
-/* ---------- barra delle icone ---------- */
+/* ---------- morph: aggiorna la pagina senza rifarla (il passaggio del mouse e le animazioni restano) ---------- */
+function morph(el, html){
+  const t = document.createElement('template'); t.innerHTML = html;
+  morphFigli(el, t.content);
+}
+function morphFigli(a, b){
+  const na = Array.from(a.childNodes), nb = Array.from(b.childNodes);
+  for (let i = 0; i < nb.length; i++) {
+    const x = na[i], y = nb[i];
+    if (!x) { a.appendChild(y.cloneNode(true)); continue; }
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || (x.nodeType === 1 && (x.dataset.k || '') !== (y.dataset.k || ''))) { a.replaceChild(y.cloneNode(true), x); continue; }
+    if (x.nodeType === 3) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
+    if (x.nodeType !== 1) continue;
+    // attributi (lo stile in linea dell'ingrandimento delle app resta: lo mette il mouse, non l'HTML)
+    for (const at of Array.from(x.attributes)) if (!y.hasAttribute(at.name) && !(at.name === 'style' && x.classList.contains('i'))) x.removeAttribute(at.name);
+    for (const at of Array.from(y.attributes)) if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value);
+    if (x.tagName === 'INPUT') { if (document.activeElement !== x && x.value !== y.getAttribute('value')) x.value = y.getAttribute('value') || ''; continue; }
+    morphFigli(x, y);
+  }
+  for (let i = na.length - 1; i >= nb.length; i--) a.removeChild(na[i]);
+}
+
+/* ---------- pezzi ---------- */
 const APP_TASSO = [
   {id:'gaming', nome:'Gaming'}, {id:'ufficio', nome:'Ufficio'}, {id:'zip', nome:'Zip'}, {id:'pdf', nome:'PDF'}, {id:'studio', nome:'Studio'}
 ];
 function avvisiNuovi(){ return (AV.lista || []).filter(a => !a.letto); }
-function disegnaBarra(){
-  const n = avvisiNuovi();
-  const ultimo = n[0];
-  let h = '<button class="ic' + (VISTA === 'hub' ? ' on' : '') + '" data-vista="hub" title="' + esc(_t('Tasso')) + '" aria-label="' + esc(_t('Apri il pannello di Tasso')) + '"><img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '"></button><span class="sep"></span>';
-  APP_TASSO.forEach(a => { h += '<button class="ic" data-app="' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '" aria-label="' + esc('Tasso ' + _t(a.nome)) + '"><img alt="" src="' + icona(a.id) + '"></button>'; });
-  h += '<span class="sep"></span>';
-  if (!UFF) h += '<button class="ic' + (VISTA === 'amici' ? ' on' : '') + '" data-vista="amici" title="' + esc(_t('Amici')) + '" aria-label="' + esc(_t('Amici')) + '">' + lin('amici') + '</button>';
-  h += '<button class="ic' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" title="' + esc(_t('Notifiche')) + '" aria-label="' + esc(_t('Notifiche')) + '">' + lin('campana') + (n.length ? '<span class="puntino" style="background:' + coloreApp(ultimo)[0] + '"></span>' : '') + '</button>';
-  h += '<span class="spazio"></span><span class="sep"></span>';
-  h += '<button class="orario" data-vista="prestazioni" title="' + esc(_t('Prestazioni')) + '"><div class="ora" id="bOra"></div>';
-  if (!UFF) h += '<div class="v fps" id="bFps">—</div><div class="k">FPS</div><div class="v" id="bGpu">—</div><div class="k">GPU</div>';
-  else h += '<div class="v" id="bCpuU">—</div><div class="k">CPU</div>';
-  h += '</button><button class="ic' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" title="' + esc(_t('Impostazioni')) + '" aria-label="' + esc(_t('Impostazioni di Tasso Dock')) + '">' + lin('ingr') + '</button>';
-  $('#barra').innerHTML = h;
-  aggiornaBarra();
+const ora = () => new Date().toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'});
+const COLORE_LETTORE = {Spotify:'#1ED760', 'Apple Music':'#FA2D48', 'YouTube Music':'#FF0033', YouTube:'#FF0033', Deezer:'#A238FF', TIDAL:'#FFFFFF', 'Amazon Music':'#25D1DA'};
+const coloreMusica = (m) => COLORE_LETTORE[m && m.da] || 'var(--a1)';
+function onde(m){ return '<span class="onde' + (m.suona === false ? ' ferme' : '') + '" style="--om:' + coloreMusica(m) + '"><i style="height:6px"></i><i style="height:12px"></i><i style="height:8px"></i><i style="height:11px"></i></span>'; }
+function copertina(m, dim){
+  const s = dim || 42, img = m && m.cop && COP[m.cop];
+  return img ? '<img class="copertina" alt="" style="width:' + s + 'px;height:' + s + 'px" src="' + esc(img) + '">' : '<span class="copertina" style="width:' + s + 'px;height:' + s + 'px"></span>';
 }
-function aggiornaBarra(){
-  const o = $('#bOra'); if (o) o.textContent = new Date().toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit'});
-  const f = $('#bFps'); if (f) f.textContent = D.fps ? Math.round(D.fps) : '—';
-  const g = $('#bGpu'); if (g) g.textContent = D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—';
-  const c = $('#bCpuU'); if (c) c.textContent = D.cpu != null ? Math.round(D.cpu) + '%' : '—';
+function barraTempo(m){
+  if (!m || !m.dur || m.dur < 5) return '';
+  const p = Math.max(0, Math.min(100, (m.pos || 0) / m.dur * 100));
+  return '<div class="tempo" style="--om:' + coloreMusica(m) + '"><i style="width:' + p.toFixed(1) + '%"></i></div>';
 }
-$('#barra').addEventListener('click', (e) => {
-  const b = e.target.closest('button'); if (!b) return;
-  if (b.dataset.app) { azione('app', b.dataset.app); return; }
-  if (b.dataset.vista) apriVista(VISTA === b.dataset.vista ? '' : b.dataset.vista);
-});
+function comandi(m){
+  return '<div class="comandi"><button data-mus="indietro" aria-label="' + esc(_t('Indietro')) + '">' + PREV + '</button><button class="play" data-mus="play" aria-label="' + esc(_t('Play o pausa')) + '">' + (m && m.titolo && m.suona !== false ? PAUSA : PLAY) + '</button><button data-mus="avanti" aria-label="' + esc(_t('Avanti')) + '">' + NEXT + '</button></div>';
+}
 
-/* ---------- pannello ---------- */
-function apriVista(v){
-  VISTA = v;
-  if (v === 'avvisi') call('goDockAvvisiLetti').then(() => { (AV.lista || []).forEach(a => a.letto = true); disegnaPallino(); disegnaFilo(); });
-  // Con il pannello aperto la barra non rientra togliendo il mouse finché non lo chiudi o clicchi fuori.
-  if (v) call('goDockAzione', 'fissa', 'on');
-  disegnaBarra();
-  disegnaPannello();
+/* ---------- l'isola piccola ---------- */
+let giroColori = 0;
+function appColorata(){
+  const n = avvisiNuovi(); if (!n.length) return null;
+  const app = [], visti = {};
+  n.forEach(a => { if (!visti[a.app + a.nomeApp]) { visti[a.app + a.nomeApp] = 1; app.push(a); } });
+  return app[giroColori % app.length];
 }
+function disegnaPiccola(){
+  const x = P, m = MUS;
+  let h = '<img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '">';
+  const pezzi = [];
+  if (!UFF && x.fps) pezzi.push('<span class="t acc">' + Math.round(x.fps) + '<small>FPS</small></span>');
+  if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t">' + Math.round(x.gpuTemp) + '°<small>GPU</small></span>');
+  if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span>');
+  if (UFF && x.cpu != null) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
+  if (m.titolo) pezzi.push(onde(m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
+  h += pezzi.join('<span class="sep"></span>');
+  const a = appColorata();
+  if (a) h += '<span class="punto" title="' + esc(a.nomeApp) + '"></span>';
+  morph($('#piccola'), h);
+}
+
+/* ---------- l'isola allargata: un messaggio o il brano nuovo ---------- */
+function disegnaSbircia(){
+  let h = '';
+  const n = avvisiNuovi();
+  if (COSA === 'musica' && MUS.titolo) {
+    h = copertina(MUS, 46) + '<div class="tt"><div class="t1"><b>' + esc(MUS.titolo) + '</b></div><div class="t2">' + esc([MUS.artista, _t(MUS.da)].filter(Boolean).join(' · ')) + '</div>' + barraTempo(MUS) + '</div>' + comandi(MUS);
+  } else if (n.length) {
+    const a = n[0], c = sfondoApp(a);
+    h = '<span class="av" style="background:' + c + '">' + esc(iniziali(a.titolo || a.nomeApp)) + '</span><div class="tt" data-apri="' + esc(a.id) + '"><div class="t1"><b>' + esc(a.titolo || a.nomeApp) + '</b><span class="app-tag" style="background:' + c + '">' + esc(a.nomeApp) + '</span></div><div class="t2">' + esc(a.chiamata ? _t('Chiamata in arrivo…') : (a.testo || '')) + '</div></div>';
+    if (a.chiamata) h += '<button class="btn verde" data-apri="' + esc(a.id) + '">' + lin('tel', '') + esc(_t('Rispondi')) + '</button><button class="btn rosso" data-togli="' + esc(a.id) + '">' + esc(_t('Rifiuta')) + '</button>';
+    else h += '<button class="btn app" style="background:' + c + '" data-apri="' + esc(a.id) + '">' + esc(_t('Apri')) + '</button>';
+  } else {
+    h = '<span class="av" style="background:var(--tileb)">' + lin('campana', '') + '</span><div class="tt"><div class="t1"><b>' + esc(_t('Nessuna notifica nuova')) + '</b></div></div>';
+  }
+  morph($('#sbircia'), h);
+}
+
+/* ---------- l'isola aperta ---------- */
+function filaApp(){
+  let h = '<div class="apps" id="apps">';
+  APP_TASSO.forEach(a => { h += '<button class="a" data-app="' + a.id + '" data-k="t' + a.id + '" title="' + esc('Tasso ' + _t(a.nome)) + '"><img class="i" alt="" src="' + icona(a.id) + '"><span class="n">' + esc(a.id === 'studio' ? _t('Cattura') : _t(a.nome)) + '</span></button>'; });
+  h += '<span class="div"></span>';
+  MIE.forEach(m => {
+    const ic = m.icona ? '<img class="i" alt="" src="' + esc(m.icona) + '">' : '<span class="i mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>';
+    h += '<button class="a' + (m.c === false ? ' persa' : '') + '" data-mia="' + m.n + '" data-k="m' + m.n + esc(m.nome) + '" title="' + esc(m.nome) + '">' + ic + '<span class="n">' + esc(m.nome) + '</span></button>';
+  });
+  if (MIE.length < 8) h += '<button class="a" data-az="aggiungiApp" data-k="piu" title="' + esc(_t('Aggiungi un programma')) + '"><span class="i piu">+</span><span class="n">' + esc(_t('Aggiungi')) + '</span></button>';
+  return h + '</div>';
+}
+function coloreNome(s){ let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) % 360; return 'hsl(' + h + ',62%,46%)'; }
+function testaIsola(){
+  const n = avvisiNuovi();
+  let chip = '';
+  if (UFF) chip = '<button class="chip acc" data-vista="prestazioni">' + (D.cpu != null ? Math.round(D.cpu) : '—') + '%<small>CPU</small></button><button class="chip" data-vista="prestazioni">' + (D.ram != null ? Math.round(D.ram) : '—') + '%<small>RAM</small></button>';
+  else chip = '<button class="chip acc" data-vista="prestazioni">' + (D.fps ? Math.round(D.fps) : '—') + '<small>FPS</small></button><button class="chip" data-vista="prestazioni">' + (D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—') + '<small>GPU</small></button>';
+  return '<div class="testa" data-k="testa"><img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '"><div class="tt"><h1>Tasso</h1><div class="sub">' + esc(sottotitolo()) + '</div></div>' + chip +
+    '<button class="ico' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" aria-label="' + esc(_t('Notifiche')) + '" title="' + esc(_t('Notifiche')) + '">' + lin('campana', '') + (n.length ? '<i class="d"></i>' : '') + '</button>' +
+    '<button class="ico' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Dock')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button></div>';
+}
+function vistaIn(){
+  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'amici' ? vistaAmici() : VISTA === 'strumenti' ? vistaStrumenti() : vistaHub();
+  return '<div class="vista" data-k="v' + VISTA + '">' + v + '</div>';
+}
+function disegnaGrande(){
+  const g = $('#grande');
+  const sc = g.querySelector('.corpo') ? g.querySelector('.corpo').scrollTop : 0;
+  morph(g, testaIsola() + filaApp() + (VISTA ? vistaIn() : ''));
+  const c = g.querySelector('.corpo'); if (c) c.scrollTop = sc;
+  const r = $('#trRange');
+  if (r) r.oninput = () => { $('#trVal').textContent = r.value + '%'; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
+  const cc = $('#coloreMio');
+  if (cc) cc.oninput = () => { clearTimeout(trT); trT = setTimeout(() => salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = cc.value.toLowerCase(); }), 120); };
+}
+let trT = 0;
+
+/* ---------- ingrandimento delle app sotto il mouse ---------- */
+let magX = null, magRaf = 0;
+function ingrandisci(){
+  magRaf = 0;
+  const f = $('#apps'); if (!f) return;
+  f.querySelectorAll('.a').forEach(a => {
+    const i = a.querySelector('.i'); if (!i) return;
+    let s = 1;
+    if (magX !== null) {
+      const r = a.getBoundingClientRect(), d = Math.abs(magX - (r.left + r.width / 2));
+      const k = Math.max(0, 1 - d / 120);
+      s = 1 + 0.34 * k * k * (3 - 2 * k); // curva morbida: 1,34 sotto il mouse, poi scende piano
+    }
+    i.style.transform = s > 1.001 ? 'translateY(' + (-(s - 1) * 16).toFixed(1) + 'px) scale(' + s.toFixed(3) + ')' : '';
+  });
+}
+document.addEventListener('pointermove', (e) => { const f = e.target.closest && e.target.closest('#apps'); const x = f ? e.clientX : null; if (x === magX) return; magX = x; if (!magRaf) magRaf = requestAnimationFrame(ingrandisci); });
+document.addEventListener('pointerleave', () => { magX = null; if (!magRaf) magRaf = requestAnimationFrame(ingrandisci); });
+
 const sparkPath = (arr, w, h) => {
   const a = arr.filter(x => typeof x === 'number' && isFinite(x)); if (a.length < 2) return '';
   const mn = Math.min(...a), mx = Math.max(...a), sp = (mx - mn) || 1;
@@ -481,9 +669,8 @@ const STRUMENTI = {
   },
   musica: () => {
     const m = D.musica || {};
-    const titolo = m.titolo || _t('Musica'), sub = m.titolo ? (m.artista || m.da) : _t('Spotify, browser e altri lettori');
-    return '<div class="riga musica"><span class="cop"></span><div class="tt"><div class="t1">' + esc(titolo) + '</div><div class="t2">' + esc(sub) + '</div></div>' +
-      '<div class="comandi"><button data-mus="indietro" aria-label="' + esc(_t('Indietro')) + '">' + PREV + '</button><button class="play" data-mus="play" aria-label="' + esc(_t('Play o pausa')) + '">' + (m.titolo ? PAUSA : PLAY) + '</button><button data-mus="avanti" aria-label="' + esc(_t('Avanti')) + '">' + NEXT + '</button></div></div>';
+    const titolo = m.titolo || _t('Musica'), sub = m.titolo ? [m.artista, _t(m.da)].filter(Boolean).join(' · ') : _t('Spotify, browser e altri lettori');
+    return '<div class="riga musica">' + copertina(m) + '<div class="tt"><div class="t1">' + esc(titolo) + '</div><div class="t2">' + esc(sub) + '</div>' + barraTempo(m) + '</div>' + comandi(m) + '</div>';
   },
   trasparenza: () => {
     const v = Number(b0(barra().trasparenza, UFF ? 20 : 35));
@@ -505,7 +692,7 @@ const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? 
 function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : (p[0] || '')[1] || '')).toUpperCase(); }
 
 function vistaHub(){
-  return testa('Tasso', sottotitolo(), pillStato()) + '<div class="corpo">' + strumenti().map(s => STRUMENTI[s] ? STRUMENTI[s]() : '').join('') +
+  return '<div class="corpo">' + strumenti().filter(s => s !== 'app').map(s => STRUMENTI[s] ? STRUMENTI[s]() : '').join('') +
     '<button class="riga" data-vista="strumenti">' + lin('piu', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button></div>';
 }
 
@@ -545,21 +732,6 @@ function vistaAvvisi(){
   return h + '</div>';
 }
 
-function vistaImpostazioni(){
-  const b = barra(), v = Number(b0(b.trasparenza, UFF ? 20 : 35));
-  const stile = IMP.stile || 'filo';
-  let h = testa(_t('Impostazioni'), 'Tasso Dock · ' + (UFF ? _t('barra Ufficio') : _t('barra Gaming')), pillStato(), true) + '<div class="corpo">';
-  h += STRUMENTI.trasparenza();
-  h += '<div class="blocco">' +
-    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Lato')) + '</div></div><div class="scelta"><button data-lato="dx" class="' + (b.lato !== 'sx' ? 'on' : '') + '">' + esc(_t('A destra')) + '</button><button data-lato="sx" class="' + (b.lato === 'sx' ? 'on' : '') + '">' + esc(_t('A sinistra')) + '</button></div></div>' +
-    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Forma da chiusa')) + '</div></div><div class="scelta"><button data-stile="filo" class="' + (stile === 'filo' ? 'on' : '') + '">' + esc(_t('Filo')) + '</button><button data-stile="pallino" class="' + (stile === 'pallino' ? 'on' : '') + '">' + esc(_t('Pallino')) + '</button></div></div>' +
-    (UFF ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Nei giochi solo il tasto')) + '</div><div class="t2">' + esc(_t('Sopra i giochi niente filo sul bordo.')) + '</div></div><button class="sw' + (b.soloTasto ? ' on' : '') + '" role="switch" aria-checked="' + !!b.soloTasto + '" data-sw="soloTasto" aria-label="' + esc(_t('Nei giochi solo il tasto')) + '"></button></div>') +
-    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div></div>';
-  h += '<div class="blocco" style="padding:12px"><button class="btnrosso" data-az2="nascondi">' + lin('occhio', '') + esc(_t('Nascondi Tasso Dock')) + '</button><div class="nota">' + esc(_t('Sparisce dallo schermo, anche il filo sul bordo. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.')) + '</div></div>';
-  h += '<button class="riga" data-az="impostazioni">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Tutte le impostazioni in Tasso')) + '</div></div>' + lin('chev', 'chev') + '</button>';
-  return h + '</div>';
-}
-
 function vistaPrestazioni(){
   let h = testa(_t('Prestazioni'), sottotitolo(), pillStato(), true) + '<div class="corpo">';
   h += UFF ? STRUMENTI.statoUfficio() : STRUMENTI.stato();
@@ -582,139 +754,171 @@ function vistaStrumenti(){
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
 }
 
-function disegnaPannello(){
-  const p = $('#pannello');
-  if (!VISTA) { p.classList.add('hide'); misura(); return; }
-  const sc = p.querySelector('.corpo') ? p.querySelector('.corpo').scrollTop : 0;
-  p.innerHTML = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'amici' ? vistaAmici() : VISTA === 'strumenti' ? vistaStrumenti() : vistaHub();
-  p.classList.remove('hide');
-  const c = p.querySelector('.corpo'); if (c) c.scrollTop = sc;
-  const r = $('#trRange');
-  if (r) r.oninput = () => { $('#trVal').textContent = r.value + '%'; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
-  misura();
+function vistaImpostazioni(){
+  const b = barra(), posto = b.posto || 'su', col = b.colore || '';
+  let h = testa(_t('Impostazioni'), 'Tasso Dock · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo">';
+  h += STRUMENTI.trasparenza();
+  // dove sta: un piccolo schermo con i posti sul bordo (lati e angoli)
+  const g = ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'];
+  h += '<div class="blocco"><div class="opz"><div class="tt"><div class="t1">' + esc(_t('Dove sta l\'isola')) + '</div><div class="t2">' + esc(_t('Tocca un posto sul bordo, oppure trascina l\'isola dove vuoi: si attacca al bordo più vicino.')) + '</div></div><div class="posti">' +
+    g.map(p => p ? '<button data-posto="' + p + '" class="' + (p === posto ? 'on' : '') + '" aria-label="' + esc(_t(NOMI_POSTI[p])) + '" title="' + esc(_t(NOMI_POSTI[p])) + '"></button>' : '<span class="c"></span>').join('') + '</div></div>';
+  // colore
+  const mio = /^#[0-9a-f]{6}$/i.test(col);
+  h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Colore dell\'isola')) + '</div><div class="colori">' +
+    '<button data-colore="" class="' + (!col ? 'on' : '') + '" style="background:linear-gradient(135deg,' + TEMI[temaInUso()].panel + ' 50%,' + TEMI[temaInUso()].a1 + ' 50%)" title="' + esc(_t('Come il tema')) + '" aria-label="' + esc(_t('Come il tema')) + '"></button>' +
+    Object.keys(COLORI).map(k => '<button data-colore="' + k + '" class="' + (col === k ? 'on' : '') + '" style="background:' + COLORI[k] + '" title="' + esc(_t(NOMI_COLORI[k])) + '" aria-label="' + esc(_t(NOMI_COLORI[k])) + '"></button>').join('') +
+    '<label class="' + (mio ? 'on' : '') + '" title="' + esc(_t('Scegli un colore tuo')) + '"' + (mio ? ' style="background:' + col + '"' : '') + '><input type="color" id="coloreMio" value="' + (mio ? col : '#1e2a4a') + '" aria-label="' + esc(_t('Scegli un colore tuo')) + '"></label>' +
+    '</div></div></div>';
+  h += (UFF ? '' : '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Nei giochi solo il tasto')) + '</div><div class="t2">' + esc(_t('Sopra i giochi l\'isola non c\'è: si apre solo col tasto.')) + '</div></div><button class="sw' + (b.soloTasto ? ' on' : '') + '" role="switch" aria-checked="' + !!b.soloTasto + '" data-sw="soloTasto" aria-label="' + esc(_t('Nei giochi solo il tasto')) + '"></button></div>') +
+    '<div class="opz"><div class="tt"><div class="t1">' + esc(_t('Tasto per aprirla e chiuderla')) + '</div></div><span class="tasto">Ctrl+Alt+B</span></div></div>';
+  // le tue app
+  h += '<div class="sez">' + esc(_t('Le tue app')) + (MIE.length < 8 ? '<button data-az="aggiungiApp">+ ' + esc(_t('Aggiungi un programma')) + '</button>' : '') + '</div><div class="blocco mie">';
+  if (!MIE.length) h += '<div class="nota">' + esc(_t('Aggiungi i programmi che usi di più (Spotify, Discord, Chrome…): li trovi nell\'isola accanto alle app di Tasso.')) + '</div>';
+  MIE.forEach(m => { h += '<div class="opz" data-k="mie' + m.n + '">' + (m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="mia" style="background:' + coloreNome(m.nome) + '">' + esc(iniziali(m.nome)) + '</span>') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div>' + (m.c === false ? '<div class="t2">' + esc(_t('Non si trova più sul PC')) + '</div>' : '') + '</div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
+  h += '</div>';
+  h += '<div class="blocco" style="padding:12px"><button class="btnrosso" data-az2="nascondi">' + lin('occhio', '') + esc(_t('Nascondi Tasso Dock')) + '</button><div class="nota">' + esc(_t('L\'isola sparisce dallo schermo. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o dalle Impostazioni di Tasso.')) + '</div></div>';
+  h += '<button class="riga" data-az="impostazioni">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Tutte le impostazioni in Tasso')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  return h + '</div>';
 }
-let trT = 0;
+const NOMI_POSTI = {'su':'In alto al centro', 'su-sx':'In alto a sinistra', 'su-dx':'In alto a destra', 'sx':'A sinistra', 'dx':'A destra', 'giu':'In basso al centro', 'giu-sx':'In basso a sinistra', 'giu-dx':'In basso a destra'};
 
+/* ---------- clic ---------- */
+function apriVista(v){
+  VISTA = v;
+  if (v === 'avvisi') call('goDockAvvisiLetti').then(() => { (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); });
+  // Con una vista aperta l'isola non rientra togliendo il mouse finché non la chiudi o clicchi fuori.
+  if (v) { FISSO = true; call('goDockAzione', 'fissa', 'on'); }
+  disegnaGrande(); misura();
+}
 async function salvaImp(f){
   const im = JSON.parse(JSON.stringify(IMP)); f(im); IMP = im;
-  applicaTema(); disegnaBarra(); disegnaPannello();
+  applicaTema(); disegnaTutto(); misura();
   const r = await call('goDockImposta', JSON.stringify(im)); if (r && r !== 'ok') msg(r);
 }
-$('#pannello').addEventListener('click', (e) => {
+$('#isola').addEventListener('click', (e) => {
   const t = e.target.closest('button,[data-apri]'); if (!t) return;
   const d = t.dataset;
-  if (d.vista) { apriVista(d.vista); return; }
+  if (d.vista) { apriVista(VISTA === d.vista && d.vista !== 'hub' ? 'hub' : d.vista); return; }
   if (d.app) { azione('app', d.app); return; }
+  if (d.mia !== undefined) { azione('mia', d.mia); return; }
   if (d.az) { azione(d.az).then(() => setTimeout(chiediDati, 600)); return; }
   if (d.gioco) { azione('gioco', d.gioco); return; }
   if (d.mus) { azione('musica', d.mus).then(() => setTimeout(chiediDati, 700)); return; }
   if (d.apri) { call('goDockAvvisoApri', d.apri).then(r => { if (r && r !== 'ok') msg(r); }); return; }
   if (d.togli) { AV.lista = (AV.lista || []).filter(a => a.id !== d.togli); call('goDockAvvisoTogli', d.togli); disegnaTutto(); return; }
-  if (d.lato) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).lato = d.lato; }); return; }
-  if (d.stile) { azione('stile', d.stile); IMP.stile = d.stile; disegnaPannello(); return; }
+  if (d.togliMia !== undefined) { const n = Number(d.togliMia); salvaImp(im => { im.mieApp = (im.mieApp || []).filter((x, i) => i !== n); }); return; }
+  if (d.posto) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).posto = d.posto; }); return; }
+  if (d.colore !== undefined) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = d.colore; }); return; }
   if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
   if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; let s = (b.strumenti && b.strumenti.length) ? b.strumenti.slice() : strumenti().slice(); const i = s.indexOf(d.st); if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
   if (d.su || d.giu) { const i = Number(d.su || d.giu), j = d.su ? i - 1 : i + 1; salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
   switch (d.az2) {
     case 'letto': call('goDockAvvisiLetti'); (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); break;
-    case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaPannello(); break;
+    case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaGrande(); break;
     case 'permesso': azione('permessoAvvisi'); break;
     case 'nascondi': azione('nascondi'); break;
     case 'stdefault': salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = []; }); break;
   }
 });
+// trascinare: dall'isola piccola o dalla testa dell'isola aperta (un clic senza muovere la apre)
+$('#isola').addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  const suPiccola = STATO === 'filo' && e.target.closest('#piccola');
+  const suTesta = STATO === 'aperto' && e.target.closest('.testa') && !e.target.closest('button');
+  if (suPiccola || suTesta) call('goDockTrascina');
+});
 
-/* ---------- filo e pallino ---------- */
-let giroColori = 0;
-function disegnaFilo(){
-  const n = avvisiNuovi(), f = $('#filo');
-  f.classList.toggle('avviso', n.length > 0);
-  if (n.length) f.style.setProperty('--cav', coloreApp(n[giroColori % n.length])[0]);
-}
-function disegnaPallino(){
-  const p = $('#pallino'), n = avvisiNuovi();
-  const img = p.querySelector('.faccia'), let_ = p.querySelector('.lettera'), punto = p.querySelector('.punto'), an = p.querySelector('.anello');
-  img.src = icona(UFF ? 'ufficio' : 'gaming');
-  if (!n.length) { p.classList.remove('avviso'); p.style.background = '#FFFFFF'; img.classList.remove('hide'); let_.classList.add('hide'); punto.classList.add('hide'); an.classList.add('hide'); return; }
-  // Più app con avvisi: il pallino passa da un colore all'altro ogni 3 secondi.
-  const app = [], visti = {};
-  n.forEach(a => { if (!visti[a.app + a.nomeApp]) { visti[a.app + a.nomeApp] = 1; app.push(a); } });
-  const a = app[giroColori % app.length];
-  p.classList.add('avviso');
-  p.style.background = sfondoApp(a);
-  img.classList.add('hide');
-  let_.textContent = (a.nomeApp || '?').trim()[0].toUpperCase(); let_.classList.remove('hide');
-  punto.textContent = n.length > 9 ? '9+' : String(n.length); punto.classList.remove('hide');
-  const ring = anelloApp(a);
-  if (ring) { an.style.background = ring; an.classList.remove('hide'); } else an.classList.add('hide');
-}
-setInterval(() => { giroColori++; if (STATO === 'pallino') disegnaPallino(); if (STATO === 'filo') disegnaFilo(); }, 3000);
-$('#pallino').addEventListener('pointerdown', (e) => { if (e.button === 0) call('goDockTrascina'); });
-
-/* ---------- misura: quanto spazio serve alla pagina aperta ---------- */
+/* ---------- misura: quanto spazio serve all'isola in ogni stato ---------- */
+const STRATI = {filo:'#piccola', avviso:'#sbircia', aperto:'#grande'};
+const ORDINE = {nascosto:0, filo:1, avviso:2, aperto:3};
+const MIS = {};
 let misT = 0;
 function misura(){
-  if (STATO !== 'aperto') return;
   cancelAnimationFrame(misT);
   misT = requestAnimationFrame(() => {
-    const ap = $('#aperto'), p = $('#pannello'), b = $('#barra');
-    const pw = p.classList.contains('hide') ? 0 : 316 + 10;
-    const w = 62 + pw + 12;
-    // altezza: quella naturale del pannello (o della barra), al massimo quella dello schermo (la decide Go)
-    const prima = ap.style.position; ap.style.position = 'absolute'; ap.style.bottom = 'auto';
-    const hb = b.scrollHeight, hp = pw ? Math.min(p.scrollHeight, 2000) : 0;
-    ap.style.position = prima; ap.style.bottom = '';
-    const h = Math.max(hb, hp, 420) + 16;
-    call('goDockMisura', w, h);
+    document.documentElement.style.setProperty('--maxcorpo', Math.max(240, (screen.availHeight || 900) - 300) + 'px');
+    for (const st in STRATI) {
+      const el = $(STRATI[st]);
+      const w = Math.ceil(el.offsetWidth), h = Math.ceil(el.offsetHeight);
+      if (STATO === st) { const i = $('#isola'); i.style.width = w + 'px'; i.style.height = h + 'px'; i.style.borderRadius = (st === 'aperto' ? 30 : Math.min(h / 2, 28)) + 'px'; }
+      const k = (w + 22) + 'x' + (h + 22);
+      if (MIS[st] !== k) { MIS[st] = k; call('goDockMisura', w + 22, h + 22, st); }
+    }
   });
 }
 
 /* ---------- da Go ---------- */
-function disegnaTutto(){ disegnaBarra(); if (VISTA) disegnaPannello(); disegnaFilo(); disegnaPallino(); }
+function colori(){
+  const a = appColorata(), b = document.body;
+  const si = !!a && VISTA !== 'avvisi';
+  b.classList.toggle('colorata', si);
+  b.classList.toggle('pulsa', si && (STATO === 'avviso' || !!(a && a.chiamata)));
+  if (a) b.style.setProperty('--cav', coloreApp(a)[0]);
+}
+function disegnaTutto(){
+  colori();
+  if (STATO === 'aperto') disegnaGrande();
+  else if (STATO === 'avviso') disegnaSbircia();
+  disegnaPiccola();
+}
 function spingi(k, v){ const a = STORIA[k]; a.push(typeof v === 'number' && isFinite(v) && v > 0 ? v : null); while (a.length > 60) a.shift(); }
+let stringeT = 0;
 window.dock = {
   stato(s){
     const prima = STATO;
-    STATO = s.stato; LATO = s.lato || 'dx'; FISSO = !!s.fisso;
-    if (s.ufficio !== undefined && !!s.ufficio !== UFF) { UFF = !!s.ufficio; applicaTema(); VISTA = ''; }
-    document.body.classList.toggle('dx', LATO !== 'sx'); document.body.classList.toggle('sx', LATO === 'sx');
-    $('#filo').classList.toggle('hide', STATO !== 'filo');
-    $('#pallino').classList.toggle('hide', STATO !== 'pallino');
-    $('#aperto').classList.toggle('hide', STATO !== 'aperto');
+    STATO = s.stato; FISSO = !!s.fisso; COSA = s.cosa || 'avviso';
+    const posto = s.posto || 'su';
+    if (posto !== POSTO) { document.body.classList.remove('p-' + POSTO); POSTO = posto; }
+    document.body.classList.add('p-' + POSTO);
+    if (s.ufficio !== undefined && !!s.ufficio !== UFF) { UFF = !!s.ufficio; VISTA = ''; }
+    if (s.colore !== undefined) { const b = barra(); if ((b.colore || '') !== s.colore) b.colore = s.colore; }
+    applicaTema();
+    // stringersi: più veloce e senza rimbalzo
+    const giu = ORDINE[STATO] < ORDINE[prima];
+    document.body.classList.toggle('stringe', giu);
+    clearTimeout(stringeT); if (giu) stringeT = setTimeout(() => document.body.classList.remove('stringe'), 320);
+    document.body.classList.toggle('nascosta', STATO === 'nascosto');
     if (STATO === 'aperto') {
       if (prima !== 'aperto') { VISTA = FISSO ? 'hub' : ''; chiediDati(); }
-      disegnaTutto(); misura();
-    } else { VISTA = ''; disegnaFilo(); disegnaPallino(); }
+      else if (FISSO && !VISTA) VISTA = 'hub';
+    } else VISTA = '';
+    for (const st in STRATI) $(STRATI[st]).classList.toggle('su', st === STATO || (STATO === 'pallino' && st === 'filo'));
+    disegnaTutto(); misura();
   },
   dati(d){
     if (d.avvisi) AV = d.avvisi;
+    if (d.musica) MUS = d.musica;
+    if (d.piccola) P = d.piccola;
     if (d.cpu !== undefined) {
-      D = d;
+      D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco};
       spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
       spingi('cpu', d.cpu); spingi('gpu', d.gpu); spingi('ram', d.ram);
     }
-    if (STATO === 'aperto') { aggiornaBarra(); if (VISTA && !document.activeElement.matches('input[type=range]')) disegnaPannello(); else disegnaBarra(); }
-    else { disegnaFilo(); disegnaPallino(); }
+    if (STATO === 'aperto' && document.activeElement && document.activeElement.matches('input[type=range],input[type=color]')) { disegnaPiccola(); return; }
+    disegnaTutto(); misura();
   },
   avviso(a){
     AV.lista = [a].concat((AV.lista || []).filter(x => x.id !== a.id));
     giroColori = 0;
-    disegnaTutto();
+    disegnaTutto(); misura();
   },
+  copertina(c){ if (c && c.id) { COP[c.id] = c.img; disegnaTutto(); } },
   imp(b){
-    IMP = b.imp || IMP; UFF = !!b.ufficio; ICO = b.icone || ICO;
+    IMP = b.imp || IMP; UFF = !!b.ufficio; ICO = b.icone || ICO; if (b.mieApp) MIE = b.mieApp;
     if (b.temaTasso !== undefined) BOOT.temaTasso = b.temaTasso;
     if (b.temaUfficio !== undefined) BOOT.temaUfficio = b.temaUfficio;
-    applicaTema(); disegnaTutto();
+    applicaTema(); disegnaTutto(); misura();
   }
 };
 async function chiediDati(){ const d = await call('goDockDati'); if (d && typeof d === 'object') window.dock.dati(d); }
-setInterval(() => { if (STATO === 'aperto') aggiornaBarra(); }, 15000);
+// l'ora nell'isola piccola, e il colore che gira tra le app con messaggi nuovi
+setInterval(() => { giroColori++; colori(); if (STATO === 'filo') { disegnaPiccola(); misura(); } }, 3000);
 
 // Testi fissi tradotti (aria-label), tema, e "pronta" a Go.
 document.querySelectorAll('[aria-label]').forEach(e => e.setAttribute('aria-label', _t(e.getAttribute('aria-label'))));
 applicaTema();
 disegnaTutto();
+misura();
 window.addEventListener('contextmenu', (e) => e.preventDefault());
 call('goDockPronta');
 })();

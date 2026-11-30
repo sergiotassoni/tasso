@@ -68,38 +68,44 @@ var (
 // Stati della finestra del Dock.
 const (
 	dkNascosto = "nascosto" // niente sullo schermo (nascosto da te, film a schermo intero, solo tasto nei giochi)
-	dkFilo     = "filo"     // filo sottile sul bordo
-	dkPallino  = "pallino"  // pallino tondo
-	dkAperto   = "aperto"   // barra con le icone (e il pannello, se la pagina lo apre)
+	dkFilo     = "filo"     // l'isola piccola in alto al centro (il nome resta "filo" dalla prima barra)
+	dkPallino  = "pallino"  // pallino tondo (prima barra: non si sceglie più)
+	dkSbircia  = "avviso"   // l'isola allargata per un attimo da un messaggio o da una chiamata
+	dkAperto   = "aperto"   // l'isola aperta (app al passaggio del mouse; tutto il pannello col clic)
 )
 
 // Misure in pixel CSS (poi moltiplicate per la scala dello schermo).
 const (
-	dkFiloLarg = 10
-	dkFiloAlt  = 132
+	dkFiloLarg = 260
+	dkFiloAlt  = 56
 	dkPallDim  = 60
 )
 
+// dkMisureBase: quanto è grande la finestra in ogni stato finché la pagina non l'ha misurata.
+var dkMisureBase = map[string][2]float64{dkFilo: {dkFiloLarg, dkFiloAlt}, dkSbircia: {480, 76}, dkAperto: {640, 180}}
+
 type dockStatoT struct {
-	mu        sync.Mutex
-	wv        webview2.WebView
-	hwnd      uintptr
-	stato     string      // uno degli stati qui sopra
-	fisso     bool        // aperto col tasto: resta aperto finché ripremi il tasto o clicchi fuori
-	misW      float64     // spazio chiesto dalla pagina da aperta (pixel CSS)
-	misH      float64     //
-	rett      dock.Rett   // dove è adesso la finestra
-	monitor   uintptr     // lo schermo dove sta
-	motivo    string      // perché è nascosta in automatico ("" = non lo è): per le Impostazioni
-	errore    string      // perché la finestra non è partita ("" = partita)
-	fuoriDa   time.Time   // da quando il mouse è fuori dalla barra aperta
-	trascina  atomic.Bool // il pallino si sta trascinando
-	pronta    bool        // la pagina ha detto "pronta"
-	ufficio   bool        // si vede la barra Ufficio (altrimenti Gaming)
-	giocoDav  bool        // un gioco è davanti, sullo schermo del Dock
-	filmDav   bool        // un video o un programma a schermo intero è davanti
-	tastoOK   bool        // Ctrl+Alt+B registrato
-	tastoFilo uint32      // il filo del tasto (per fermarlo)
+	mu          sync.Mutex
+	wv          webview2.WebView
+	hwnd        uintptr
+	stato       string                // uno degli stati qui sopra
+	fisso       bool                  // aperto col tasto: resta aperto finché ripremi il tasto o clicchi fuori
+	mis         map[string][2]float64 // spazio chiesto dalla pagina per ogni stato (pixel CSS)
+	sopraDa     time.Time             // da quando il mouse è sopra l'isola piccola
+	avvisoN     int                   // conta gli "avviso": il timer chiude solo l'ultimo
+	cosaSbircia string                // cosa mostra l'isola allargata: "avviso" o "musica"
+	rett        dock.Rett             // dove è adesso la finestra
+	monitor     uintptr               // lo schermo dove sta
+	motivo      string                // perché è nascosta in automatico ("" = non lo è): per le Impostazioni
+	errore      string                // perché la finestra non è partita ("" = partita)
+	fuoriDa     time.Time             // da quando il mouse è fuori dalla barra aperta
+	trascina    atomic.Bool           // il pallino si sta trascinando
+	pronta      bool                  // la pagina ha detto "pronta"
+	ufficio     bool                  // si vede la barra Ufficio (altrimenti Gaming)
+	giocoDav    bool                  // un gioco è davanti, sullo schermo del Dock
+	filmDav     bool                  // un video o un programma a schermo intero è davanti
+	tastoOK     bool                  // Ctrl+Alt+B registrato
+	tastoFilo   uint32                // il filo del tasto (per fermarlo)
 }
 
 var dk = &dockStatoT{stato: dkNascosto}
@@ -250,6 +256,7 @@ func dockBoot() map[string]interface{} {
 		"app":      dock.Apps,
 		"versione": appVersion,
 		"icone":    dockIcone(),
+		"mieApp":   dockMieApp(im),
 	}
 }
 
@@ -540,10 +547,7 @@ func dockGuardaDavanti() {
 
 // dockStatoChiuso: filo o pallino, come scelto.
 func dockStatoChiuso(im dock.Impostazioni) string {
-	if im.Stile == "pallino" {
-		return dkPallino
-	}
-	return dkFilo
+	return dkFilo // dalla 3.3 isola: filo e pallino della prima barra non si scelgono più
 }
 
 // dockGuardaMouse: apre la barra quando il mouse arriva sul filo, la chiude quando se ne va.
@@ -560,8 +564,24 @@ func dockGuardaMouse() {
 	dk.mu.Unlock()
 	switch stato {
 	case dkFilo:
-		// il mouse sul filo (anche un pixel oltre il bordo dello schermo, dove si ferma)
-		if r.Dentro(p.X, p.Y, 1) {
+		// il mouse sopra l'isola per un attimo (0,2 s: chi va solo verso la barra del titolo di una
+		// finestra non la apre per sbaglio)
+		dk.mu.Lock()
+		premuto := false
+		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 != 0 { // tasto premuto: forse la trascini
+			premuto = true
+		}
+		if !r.Dentro(p.X, p.Y, 0) || premuto {
+			dk.sopraDa = time.Time{}
+			dk.mu.Unlock()
+			return
+		}
+		if dk.sopraDa.IsZero() {
+			dk.sopraDa = time.Now()
+		}
+		pronto := time.Since(dk.sopraDa) >= 200*time.Millisecond
+		dk.mu.Unlock()
+		if pronto {
 			dockApri(false)
 		}
 	case dkAperto:
@@ -596,7 +616,7 @@ func dockGuardaMouse() {
 // dockApri apre la barra (fisso = col tasto: non rientra togliendo il mouse).
 func dockApri(fisso bool) {
 	dk.mu.Lock()
-	dk.fisso, dk.fuoriDa = fisso, time.Time{}
+	dk.fisso, dk.fuoriDa, dk.sopraDa = fisso, time.Time{}, time.Time{}
 	dk.mu.Unlock()
 	dockVai(dkAperto)
 }
@@ -634,22 +654,29 @@ func dockTasto() {
 	dockApri(true)
 }
 
-// dockVai porta la finestra nello stato voluto: misura, posizione e pagina.
+// dockVai porta la finestra nello stato voluto: misura, posizione e pagina. L'isola sta in alto al
+// centro dello schermo scelto. Quando si allarga la finestra cresce subito e la pagina anima
+// l'isola; quando si stringe prima anima la pagina e poi (0,26 s dopo) si stringe la finestra.
 func dockVai(stato string) {
 	dk.mu.Lock()
 	w, h := dk.wv, dk.hwnd
 	prima := dk.stato
 	dk.stato = stato
-	misW, misH := dk.misW, dk.misH
+	m, ok := dk.mis[stato]
+	vecchio := dk.rett
 	fisso := dk.fisso
+	cosa := dk.cosaSbircia
 	dk.mu.Unlock()
 	if w == nil || h == 0 {
 		return
 	}
+	if !ok {
+		m = dkMisureBase[stato]
+	}
 	im := dockImp()
 	b, ufficio := dockBarra(im)
-	s, ok := dkSchermoScelto(b.Schermo)
-	if !ok {
+	s, okS := dkSchermoScelto(b.Schermo)
+	if !okS {
 		return
 	}
 	// Sopra un gioco o un film tutto lo schermo; sul desktop senza la barra delle applicazioni.
@@ -660,46 +687,116 @@ func dockVai(stato string) {
 	}
 	dk.mu.Unlock()
 	var r dock.Rett
-	switch stato {
-	case dkFilo:
-		r = dock.Posiziona(area, b.Lato, dkFiloLarg, dkFiloAlt, s.scala)
-	case dkPallino:
-		r = dock.PosizionaPallino(area, im.PallinoLato, im.PallinoY, dkPallDim, s.scala)
-	case dkAperto:
-		if misW < 60 || misH < 200 {
-			misW, misH = 84, 640 // la pagina non ha ancora misurato: la barra delle icone
-		}
-		lato := b.Lato
-		if im.Stile == "pallino" {
-			lato = im.PallinoLato
-		}
-		r = dock.Posiziona(area, lato, misW, misH, s.scala)
-	}
 	if stato != dkNascosto {
+		r = dock.PosizionaIsola(area, b.Posto, m[0], m[1], s.scala)
 		dk.mu.Lock()
 		dk.rett, dk.monitor = r, s.h
 		dk.mu.Unlock()
 	}
-	lato := b.Lato
-	if stato == dkPallino || (stato == dkAperto && im.Stile == "pallino") {
-		lato = im.PallinoLato
-	}
-	info := map[string]interface{}{"stato": stato, "lato": lato, "ufficio": ufficio, "fisso": fisso, "prima": prima}
-	w.Dispatch(func() {
+	info := map[string]interface{}{"stato": stato, "lato": b.Posto, "posto": b.Posto, "colore": b.Colore, "ufficio": ufficio, "fisso": fisso, "prima": prima, "cosa": cosa}
+	js, _ := json.Marshal(info)
+	metti := func() {
 		if stato == dkNascosto {
 			dkShowWindow.Call(h, 0) // SW_HIDE
-		} else {
-			// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW
-			dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40)
+			return
 		}
-		b, _ := json.Marshal(info)
-		w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(b) + ");")
-	})
-	if stato == dkAperto {
-		dockFpsAvvia()
-	} else {
-		dockFpsFerma()
+		// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW
+		dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40)
 	}
+	piu := r.Larg() >= vecchio.Larg() && r.Alt() >= vecchio.Alt()
+	if stato == dkNascosto || piu || prima == dkNascosto || prima == stato {
+		w.Dispatch(func() {
+			metti()
+			w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");")
+		})
+	} else {
+		w.Dispatch(func() { w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");") })
+		time.AfterFunc(260*time.Millisecond, func() {
+			dk.mu.Lock()
+			uguale := dk.stato == stato && dk.rett == r
+			dk.mu.Unlock()
+			if uguale {
+				w.Dispatch(metti)
+			}
+		})
+	}
+	if stato == dkNascosto {
+		dockFpsFerma()
+		dockMusicaFerma()
+	} else {
+		dockFpsAvvia() // l'isola piccola mostra gli FPS del gioco
+		dockMusicaAvvia()
+	}
+}
+
+// dockMisura: la pagina dice quanto spazio le serve nello stato in cui è.
+func dockMisura(larg, alt float64, stato string) {
+	dk.mu.Lock()
+	if dk.mis == nil {
+		dk.mis = map[string][2]float64{}
+	}
+	cambia := dk.mis[stato] != [2]float64{larg, alt}
+	dk.mis[stato] = [2]float64{larg, alt}
+	st := dk.stato
+	dk.mu.Unlock()
+	if cambia && st == stato && st != dkNascosto {
+		dockVai(st)
+	}
+}
+
+// dockMostraAvviso: un messaggio nuovo allarga l'isola piccola per qualche secondo (una chiamata
+// di più). Non se l'isola è aperta o nascosta, né in partita con Concentrazione (tranne le chiamate).
+func dockMostraAvviso(chiamata bool) {
+	durata := 4500 * time.Millisecond
+	if chiamata {
+		durata = 25 * time.Second
+	}
+	dockAllarga("avviso", durata, chiamata, false)
+}
+
+// dockMostraAvvisoMusica: un brano nuovo allarga l'isola per 3 secondi (mai sopra un gioco).
+func dockMostraAvvisoMusica() {
+	defer guard("dock:musica-avviso")
+	dockAllarga("musica", 3*time.Second, false, true)
+}
+
+// dockAllarga porta l'isola piccola nello stato "allargato" con dentro cosa (avviso o musica).
+func dockAllarga(cosa string, durata time.Duration, chiamata, maiInGioco bool) {
+	im := dockImp()
+	dk.mu.Lock()
+	st, gioco := dk.stato, dk.giocoDav
+	if st != dkFilo && st != dkSbircia {
+		dk.mu.Unlock()
+		return
+	}
+	if gioco && (maiInGioco || (im.Concentrazione && !chiamata)) {
+		dk.mu.Unlock()
+		return
+	}
+	dk.avvisoN++
+	n := dk.avvisoN
+	dk.cosaSbircia = cosa
+	dk.mu.Unlock()
+	dockVai(dkSbircia)
+	var chiudi func()
+	chiudi = func() {
+		defer guard("dock:avviso")
+		dk.mu.Lock()
+		ancora := dk.stato == dkSbircia && dk.avvisoN == n
+		r := dk.rett
+		dk.mu.Unlock()
+		if !ancora {
+			return
+		}
+		// col mouse sopra resta: magari stai per toccare "Apri"
+		var p struct{ X, Y int32 }
+		if ok, _, _ := dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 && r.Dentro(p.X, p.Y, 4) {
+			time.AfterFunc(1200*time.Millisecond, chiudi)
+			return
+		}
+		dockChiudi()
+	}
+	time.AfterFunc(durata, chiudi)
 }
 
 // dockRiposiziona: la pagina ha cambiato misura (pannello aperto o chiuso) o è cambiata un'impostazione.
@@ -712,15 +809,16 @@ func dockRiposiziona() {
 	}
 }
 
-// dockTrascinaPallino: il pallino segue il mouse finché tieni premuto, poi si attacca al bordo più
-// vicino. Gira fuori dal filo della finestra (la muove con SetWindowPos asincrona).
+// dockTrascinaPallino: l'isola segue il mouse finché tieni premuto, poi va nel posto del bordo più
+// vicino (lati e angoli). Senza movimento è un clic: apre l'isola e la tiene aperta.
+// Gira fuori dal filo della finestra (la muove con SetWindowPos asincrona).
 func dockTrascinaPallino() {
 	if !dk.trascina.CompareAndSwap(false, true) {
 		return
 	}
 	defer dk.trascina.Store(false)
 	dk.mu.Lock()
-	h, r := dk.hwnd, dk.rett
+	h, r, st := dk.hwnd, dk.rett, dk.stato
 	dk.mu.Unlock()
 	if h == 0 {
 		return
@@ -729,14 +827,23 @@ func dockTrascinaPallino() {
 	dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p0)))
 	dx, dy := p0.X-r.L, p0.Y-r.T
 	mosso := false
-	for i := 0; i < 600; i++ { // al massimo 60 secondi
+	for i := 0; i < 4000; i++ { // al massimo 60 secondi
 		if v, _, _ := dkGetAsyncKey.Call(0x01); v&0x8000 == 0 {
 			break
 		}
 		var p struct{ X, Y int32 }
 		dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-		if !mosso && (abs32(p.X-p0.X) > 4 || abs32(p.Y-p0.Y) > 4) {
+		if !mosso && (abs32(p.X-p0.X) > 6 || abs32(p.Y-p0.Y) > 6) {
 			mosso = true
+			if st != dkFilo {
+				// da aperta si trascina piccola
+				dockVai(dkFilo)
+				time.Sleep(280 * time.Millisecond)
+				dk.mu.Lock()
+				r = dk.rett
+				dk.mu.Unlock()
+				dx, dy = r.Larg()/2, r.Alt()/2
+			}
 		}
 		if mosso {
 			// SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS
@@ -745,7 +852,7 @@ func dockTrascinaPallino() {
 		time.Sleep(15 * time.Millisecond)
 	}
 	if !mosso {
-		dockApri(false) // un clic sul pallino apre il menu
+		dockApri(true)
 		return
 	}
 	var p struct{ X, Y int32 }
@@ -760,19 +867,21 @@ func dockTrascinaPallino() {
 		}
 	}
 	if area.Larg() == 0 {
-		dockVai(dkPallino)
+		dockVai(dkFilo)
 		return
 	}
-	lato, f := dock.AttaccaPallino(area, cx, cy)
+	posto := dock.AttaccaIsola(area, cx, cy)
 	dockSalva(func(im *dock.Impostazioni) {
-		im.PallinoLato, im.PallinoY = lato, f
+		b := &im.Gaming
 		if officeMode() {
-			im.Ufficio.Schermo = n
-		} else {
-			im.Gaming.Schermo = n
+			b = &im.Ufficio
 		}
+		b.Posto, b.Schermo = posto, n
 	})
-	dockVai(dkPallino)
+	dk.mu.Lock()
+	dk.fisso = false
+	dk.mu.Unlock()
+	dockVai(dkFilo)
 	emit("onDock", dockInfo())
 }
 
@@ -832,6 +941,7 @@ func dockInfo() map[string]interface{} {
 	return map[string]interface{}{
 		"imp": im, "errore": errore, "motivo": motivo, "tastoOK": tastoOK, "stato": stato,
 		"schermi": schermi, "avvisi": dockAvvisiStato(), "app": dock.Apps,
+		"mieApp": dockMieApp(im), "posti": dock.Posti, "colori": dock.ColoriIsola,
 		"strumentiGaming": dock.StrumentiGaming, "strumentiUfficio": dock.StrumentiUfficio,
 	}
 }
@@ -844,6 +954,7 @@ func dockImposta(js string) string {
 		return "Impostazioni non valide."
 	}
 	prima := dockImp()
+	nuove.MieApp = dock.TieniMieApp(nuove.MieApp, prima.MieApp) // un programma nuovo solo da "Aggiungi"
 	im := dockSalva(func(im *dock.Impostazioni) { *im = nuove })
 	dockDopoCambio(prima, im)
 	return "ok"
@@ -874,7 +985,7 @@ func dockDopoCambio(prima, im dock.Impostazioni) {
 		if motivo == "" {
 			dockVai(dockStatoChiuso(im))
 		}
-	case st == dkFilo || st == dkPallino:
+	case st == dkFilo || st == dkPallino || st == dkSbircia:
 		dockVai(dockStatoChiuso(im)) // stile, lato o schermo cambiati
 	default:
 		dockRiposiziona()
