@@ -1,5 +1,8 @@
 {
  "go": {
+  "non trovo il file di Tasso (": "No encuentro el archivo de Tasso (",
+  "la copia che cancella si chiuderebbe insieme a Tasso (": "la copia que borra se cerraría junto con Tasso (",
+  "dentro ci sono Tasso Zip, Tasso PDF o Tasso Studio: ": "dentro están Tasso Zip, Tasso PDF o Tasso Studio: ",
   "Non riesco ad aprire il file.": "No consigo abrir el archivo.",
   "Il file non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "El archivo ya no está en esa carpeta: quítalo y añádelo de nuevo.",
   "Questo tipo di file Tasso non lo apre: toglilo dall'isola.": "Tasso no abre este tipo de archivo: quítalo de la isla.",
@@ -1008,7 +1011,7 @@
   ". Premi ": ". Pulsa ",
   "non c'è niente da tradurre": "no hay nada que traducir",
   "testo troppo lungo per la chat": "texto demasiado largo para el chat",
-  "manca il traduttore italiano→inglese: scaricalo in Giochi → Impostazioni (37 MB)": "falta el traductor italiano→inglés: descárgalo en Juegos → Ajustes (37 MB)",
+  "manca il traduttore italiano→inglese: scaricalo in Giochi → Impostazioni (35 MB)": "falta el traductor italiano→inglés: descárgalo en Juegos → Ajustes (35 MB)",
   "Chat: scrivi in italiano nella chat del gioco, poi Ctrl+A e Ctrl+X, poi ": "Chat: escribe en italiano en el chat del juego, luego Ctrl+A y Ctrl+X, luego ",
   "Chat: non riesco a scrivere negli appunti": "Chat: no puedo escribir en el portapapeles",
   "negli appunti non c'è testo": "no hay texto en el portapapeles",
@@ -3431,6 +3434,7 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "La grabación en segundo plano de Windows se queda activada: la necesita el clip de la isla de Tasso. Si no lo usas, desactiva el clip en la isla y repite este paso."
  },
  "ui": {
+  "MB liberi": "MB libres",
   "Niente in riproduzione": "No se reproduce nada",
   "In HWiNFO accendi \"Shared Memory Support\" (Impostazioni).": "En HWiNFO activa «Shared Memory Support» (Configuración).",
   "Non riesco a copiarla negli appunti: riprova": "No puedo copiarla al portapapeles: inténtalo de nuevo",
@@ -6778,7 +6782,7 @@
   "Solo copia": "Solo copiar",
   "Solo salva": "Solo guardar",
   "Troppe cifre": "Demasiadas cifras",
-  "Per tradurre i tuoi testi dall'italiano all'inglese serve un'altra parte (circa 37 MB, una volta sola).": "Para traducir tus textos del italiano al inglés hace falta otra parte (unos 37 MB, una sola vez).",
+  "Per tradurre i tuoi testi dall'italiano all'inglese serve un'altra parte (circa 35 MB, una volta sola).": "Para traducir tus textos del italiano al inglés hace falta otra parte (unos 35 MB, una sola vez).",
   "Scarica la seconda parte": "Descargar la segunda parte",
   "da {0}": "desde hace {0}",
   "buona": "buena",

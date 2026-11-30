@@ -1,5 +1,8 @@
 {
  "go": {
+  "non trovo il file di Tasso (": "I can't find Tasso's file (",
+  "la copia che cancella si chiuderebbe insieme a Tasso (": "the copy that deletes would close together with Tasso (",
+  "dentro ci sono Tasso Zip, Tasso PDF o Tasso Studio: ": "Tasso Zip, Tasso PDF or Tasso Studio are inside: ",
   "Non riesco ad aprire il file.": "I can't open the file.",
   "Il file non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "The file is no longer in that folder: remove it and add it again.",
   "Questo tipo di file Tasso non lo apre: toglilo dall'isola.": "Tasso doesn't open this type of file: remove it from the island.",
@@ -1008,7 +1011,7 @@
   ". Premi ": ". Press ",
   "non c'è niente da tradurre": "there's nothing to translate",
   "testo troppo lungo per la chat": "text too long for the chat",
-  "manca il traduttore italiano→inglese: scaricalo in Giochi → Impostazioni (37 MB)": "the Italian→English translator is missing: download it in Games → Settings (37 MB)",
+  "manca il traduttore italiano→inglese: scaricalo in Giochi → Impostazioni (35 MB)": "the Italian→English translator is missing: download it in Games → Settings (35 MB)",
   "Chat: scrivi in italiano nella chat del gioco, poi Ctrl+A e Ctrl+X, poi ": "Chat: write in Italian in the game chat, then Ctrl+A and Ctrl+X, then ",
   "Chat: non riesco a scrivere negli appunti": "Chat: I can't write to the clipboard",
   "negli appunti non c'è testo": "there's no text in the clipboard",
@@ -3431,6 +3434,7 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Windows background recording stays on: the Tasso island's clip needs it. If you don't use it, turn off the clip in the island and run this step again."
  },
  "ui": {
+  "MB liberi": "MB free",
   "Niente in riproduzione": "Nothing playing",
   "In HWiNFO accendi \"Shared Memory Support\" (Impostazioni).": "In HWiNFO turn on \"Shared Memory Support\" (Settings).",
   "Non riesco a copiarla negli appunti: riprova": "I can't copy it to the clipboard: try again",
@@ -6778,7 +6782,7 @@
   "Solo copia": "Copy only",
   "Solo salva": "Save only",
   "Troppe cifre": "Too many digits",
-  "Per tradurre i tuoi testi dall'italiano all'inglese serve un'altra parte (circa 37 MB, una volta sola).": "To translate your texts from Italian to English, one more part is needed (about 37 MB, only once).",
+  "Per tradurre i tuoi testi dall'italiano all'inglese serve un'altra parte (circa 35 MB, una volta sola).": "To translate your texts from Italian to English, one more part is needed (about 35 MB, only once).",
   "Scarica la seconda parte": "Download the second part",
   "da {0}": "for {0}",
   "buona": "good",

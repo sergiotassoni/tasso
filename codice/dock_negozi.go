@@ -961,6 +961,9 @@ const psCuffie = `
 $ErrorActionPreference = 'SilentlyContinue'
 $l = @()
 foreach ($d in (Get-PnpDevice -Class Bluetooth -Status OK)) {
+  # cuffie accoppiate ma spente: Windows tiene l'ultima batteria letta, che non è più vera
+  $c = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'
+  if ($c -and $c.Data -is [bool] -and -not $c.Data) { continue }
   $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'
   if ($p -and $p.Data -ne $null -and [int]$p.Data -ge 0 -and [int]$p.Data -le 100) { $l += [ordered]@{ nome = [string]$d.FriendlyName; perc = [int]$p.Data } }
 }

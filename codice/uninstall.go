@@ -197,7 +197,7 @@ func togliTasso(rimetti bool, passo func(int, string)) string {
 	esito, exe, err := cancellaDopoLaChiusura(piano)
 	if err != nil {
 		// il prefisso tradotto qui: con un percorso dentro, la finestra non traduce i pezzi
-		return trGo("Ho tolto tutto tranne le cartelle di Tasso: ") + err.Error()
+		return trGo("Ho tolto tutto tranne le cartelle di Tasso: ") + trGo(err.Error())
 	}
 	switch {
 	case piano.disinst != "":

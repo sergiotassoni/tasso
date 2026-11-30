@@ -1,5 +1,8 @@
 {
  "go": {
+  "non trovo il file di Tasso (": "Je ne trouve pas le fichier de Tasso (",
+  "la copia che cancella si chiuderebbe insieme a Tasso (": "la copie qui supprime se fermerait avec Tasso (",
+  "dentro ci sono Tasso Zip, Tasso PDF o Tasso Studio: ": "Tasso Zip, Tasso PDF ou Tasso Studio sont dedans : ",
   "Non riesco ad aprire il file.": "Je n'arrive pas à ouvrir le fichier.",
   "Il file non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "Le fichier n'est plus dans ce dossier : retire-le et ajoute-le à nouveau.",
   "Questo tipo di file Tasso non lo apre: toglilo dall'isola.": "Tasso n'ouvre pas ce type de fichier : retire-le de l'île.",
@@ -1008,7 +1011,7 @@
   ". Premi ": ". Appuyez sur ",
   "non c'è niente da tradurre": "il n'y a rien à traduire",
   "testo troppo lungo per la chat": "texte trop long pour le chat",
-  "manca il traduttore italiano→inglese: scaricalo in Giochi → Impostazioni (37 MB)": "le traducteur italien→anglais manque : téléchargez-le dans Jeux → Paramètres (37 Mo)",
+  "manca il traduttore italiano→inglese: scaricalo in Giochi → Impostazioni (35 MB)": "le traducteur italien→anglais manque : téléchargez-le dans Jeux → Paramètres (35 Mo)",
   "Chat: scrivi in italiano nella chat del gioco, poi Ctrl+A e Ctrl+X, poi ": "Chat : écrivez en italien dans le chat du jeu, puis Ctrl+A et Ctrl+X, puis ",
   "Chat: non riesco a scrivere negli appunti": "Chat : je ne peux pas écrire dans le presse-papiers",
   "negli appunti non c'è testo": "il n'y a pas de texte dans le presse-papiers",
@@ -3431,6 +3434,7 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "L'enregistrement en arrière-plan de Windows reste activé : le clip de l'île de Tasso en a besoin. Si tu ne l'utilises pas, désactive le clip dans l'île et refais cette étape."
  },
  "ui": {
+  "MB liberi": "Mo libres",
   "Niente in riproduzione": "Rien en lecture",
   "In HWiNFO accendi \"Shared Memory Support\" (Impostazioni).": "Dans HWiNFO, active « Shared Memory Support » (Paramètres).",
   "Non riesco a copiarla negli appunti: riprova": "Je n'arrive pas à la copier dans le presse-papiers : réessaie",
@@ -6778,7 +6782,7 @@
   "Solo copia": "Copier seulement",
   "Solo salva": "Enregistrer seulement",
   "Troppe cifre": "Trop de chiffres",
-  "Per tradurre i tuoi testi dall'italiano all'inglese serve un'altra parte (circa 37 MB, una volta sola).": "Pour traduire tes textes de l'italien vers l'anglais, il faut une autre partie (environ 37 Mo, une seule fois).",
+  "Per tradurre i tuoi testi dall'italiano all'inglese serve un'altra parte (circa 35 MB, una volta sola).": "Pour traduire tes textes de l'italien vers l'anglais, il faut une autre partie (environ 37 Mo, une seule fois).",
   "Scarica la seconda parte": "Télécharger la deuxième partie",
   "da {0}": "depuis {0}",
   "buona": "bonne",

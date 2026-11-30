@@ -940,7 +940,8 @@ func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interfac
 		l.mu.Unlock()
 		return
 	}
-	if riusa && l.dati != nil {
+	// si riusa solo un giro ancora valido: dopo una pulizia (vecchia) i numeri di prima non sono più veri
+	if riusa && l.dati != nil && l.riuscita {
 		d := l.dati
 		l.mu.Unlock()
 		emit(evento, d)

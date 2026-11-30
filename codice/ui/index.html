@@ -2741,7 +2741,8 @@ $('#gDetect').onclick = () => { show('scan'); if (!DET) detStart(); };
 function sensorTile(name, value, pct, color, note){
   return '<div class="card sensor"><span class="n">' + name + '</span><span class="v">' + value + '</span>' + (note ? '<small class="src">' + note + '</small>' : '') + '<div class="meter"><i style="width:' + Math.max(2, Math.min(100, pct || 0)) + '%;background:' + color + '"></i></div></div>';
 }
-function tempColor(t){ return t >= 85 ? 'var(--red)' : t >= 70 ? 'var(--a4)' : 'var(--a1)'; }
+// Scheda video: come l'isola (AVVISO_GPU e CALDO_GPU in dock.html): gialla da 80 °C, rossa da 85 °C
+function tempColor(t){ return t >= 85 ? 'var(--red)' : t >= 80 ? 'var(--a4)' : 'var(--a1)'; }
 // Processore: verde fino a 80 °C, giallo da 80 a 90, rosso sopra 90 (anche per il Tctl dei Ryzen).
 function cpuTempColor(t){ return t > 90 ? 'var(--red)' : t > 80 ? 'var(--a4)' : 'var(--a1)'; }
 // Da dove viene la temperatura del processore (temp_cpu.go): i programmi di monitoraggio aperti, o la zona termica di Windows.
@@ -5030,7 +5031,7 @@ function paintDock(){
   if (dockTraduttoreManca()) {
     const manca1 = !(TT && (TT.mozilla_ok || TT.mozilla_file));
     const occ = TT && (TT.scaricando || TT.scaricando_chat);
-    h += riga('Traduttore per i testi copiati', manca1 ? 'Serve per il tasto Traduci nell\'isola (circa 35 MB, una volta sola). Traduce sul tuo PC, senza internet.' : 'Per tradurre i tuoi testi dall\'italiano all\'inglese serve un\'altra parte (circa 37 MB, una volta sola).', occ ? '<span class="small muted">' + esc(_t('Sto scaricando: aspetta che finisca.')) + '</span>' : '<button class="btn ghost" data-dkbtn="traduttore">' + esc(_t(manca1 ? 'Scarica il traduttore' : 'Scarica la seconda parte')) + '</button>');
+    h += riga('Traduttore per i testi copiati', manca1 ? 'Serve per il tasto Traduci nell\'isola (circa 35 MB, una volta sola). Traduce sul tuo PC, senza internet.' : 'Per tradurre i tuoi testi dall\'italiano all\'inglese serve un\'altra parte (circa 35 MB, una volta sola).', occ ? '<span class="small muted">' + esc(_t('Sto scaricando: aspetta che finisca.')) + '</span>' : '<button class="btn ghost" data-dkbtn="traduttore">' + esc(_t(manca1 ? 'Scarica il traduttore' : 'Scarica la seconda parte')) + '</button>');
   }
   // Le funzioni dell'isola: qui le spiegazioni, nell'isola niente scritte.
   h += '<div class="dkriga" style="border-bottom:0;padding-bottom:0"><div class="dkt"><b>' + esc(_t('Funzioni dell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. Valgono subito.')) + '</span></div></div>';

@@ -49,12 +49,17 @@ type wlanProfiloXML struct {
 
 // retiWifi: le reti salvate con la password (se Windows la dà). ok=false se il Wi-Fi non si può leggere.
 func retiWifi() ([]map[string]interface{}, bool) {
+	// PC senza Wi-Fi (niente wlanapi o servizio WLAN AutoConfig non attivo): nessuna rete salvata,
+	// come diceva netsh, non "riprova tra poco"
 	if wlanapi.Load() != nil {
-		return nil, false
+		return []map[string]interface{}{}, true
 	}
 	var ver uint32
 	var h windows.Handle
 	if r, _, _ := pWlanOpenHandle.Call(2, 0, uintptr(unsafe.Pointer(&ver)), uintptr(unsafe.Pointer(&h))); r != 0 {
+		if r == 1062 { // ERROR_SERVICE_NOT_ACTIVE
+			return []map[string]interface{}{}, true
+		}
 		return nil, false
 	}
 	defer pWlanCloseHandle.Call(uintptr(h), 0)
@@ -66,6 +71,7 @@ func retiWifi() ([]map[string]interface{}, bool) {
 	n := *(*uint32)(lista)
 	viste := map[string]bool{}
 	out := []map[string]interface{}{}
+	profiliVisti, profiliKo := 0, 0
 	for i := uint32(0); i < n && i < 16; i++ {
 		inf := (*wlanInterfaceInfo)(unsafe.Add(lista, 8+uintptr(i)*unsafe.Sizeof(wlanInterfaceInfo{})))
 		var profili unsafe.Pointer
@@ -79,11 +85,13 @@ func retiWifi() ([]map[string]interface{}, bool) {
 			if nome == "" || viste[nome] {
 				continue
 			}
+			profiliVisti++
 			var xmlPtr *uint16
 			flags := uint32(wlanProfileGetPlaintextKey)
 			var accesso uint32
 			if r, _, _ := pWlanGetProfile.Call(uintptr(h), uintptr(unsafe.Pointer(&inf.Guid)), uintptr(unsafe.Pointer(&pi.Name[0])), 0,
 				uintptr(unsafe.Pointer(&xmlPtr)), uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&accesso))); r != 0 || xmlPtr == nil {
+				profiliKo++
 				continue
 			}
 			testo := windows.UTF16PtrToString(xmlPtr)
@@ -106,6 +114,9 @@ func retiWifi() ([]map[string]interface{}, bool) {
 			out = append(out, map[string]interface{}{"name": nomeRete, "password": p.Key, "open": strings.EqualFold(auth, "open"), "enterprise": ent})
 		}
 		pWlanFreeMemory.Call(uintptr(profili))
+	}
+	if profiliVisti > 0 && profiliKo == profiliVisti {
+		return nil, false // le reti ci sono ma Windows non ne ha data nessuna: non è "nessuna rete"
 	}
 	sort.Slice(out, func(a, b int) bool { return out[a]["name"].(string) < out[b]["name"].(string) })
 	return out, true

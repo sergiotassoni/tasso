@@ -968,6 +968,15 @@ const sparkPath = (arr, w, h) => {
   const mn = Math.min(...a), mx = Math.max(...a), sp = (mx - mn) || 1;
   return a.map((v, i) => (i ? 'L' : 'M') + (i / (a.length - 1) * w).toFixed(1) + ' ' + (h - 3 - (v - mn) / sp * (h - 6)).toFixed(1)).join(' ');
 };
+// spazio libero del disco: sotto i 10 GB con un decimale, sotto 1 GB in MB (mai "0 GB liberi")
+function discoLib(){
+  const b = Number(D.discoLibero);
+  if (!(b > 0)) return [null, _t('GB liberi')];
+  const g = b / 1073741824;
+  if (g >= 10) return [Math.round(g), _t('GB liberi')];
+  if (g >= 1) return [g.toFixed(1).replace('.', LANG === 'en' ? '.' : ','), _t('GB liberi')];
+  return [Math.max(1, Math.round(b / 1048576)), _t('MB liberi')];
+}
 function tessera(k, ico, n, u, storia, cls, delta){
   const p = sparkPath(storia || [], 70, 26);
   return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + '<span class="kt">' + esc(_t(k)) + '</span>' + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
@@ -1014,7 +1023,7 @@ const STRUMENTI = {
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
     tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) +
-    tessera(_t('Disco C:').replace('C:', (D.discoLettera || 'C:').toUpperCase()), 'disco', D.discoLibero ? Math.round(D.discoLibero / 1073741824) : null, _t('GB liberi'), []) +
+    tessera(_t('Disco C:').replace('C:', (D.discoLettera || 'C:').toUpperCase()), 'disco', ...discoLib(), []) +
     tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) +
     // una parola che si capisce accanto ai ms (le stesse soglie del ping giallo e rosso del Gaming)
     tessera('Internet', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping, D.ping >= 100 ? 'caldo' : '', D.ping > 0 ? _t(D.ping >= 100 ? 'lenta' : D.ping >= 60 ? 'discreta' : 'buona') : '') + '</div>',
