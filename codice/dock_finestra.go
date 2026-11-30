@@ -1096,8 +1096,15 @@ func dockInfo() map[string]interface{} {
 	for i, s := range dkSchermi() {
 		schermi = append(schermi, map[string]interface{}{"n": i, "principale": s.princ, "larg": s.tutto.Larg(), "alt": s.tutto.Alt()})
 	}
+	eco := dockEcoStato()
+	ha := func(id string) bool { return eco != nil && eco.Ha(id) }
+	installati := map[string]bool{}
+	for _, id := range dock.TassoTogliibili {
+		installati[id] = ha(id)
+	}
 	return map[string]interface{}{
 		"imp": im, "errore": errore, "motivo": motivo, "tastoOK": tastoOK, "stato": stato,
+		"tassoInstallati": installati, "postiMie": dock.PostiPerMie(im, ha), "postiIsola": dock.PostiIsola,
 		"schermi": schermi, "avvisi": dockAvvisiStato(), "app": dock.Apps,
 		"mieApp": dockMieApp(im), "posti": dock.Posti, "colori": dock.ColoriIsola,
 		"strumentiGaming": dock.StrumentiGaming, "strumentiUfficio": dock.StrumentiUfficio,

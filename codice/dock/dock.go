@@ -68,6 +68,8 @@ type Impostazioni struct {
 	Promemoria []Promemoria `json:"promemoria,omitempty"`
 	// Widget: le cose aggiunte col "+" dell'isola (calcolatrice, meteo…), nell'ordine scelto.
 	Widget []Widget `json:"widget,omitempty"`
+	// TassoTolti: i Tasso tolti dalla fila dell'isola (solo "zip", "pdf", "studio").
+	TassoTolti []string `json:"tassoTolti,omitempty"`
 	// Note: il testo del widget "Note" (solo sul PC, nel file delle impostazioni).
 	Note string `json:"note,omitempty"`
 	// LivelloPulizia: il livello che parte col tasto Pulisci dell'isola (1 Classica … 5 Eccezionale).
@@ -180,8 +182,37 @@ func normalizzaFoto(f Foto) Foto {
 	return f
 }
 
-// MaxMieApp: oltre non ci stanno nella colonna della barra.
-const MaxMieApp = 8
+// PostiIsola: nella fila dell'isola, oltre a Tasso Gaming e Tasso Ufficio (sempre presenti),
+// ci sono 6 posti: Tasso Zip, Tasso PDF e Tasso Cattura (se installati e non tolti) e le tue app.
+// Togliendo un Tasso dall'isola il suo posto si libera per un'altra app.
+const PostiIsola = 6
+
+// MaxMieApp: le tue app al massimo (quando hai tolto tutti i Tasso dalla fila).
+const MaxMieApp = PostiIsola
+
+// TassoTogliibili: i Tasso che si possono togliere dalla fila (Gaming e Ufficio restano sempre).
+var TassoTogliibili = []string{"zip", "pdf", "studio"}
+
+// PostiPerMie: quante app tue ci stanno adesso. installato dice se quel Tasso c'è sul PC.
+func PostiPerMie(im Impostazioni, installato func(id string) bool) int {
+	n := PostiIsola
+	for _, id := range TassoTogliibili {
+		if installato(id) && !TassoTolto(im, id) {
+			n--
+		}
+	}
+	return n
+}
+
+// TassoTolto: true se hai tolto quel Tasso dalla fila dell'isola.
+func TassoTolto(im Impostazioni, id string) bool {
+	for _, x := range im.TassoTolti {
+		if x == id {
+			return true
+		}
+	}
+	return false
+}
 
 // Le tue app possono essere anche cartelle e siti: Percorso è allora la cartella o l'indirizzo
 // (sempre https:// o http://). Un sito si apre nel browser di sempre, una cartella in Esplora file.
@@ -222,6 +253,39 @@ func SitoValido(s string) (string, bool) {
 		u.Path = "/"
 	}
 	return u.String(), true
+}
+
+// DiscordCanale: per il link di un canale di Discord (quello di "Copia link":
+// https://discord.com/channels/<server>/<canale>) dà l'indirizzo che apre l'app di Discord
+// direttamente lì (discord://-/channels/...). false se non è un link di un canale.
+func DiscordCanale(s string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(s))
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", false
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "discord.com", "www.discord.com", "ptb.discord.com", "canary.discord.com", "discordapp.com", "www.discordapp.com":
+	default:
+		return "", false
+	}
+	p := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(p) < 3 || len(p) > 4 || p[0] != "channels" {
+		return "", false
+	}
+	for i, x := range p[1:] {
+		if i == 0 && x == "@me" { // messaggi diretti
+			continue
+		}
+		if x == "" || len(x) > 25 {
+			return "", false
+		}
+		for _, c := range x {
+			if c < '0' || c > '9' {
+				return "", false
+			}
+		}
+	}
+	return "discord://-/" + strings.Join(p, "/"), true
 }
 
 // NomeDaSito: "https://www.repubblica.it/x" -> "repubblica.it".
@@ -343,6 +407,13 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 	sort.Strings(sp)
 	im.AppSpente = sp
 	im.MieApp = normalizzaMieApp(im.MieApp)
+	var tolti []string
+	for _, id := range TassoTogliibili {
+		if TassoTolto(im, id) {
+			tolti = append(tolti, id)
+		}
+	}
+	im.TassoTolti = tolti
 	fz := map[string]bool{}
 	for k, v := range im.Funzioni {
 		if _, ok := FunzioniBase[k]; ok {

@@ -250,10 +250,10 @@ func TestoPronto() bool { return mozillaPresente() || chatPresente() }
 // i messaggi per l'isola (Tasso li traduce con il suo dizionario): il traduttore si scarica in
 // Impostazioni → Tasso Dock, che c'è anche in Tasso Ufficio (la pagina Giochi no)
 const (
-	msgMancaTraduttore       = "Manca il traduttore: scaricalo in Impostazioni → Tasso Island → Scarica il traduttore."
-	msgMancaTraduttoreLingua = "Manca il traduttore per questa lingua: scaricalo in Impostazioni → Tasso Island → Scarica il traduttore."
+	msgMancaTraduttore       = "Manca il traduttore: scaricalo in Tasso → Tasso Island → Scarica il traduttore."
+	msgMancaTraduttoreLingua = "Manca il traduttore per questa lingua: scaricalo in Tasso → Tasso Island → Scarica il traduttore."
 	// il primo pezzo c'è: in Impostazioni il pulsante si chiama "Scarica la seconda parte"
-	msgMancaSecondaParte = "Manca il traduttore per questa lingua: scaricalo in Impostazioni → Tasso Island → Scarica la seconda parte."
+	msgMancaSecondaParte = "Manca il traduttore per questa lingua: scaricalo in Tasso → Tasso Island → Scarica la seconda parte."
 	// una lingua che da Impostazioni → Tasso Dock non si scarica: non rimando a un pulsante che non c'è
 	msgSoloItEn      = "Manca il traduttore per questa lingua: qui traduco solo tra italiano e inglese."
 	msgLinguaIncerta = "Non capisco in che lingua è: prova con una frase più lunga."

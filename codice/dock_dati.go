@@ -43,7 +43,7 @@ import (
 func init() {
 	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockApri", "goDockChiudi", "goDockTrascina", "goDockDati",
 		"goDockVolumi", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
-		"goDockInfo", "goDockAggiungiCartella", "goDockAggiungiApp",
+		"goDockInfo", "goDockAggiungiCartella", "goDockAggiungiApp", "goDockAggiungiFile",
 		"goOttSalta", "goOttFerma", "goOttInfo"} {
 		webview2.Subito[n] = true
 	}
@@ -142,6 +142,7 @@ func bindDockTasso(w webview2.WebView) {
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
 	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
 	_ = w.Bind("goDockAggiungiCartella", func() string { return dockAggiungiCartella() })
+	_ = w.Bind("goDockAggiungiFile", func() string { return dockAggiungiFile() })
 	_ = w.Bind("goDockAggiungiSito", func(arg string) string { return dockAggiungiSito(arg) })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
@@ -515,7 +516,7 @@ func dockAzione(nome, arg string) string {
 		}
 	case "mia":
 		return dockApriMia(arg)
-	case "aggiungiApp", "aggiungiCartella":
+	case "aggiungiApp", "aggiungiCartella", "aggiungiFile":
 		// la finestra per scegliere può restare aperta minuti: in un filo a parte, così gli altri
 		// tasti dell'isola non restano in coda dietro di lei. Il risultato arriva come messaggio
 		// (e la lista nuova con "imp").
@@ -526,9 +527,12 @@ func dockAzione(nome, arg string) string {
 			defer guard("dock:aggiungi")
 			defer dkScegliAperta.Store(false)
 			r := ""
-			if nome == "aggiungiApp" {
+			switch nome {
+			case "aggiungiApp":
 				r = dockAggiungiApp()
-			} else {
+			case "aggiungiFile":
+				r = dockAggiungiFile()
+			default:
 				r = dockAggiungiCartella()
 			}
 			if r != "" && r != "ok" && r != "no" {
@@ -590,7 +594,7 @@ func dockAzione(nome, arg string) string {
 		}
 		return "ok"
 	case "impostazioni":
-		dockApriTasso("", "settings")
+		dockApriTasso("", "isola")
 		return "ok"
 	case "tasso":
 		dockApriTasso("", "")
@@ -1011,6 +1015,10 @@ func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "cartella"})
 			continue
 		}
+		if !dockEProgramma(a.Percorso) { // un file (foto, PDF, documento): si apre col suo programma
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": fileExists(a.Percorso), "tipo": "file", "est": strings.TrimPrefix(strings.ToLower(filepath.Ext(a.Percorso)), ".")})
+			continue
+		}
 		k := strings.ToLower(a.Percorso)
 		dkIconeMu.Lock()
 		ic, ok := dkIconeMie[k]
@@ -1039,6 +1047,10 @@ func dockApriMia(arg string) string {
 		if !ok {
 			return "Indirizzo non valido: toglilo e aggiungilo di nuovo."
 		}
+		if d, ok := dock.DiscordCanale(u); ok && discordInstallato() {
+			openURL(d) // il canale di Discord direttamente nell'app di Discord
+			return "ok"
+		}
 		openURL(u) // nel browser di sempre, come utente normale
 		return "ok"
 	}
@@ -1048,10 +1060,17 @@ func dockApriMia(arg string) string {
 		}
 		return "ok"
 	}
-	switch strings.ToLower(filepath.Ext(p)) {
-	case ".exe", ".lnk", ".url":
-	default:
-		return "Programma non trovato."
+	if !dockEProgramma(p) {
+		if !dockFileApribile(p) {
+			return "Questo tipo di file Tasso non lo apre: toglilo dall'isola."
+		}
+		if !fileExists(p) {
+			return "Il file non c'è più in quella cartella: toglilo e aggiungilo di nuovo."
+		}
+		if !openUser(p, "") { // col programma che Windows usa per quel tipo di file
+			return "Non riesco ad aprire il file."
+		}
+		return "ok"
 	}
 	if !fileExists(p) {
 		return "Il programma non c'è più in quella cartella: toglilo e aggiungilo di nuovo."
@@ -1063,11 +1082,17 @@ func dockApriMia(arg string) string {
 	return "ok"
 }
 
+// dockIsolaPiena: true se nella fila non c'è più posto per un'altra app tua (vedi dock.PostiIsola).
+func dockIsolaPiena(im dock.Impostazioni) bool {
+	eco := dockEcoStato()
+	return len(im.MieApp) >= dock.PostiPerMie(im, func(id string) bool { return eco != nil && eco.Ha(id) })
+}
+
 // dockAggiungiMia: mette nella barra un programma, una cartella o un sito già controllati.
 func dockAggiungiMia(a dock.MiaApp) string {
 	prima := dockImp()
-	if len(prima.MieApp) >= dock.MaxMieApp {
-		return "Ci sono già 8 elementi: togline uno prima di aggiungerne un altro."
+	if dockIsolaPiena(prima) {
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
 	}
 	for _, x := range prima.MieApp {
 		if strings.EqualFold(strings.TrimSpace(x.Percorso), a.Percorso) {
@@ -1097,7 +1122,9 @@ func dockAggiungiSito(arg string) string {
 		return "Scrivi l'indirizzo di un sito, per esempio gmail.com."
 	}
 	nome := strings.TrimSpace(in.Nome)
-	if nome == "" {
+	if _, dc := dock.DiscordCanale(u); nome == "" && dc {
+		nome = "Discord" // un canale di Discord: si apre nell'app, dritto in quel canale
+	} else if nome == "" {
 		nome = dock.NomeDaSito(u)
 	}
 	return dockAggiungiMia(dock.MiaApp{Nome: nome, Percorso: u})
@@ -1114,8 +1141,8 @@ if ($p -and -not (Test-Path -LiteralPath $p -PathType Container)) { $p = '' }
 
 // dockAggiungiCartella: la finestra di Windows per scegliere una cartella. "" se hai annullato.
 func dockAggiungiCartella() string {
-	if len(dockImp().MieApp) >= dock.MaxMieApp {
-		return "Ci sono già 8 elementi: togline uno prima di aggiungerne un altro."
+	if dockIsolaPiena(dockImp()) {
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
 	}
 	dockChiudi() // l'isola sta sempre sopra: la chiudo, se no copre la finestra per scegliere
 	r := runPSArgs(scegliCartellaScript, map[string]interface{}{"t": trGo("Scegli la cartella da mettere nell'isola")}, 10*time.Minute, nil)
@@ -1135,8 +1162,8 @@ func dockAggiungiCartella() string {
 // dockAggiungiApp: la finestra di Windows per scegliere un programma (o un collegamento del
 // Desktop) e lo mette nella barra. "" se hai annullato.
 func dockAggiungiApp() string {
-	if len(dockImp().MieApp) >= dock.MaxMieApp {
-		return "Ci sono già 8 programmi: togline uno prima di aggiungerne un altro."
+	if dockIsolaPiena(dockImp()) {
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
 	}
 	dockChiudi() // la barra sta sempre sopra: la chiudo, se no copre la finestra per scegliere
 	p := pickFile(trGo("Scegli il programma da mettere nella barra"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
@@ -1154,6 +1181,57 @@ func dockAggiungiApp() string {
 	})
 	dockDopoCambio(prima, im)
 	return "ok"
+}
+
+// discordInstallato: l'app di Discord ha registrato i suoi link discord:// (si installa per utente).
+func discordInstallato() bool {
+	for _, r := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
+		if k, err := registry.OpenKey(r, `Software\Classes\discord\shell\open\command`, registry.QUERY_VALUE); err == nil {
+			k.Close()
+			return true
+		}
+	}
+	return false
+}
+
+// dockEProgramma: programmi e collegamenti (.exe, .lnk, .url); tutto il resto è un file da aprire.
+func dockEProgramma(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".exe", ".lnk", ".url":
+		return true
+	}
+	return false
+}
+
+// dockFileApribile: i file che si possono mettere nell'isola. Niente script né installatori:
+// l'isola apre foto, PDF, documenti, musica e video, non fa partire comandi.
+func dockFileApribile(p string) bool {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case "", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".scr",
+		".msi", ".msp", ".com", ".pif", ".reg", ".cpl", ".inf", ".jar", ".appref-ms", ".application", ".msc", ".sys", ".dll":
+		return false
+	}
+	return true
+}
+
+// dockAggiungiFile: la finestra di Windows per scegliere un file (foto, PDF, documento…) da aprire
+// con un clic dall'isola. "" se hai annullato.
+func dockAggiungiFile() string {
+	if dockIsolaPiena(dockImp()) {
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
+	}
+	dockChiudi() // l'isola sta sempre sopra: la chiudo, se no copre la finestra per scegliere
+	p := pickFile(trGo("Scegli il file da mettere nell'isola"), trGo("Tutti i file")+"\x00*.*\x00\x00")
+	if p == "" {
+		return ""
+	}
+	if dockEProgramma(p) {
+		return "Per un programma usa \"Aggiungi un programma\"."
+	}
+	if !dockFileApribile(p) {
+		return "Questo tipo di file Tasso non lo apre: scegli una foto, un PDF o un documento."
+	}
+	return dockAggiungiMia(dock.MiaApp{Nome: dock.NomeDaPercorso(p), Percorso: p})
 }
 
 // daLiberareSoloMinimo: true se il livello comprende un passaggio che toglie file ma che l'analisi

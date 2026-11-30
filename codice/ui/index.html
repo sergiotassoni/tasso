@@ -311,7 +311,7 @@ body:not(.office) .btn.primary.boostgo.on,body:not(.office) .btn.primary.boostgo
 nav button[data-go="home"]{--ic:#2FF3A6} nav button[data-go="games"]{--ic:#FF4D6D} nav button[data-go="clean"]{--ic:#4DA3FF} nav button[data-go="scan"]{--ic:#FFB020}
 nav button[data-go="speed"]{--ic:#FFE14D} nav button[data-go="perf"]{--ic:#FF8A3D} nav button[data-go="fix"]{--ic:#F472B6}
 nav button[data-go="programs"]{--ic:#22D3EE} nav button[data-go="files"]{--ic:#FBBF24} nav button[data-go="disk"]{--ic:#A3E635} nav button[data-go="net"]{--ic:#38BDF8}
-nav button[data-go="hw"]{--ic:#C084FC} nav button[data-go="vault"]{--ic:#2FF3A6} nav button[data-go="info"]{--ic:#94A3B8} nav button[data-go="settings"]{--ic:#A1A6B4}
+nav button[data-go="hw"]{--ic:#C084FC} nav button[data-go="vault"]{--ic:#2FF3A6} nav button[data-go="info"]{--ic:#94A3B8} nav button[data-go="settings"]{--ic:#A1A6B4} nav button[data-go="isola"]{--ic:#7DD3FC}
 nav button>svg{box-sizing:content-box;width:18px;height:18px;padding:6px;border-radius:9px;flex:0 0 auto}
 body:not(.office) nav button>svg{color:var(--ic);stroke:var(--ic);background:color-mix(in srgb,var(--ic) 15%,transparent)}
 body.th-ghiaccio:not(.office) nav button:not(.on)>svg,body.th-sabbia:not(.office) nav button:not(.on)>svg{stroke:color-mix(in srgb,var(--ic) 55%,#000);color:color-mix(in srgb,var(--ic) 55%,#000)}
@@ -972,6 +972,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
   <nav aria-label="Menu">
     <button data-go="home" class="on"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
     <button data-go="games" class="gm"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="11" rx="4"/><path d="M7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>Giochi</button>
+    <button data-go="isola"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="9" rx="4.5"/><path d="M8 17h8M10 20h4"/></svg>Tasso Island</button>
     <div class="navsub gm" data-sub="gio">
       <button data-gtab="lib"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 12h3M8.5 10.5v3"/></svg>I miei giochi</button>
       <button data-gtab="cro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Cronologia</button>
@@ -1624,6 +1625,14 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
 </section>
 
 <!-- SETTINGS -->
+<section class="view" id="v-isola">
+  <!-- 3.3 Tasso Island: la pagina dell'isola (dock_finestra.go). Il contenuto lo disegna paintDock(). -->
+  <div class="card" id="dockCard" style="display:flex;flex-direction:column;gap:14px">
+    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h1 style="font-size:26px;margin:0">Tasso Island</h1><p class="sub" style="margin:4px 0 0">L'isola sul bordo dello schermo: la apri passandoci sopra col mouse. Qui scegli tutto: posto, colori, app, file e cosa c'è dentro. Gaming e Ufficio hanno ognuna la sua isola.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
+    <div id="dockSet"></div>
+  </div>
+</section>
+
 <section class="view" id="v-settings">
   <div><h1 style="font-size:26px">Impostazioni di Tasso</h1></div>
   <div class="card updcard" id="updCard">
@@ -1657,11 +1666,6 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     <div class="row wrap" id="sfondoRow" style="display:none;gap:8px;align-items:center"><span class="small muted">Sfondo del desktop:</span><button class="btn ghost" id="sfondoMetti">Metti quello del tema</button><button class="btn ghost" id="sfondoRimetti">Rimetti il mio</button></div>
     <button role="switch" aria-checked="false" class="toggle gm" id="tgShowAll"><span><b>Mostra tutte le funzioni</b><span>In Gaming alcune funzioni da esperti restano nascoste. Accendi per vedere anche Prestazioni+ e, in Pulisci, le pulizie una per una (privacy, Download…).</span></span><span class="sw"><i></i></span></button>
     <button role="switch" aria-checked="false" class="toggle gm" id="tgCovers"><span><b>Copertine dei giochi da internet</b><span>Per i giochi che non sono di Steam, Tasso cerca la copertina su Steam usando il nome del gioco (il nome va a Steam). Spento: solo le immagini che ci sono già sul PC.</span></span><span class="sw"><i></i></span></button>
-  </div>
-  <!-- 3.3 Tasso Dock: la barra laterale (dock_finestra.go). Il contenuto lo disegna paintDock(). -->
-  <div class="card" id="dockCard" style="display:flex;flex-direction:column;gap:14px">
-    <div class="row wrap" style="gap:12px;align-items:flex-start"><div style="flex:1 1 260px;min-width:0"><h2 style="margin:0">Tasso Island</h2><p class="sub" style="margin:4px 0 0">L'isola sul bordo dello schermo: la apri passandoci sopra col mouse. Gaming e Ufficio hanno ognuna la sua isola.</p></div><div class="row" style="gap:8px;align-items:center" id="dockTop"></div></div>
-    <div id="dockSet"></div>
   </div>
   <div class="row wrap" style="align-items:stretch;gap:18px">
     <div class="card" style="flex:1 1 360px;min-width:0;padding:6px 22px">
@@ -2148,7 +2152,7 @@ function show(v){ prepPages(); const prevView = CURVIEW; CURVIEW=v;
   if (v === 'speed' && !loaded.startup) { loaded.startup = 1; call('goStartupList'); }
   if (v === 'net' && !loaded.net) { loaded.net = 1; call('goNetUsage'); }
   if (v === 'aiuto') aaApriPagina();
-  if (v === 'settings') loadDock(); // 3.3 Tasso Dock
+  if (v === 'isola') loadDock(); // 3.3 Tasso Island: la sua pagina
   if (v === 'settings') themeCols(); // la larghezza dei temi si misura solo con la pagina visibile
   if (v === 'fix' && !loaded.drv) { loaded.drv = 1; $('#btnDrvScan').click(); }
   if (v === 'home' || v === 'hw') { LAST_SENS=''; LAST_HW=''; paintLive(); }
@@ -2456,8 +2460,7 @@ window.tasso = {
   onDock(p){ if (!p) return; DOCK = Object.assign(tx(p), {imp: p.imp, mieApp: p.mieApp}); paintDock(); },
   async onDockApri(p){
     if (p.look === 'ufficio' || p.look === 'gioco') await setLook(p.look);
-    if (p.pagina) show(p.pagina);
-    if (p.pagina === 'settings') setTimeout(() => { const c = $('#dockCard'); if (c) c.scrollIntoView({block:'start', behavior:'smooth'}); }, 80);
+    if (p.pagina) show(p.pagina === 'settings' ? 'isola' : p.pagina); // le impostazioni dell'isola hanno la loro pagina
   },
   onBg(p){ const f = BG_WAIT[p.id]; if (f) { delete BG_WAIT[p.id]; f(p.r); } },
   onRunStart(p){
@@ -4959,7 +4962,7 @@ function dockSalvaImp(f){
 }
 // siti pronti per l'isola (come in dock.html): id, nome, sito
 const DOCK_SITI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com']];
-const DOCK_SITI_COL = {'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4'};
+const DOCK_SITI_COL = {'discord.com':'#5865F2', 'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4'};
 function paintDock(){
   const box = $('#dockSet'), top = $('#dockTop'); if (!box || !DOCK) return;
   const im = DOCK.imp || {}, uff = (DOCK_TAB || (isOffice() ? 'ufficio' : 'gaming')) === 'ufficio';
@@ -5040,11 +5043,18 @@ function paintDock(){
   // Le tue app (uguali per le due isole)
   const mie = DOCK.mieApp || [];
   const giaSiti = new Set(mie.filter(m => m.tipo === 'sito').map(m => m.sito));
-  const icoMia = m => m.tipo === 'cartella' ? '<span class="ini" style="background:#C98A1B"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>'
+  const icoMia = m => m.tipo === 'file' ? '<span class="ini" style="background:#5A6372;color:#fff;font-size:9px">' + esc((m.est || '?').slice(0, 4).toUpperCase()) + '</span>'
+    : m.tipo === 'cartella' ? '<span class="ini" style="background:#C98A1B"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>'
     : m.tipo === 'sito' ? '<span class="ini" style="background:' + (DOCK_SITI_COL[m.sito] || 'var(--a1)') + ';color:#fff">' + esc((m.nome || '?')[0]) + '</span>'
     : m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ini">' + esc((m.nome || '?')[0]) + '</span>';
-  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('I programmi, le cartelle e i siti che usi di più, accanto alle app di Tasso. Al massimo 8.')) + '</span></div>' +
-    (mie.length < 8 ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Programma')) + '</button><button class="btn ghost" data-dkbtn="aggiungiCartella">+ ' + esc(_t('Cartella')) + '</button>' +
+  // La fila dell'isola: Gaming e Ufficio sempre, poi 6 posti per Zip, PDF, Cattura e le tue app.
+  const tolti = im.tassoTolti || [], inst = DOCK.tassoInstallati || {}, posti = DOCK.postiMie ?? 6;
+  const togl = [['zip','Zip'],['pdf','PDF'],['studio','Cattura']].filter(([id]) => inst[id]);
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Icone dell\'isola')) + '</b><span>' + esc(_t('Tasso Gaming e Tasso Ufficio ci sono sempre. Ci sono poi 6 posti: togli un Tasso che non usi e il suo posto va a un\'app, a un file o a un sito tuo.')) + '</span></div><div class="dkchips">' +
+    togl.map(([id, n]) => { const on = tolti.indexOf(id) < 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-dktasso="' + id + '">Tasso ' + esc(_t(n)) + '</button>'; }).join('') +
+    '<span class="small muted" style="align-self:center">' + esc(_t('Posti liberi')) + dp() + Math.max(0, posti - mie.length) + ' / ' + (DOCK.postiIsola || 6) + '</span></div></div>';
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('Programmi, file (foto, PDF, documenti), cartelle e siti che usi di più: un clic nell\'isola e si aprono. Col link di un canale di Discord (Copia link) si apre Discord dritto in quel canale.')) + '</span></div>' +
+    (mie.length < posti ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Programma')) + '</button><button class="btn ghost" data-dkbtn="aggiungiFile">+ ' + esc(_t('File')) + '</button><button class="btn ghost" data-dkbtn="aggiungiCartella">+ ' + esc(_t('Cartella')) + '</button>' +
       DOCK_SITI.filter(x => !giaSiti.has(x[2])).map(x => '<button class="btn ghost" data-dksito="' + x[0] + '">+ ' + esc(x[1]) + '</button>').join('') +
       '<span class="dkmia"><input type="text" id="dkSitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '"><button class="btn ghost" data-dkbtn="sitoMio">' + esc(_t('Aggiungi')) + '</button></span>' : '') +
     mie.map(m => '<div class="dkmia">' + icoMia(m) + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
@@ -5098,6 +5108,9 @@ document.addEventListener('click', (e) => {
   const t = e.target.closest('#dockCard button'); if (!t || !DOCK) return;
   const d = t.dataset, uff = (DOCK_TAB || (isOffice() ? 'ufficio' : 'gaming')) === 'ufficio';
   const bar = (im) => uff ? im.ufficio : im.gaming;
+  if (d.dktasso) { const id = d.dktasso; const tol = DOCK.imp.tassoTolti || [], rimetti = tol.indexOf(id) >= 0;
+    if (rimetti && (DOCK.mieApp || []).length >= (DOCK.postiMie ?? 6)) { toast(_t('L\'isola è piena: togli un\'app per fare posto.'), 'var(--red)'); return; }
+    salvaDock(im => { const l = (im.tassoTolti || []).filter(x => x !== id); if (!rimetti) l.push(id); im.tassoTolti = l; }).then(loadDock); return; }
   if (d.dkseg === 'tab') { DOCK_TAB = d.v; paintDock(); return; }
   if (d.dkposto) { dockSalvaImp(im => { bar(im).posto = d.dkposto; }); return; }
   if (d.dkcol !== undefined) { dockSalvaImp(im => { bar(im).colore = d.dkcol; }); return; }
@@ -5126,6 +5139,7 @@ document.addEventListener('click', (e) => {
       if (TT && (TT.mozilla_ok || TT.mozilla_file)) { ttc('ttScaricaChat'); TT.scaricando_chat = true; } else { ttc('ttScaricaMozilla'); if (TT) TT.scaricando = true; } toast(_t('Inizio a scaricare…'), 'var(--a1)'); paintDock(); return;
     case 'permesso': call('goDockPermesso'); return;
     // un errore in rosso: non deve sembrare una conferma
+    case 'aggiungiFile': call('goDockAggiungiFile').then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); loadDock(); }); return;
     case 'aggiungiCartella': call('goDockAggiungiCartella').then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); loadDock(); }); return;
     case 'sitoMio': { const u = ((document.getElementById('dkSitoUrl') || {}).value || '').trim(); if (!u) { toast(_t('Scrivi l\'indirizzo di un sito, per esempio gmail.com.'), 'var(--a4)'); return; }
       call('goDockAggiungiSito', JSON.stringify({url: u})).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); loadDock(); }); return; }
