@@ -42,7 +42,8 @@ var (
 // dockFzDownload: legge i file "appmanifest" di Steam. Un gioco è "in download" solo se i byte
 // scaricati sono cresciuti negli ultimi 30 secondi (un download in pausa non si mostra).
 func dockFzDownload(im dock.Impostazioni) {
-	if !im.Fa("download") {
+	// in Ufficio i download di Steam non si mostrano, con l'isola nascosta non li vede nessuno
+	if !im.Fa("download") || officeMode() || dockNascostaOra() {
 		fzDownMu.Lock()
 		fzDownOra = nil
 		fzDownMu.Unlock()
@@ -151,9 +152,10 @@ var (
 
 func negVistiPath() string { return filepath.Join(appDir, "offerte-viste.json") }
 
-// ancoraValide: solo le offerte non finite, e niente se l'ultima lettura è troppo vecchia.
-func ancoraValide(l []fzOfferta, letta time.Time) []fzOfferta {
-	if time.Since(letta) > 12*time.Hour {
+// ancoraValide: solo le offerte non finite, e niente se l'ultima lettura è più vecchia di maxEta
+// (gli sconti di Steam non dicono quando finiscono: valgono poco più dell'ultima lettura).
+func ancoraValide(l []fzOfferta, letta time.Time, maxEta time.Duration) []fzOfferta {
+	if time.Since(letta) > maxEta {
 		return nil
 	}
 	ora := time.Now().Unix()
@@ -174,10 +176,10 @@ func dockNegoziOra(im dock.Impostazioni) ([]fzOfferta, []fzOfferta) {
 	defer fzNegMu.Unlock()
 	var g, s []fzOfferta
 	if im.Fa("gratis") {
-		g = ancoraValide(fzGratis, fzGratisAt)
+		g = ancoraValide(fzGratis, fzGratisAt, 12*time.Hour)
 	}
 	if im.Fa("sconti") {
-		s = ancoraValide(fzSconti, fzScontiAt)
+		s = ancoraValide(fzSconti, fzScontiAt, 90*time.Minute)
 	}
 	return g, s
 }
@@ -197,7 +199,13 @@ func dockNegoziLoop() {
 					fzNegMu.Lock()
 					fzGratis, fzGratisAt = l, time.Now()
 					fzNegMu.Unlock()
+					// la prossima lettura: tra 6 ore, o appena finisce un'offerta (arriva quella nuova)
 					prossGratis = time.Now().Add(6 * time.Hour)
+					for _, o := range l {
+						if f := time.Unix(o.Fine, 0).Add(2 * time.Minute); o.Fine > 0 && f.After(time.Now()) && f.Before(prossGratis) {
+							prossGratis = f
+						}
+					}
 				} else {
 					prossGratis = time.Now().Add(15 * time.Minute)
 				}
@@ -207,7 +215,8 @@ func dockNegoziLoop() {
 					fzNegMu.Lock()
 					fzSconti, fzScontiAt = l, time.Now()
 					fzNegMu.Unlock()
-					prossSconti = time.Now().Add(6 * time.Hour)
+					// ogni ora: uno sconto finito non deve restare nell'isola con un prezzo non più vero
+					prossSconti = time.Now().Add(time.Hour)
 				} else {
 					prossSconti = time.Now().Add(15 * time.Minute)
 				}
@@ -248,7 +257,8 @@ func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 		if cosa == "sconto" {
 			return cosa + ":" + o.ID + ":" + strconv.Itoa(o.Sconto)
 		}
-		return cosa + ":" + o.ID
+		// con la data di fine: lo stesso gioco regalato di nuovo più avanti è una notizia nuova
+		return cosa + ":" + o.ID + ":" + strconv.FormatInt(o.Fine, 10)
 	}
 	var nuove []fzOfferta
 	for _, o := range l {
@@ -257,7 +267,18 @@ func dockNegoziNuove(cosa string, l []fzOfferta) bool {
 		}
 	}
 	fzNegMu.Unlock()
-	if len(nuove) == 0 || !dockEventoMostra(cosa, map[string]interface{}{"lista": nuove}, 8*time.Second, true) {
+	if len(nuove) == 0 {
+		return false
+	}
+	// un'offerta non prende il posto di un avviso già allargato (una chiamata, un messaggio):
+	// resta non vista e si riprova al giro dopo
+	dk.mu.Lock()
+	st := dk.stato
+	dk.mu.Unlock()
+	if st != dkFilo && st != dkAperto {
+		return false
+	}
+	if !dockEventoMostra(cosa, map[string]interface{}{"lista": nuove}, 8*time.Second, true) {
 		return false
 	}
 	fzNegMu.Lock()
@@ -391,19 +412,16 @@ func steamIDRecente() string {
 		return ""
 	}
 	re := regexp.MustCompile(`"(7656\d{13})"\s*\{([^}]*)\}`)
-	primo := ""
 	for _, m := range re.FindAllSubmatch(b, -1) {
 		id := string(m[1])
-		if primo == "" {
-			primo = id
-		}
 		for _, v := range vdfValues(m[2], "MostRecent") {
 			if v == "1" {
 				return id
 			}
 		}
 	}
-	return primo
+	// nessuno segnato come l'ultimo: non indovino (su un PC condiviso sarebbe la lista di un altro)
+	return ""
 }
 
 // steamSconti: i giochi della lista desideri di Steam che adesso sono scontati. Serve la lista
@@ -468,7 +486,13 @@ func steamSconti() ([]fzOfferta, error) {
 				URL: "https://store.steampowered.com/app/" + app})
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Sconto > out[j].Sconto })
+	// a sconto uguale decide l'ID: gli stessi 6 giochi a ogni lettura (niente avvisi "nuovi" finti)
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].Sconto != out[j].Sconto {
+			return out[i].Sconto > out[j].Sconto
+		}
+		return out[i].ID < out[j].ID
+	})
 	if len(out) > 6 {
 		out = out[:6]
 	}
@@ -528,9 +552,9 @@ try {
   $l = @(); $g = 0; $n = 0
   foreach ($i in $it.Restrict($f)) {
     if ($i.End -le (Get-Date)) { continue }
-    if ($i.AllDayEvent) { if ($g -ge 2) { continue }; $g++ } else { $n++ }
+    if ($i.AllDayEvent) { if ($g -ge 2) { continue }; $g++ } elseif ($i.Start -gt (Get-Date)) { $n++ }
     $l += [ordered]@{ titolo = [string]$i.Subject; inizio = ([DateTimeOffset]$i.Start).ToUnixTimeSeconds(); fine = ([DateTimeOffset]$i.End).ToUnixTimeSeconds(); luogo = [string]$i.Location; tutto = [bool]$i.AllDayEvent }
-    if ($n -ge 3) { break }
+    if ($n -ge 3 -or $l.Count -ge 20) { break }
   }
   Scrivi @{ ok = $true; lista = $l; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() }
 } catch { Scrivi @{ ok = $false; perche = 'errore'; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() } }
@@ -548,7 +572,7 @@ var (
 	fzAgMu       sync.Mutex
 	fzAgenda     []fzAppuntamento
 	fzAgOk       bool
-	fzAgPerche   string    // perché non si legge: "chiuso" (Outlook chiuso) o "errore"
+	fzAgPerche   string    // perché non si legge: "chiuso" (Outlook non risponde ancora) o "errore"
 	fzAgAt       time.Time // ultima lettura arrivata
 	fzAgAvvisati = map[string]bool{}
 )
@@ -556,14 +580,32 @@ var (
 // fzAgFresca: i dati di Outlook valgono solo se letti da poco e in Tasso Ufficio.
 func fzAgFresca() bool { return officeMode() && time.Since(fzAgAt) < 12*time.Minute }
 
+// dockAgendaOra: il prossimo appuntamento per l'isola, o perché non c'è ("perche"):
+//   - "chiuso": nessun Outlook acceso (l'unico caso in cui l'isola dice "Apri Outlook")
+//   - "nuovo": è acceso solo il nuovo Outlook (olk.exe), che non si lascia leggere
+//   - "attesa": Outlook classico acceso, la prima lettura non è ancora arrivata ("—")
+//   - "errore": Outlook classico acceso ma la lettura non riesce ("Outlook adesso non risponde")
 func dockAgendaOra() map[string]interface{} {
+	if !officeMode() {
+		return nil
+	}
+	pr := processiAccesi()
+	if !pr["outlook.exe"] {
+		if pr["olk.exe"] {
+			return map[string]interface{}{"perche": "nuovo"}
+		}
+		return map[string]interface{}{"perche": "chiuso"}
+	}
 	fzAgMu.Lock()
 	defer fzAgMu.Unlock()
 	if !fzAgFresca() {
-		return nil
+		return map[string]interface{}{"perche": "attesa"}
 	}
 	if !fzAgOk {
-		return map[string]interface{}{"perche": fzAgPerche}
+		if fzAgPerche == "chiuso" { // acceso ma non ancora pronto (appena aperto): si riprova
+			return map[string]interface{}{"perche": "attesa"}
+		}
+		return map[string]interface{}{"perche": "errore"}
 	}
 	ora := time.Now()
 	mezzanotte := time.Date(ora.Year(), ora.Month(), ora.Day()+1, 0, 0, 0, 0, ora.Location()).Unix()
@@ -586,6 +628,13 @@ func dockAgendaLoop() {
 		if im.Fa("agenda") && officeMode() && !im.Nascosta && processiAccesi()["outlook.exe"] {
 			dockAgendaLeggi(dir)
 		}
+		if !im.Fa("agenda") {
+			// funzione spenta: niente appuntamenti in memoria né su disco (titoli e luoghi)
+			fzAgMu.Lock()
+			fzAgenda, fzAgOk, fzAgAt = nil, false, time.Time{}
+			fzAgMu.Unlock()
+			togliDaApp("agenda")
+		}
 		// avviso 10 minuti prima
 		fzAgMu.Lock()
 		ora := time.Now().Unix()
@@ -605,7 +654,7 @@ func dockAgendaLoop() {
 		fzAgMu.Unlock()
 		if prossimo != nil && im.Fa("agenda") {
 			if !dockEventoMostra("agenda", *prossimo, 15*time.Second, false) {
-				trayAvviso("Tra poco", prossimo.Titolo, false)
+				trayAvvisoTesto("Tra poco", prossimo.Titolo) // il titolo è dell'utente: non si traduce
 			}
 		}
 		// il controllo dei 10 minuti ogni minuto (la lettura di Outlook al massimo ogni 5)
@@ -615,7 +664,10 @@ func dockAgendaLoop() {
 	}
 }
 
-var fzAgUltima time.Time
+var (
+	fzAgUltima       time.Time
+	fzAgChiusoDiFila int // letture di fila con "chiuso" mentre outlook.exe è acceso
+)
 
 func dockAgendaLeggi(dir string) {
 	if time.Since(fzAgUltima) < 5*time.Minute {
@@ -630,9 +682,20 @@ func dockAgendaLeggi(dir string) {
 		return
 	}
 	_ = os.Remove(filepath.Join(dir, "agenda.lnk")) // della versione di prova: non serve più
+	togliDaApp(filepath.Join("agenda", "agenda.json"))
+	// la lettura non è riuscita: se non ci sono dati buoni da poco, l'isola dice che Outlook non
+	// risponde (PowerShell bloccato dai criteri, script mai arrivato…) invece di aspettare per sempre
+	fallita := func() {
+		fzAgMu.Lock()
+		if !fzAgFresca() || !fzAgOk {
+			fzAgOk, fzAgenda, fzAgPerche, fzAgAt = false, nil, "errore", time.Now()
+		}
+		fzAgMu.Unlock()
+	}
 	partito := time.Now().Unix()
 	args := `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "` + ps + `"`
 	if avviaDaUtente(sysExe("powershell.exe"), args, dir, true) != nil {
+		fallita()
 		return
 	}
 	// aspetto il file nuovo (di solito arriva in pochi secondi; al massimo un minuto)
@@ -656,8 +719,23 @@ func dockAgendaLeggi(dir string) {
 			break
 		}
 	}
+	// letto: il file con titoli e luoghi non resta su disco
+	togliDaApp(filepath.Join("agenda", "agenda.json"))
 	if !trovato {
-		return // lo script non è partito: i dati vecchi scadono da soli
+		fallita() // lo script non è partito o non ha scritto niente
+		return
+	}
+	if !r.Ok && r.Perche == "chiuso" && processiAccesi()["outlook.exe"] {
+		// Outlook appena aperto non è ancora pronto: riprovo tra un minuto, non tra cinque. Se
+		// dopo 5 minuti ancora non risponde, non è più "appena aperto": lo dico
+		fzAgChiusoDiFila++
+		if fzAgChiusoDiFila < 5 {
+			fzAgUltima = time.Now().Add(-4 * time.Minute)
+		} else {
+			r.Perche = "errore"
+		}
+	} else {
+		fzAgChiusoDiFila = 0
 	}
 	for i := range r.Lista {
 		r.Lista[i].Titolo = taglia(r.Lista[i].Titolo, 80)
@@ -666,6 +744,17 @@ func dockAgendaLeggi(dir string) {
 	fzAgMu.Lock()
 	fzAgOk, fzAgenda, fzAgPerche, fzAgAt = r.Ok, r.Lista, r.Perche, time.Now()
 	fzAgMu.Unlock()
+}
+
+// togliDaApp: cancella un file o una cartella dentro la cartella dati di Tasso (senza seguire
+// collegamenti o giunzioni che portano fuori).
+func togliDaApp(rel string) {
+	r, err := radiceApp()
+	if err != nil {
+		return
+	}
+	defer r.Close()
+	_ = r.RemoveAll(rel)
 }
 
 // ------------------------------------------------------------------ cuffie Bluetooth
@@ -740,7 +829,7 @@ type fzMeteo struct {
 	Min     float64 `json:"min"`
 	Max     float64 `json:"max"`
 	Codice  int     `json:"codice"`
-	Pioggia int     `json:"pioggia"`
+	Pioggia *int    `json:"pioggia,omitempty"` // manca se Open-Meteo non la dà: la pagina scrive "—"
 	T       int64   `json:"t"`
 }
 
@@ -769,21 +858,25 @@ func dockMeteo(w dock.Widget) (*fzMeteo, error) {
 	}
 	var r struct {
 		Current struct {
-			T    float64 `json:"temperature_2m"`
-			Code int     `json:"weather_code"`
+			T    *float64 `json:"temperature_2m"`
+			Code *int     `json:"weather_code"`
 		} `json:"current"`
 		Daily struct {
-			Max  []float64 `json:"temperature_2m_max"`
-			Min  []float64 `json:"temperature_2m_min"`
-			Piog []int     `json:"precipitation_probability_max"`
+			Max  []*float64 `json:"temperature_2m_max"`
+			Min  []*float64 `json:"temperature_2m_min"`
+			Piog []*int     `json:"precipitation_probability_max"`
 		} `json:"daily"`
 	}
-	if err := json.Unmarshal(b, &r); err != nil || len(r.Daily.Max) == 0 || len(r.Daily.Min) == 0 {
+	// null da Open-Meteo diventerebbe 0 (0°, sereno): senza gradi, massima, minima o cielo la
+	// risposta non si usa
+	if err := json.Unmarshal(b, &r); err != nil || r.Current.T == nil || r.Current.Code == nil ||
+		len(r.Daily.Max) == 0 || len(r.Daily.Min) == 0 || r.Daily.Max[0] == nil || r.Daily.Min[0] == nil {
 		return nil, fmt.Errorf("risposta strana")
 	}
-	m := &fzMeteo{Citta: w.Citta, Gradi: r.Current.T, Codice: r.Current.Code, Max: r.Daily.Max[0], Min: r.Daily.Min[0], T: time.Now().Unix()}
-	if len(r.Daily.Piog) > 0 {
-		m.Pioggia = r.Daily.Piog[0]
+	m := &fzMeteo{Citta: w.Citta, Gradi: *r.Current.T, Codice: *r.Current.Code, Max: *r.Daily.Max[0], Min: *r.Daily.Min[0], T: time.Now().Unix()}
+	if len(r.Daily.Piog) > 0 && r.Daily.Piog[0] != nil {
+		p := *r.Daily.Piog[0]
+		m.Pioggia = &p
 	}
 	fzMetMu.Lock()
 	fzMet, fzMetChiave = m, k

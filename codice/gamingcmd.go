@@ -285,6 +285,10 @@ func gamingSet(id string, on bool) string {
 	if on && comandiRitirati[id] {
 		return msgComandoRitirato
 	}
+	// La clip dell'isola usa proprio la registrazione in background: se è accesa, non la spengo.
+	if on && id == "gamedvr" && clipIsolaPerScript() {
+		return ottimizza.MsgClipIsola
+	}
 	var err error
 	msg := ""
 	if on {

@@ -243,6 +243,70 @@ func SembraItaliano(t string) bool {
 	return n >= 2 || (tot <= 3 && n >= 1)
 }
 
+// TestoPronto: c'è sul PC almeno un traduttore per i testi copiati (inglese→italiano o
+// italiano→inglese). Tasso mostra "Traduci" nell'isola solo se è vero.
+func TestoPronto() bool { return mozillaPresente() || chatPresente() }
+
+// i messaggi per l'isola (Tasso li traduce con il suo dizionario): il traduttore si scarica in
+// Impostazioni → Tasso Dock, che c'è anche in Tasso Ufficio (la pagina Giochi no)
+const (
+	msgMancaTraduttore       = "Manca il traduttore: scaricalo in Impostazioni → Tasso Dock → Scarica il traduttore."
+	msgMancaTraduttoreLingua = "Manca il traduttore per questa lingua: scaricalo in Impostazioni → Tasso Dock → Scarica il traduttore."
+	msgLinguaIncerta         = "Non capisco in che lingua è: prova con una frase più lunga."
+	msgNonInTempo            = "il traduttore non ha risposto in tempo" // già nel dizionario
+)
+
+// linguaBreve: per un testo troppo corto per RilevaLingua, italiano o inglese secondo le parole
+// più comuni di ognuna ("" = pari, o un'altra lingua con più indizi: non si sa).
+func linguaBreve(testo string) string {
+	conta := map[string]int{}
+	for _, w := range strings.FieldsFunc(strings.ToLower(testo), func(r rune) bool { return !unicode.IsLetter(r) }) {
+		visto := map[string]bool{}
+		if paroleItaliane[w] {
+			visto["it"] = true
+		}
+		for l, lista := range paroleLatine {
+			for _, p := range lista {
+				if w == p {
+					visto[l] = true
+				}
+			}
+		}
+		for l := range visto {
+			conta[l]++
+		}
+	}
+	it, en := conta["it"], conta["en"]
+	if len(conta) == 0 {
+		// nessun indizio di nessuna lingua ("Game over", "Good morning"): provo dall'inglese; se
+		// era italiano il risultato torna uguale e TraduciTesto lo dice invece di mostrarlo
+		return "en"
+	}
+	if it == en {
+		return ""
+	}
+	meglio, n := "it", it
+	if en > it {
+		meglio, n = "en", en
+	}
+	for l, c := range conta {
+		if l != "it" && l != "en" && c >= n {
+			return "" // francese, spagnolo, tedesco…: non lo passo al modello sbagliato
+		}
+	}
+	return meglio
+}
+
+// perConfronto: il testo senza maiuscole e spazi, per vedere se la traduzione è uguale all'originale.
+func perConfronto(t string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsSpace(r) {
+			return -1
+		}
+		return unicode.ToLower(r)
+	}, t)
+}
+
 // TraduciTesto: il testo copiato nella lingua di Tasso (se è già in quella lingua, in inglese;
 // se è inglese e Tasso è in inglese, in italiano), con i traduttori di Tasso che girano sul PC
 // (niente internet). a = lingua del risultato.
@@ -254,25 +318,23 @@ func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err er
 	if len([]rune(testo)) > 2000 {
 		return "", "", errors.New("testo troppo lungo: al massimo 2000 lettere")
 	}
-	if !mozillaPresente() && !chatPresente() {
-		return "", "", errors.New("manca il traduttore: scaricalo in Tasso, Giochi, Traduttore")
+	if !TestoPronto() {
+		return "", "", errors.New(msgMancaTraduttore)
 	}
 	if !mozOK.Load() {
 		go assicuraMotore()
 		for i := 0; i < 40 && !mozOK.Load(); i++ {
 			select {
 			case <-ctx.Done():
-				return "", "", errors.New("il traduttore non ha risposto in tempo")
+				return "", "", errors.New(msgNonInTempo)
 			case <-time.After(250 * time.Millisecond):
 			}
 		}
 	}
 	da := RilevaLingua([]string{testo})
 	if da == "" {
-		if SembraItaliano(testo) {
-			da = "it"
-		} else {
-			da = "en"
+		if da = linguaBreve(testo); da == "" {
+			return "", "", errors.New(msgLinguaIncerta)
 		}
 	}
 	a = arrivoDiBase()
@@ -282,16 +344,24 @@ func TraduciTesto(ctx context.Context, testo string) (tradotto, a string, err er
 			a = "it"
 		}
 	}
-	if da == "it" && a == "en" {
-		t, err := traduciChat(ctx, testo)
-		return t, a, err
+	var t string
+	switch {
+	case da == "it" && a == "en":
+		if !chatPresente() {
+			return "", "", errors.New(msgMancaTraduttoreLingua)
+		}
+		t, err = traduciChat(ctx, testo)
+	case !coppiaPronta(da, a):
+		return "", "", errors.New(msgMancaTraduttoreLingua)
+	default:
+		t, err = moz.traduciCoppia(ctx, testo, da, a)
 	}
-	if !coppiaPronta(da, a) {
-		return "", "", errors.New("manca il traduttore per questa lingua: scaricalo in Tasso, Giochi, Traduttore")
+	if errors.Is(err, context.DeadlineExceeded) || (err != nil && ctx.Err() != nil) {
+		err = errors.New(msgNonInTempo)
 	}
-	t, err := moz.traduciCoppia(ctx, testo, da, a)
-	if errors.Is(err, context.DeadlineExceeded) {
-		err = errors.New("il traduttore non ha risposto in tempo")
+	if err == nil && perConfronto(t) == perConfronto(testo) {
+		// tornato uguale: la lingua scelta era sbagliata, non è una traduzione
+		return "", "", errors.New(msgLinguaIncerta)
 	}
 	return t, a, err
 }

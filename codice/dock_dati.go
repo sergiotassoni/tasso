@@ -25,6 +25,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"tasso/dock"
+	"tasso/ecoagg"
 	"tasso/tempcpu"
 	"tasso/traduce"
 )
@@ -41,6 +42,7 @@ func dockBind(w webview2.WebView) {
 		dkSmMu.Lock()
 		dkSmCop = "" // pagina nuova (ricaricata): la copertina va rimandata
 		dkSmMu.Unlock()
+		dockCopertineDaRimandare() // anche le copertine dei giochi recenti
 		go func() {
 			defer guard("dock:pronta")
 			dockGuardaDavanti()
@@ -212,7 +214,15 @@ func dockDati(aperto bool) map[string]interface{} {
 	gioco, _ := dkGiocoNome.Load().(string)
 	out["gioco"] = gioco
 	if gioco != "" {
-		out["giocoDa"] = dkGiocoDa.Load()
+		// la stessa ora d'inizio di pausa e riepilogo (senza il tempo in sospensione); quella del
+		// Dock solo se la partita non è ancora partita
+		da := dkGiocoDa.Load()
+		fz.mu.Lock()
+		if p := fz.partita; p != nil && strings.EqualFold(p.Nome, gioco) {
+			da = p.Inizio
+		}
+		fz.mu.Unlock()
+		out["giocoDa"] = da
 	}
 	if f := dockFpsOra(); f > 0 {
 		out["fps"] = f
@@ -224,11 +234,63 @@ func dockDati(aperto bool) map[string]interface{} {
 	dk.mu.Lock()
 	out["tastoOK"] = dk.tastoOK // Ctrl+Alt+B registrato davvero (se no la pagina non lo promette)
 	dk.mu.Unlock()
-	out["recenti"] = dockRecenti()
-	out["studio"] = ecoHa("studio")
-	out["zip"] = ecoHa("zip")
-	out["pdf"] = ecoHa("pdf")
+	rec, cop := dockRecenti()
+	out["recenti"] = rec
+	dockCopertineManda(rec, cop)
+	eco := dockEcoStato() // una lettura sola per giro (registro, file e JSON), tenuta 30 s
+	out["studio"] = eco != nil && eco.Ha("studio")
+	out["zip"] = eco != nil && eco.Ha("zip")
+	out["pdf"] = eco != nil && eco.Ha("pdf")
 	return out
+}
+
+var (
+	dkEcoMu sync.Mutex
+	dkEcoAt time.Time
+	dkEcoSt *ecoagg.Stato
+)
+
+// dockEcoStato: le app di Tasso installate, rilette al massimo ogni 30 secondi (dockDati gira
+// ogni secondo con l'isola aperta).
+func dockEcoStato() *ecoagg.Stato {
+	dkEcoMu.Lock()
+	defer dkEcoMu.Unlock()
+	if dkEcoAt.IsZero() || time.Since(dkEcoAt) >= 30*time.Second {
+		_, dkEcoSt = ecoInstallato()
+		dkEcoAt = time.Now()
+	}
+	return dkEcoSt
+}
+
+var (
+	dkCopMu     sync.Mutex
+	dkCopChiave string // le copertine già mandate alla pagina ("" = da rimandare)
+)
+
+// dockCopertineDaRimandare: pagina nuova o isola appena aperta: al prossimo giro le copertine
+// dei giochi recenti si rimandano.
+func dockCopertineDaRimandare() {
+	dkCopMu.Lock()
+	dkCopChiave = ""
+	dkCopMu.Unlock()
+}
+
+// dockCopertineManda: le copertine (fino a ~120 KB l'una) vanno alla pagina solo quando la lista
+// cambia o l'isola si apre, non a ogni secondo con i numeri.
+func dockCopertineManda(rec []map[string]interface{}, cop map[string]string) {
+	var b strings.Builder
+	b.WriteString("v") // mai vuota: "" vuol dire "da rimandare"
+	for _, g := range rec {
+		id, _ := g["id"].(string)
+		b.WriteString("\x00" + id + "\x00" + strconv.Itoa(len(cop[id])))
+	}
+	dkCopMu.Lock()
+	manda := b.String() != dkCopChiave
+	dkCopChiave = b.String()
+	dkCopMu.Unlock()
+	if manda {
+		dockManda("copertineGiochi", cop)
+	}
 }
 
 // ecoHa: il programma dell'ecosistema è installato.
@@ -301,7 +363,9 @@ func dockPing() float64 {
 func traduceAccesa() bool { return traduce.Accesa() }
 
 // dockRecenti: gli ultimi giochi aperti (dalla libreria di Tasso, tutti i negozi), al massimo 6.
-func dockRecenti() []map[string]interface{} {
+// dockRecenti: i giochi recenti per l'isola, e a parte le loro copertine (id -> immagine) che
+// dockCopertineManda manda solo quando servono.
+func dockRecenti() ([]map[string]interface{}, map[string]string) {
 	libMu.Lock()
 	var list []gameEntry
 	for _, g := range library {
@@ -315,14 +379,14 @@ func dockRecenti() []map[string]interface{} {
 		list = list[:6]
 	}
 	out := make([]map[string]interface{}, 0, len(list))
+	cop := map[string]string{}
 	for _, g := range list {
-		img := ""
 		if strings.HasPrefix(g.Img, "data:") && len(g.Img) < 120000 {
-			img = g.Img // copertina già sul PC (piccola): niente internet dal Dock
+			cop[g.ID] = g.Img // copertina già sul PC (piccola): niente internet dal Dock
 		}
-		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store, "img": img})
+		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store})
 	}
-	return out
+	return out, cop
 }
 
 // ------------------------------------------------------------------ musica
@@ -489,7 +553,11 @@ func dockAzione(nome, arg string) string {
 		prima := dockImp()
 		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = true })
 		dockDopoCambio(prima, im)
-		trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+		if dockTastoOK() {
+			trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+		} else {
+			trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+		}
 		return "ok"
 	case "stile":
 		if arg != "pallino" && arg != "filo" {
@@ -512,8 +580,9 @@ func dockAzione(nome, arg string) string {
 		if err != nil {
 			return "no"
 		}
+		uff := officeMode() // prima di dockSalva: dentro c'è già setMu (non rientrante)
 		dockSalva(func(im *dock.Impostazioni) {
-			if officeMode() {
+			if uff {
 				im.Ufficio.Trasparenza = v
 			} else {
 				im.Gaming.Trasparenza = v
@@ -604,6 +673,16 @@ func dockFpsOra() float64 {
 	return dkFpsVal
 }
 
+// dockFpsServe: il lettore degli FPS serve adesso? Solo in Gaming, con un gioco aperto, e se
+// qualcuno usa i numeri: l'isola sullo schermo, il riepilogo della partita o la finestra di Tasso.
+// Prende setMu e dk.mu: non chiamarla con uno dei due già preso.
+func dockFpsServe() bool {
+	if gamePid.Load() == 0 || officeMode() {
+		return false
+	}
+	return !dockNascostaOra() || dockImp().Fa("riepilogo") || tassoVisibile()
+}
+
 // dockFpsAvvia: con la barra aperta e un gioco aperto, PresentMon legge gli FPS di quel gioco.
 // Si ferma quando la barra si chiude, quando il gioco cambia e alla chiusura di Tasso (Job Object:
 // se Tasso si chiudesse male, Windows chiude anche PresentMon).
@@ -673,7 +752,15 @@ func dockFpsLeggi(ctx context.Context, pid uint32) {
 	job := jobCheMuore(cmd.Process.Pid)
 	defer job.close()
 	defer func() {
-		if ctx.Err() != nil {
+		if ctx.Err() == nil {
+			return
+		}
+		// nel frattempo è ripartito un lettore per lo stesso gioco: la sessione ha lo stesso nome,
+		// chiuderla adesso fermerebbe quello nuovo
+		dkFpsMu.Lock()
+		nuovo := dkFpsStop != nil && dkFpsPid == pid
+		dkFpsMu.Unlock()
+		if !nuovo {
 			chiudiSessioneDock(pid)
 		}
 	}()

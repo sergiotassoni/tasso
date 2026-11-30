@@ -48,13 +48,14 @@ func startAnalisiViva() {
 // daLiberareOra: quanto toglierebbe adesso la pulizia del livello dato (1 Classica … 5 Eccezionale)
 // secondo l'ultima analisi: la somma delle categorie misurate che quel livello pulisce davvero
 // (come daLiberare() in ui/index.html, che usa il livello consigliato). Così il numero accanto al
-// tasto Pulisci dell'isola è quello che il suo livello libera. -1 = analisi non ancora arrivata.
+// tasto Pulisci dell'isola è quello che il suo livello libera. -1 = analisi non ancora arrivata
+// o l'ultima non riuscita.
 func daLiberareOra(livello int) float64 {
 	letturaAnalisi.mu.Lock()
-	d := letturaAnalisi.dati
+	d, ok := letturaAnalisi.dati, letturaAnalisi.riuscita
 	letturaAnalisi.mu.Unlock()
-	if d == nil {
-		return -1
+	if d == nil || !ok {
+		return -1 // l'ultima analisi è fallita: come Tasso, "—" e non il numero di prima
 	}
 	cat, ok := d["cat"].(map[string]interface{})
 	if !ok {

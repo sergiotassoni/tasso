@@ -754,7 +754,8 @@ func pcOtt() ottimizza.PC {
 	boostFinestra := settings.GamingCmds["winopt"]
 	setMu.Unlock()
 	pc := ottimizza.PC{Admin: elevato(), Caricatore: !onBattery(), Build: winBuild(), Giochi: giochiOtt(),
-		AltroUtente: altroUtenteOtt(), ModoTasso: modoTassoOtt(), BoostFinestra: boostFinestra}
+		AltroUtente: altroUtenteOtt(), ModoTasso: modoTassoOtt(), BoostFinestra: boostFinestra,
+		ClipIsola: dockImp().Fa("clip")}
 	pc.Portatile, pc.PortatileDubbio = ottimizza.DecidiPortatile(letto, in.Portatile, batteriaOtt())
 	pc.PianoUtente, pc.PianoTemporaneo = pianoUtenteOtt(pc.ModoTasso)
 	for _, a := range adattatoriOtt() {

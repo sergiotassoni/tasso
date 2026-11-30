@@ -236,3 +236,33 @@ func TestFunzioniNuove(t *testing.T) {
 		t.Fatal("livello pulizia fuori misura")
 	}
 }
+
+// "amici" (mai fatto) non è più uno strumento: le impostazioni vecchie che lo hanno restano valide
+// e lo perdono; "appunti" esiste ancora ma non è di base in Ufficio (legge gli appunti).
+func TestStrumentiAmiciAppunti(t *testing.T) {
+	for _, s := range StrumentiGaming {
+		if s == "amici" {
+			t.Fatal("amici è ancora tra gli strumenti di base di Gaming")
+		}
+	}
+	for _, s := range StrumentiUfficio {
+		if s == "appunti" {
+			t.Fatal("appunti è ancora tra gli strumenti di base di Ufficio")
+		}
+	}
+	if StrumentoValido("amici") {
+		t.Fatal("amici è ancora uno strumento valido")
+	}
+	if !StrumentoValido("appunti") {
+		t.Fatal("appunti si deve poter accendere")
+	}
+	vecchie := Impostazioni{Gaming: Barra{Strumenti: []string{"stato", "amici", "giochi"}}}
+	g := Normalizza(vecchie, false).Gaming
+	if len(g.Strumenti) != 2 || g.Strumenti[0] != "stato" || g.Strumenti[1] != "giochi" {
+		t.Fatalf("amici salvato non tolto bene: %v", g.Strumenti)
+	}
+	solo := Normalizza(Impostazioni{Gaming: Barra{Strumenti: []string{"amici"}}}, false).Gaming
+	if s := StrumentiDi(solo, false); len(s) == 0 || s[0] != "stato" {
+		t.Fatalf("con solo amici salvato servono gli strumenti di base: %v", s)
+	}
+}

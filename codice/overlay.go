@@ -128,9 +128,8 @@ func overlayThread() {
 		return
 	}
 	pSetLayeredAttr.Call(h, ovKey, 245, 1|2) // COLORKEY | ALPHA
-	// Come le finestre di Tasso Traduce: il pannellino non compare nelle catture dello schermo
-	// (Windows 10 2004+), così la traduzione dello schermo non legge i suoi numeri.
-	pSetWndDisplayAffinity.Call(h, 0x11) // WDA_EXCLUDEFROMCAPTURE
+	// Niente "escluso dalle catture" (WDA_EXCLUDEFROMCAPTURE): il pannellino sta sopra i giochi ed è
+	// il segno che gli anti-cheat cercano negli overlay dei trucchi (come per il mirino e l'isola).
 	face, _ := windows.UTF16PtrFromString("Segoe UI")
 	ovFont, _, _ = pCreateFont.Call(19, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 0, uintptr(unsafe.Pointer(face)))
 	ovKeyBrush, _, _ = pCreateBrush.Call(ovKey)

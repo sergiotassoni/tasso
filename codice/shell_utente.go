@@ -131,7 +131,7 @@ func avviaDaUtente(file, args, dir string, nascosto bool) (err error) {
 	if nascosto {
 		show = 0 // SW_HIDE
 	}
-	vShow := variant{vt: 3, val: show} // VT_I4
+	vShow := variant{vt: 3, val: show}                              // VT_I4
 	r, _, _ := syscall.SyscallN(metodo(sd, 31), uintptr(sd), bFile, // ShellExecute
 		uintptr(unsafe.Pointer(&vArgs)), uintptr(unsafe.Pointer(&vDir)), uintptr(unsafe.Pointer(&vOp)), uintptr(unsafe.Pointer(&vShow)))
 	if !hrOK(r) {

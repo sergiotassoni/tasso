@@ -211,9 +211,6 @@ func dockAvvisiMetti(stato, errore string) {
 	emit("onDock", dockInfo())
 }
 
-// parole che dicono "chiamata in arrivo" nei testi degli avvisi (nelle lingue di Tasso)
-var dkParoleChiamata = []string{"chiamata", "call", "llamada", "appel", "anruf", "ringing", "squilla"}
-
 func dockAvvisoNuovo(js string) {
 	var r struct {
 		ID    json.Number `json:"id"`
@@ -244,15 +241,9 @@ func dockAvvisoNuovo(js string) {
 	if app.ID == "altro" {
 		nome = r.App
 	}
-	low := strings.ToLower(titolo + " " + testo)
-	chiamata := false
-	if app.Chiamate {
-		for _, p := range dkParoleChiamata {
-			if strings.Contains(low, p) {
-				chiamata = true
-			}
-		}
-	}
+	// frasi intere ("Chiamata in arrivo", "Incoming call"), mai le chiamate perse: "Call of Duty"
+	// o "join the call" non fanno comparire "Chiamata in arrivo…" sopra il gioco
+	chiamata := app.Chiamate && dock.EChiamata(titolo, testo)
 	a := &dkAvviso{
 		ID: r.ID.String(), App: app.ID, NomeApp: nome, Colori: app.Colori, Anello: app.Anello,
 		Titolo: taglia(titolo, 80), Testo: taglia(testo, 240), Ora: r.T, Chiamata: chiamata, aumid: r.Aumid,

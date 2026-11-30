@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -22,6 +23,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"tasso/dock"
 )
 
 type psResult struct {
@@ -99,6 +102,25 @@ func pulisciScriptVecchi(d string) {
 	}
 }
 
+// ultimaClipIsola: l'ultima lettura di clipIsolaPerScript, per quando setMu è già preso.
+var ultimaClipIsola atomic.Bool
+
+// clipIsolaPerScript: la clip dell'isola è accesa (serve la registrazione in sottofondo di Windows).
+// Come ufficioPerScript non aspetta mai setMu: se è preso usa l'ultima lettura.
+func clipIsolaPerScript() bool {
+	if !setMu.TryLock() {
+		return ultimaClipIsola.Load()
+	}
+	im := dock.Normalizza(dock.Impostazioni{}, true)
+	if settings.Dock != nil {
+		im = dock.Normalizza(*settings.Dock, false)
+	}
+	setMu.Unlock()
+	on := im.Fa("clip")
+	ultimaClipIsola.Store(on)
+	return on
+}
+
 func scriptDiTassoChiuso(nome string) bool {
 	p := strings.Split(strings.TrimPrefix(nome, "tasso_"), "_")
 	if !strings.HasPrefix(nome, "tasso_") || len(p) < 3 {
@@ -110,7 +132,9 @@ func scriptDiTassoChiuso(nome string) bool {
 	}
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
-		return true // nessun programma con quel numero: Tasso chiuso
+		// Solo "nessun programma con quel numero" vuol dire Tasso chiuso. Accesso negato (il Tasso di
+		// un altro utente collegato) o altro: non lo so, decide la regola delle 24 ore.
+		return errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 	}
 	defer windows.CloseHandle(h)
 	var code uint32
@@ -144,6 +168,11 @@ func writeScript(script string) (string, error) {
 	// memoria condivisa, o l'ultima lettura di LibreHardwareMonitor/OpenHardwareMonitor), vedi temp_cpu.go.
 	if strings.Contains(script, "$TassoCpuTemp") {
 		auto += "\n" + cpuTempPerScript()
+	}
+	// $TassoClipIsola: la clip dell'isola (Gaming) è accesa e usa la registrazione in sottofondo di
+	// Windows: chi la spegnerebbe (Risolvi: programmi sopra al gioco) la lascia accesa.
+	if strings.Contains(script, "$TassoClipIsola") {
+		auto += "\n$TassoClipIsola = " + map[bool]string{true: "$true", false: "$false"}[clipIsolaPerScript()]
 	}
 	// Le cartelle vere vanno per prime (fuori dalla traduzione: sono percorsi, non frasi).
 	body := "\uFEFF" + strings.ReplaceAll(psCartelle()+"\n"+trPS(psPrelude+"\n"+auto+"\n"+script), "\n", "\r\n")
@@ -188,6 +217,13 @@ func runPSOpt(parent context.Context, script string, timeout time.Duration, onMs
 // runPSInfo: come runPSOpt; onInfo riceve le righe "INFO ..." (la riga sotto il passaggio in corso,
 // es. "Installo 3 aggiornamenti: 2 di 3 fatti").
 func runPSInfo(parent context.Context, script string, timeout time.Duration, onMsg func(string), onProg func(float64), onInfo func(string), heartbeat bool) psResult {
+	return runPSInfoJob(parent, script, timeout, onMsg, onProg, onInfo, heartbeat, false)
+}
+
+// runPSInfoJob: come runPSInfo. muore=true: PowerShell sta in un Job Object che Windows chiude
+// insieme a Tasso (KILL_ON_JOB_CLOSE, jobCheMuore), per gli script che restano aperti a lungo in
+// sottofondo (il lettore della musica dell'isola): se Tasso si chiude male non restano accesi.
+func runPSInfoJob(parent context.Context, script string, timeout time.Duration, onMsg func(string), onProg func(float64), onInfo func(string), heartbeat, muore bool) psResult {
 	res := psResult{}
 	path, err := writeScript(psDeadline(timeout) + script)
 	if err != nil {
@@ -223,7 +259,12 @@ func runPSInfo(parent context.Context, script string, timeout time.Duration, onM
 	pw.Close() // la mia copia: la tiene solo PowerShell (e i suoi figli)
 	// Job Object: se il passaggio va fermato (tempo scaduto o tasto Ferma) chiudo anche
 	// tutti i programmi che PowerShell ha aperto (dism, sfc, defrag...), non solo PowerShell.
-	job := newKillJob(cmd.Process.Pid)
+	var job *killJob
+	if muore {
+		job = jobCheMuore(cmd.Process.Pid)
+	} else {
+		job = newKillJob(cmd.Process.Pid)
+	}
 	defer job.close()
 	pid := cmd.Process.Pid
 	// Una maniglia mia su PowerShell: finché è aperta Windows non riusa il suo numero (PID), così
@@ -852,6 +893,9 @@ type lettura struct {
 	inCorso bool
 	ancora  bool // chiesta di nuovo mentre girava (es. dopo una pulizia): rifaccio una volta
 	dati    map[string]interface{}
+	// riuscita: l'ultimo giro ha dato un risultato. dati resta quello dell'ultimo giro riuscito
+	// (per "riusa"), ma chi mostra un numero dal vivo deve dire "—" se l'ultimo giro è fallito.
+	riuscita bool
 }
 
 func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interface{}) {
@@ -882,6 +926,7 @@ func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interfac
 			if d != nil {
 				l.dati = d
 			}
+			l.riuscita = d != nil
 			di := l.ancora
 			l.ancora = false
 			l.mu.Unlock()

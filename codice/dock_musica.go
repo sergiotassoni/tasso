@@ -108,13 +108,15 @@ func dockMusicaAvvia() {
 		defer guard("dock:musica")
 		for ctx.Err() == nil {
 			inizio := time.Now()
-			runPSInfo(ctx, scriptMusica, 3*time.Hour, nil, nil, dockMusicaRiga, false)
+			runPSInfoJob(ctx, scriptMusica, 3*time.Hour, nil, nil, dockMusicaRiga, false, true)
 			if ctx.Err() != nil {
 				break
 			}
 			dkSmMu.Lock()
 			if time.Since(inizio) < 20*time.Second {
 				dkSmNo++
+			} else {
+				dkSmNo = 0 // ha funzionato almeno 20 s: gli intoppi di prima non contano più
 			}
 			no := dkSmNo
 			dkSmMu.Unlock()

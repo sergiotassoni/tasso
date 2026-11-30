@@ -31,8 +31,13 @@ namespace TassoAudio {
   [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
   [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDeviceEnumerator {
-    int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
+    int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
     int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
+  }
+  [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IMMDeviceCollection {
+    int GetCount(out uint n);
+    int Item(uint i, out IMMDevice d);
   }
   [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDevice {
@@ -97,11 +102,25 @@ namespace TassoAudio {
       IMMDevice d; Marshal.ThrowExceptionForHR(e.GetDefaultAudioEndpoint(flow, role, out d));
       return d;
     }
-    static IAudioSessionManager2 Manager() {
-      var d = Dispositivo(0, 1);
+    static IAudioSessionManager2 Manager(IMMDevice d) {
       Guid iid = typeof(IAudioSessionManager2).GUID; object o;
       Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
       return (IAudioSessionManager2)o;
+    }
+    // tutte le uscite attive (casse, cuffie…): Discord sulle cuffie e il gioco sulle casse
+    static List<IAudioSessionManager2> Managers() {
+      var l = new List<IAudioSessionManager2>();
+      try {
+        var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+        IMMDeviceCollection c;
+        Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0, 1, out c)); // eRender, DEVICE_STATE_ACTIVE
+        uint n; Marshal.ThrowExceptionForHR(c.GetCount(out n));
+        for (uint i = 0; i < n; i++) {
+          try { IMMDevice d; Marshal.ThrowExceptionForHR(c.Item(i, out d)); l.Add(Manager(d)); } catch { }
+        }
+      } catch { }
+      if (l.Count == 0) l.Add(Manager(Dispositivo(0, 1))); // riserva: l'uscita predefinita
+      return l;
     }
     static IAudioEndpointVolume Microfono(int role) {
       var d = Dispositivo(1, role); // 0 = predefinito (giochi), 2 = quello delle chiamate
@@ -111,32 +130,37 @@ namespace TassoAudio {
     }
     public static List<Sessione> Elenco() {
       var l = new List<Sessione>();
-      IAudioSessionEnumerator en; Manager().GetSessionEnumerator(out en);
-      int n; en.GetCount(out n);
-      for (int i = 0; i < n; i++) {
-        IAudioSessionControl2 s; en.GetSession(i, out s);
-        uint pid; s.GetProcessId(out pid);
-        int st; s.GetState(out st);
-        if (pid == 0 || st == 2) continue; // suoni di sistema, sessioni scadute
-        var v = (ISimpleAudioVolume)s; float vol; bool muto;
-        v.GetMasterVolume(out vol); v.GetMute(out muto);
-        string nome = "";
-        try { nome = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
-        l.Add(new Sessione { Pid = pid, Nome = nome, Vol = vol, Muto = muto });
+      foreach (var m in Managers()) {
+        IAudioSessionEnumerator en; if (m.GetSessionEnumerator(out en) != 0 || en == null) continue;
+        int n; en.GetCount(out n);
+        for (int i = 0; i < n; i++) {
+          IAudioSessionControl2 s; en.GetSession(i, out s);
+          uint pid; s.GetProcessId(out pid);
+          int st; s.GetState(out st);
+          if (pid == 0 || st == 2) continue; // suoni di sistema, sessioni scadute
+          var v = (ISimpleAudioVolume)s; float vol; bool muto;
+          v.GetMasterVolume(out vol); v.GetMute(out muto);
+          string nome = "";
+          try { nome = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
+          l.Add(new Sessione { Pid = pid, Nome = nome, Vol = vol, Muto = muto });
+        }
       }
       return l;
     }
     public static bool Imposta(uint pid, float vol) {
-      IAudioSessionEnumerator en; Manager().GetSessionEnumerator(out en);
-      int n; en.GetCount(out n); bool fatto = false;
-      for (int i = 0; i < n; i++) {
-        IAudioSessionControl2 s; en.GetSession(i, out s);
-        uint p; s.GetProcessId(out p);
-        if (p != pid) continue;
-        var v = (ISimpleAudioVolume)s;
-        v.SetMasterVolume(Math.Max(0f, Math.Min(1f, vol)), ref ctx);
-        if (vol > 0) v.SetMute(false, ref ctx);
-        fatto = true;
+      bool fatto = false;
+      foreach (var m in Managers()) {
+        IAudioSessionEnumerator en; if (m.GetSessionEnumerator(out en) != 0 || en == null) continue;
+        int n; en.GetCount(out n);
+        for (int i = 0; i < n; i++) {
+          IAudioSessionControl2 s; en.GetSession(i, out s);
+          uint p; s.GetProcessId(out p);
+          if (p != pid) continue;
+          var v = (ISimpleAudioVolume)s;
+          v.SetMasterVolume(Math.Max(0f, Math.Min(1f, vol)), ref ctx);
+          if (vol > 0) v.SetMute(false, ref ctx);
+          fatto = true;
+        }
       }
       return fatto;
     }
@@ -208,7 +232,16 @@ func audioChiedi(cmd string, timeout time.Duration) (string, error) {
 	// svuoto risposte vecchie rimaste (un comando andato oltre il tempo)
 	for {
 		select {
-		case <-risp:
+		case _, ok := <-risp:
+			if !ok {
+				// il lettore ha chiuso il canale: PowerShell è morto, al prossimo comando riparte
+				dka.mu.Lock()
+				if dka.proc == proc {
+					dka.vivo = false
+				}
+				dka.mu.Unlock()
+				return "", fmt.Errorf("audio chiuso")
+			}
 			continue
 		default:
 		}
@@ -338,6 +371,7 @@ func audioAvvia() error {
 	}
 	dka.mu.Lock()
 	dka.in, dka.risp, dka.vivo, dka.usato, dka.proc = in, risp, true, time.Now(), cmd.Process
+	dka.falliti, dka.errore = 0, "" // partito: gli intoppi di prima non contano più
 	dka.mu.Unlock()
 	// si chiude da solo dopo 3 minuti senza comandi (l'isola chiusa non lo usa)
 	go func() {
@@ -383,7 +417,14 @@ func dockVolumi() ([]map[string]interface{}, error) {
 	for _, s := range l {
 		k := strings.ToLower(s.Nome)
 		if i, ok := visti[k]; ok {
-			out[i]["pids"] = append(out[i]["pids"].([]uint32), s.Pid)
+			pids := out[i]["pids"].([]uint32)
+			doppio := false
+			for _, p := range pids {
+				doppio = doppio || p == s.Pid // la stessa app su due uscite (casse e cuffie)
+			}
+			if !doppio {
+				out[i]["pids"] = append(pids, s.Pid)
+			}
 			if gioco != 0 && uint32(gioco) == s.Pid {
 				out[i]["gioco"] = true
 			}
@@ -430,7 +471,8 @@ func dockVolume(js string) string {
 	for _, p := range a.Pids {
 		r, err := audioChiedi(fmt.Sprintf("SET %d %.3f", p, a.Vol), 5*time.Second)
 		if err != nil {
-			return "Windows non ha cambiato il volume: " + err.Error()
+			scriviAvvio("Tasso Dock, volume: " + err.Error())
+			return "Windows non ha cambiato il volume."
 		}
 		if strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "SET ")), "True") {
 			fatto = true

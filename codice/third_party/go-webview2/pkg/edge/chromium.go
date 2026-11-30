@@ -30,6 +30,7 @@ type Chromium struct {
 	acceleratorKeyPressed *ICoreWebView2AcceleratorKeyPressedEventHandler
 	navigationCompleted   *ICoreWebView2NavigationCompletedEventHandler
 	processFailed         *ICoreWebView2ProcessFailedEventHandler
+	navigationStarting    *ICoreWebView2NavigationStartingEventHandler
 
 	// Modifiche di Tasso: niente log.Fatal (chiudeva TUTTO Tasso se WebView2 non partiva).
 	// Errore: perché l'avvio non è riuscito (vuoto = riuscito). Scadenza: quanto aspettare al
@@ -55,6 +56,9 @@ type Chromium struct {
 	// ProcessFailedCallback (Tasso): un processo di WebView2 è caduto (tipo: 0 browser, 1 pagina,
 	// 2 pagina bloccata, altri: processi secondari). Gira nel filo della finestra.
 	ProcessFailedCallback func(tipo uint32)
+	// NavigationStartingCallback (Tasso): la pagina sta per andare a uri; false = annulla la
+	// navigazione. nil = tutte permesse (come prima). Gira nel filo della finestra.
+	NavigationStartingCallback func(uri string) bool
 }
 
 func NewChromium() *Chromium {
@@ -78,6 +82,7 @@ func NewChromium() *Chromium {
 	e.acceleratorKeyPressed = newICoreWebView2AcceleratorKeyPressedEventHandler(e)
 	e.navigationCompleted = newICoreWebView2NavigationCompletedEventHandler(e)
 	e.processFailed = newICoreWebView2ProcessFailedEventHandler(e)
+	e.navigationStarting = newICoreWebView2NavigationStartingEventHandler(e)
 	e.permissions = make(map[CoreWebView2PermissionKind]CoreWebView2PermissionState)
 
 	return e
@@ -282,6 +287,11 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 		uintptr(unsafe.Pointer(e.processFailed)),
 		uintptr(unsafe.Pointer(&token)),
 	)
+	_, _, _ = e.webview.vtbl.AddNavigationStarting.Call( // Tasso: annullare le navigazioni non volute
+		uintptr(unsafe.Pointer(e.webview)),
+		uintptr(unsafe.Pointer(e.navigationStarting)),
+		uintptr(unsafe.Pointer(&token)),
+	)
 
 	atomic.StoreUintptr(&e.inited, 1)
 
@@ -427,6 +437,17 @@ func (e *Chromium) Focus() {
 }
 
 // ProcessFailed (Tasso): un processo di WebView2 è caduto.
+// NavigationStarting (Tasso): chiede a NavigationStartingCallback se la navigazione si fa.
+func (e *Chromium) NavigationStarting(sender *ICoreWebView2, args *ICoreWebView2NavigationStartingEventArgs) uintptr {
+	if args == nil || e.NavigationStartingCallback == nil {
+		return 0
+	}
+	if !e.NavigationStartingCallback(args.Uri()) {
+		args.Annulla()
+	}
+	return 0
+}
+
 func (e *Chromium) ProcessFailed(sender *ICoreWebView2, args *ICoreWebView2ProcessFailedEventArgs) uintptr {
 	var tipo uint32
 	if args != nil {

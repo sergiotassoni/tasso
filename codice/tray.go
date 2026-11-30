@@ -224,6 +224,19 @@ func trayAvviso(titolo, testo string, quiet bool) {
 	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
 }
 
+// trayAvvisoTesto: come trayAvviso, ma traduce solo il titolo: il testo è dell'utente (un
+// promemoria, un appunto…) e resta com'è. Mai silenzioso.
+func trayAvvisoTesto(titolo, testo string) {
+	h := trayHwnd.Load()
+	if h == 0 || !trayIcona.Load() {
+		return
+	}
+	trayAvvMu.Lock()
+	trayAvvTit, trayAvvTxt, trayAvvQuiet = trGo(titolo), testo, false
+	trayAvvMu.Unlock()
+	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
+}
+
 // trayTesto: testo di una voce del menu, tradotto e con la prima lettera maiuscola.
 func trayTesto(s string) string {
 	r := []rune(trGo(s))
@@ -592,7 +605,11 @@ func trayComando(cmd int) {
 			dockMostra()
 		} else {
 			dockNascondi()
-			trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
+			if dockTastoOK() {
+				trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
+			} else {
+				trayAvviso("Tasso Dock", "Tasso Dock nascosta. La riapri da questo menu.", false)
+			}
 		}
 	case cmd == tmChiudi:
 		// come la X della finestra delle Impostazioni: non a metà di una pulizia o di Togli Tasso

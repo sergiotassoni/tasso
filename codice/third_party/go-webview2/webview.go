@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -121,8 +122,8 @@ type WindowOptions struct {
 	// Barra (modifica di Tasso, 3.3, Tasso Dock): finestra della barra laterale. Senza bordi
 	// (WS_POPUP dopo la nascita, così WebView2 parte come nelle finestre normali), sempre in primo
 	// piano (TOPMOST), senza pulsante nella barra e in Alt+Tab (TOOLWINDOW), non prende mai il fuoco
-	// (NOACTIVATE e MA_NOACTIVATE al clic: il gioco resta attivo), esclusa dalle catture e dalle
-	// registrazioni, con lo sfondo trasparente (pagina senza colore di fondo + vetro di DWM su tutta
+	// (NOACTIVATE e MA_NOACTIVATE al clic: il gioco resta attivo), NON esclusa dalle catture (è il
+	// segno che gli anti-cheat cercano negli overlay dei trucchi), con lo sfondo trasparente (pagina senza colore di fondo + vetro di DWM su tutta
 	// la finestra): si vede solo quello che la pagina disegna. Classe di finestra a parte.
 	Barra bool
 }
@@ -668,8 +669,12 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	setWindowContext(w.hwnd, w)
 
 	if opts.FuoriSchermo || opts.Barra {
-		_, _, _ = w32.User32SetWindowDisplayAffinity.Call(w.hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
-		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 4)                  // SW_SHOWNOACTIVATE: "visibile" per WebView2, senza fuoco
+		if opts.FuoriSchermo {
+			// Solo la finestra di lavoro invisibile. La Barra (l'isola, sempre sopra i giochi) no:
+			// "esclusa dalle catture" è il segno che gli anti-cheat cercano negli overlay dei trucchi.
+			_, _, _ = w32.User32SetWindowDisplayAffinity.Call(w.hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
+		}
+		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 4) // SW_SHOWNOACTIVATE: "visibile" per WebView2, senza fuoco
 	} else {
 		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
 		_, _, _ = w32.User32UpdateWindow.Call(w.hwnd)
@@ -922,6 +927,19 @@ func (w *webview) preparaBarra() {
 			if c2 := ctl.GetICoreWebView2Controller2(); c2 != nil {
 				_ = c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 0, R: 0, G: 0, B: 0})
 			}
+			// La barra sta sempre sopra a tutto: un file o un link lasciato sopra non deve arrivare
+			// alla pagina (WebView2 ci navigherebbe, e la pagina nuova avrebbe ancora i bind di Tasso).
+			if c4 := ctl.GetICoreWebView2Controller4(); c4 != nil {
+				_ = c4.PutAllowExternalDrop(false)
+				c4.Release()
+			}
+		}
+		// Seconda difesa (anche sui runtime senza AllowExternalDrop): la barra mostra solo la sua
+		// pagina, che arriva con SetHtml (NavigateToString: "data:" o "about:"). Ogni altra
+		// navigazione (file://, http://, https://…) si annulla.
+		c.NavigationStartingCallback = func(uri string) bool {
+			u := strings.ToLower(strings.TrimSpace(uri))
+			return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
 		}
 	}
 }

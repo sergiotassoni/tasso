@@ -882,12 +882,15 @@ foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DI
     $len = $_.Length; Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $_.FullName)) { $f += $len }
   }
 }
+# Cache di Ottimizzazione recapito: conto quanto pesava la cache prima e dopo (la stessa cifra che usa
+# "Da liberare"), non lo spazio libero del disco, che cambia anche per altri programmi che scrivono.
 try {
-  $drive = Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))
-  $before = [long]$drive.Free
-  [void](Invoke-Limited { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop | Out-Null } 120 'Ottimizzazione recapito')
-  $after = [long](Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))).Free
-  $f += [math]::Max(0, $after - $before)
+  $doPrima = [long](Get-DeliveryOptimizationPerfSnap -ErrorAction Stop).CacheSizeBytes
+  if ($doPrima -gt 0) {
+    [void](Invoke-Limited { Delete-DeliveryOptimizationCache -Force -ErrorAction Stop | Out-Null } 120 'Ottimizzazione recapito')
+    $doDopo = [long](Get-DeliveryOptimizationPerfSnap -ErrorAction Stop).CacheSizeBytes
+    $f += [math]::Max(0, $doPrima - $doDopo)
+  }
 } catch {}
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
@@ -1525,6 +1528,8 @@ $cat.cleanmgr = [long]0
 foreach ($p in @((Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportArchive'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportQueue'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'))) { $cat.cleanmgr += Get-FolderSize $p }
 $cat.cleanmgr += Get-OldTempSize (Join-Path $TassoWin 'Minidump') 336
 try { $dmp = Get-Item -LiteralPath (Join-Path $TassoWin 'MEMORY.DMP') -Force -ErrorAction Stop; if ($dmp.LastWriteTime -lt (Get-Date).AddDays(-14)) { $cat.cleanmgr += [long]$dmp.Length } } catch {}
+# Cache di Ottimizzazione recapito: la toglie lo stesso passaggio (cleanmgr).
+try { $cat.cleanmgr += [long](Get-DeliveryOptimizationPerfSnap -ErrorAction Stop).CacheSizeBytes } catch {}
 $cmOld = (Get-Date).AddDays(-14)
 foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DISM'), (Join-Path $TassoWin 'Logs\WindowsUpdate'), (Join-Path $TassoWin 'Panther'))) {
   if (-not (Test-Path -LiteralPath $d)) { continue }

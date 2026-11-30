@@ -14,6 +14,7 @@ const (
 	MsgNonCambia     = "Windows non mi ha lasciato cambiarla: è rimasta com'era."
 	MsgNonResta      = "Il cambio non è rimasto: l'ho lasciata com'era."
 	MsgNonC          = "Su questo PC non c'è: la salto."
+	MsgClipIsola     = "Serve alla clip dell'isola: resta accesa."
 	MsgFatta         = "Fatto."
 	MsgFattaRiavvio  = "Fatto: vale dal prossimo riavvio del PC."
 	MsgPulita        = "Fatto. I file tolti non servivano più (questa non si rimette com'era)."

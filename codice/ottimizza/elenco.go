@@ -260,7 +260,14 @@ func nuoviEffetti() Gestore {
 }
 
 func nuovaRegistrazione() Gestore {
-	return &regGest{bers: []bersaglio{{vuole: dw(HKCU, kGameDVR, "HistoricalCaptureEnabled", 0), ok: assenteO(0)}}}
+	return &regGest{bers: []bersaglio{{vuole: dw(HKCU, kGameDVR, "HistoricalCaptureEnabled", 0), ok: assenteO(0)}},
+		// la clip dell'isola (ultimi 30 secondi) ha bisogno della registrazione in sottofondo
+		cond: func(a *Ambiente) (bool, string) {
+			if a.PC.ClipIsola {
+				return false, MsgClipIsola
+			}
+			return true, ""
+		}}
 }
 
 func nuoviSuoni() Gestore {

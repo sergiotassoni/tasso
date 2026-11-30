@@ -478,7 +478,7 @@ func startCrashLog() {
 
 // emit invia un evento all'interfaccia: window.tasso.<name>(payload)
 func emit(name string, payload interface{}) {
-	if name == "onRunStart" || name == "onStepStart" || name == "onStepProgress" || name == "onRunDone" {
+	if name == "onRunStart" || name == "onStepStart" || name == "onStepProgress" || name == "onStepDone" || name == "onRunDone" {
 		dockSeguiPulizia(name, payload) // l'isola segue la pulizia (dock_pulizia.go)
 	}
 	if wv == nil {
@@ -704,7 +704,12 @@ func bindAll(w webview2.WebView) {
 	// riusa (dopo un cambio di lingua): l'ultimo risultato già pronto, senza un altro PowerShell (runner.go)
 	_ = w.Bind("goAnalyze", func(riusa ...bool) string { analyze(len(riusa) > 0 && riusa[0]); return "ok" })
 	_ = w.Bind("goHardware", func(riusa ...bool) string { hardwareInfo(len(riusa) > 0 && riusa[0]); return "ok" })
-	_ = w.Bind("goLive", func() map[string]interface{} { return liveStats() })
+	_ = w.Bind("goLive", func() map[string]interface{} {
+		if dockFpsServe() {
+			go dockFpsAvvia() // la scheda FPS della finestra di Tasso (liveStats solo legge)
+		}
+		return liveStats()
+	})
 	_ = w.Bind("goHwWatch", func(view string) map[string]interface{} { return hwWatch(view) })
 	// fine: "acceso" / "riavvia" / "spegni" (Quando ha finito; dalla 3.1 arrivava un vero/falso =
 	// spegni sì/no, e va ancora bene). wu (facoltativo, di base sì): "Aggiorna anche Windows".

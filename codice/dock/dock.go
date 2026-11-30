@@ -7,6 +7,7 @@ import (
 	"math"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Barra: le scelte di una delle due barre (Gaming e Ufficio sono separate: ognuna ha le sue).
@@ -65,7 +66,7 @@ type Impostazioni struct {
 	// Note: il testo del widget "Note" (solo sul PC, nel file delle impostazioni).
 	Note string `json:"note,omitempty"`
 	// LivelloPulizia: il livello che parte col tasto Pulisci dell'isola (1 Classica … 5 Eccezionale).
-	// 0 = di base: 2, Normale (circa 8 minuti).
+	// 0 = di base: LivelloPuliziaBase (3, Media).
 	LivelloPulizia int `json:"livelloPulizia,omitempty"`
 }
 
@@ -140,11 +141,15 @@ const MaxMieApp = 8
 // Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
 // di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
 var (
-	StrumentiGaming  = []string{"stato", "live", "azioni", "profilo", "download", "volume", "giochi", "ore", "negozi", "amici", "avvisi", "musica", "trasparenza", "app"}
-	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "agenda", "pomodoro", "micro", "promemoria", "appunti", "batteria", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiGaming = []string{"stato", "live", "azioni", "profilo", "download", "volume", "giochi", "ore", "negozi", "avvisi", "musica", "trasparenza", "app"}
+	// "appunti" (Testi copiati) non è di base: legge gli appunti, si accende solo se lo scegli
+	// (come Win+V).
+	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "agenda", "pomodoro", "micro", "promemoria", "batteria", "avvisi", "musica", "trasparenza", "app"}
 	// Tutti gli strumenti esistenti (quelli che si possono aggiungere a una barra o all'altra).
+	// "amici" non c'è più finché la funzione non esiste: se è salvato nelle impostazioni di prima,
+	// Normalizza lo toglie senza errori.
 	tuttiStrumenti = map[string]bool{
-		"stato": true, "live": true, "azioni": true, "giochi": true, "amici": true, "ventole": true,
+		"stato": true, "live": true, "azioni": true, "giochi": true, "ventole": true,
 		"statoUfficio": true, "azioniUfficio": true,
 		"avvisi": true, "musica": true, "trasparenza": true, "app": true,
 		"profilo": true, "download": true, "volume": true, "ore": true, "negozi": true,
@@ -464,6 +469,54 @@ func Riconosci(nomeApp, aumid, titolo string) App {
 		n = "App"
 	}
 	return App{ID: "altro", Nome: n}
+}
+
+// frasi intere che dicono "chiamata in arrivo" (nelle lingue di Tasso). Solo frasi: "Call of Duty"
+// o "join the call" non sono chiamate.
+var frasiChiamata = []string{
+	"chiamata in arrivo", "videochiamata in arrivo", "chiamata vocale in arrivo", "ti sta chiamando",
+	"incoming call", "incoming video call", "incoming voice call", "is calling",
+	"llamada entrante", "videollamada entrante", "llamada de voz entrante", "te está llamando",
+	"appel entrant", "appel vidéo entrant", "appel vocal entrant", "t'appelle", "vous appelle",
+	"eingehender anruf", "eingehender videoanruf", "ruft an", "ruft dich an",
+}
+
+// parole delle chiamate perse: quelle non sono mai "in arrivo"
+var parolePerse = []string{"persa", "perse", "missed", "perdida", "manqué", "manquée", "verpasst", "entgangen"}
+
+// soloParole: minuscolo, ogni segno che non è una lettera, una cifra o l'apostrofo diventa uno
+// spazio, con un solo spazio fra le parole: così si cercano parole e frasi intere (" ruft an ").
+func soloParole(t string) string {
+	t = strings.ToLower(strings.ReplaceAll(t, "’", "'"))
+	var b strings.Builder
+	b.WriteByte(' ')
+	for _, r := range t {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '\'' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	b.WriteByte(' ')
+	return strings.Join(strings.Fields(b.String()), " ")
+}
+
+// EChiamata: l'avviso è una chiamata in arrivo? Cerca frasi intere nel titolo e nel testo
+// (WhatsApp e Teams mettono il nome nel titolo e "Chiamata vocale in arrivo" sotto);
+// una chiamata persa non lo è mai.
+func EChiamata(titolo, testo string) bool {
+	t := " " + soloParole(titolo+" \n "+testo) + " "
+	for _, p := range parolePerse {
+		if strings.Contains(t, " "+p+" ") {
+			return false
+		}
+	}
+	for _, f := range frasiChiamata {
+		if strings.Contains(t, " "+f+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 func isBrowser(t string) bool {

@@ -209,7 +209,9 @@ Open-User 'ms-settings:display-advancedgraphics'
 	{ID: "fix_game_overlays", Name: "Programmi sopra al gioco che lo rallentano", Desc: "Trova i programmi che si disegnano sopra al gioco o lo registrano di nascosto (registrazione in sottofondo di Xbox, overlay di NVIDIA, Overwolf, Medal e simili) e spegne la registrazione in sottofondo di Windows. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k1 = 'HKCU\System\GameConfigStore'; $k2 = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR'
 $rec = ((Get-RegValue $k2 'HistoricalCaptureEnabled') -eq 1)
-if ($rec) {
+if ($rec -and $TassoClipIsola) {
+  Say 'La registrazione in sottofondo di Windows resta accesa: serve alla clip dell''isola di Tasso. Se non la usi, spegni la clip nell''isola e rifai questo passaggio.'
+} elseif ($rec) {
   $u = Save-Undo $k2 @('HistoricalCaptureEnabled') 'registrazione-in-sottofondo'
   Set-RegValue $k2 'HistoricalCaptureEnabled' 0 'DWord'
   Say 'Fatto: spenta la "registrazione in sottofondo" di Xbox Game Bar. Registrava sempre gli ultimi minuti di gioco e costava qualche FPS. Puoi ancora registrare a mano con Win + Alt + R.'

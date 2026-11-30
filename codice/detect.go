@@ -9,7 +9,9 @@ func detectProblems() {
 	mode, prof := settings.Mode, settings.Profile
 	setMu.Unlock()
 	lingua := curLang()
-	r := runPSArgs(ofHelpers+ofHelpers2+detectScript, map[string]string{"mode": mode, "profile": prof}, 5*time.Minute, func(m string) { emit("onDetectProgress", m) })
+	// clip: la clip dell'isola usa la registrazione in sottofondo di Windows, che allora non è un problema
+	clip := map[bool]string{true: "1", false: "0"}[dockImp().Fa("clip")]
+	r := runPSArgs(ofHelpers+ofHelpers2+detectScript, map[string]string{"mode": mode, "profile": prof, "clip": clip}, 5*time.Minute, func(m string) { emit("onDetectProgress", m) })
 	res := decodeJSON(r.JSON)
 	if res == nil {
 		res = map[string]interface{}{"error": "Il controllo non è riuscito: riprova tra poco."}
@@ -278,7 +280,7 @@ try {
   # L'accelerazione accesa è l'impostazione di fabbrica di Windows: la segnalo (come consiglio) solo
   # a chi usa Tasso per giocare, mai in Ufficio.
   if ([string]$A.profile -ne 'ufficio' -and [string](Get-RegValue 'HKCU\Control Panel\Mouse' 'MouseSpeed') -eq '1') { F 'fix_game_mouse' 'c' 'L''accelerazione del mouse è accesa: la mira nei giochi è meno precisa.' }
-  if ((Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled') -eq 1) { F 'fix_game_overlays' 'c' 'La registrazione in background di Xbox è accesa: toglie qualche FPS.' }
+  if ([string]$A.clip -ne '1' -and (Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled') -eq 1) { F 'fix_game_overlays' 'c' 'La registrazione in background di Xbox è accesa: toglie qualche FPS.' }
   $st = [string](Get-RegValue 'HKCU\Software\Valve\Steam' 'SteamPath')
   if ($st) { $cfg = Join-Path ($st -replace '/', '\') 'config\config.vdf'; if ((Get-Content -LiteralPath $cfg -Raw -ErrorAction SilentlyContinue) -match '"DownloadThrottleKbps"\s+"([1-9]\d*)"') { F 'fix_game_download' 'c' 'Steam ha un limite alla velocità dei download.' } }
 } catch { Salta }

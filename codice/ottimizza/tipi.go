@@ -189,6 +189,9 @@ type PC struct {
 	// è quello dell'utente: le impostazioni della batteria si saltano (MsgPianoTemporaneo).
 	PianoUtente     string
 	PianoTemporaneo bool
+	// ClipIsola: la clip dell'isola di Tasso (Gaming) è accesa e usa la registrazione in sottofondo
+	// di Windows: "registrazione" si salta (MsgClipIsola).
+	ClipIsola bool
 }
 
 // Pulitore: la pulizia di Tasso (passaggi di "Pulisci"), per i file inutili dell'Ufficio. Non si

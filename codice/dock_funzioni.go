@@ -13,6 +13,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -88,7 +89,6 @@ type fzStato struct {
 	appunti     []string
 	appSeq      uint32
 	batteria    map[string]interface{}
-	evento      map[string]interface{} // l'ultima cosa mostrata allargando l'isola
 	coloreGioco string
 }
 
@@ -126,17 +126,23 @@ func dockFunzioniLoop() {
 func dockFzPartita(im dock.Impostazioni) {
 	gioco, _ := dkGiocoNome.Load().(string)
 	ora := time.Now()
+	// oreMu prima di fz.mu (sempre in quest'ordine): chi legge le ore (oreRiepilogo) vede il pezzo
+	// della partita o in fz.partita o già in oreDati, mai in nessuno dei due
+	oreMu.Lock()
 	fz.mu.Lock()
 	p := fz.partita
-	// PC in sospensione (o orologio spostato): il tempo dormito non è tempo di gioco
+	// PC in sospensione (o orologio di Windows spostato): il tempo dormito non è tempo di gioco.
+	// Conta anche l'ora del PC (wall): salvataggi e riepilogo usano quella.
 	var bucoNome string
 	var bucoDa, bucoA int64
 	if p != nil && !p.ultimo.IsZero() {
-		if gap := ora.Sub(p.ultimo); gap > 30*time.Second || gap < 0 {
+		gap := ora.Sub(p.ultimo)
+		wall := ora.Unix() - p.ultimo.Unix()
+		if gap > 30*time.Second || gap < 0 || wall > 30 || wall < 0 {
 			if p.ultimo.Unix() > p.salvato {
 				bucoNome, bucoDa, bucoA = p.Nome, p.salvato, p.ultimo.Unix()
 			}
-			p.Inizio += ora.Unix() - p.ultimo.Unix()
+			p.Inizio += wall
 			p.pausaAt = p.pausaAt.Add(gap)
 			p.salvato = ora.Unix()
 		}
@@ -164,13 +170,16 @@ func dockFzPartita(im dock.Impostazioni) {
 	p = fz.partita
 	fz.mu.Unlock()
 	if bucoNome != "" {
-		oreAggiungi(bucoNome, time.Unix(bucoDa, 0), time.Unix(bucoA, 0))
+		oreAggiungiSenzaLucchetto(bucoNome, time.Unix(bucoDa, 0), time.Unix(bucoA, 0))
 	}
+	if finita != nil {
+		oreAggiungiSenzaLucchetto(finita.Nome, time.Unix(finita.salvato, 0), time.Unix(finita.Fine, 0))
+	}
+	oreMu.Unlock()
 	if cambiato {
 		dockFzColoreGioco(im)
 		if finita != nil {
 			durata := time.Duration(finita.Fine-finita.Inizio) * time.Second
-			oreAggiungi(finita.Nome, time.Unix(finita.salvato, 0), time.Unix(finita.Fine, 0))
 			if im.Fa("riepilogo") && durata >= fzMinPartita {
 				dockEvento("riepilogo", finita, 12*time.Second, false)
 			}
@@ -181,8 +190,8 @@ func dockFzPartita(im dock.Impostazioni) {
 		return
 	}
 	// i numeri della partita: FPS (se PresentMon li legge) e temperature massime. PresentMon gira
-	// solo se l'isola si vede o se serve al riepilogo.
-	if !dockNascostaOra() || im.Fa("riepilogo") {
+	// solo se l'isola si vede, se serve al riepilogo o se la finestra di Tasso è aperta.
+	if dockFpsServe() {
 		dockFpsAvvia()
 	}
 	f := dockFpsOra()
@@ -192,8 +201,9 @@ func dockFzPartita(im dock.Impostazioni) {
 		gt, _ = g["temp"].(float64)
 	}
 	ct, _ := dockTempCPU()
+	davanti := gameInFront() // gli FPS col gioco dietro (Alt+Tab) non contano nella media
 	fz.mu.Lock()
-	if f > 0 {
+	if f > 0 && davanti {
 		p.fpsSum += f
 		p.fpsN++
 		if p.FpsMin == 0 || f < p.FpsMin {
@@ -217,6 +227,7 @@ func dockFzPartita(im dock.Impostazioni) {
 		dockEvento("pausa", map[string]interface{}{"nome": nome, "da": da}, 10*time.Second, false)
 	}
 	// ore di gioco: salvo ogni 5 minuti anche durante la partita (se Tasso si chiudesse male)
+	oreMu.Lock()
 	fz.mu.Lock()
 	var daSalvare int64
 	if fz.partita != nil && ora.Unix()-fz.partita.salvato >= 300 {
@@ -225,8 +236,9 @@ func dockFzPartita(im dock.Impostazioni) {
 	}
 	fz.mu.Unlock()
 	if daSalvare > 0 {
-		oreAggiungi(nome, time.Unix(daSalvare, 0), ora)
+		oreAggiungiSenzaLucchetto(nome, time.Unix(daSalvare, 0), ora)
 	}
+	oreMu.Unlock()
 	dockFzCaldoLettura(im, gt, ct)
 }
 
@@ -319,14 +331,14 @@ func dockEvento(cosa string, dati interface{}, durata time.Duration, maiInGioco 
 // con Concentrazione: li hai chiesti tu.
 func dockEventoMostra(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) bool {
 	ev := map[string]interface{}{"cosa": cosa, "dati": dati, "ora": time.Now().Unix()}
-	fz.mu.Lock()
-	fz.evento = ev
-	fz.mu.Unlock()
-	dockManda("evento", ev)
 	if dockGuarda() {
+		dockManda("evento", ev)
 		return true // isola aperta: la pagina lo scrive in alto
 	}
-	return dockAllarga("ev", durata, cosa == "promemoria" || cosa == "agenda" || cosa == "clip", maiInGioco)
+	// la pagina riceve l'evento solo se l'isola si allarga davvero: un evento rifiutato (sopra un
+	// gioco, in riunione) non sostituisce quello che si sta già mostrando
+	return dockAllarga("ev", durata, cosa == "promemoria" || cosa == "agenda" || cosa == "clip", maiInGioco,
+		func() { dockManda("evento", ev) })
 }
 
 // ------------------------------------------------------------------ timer di concentrazione
@@ -364,7 +376,17 @@ func dockFzPomodoro() {
 	}
 	fz.pomodoro = p
 	fz.mu.Unlock()
-	dockEvento("pomodoro", p, 8*time.Second, true)
+	testo := "Si torna al lavoro: 25 minuti di concentrazione"
+	if p.Fase == "pausa" {
+		testo = "Pausa di 5 minuti: hai lavorato 25 minuti"
+	}
+	// con l'isola nascosta (o sopra un gioco) arriva come notifica di Windows; in riunione si tace
+	go func() {
+		defer guard("dock:pomodoro")
+		if !dockEventoMostra("pomodoro", p, 8*time.Second, true) && !dockInRiunione() {
+			trayAvviso("Timer", testo, false)
+		}
+	}()
 }
 
 // ------------------------------------------------------------------ promemoria
@@ -439,15 +461,21 @@ func dockFzPromemoria(im dock.Impostazioni) {
 		im.Promemoria = l
 	})
 	dockDopoCambio(prima, nuove)
-	// uno alla volta, ognuno per il suo tempo; se l'isola è nascosta arriva come notifica di Windows
+	// uno alla volta, ognuno per il suo tempo; quelli che l'isola non può mostrare arrivano tutti
+	// insieme in una sola notifica di Windows (una notifica nuova sostituirebbe la precedente)
 	go func() {
 		defer guard("dock:promemoria")
+		var nonVisti []string
 		for _, p := range arrivati {
 			if dockEventoMostra("promemoria", p, 20*time.Second, false) {
 				time.Sleep(20*time.Second + 500*time.Millisecond)
 			} else {
-				trayAvviso("Promemoria", p.Testo, false)
+				nonVisti = append(nonVisti, p.Testo)
 			}
+		}
+		if len(nonVisti) > 0 {
+			// il testo l'ha scritto l'utente: si traduce solo il titolo
+			trayAvvisoTesto("Promemoria", strings.Join(nonVisti, " · "))
 		}
 	}()
 }
@@ -464,23 +492,51 @@ func dockFzUso(im dock.Impostazioni) {
 		fz.mu.Unlock()
 		return
 	}
-	micDa := inUsoDa("microphone")
-	camDa := inUsoDa("webcam")
+	mics := inUsoTutti("microphone")
+	cams := inUsoTutti("webcam")
+	// il programma col microfono: se ce n'è uno da riunione (Teams, Zoom…) quello, anche se
+	// Discord, NVIDIA Broadcast o Voicemeeter tengono il microfono insieme a lui
+	var micDa, camDa string
+	var micStart uint64
+	for _, v := range mics {
+		if appRiunione(v.Nome) {
+			micDa, micStart = v.Nome, v.Start
+			break
+		}
+	}
+	if micDa == "" && len(mics) > 0 {
+		micDa, micStart = mics[0].Nome, mics[0].Start
+	}
+	if len(cams) > 0 {
+		camDa = cams[0].Nome
+	}
 	u := fzAudioUso{Mic: micDa != "", Cam: camDa != "", MicDa: nomeProgramma(micDa), CamDa: nomeProgramma(camDa)}
 	var r *fzRiunione
 	// La riunione è di Tasso Ufficio: in Gaming Discord e simili restano aperti col microfono per ore.
 	if im.Fa("riunione") && officeMode() && micDa != "" && appRiunione(micDa) {
-		r = &fzRiunione{App: nomeRiunione(micDa)}
+		r = &fzRiunione{App: nomeRiunione(micDa), Da: inizioUso(micStart)}
 	}
 	fz.mu.Lock()
 	fz.uso = u
 	if r == nil {
 		fz.riunione = nil
 	} else if fz.riunione == nil || fz.riunione.App != r.App {
-		r.Da = time.Now().Unix()
 		fz.riunione = r
 	}
 	fz.mu.Unlock()
+}
+
+// inizioUso: quando è cominciato l'uso (LastUsedTimeStart, FILETIME), in secondi unix. Se il
+// valore manca o è nel futuro, adesso.
+func inizioUso(start uint64) int64 {
+	const daFiletime = 116444736000000000
+	ora := time.Now().Unix()
+	if start > daFiletime {
+		if t := int64((start - daFiletime) / 1e7); t <= ora {
+			return t
+		}
+	}
+	return ora
 }
 
 // dockInRiunione: c'è una chiamata di lavoro (Teams, Zoom…): i messaggi non allargano l'isola.
@@ -490,10 +546,15 @@ func dockInRiunione() bool {
 	return fz.riunione != nil
 }
 
-// inUsoDa: il programma che sta usando quella cosa ("" = nessuno).
-// Windows a volte lascia voci "in uso per sempre" (programma chiuso di colpo): le scarto se il
-// programma non è acceso o se l'uso è cominciato più di 12 ore fa.
-func inUsoDa(cosa string) string {
+type fzUsoVoce struct {
+	Nome  string // la chiave del registro (percorso con # o nome del pacchetto)
+	Start uint64 // LastUsedTimeStart (FILETIME)
+}
+
+// inUsoTutti: tutti i programmi che stanno usando quella cosa adesso (prima i programmi normali,
+// poi le app dello Store). Windows a volte lascia voci "in uso per sempre" (programma chiuso di
+// colpo): le scarto se il programma non è acceso o se l'uso è cominciato più di 12 ore fa.
+func inUsoTutti(cosa string) []fzUsoVoce {
 	base := `Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\` + cosa
 	var accesi map[string]bool
 	vivo := func(chiave string, nonPack bool, start uint64) bool {
@@ -509,10 +570,11 @@ func inUsoDa(cosa string) string {
 		}
 		return accesi[strings.ToLower(filepath.Base(strings.ReplaceAll(chiave, "#", `\`)))]
 	}
-	trova := func(path string) string {
+	var out []fzUsoVoce
+	trova := func(path string) {
 		k, err := registry.OpenKey(registry.CURRENT_USER, path, registry.ENUMERATE_SUB_KEYS)
 		if err != nil {
-			return ""
+			return
 		}
 		nomi, _ := k.ReadSubKeyNames(400)
 		k.Close()
@@ -528,15 +590,13 @@ func inUsoDa(cosa string) string {
 			stop, _, e2 := s.GetIntegerValue("LastUsedTimeStop")
 			s.Close()
 			if e1 == nil && e2 == nil && start > 0 && stop == 0 && vivo(n, strings.HasSuffix(path, "NonPackaged"), start) {
-				return n
+				out = append(out, fzUsoVoce{Nome: n, Start: start})
 			}
 		}
-		return ""
 	}
-	if n := trova(base + `\NonPackaged`); n != "" {
-		return n
-	}
-	return trova(base)
+	trova(base + `\NonPackaged`)
+	trova(base)
+	return out
 }
 
 // nomeProgramma: "C:#Program Files#Zoom#bin#Zoom.exe" -> "Zoom"; "MicrosoftTeams_8wek…" -> "MicrosoftTeams".
@@ -544,9 +604,11 @@ func nomeProgramma(k string) string {
 	if k == "" {
 		return ""
 	}
-	k = strings.ReplaceAll(k, "#", `\`)
-	k = filepath.Base(k)
-	k = strings.TrimSuffix(k, filepath.Ext(k))
+	if strings.Contains(k, "#") { // programma normale: il nome del file senza ".exe"
+		k = filepath.Base(strings.ReplaceAll(k, "#", `\`))
+		return strings.TrimSuffix(k, filepath.Ext(k))
+	}
+	// app dello Store: "5319275A.WhatsAppDesktop_cv1g…" -> "WhatsAppDesktop"
 	if i := strings.Index(k, "_"); i > 0 {
 		k = k[:i]
 	}
@@ -566,7 +628,8 @@ var fzAppRiunione = []struct{ parola, nome string }{
 func appRiunione(k string) bool { return nomeRiunione(k) != "" }
 
 func nomeRiunione(k string) string {
-	l := strings.ToLower(k)
+	// solo il nome del programma: nel percorso ci può essere "Operatore", "Teamspeak-dati"…
+	l := strings.ToLower(nomeProgramma(k))
 	for _, a := range fzAppRiunione {
 		if strings.Contains(l, a.parola) {
 			return a.nome
@@ -625,14 +688,16 @@ func dockFzAppunti(im dock.Impostazioni) {
 		}
 	}
 	t, err := leggiAppuntiTesto()
-	t = strings.TrimSpace(t)
+	if errors.Is(err, errAppuntiTroppoLunghi) {
+		return // troppo lungo per tenerlo intero: non lo tengo (Copia non rimetterebbe tutto)
+	}
 	if err != nil {
 		fz.mu.Lock()
 		fz.appSeq = 0 // appunti occupati da un altro programma: riprovo al giro dopo
 		fz.mu.Unlock()
 		return
 	}
-	if t == "" {
+	if strings.TrimSpace(t) == "" {
 		return
 	}
 	// ricontrollo dopo averli letti: un gestore di password può aggiungere il segno "da non
@@ -675,8 +740,10 @@ func dockAppuntiServono(im dock.Impostazioni) bool {
 }
 
 // dockAppuntiRimetti: rimette negli appunti uno dei testi copiati prima.
-// appuntoCorto: come la pagina vede un testo copiato (l'inizio, se è lungo).
+// appuntoCorto: come la pagina vede un testo copiato (l'inizio, se è lungo, senza spazi e a capo
+// ai bordi: quelli restano nel testo intero, che Copia rimette com'era).
 func appuntoCorto(t string) string {
+	t = strings.TrimSpace(t)
 	if r := []rune(t); len(r) > 300 {
 		return string(r[:300]) + "…"
 	}
@@ -778,10 +845,14 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 		if g, s := dockNegoziOra(im); len(g)+len(s) > 0 {
 			out["negozi"] = map[string]interface{}{"gratis": g, "sconti": s}
 		}
-		if a := dockAgendaOra(); a != nil && im.Fa("agenda") {
-			out["agenda"] = a
+		if im.Fa("agenda") {
+			if a := dockAgendaOra(); a != nil {
+				out["agenda"] = a
+			}
 		}
 		out["clipPronta"] = dockClipPronta()
+		// il traduttore sul PC c'è: solo allora l'isola mostra "Traduci" sui testi copiati
+		out["traduttore"] = traduce.TestoPronto()
 	}
 	if im.Fa("ping") {
 		gioco, _ := dkGiocoNome.Load().(string)
@@ -820,6 +891,12 @@ func apriAppuntiFz() bool {
 	return false
 }
 
+// fzAppuntiMax: i testi copiati più lunghi (in caratteri UTF-16) non si tengono: tagliarli
+// vorrebbe dire rimettere negli appunti un testo diverso da quello copiato.
+const fzAppuntiMax = 64 * 1024
+
+var errAppuntiTroppoLunghi = errors.New("troppoLungo")
+
 func leggiAppuntiTesto() (string, error) {
 	fzAppuntiMu.Lock()
 	defer fzAppuntiMu.Unlock()
@@ -846,8 +923,8 @@ func leggiAppuntiTesto() (string, error) {
 		return "", nil
 	}
 	max := int(n / 2)
-	if max > 64*1024 {
-		max = 64 * 1024
+	if max > fzAppuntiMax {
+		return "", errAppuntiTroppoLunghi
 	}
 	u := unsafe.Slice((*uint16)(puntatore(p)), max)
 	for i, c := range u {
@@ -900,13 +977,22 @@ var (
 
 func orePath() string { return filepath.Join(appDir, "ore-gioco.json") }
 
+// oreCarica: legge il file una volta (con oreMu preso). Un file rovinato non si sovrascrive:
+// lo metto da parte come .bak e riparto da zero.
 func oreCarica() {
 	if oreDati != nil {
 		return
 	}
 	oreDati = map[string]map[string]int64{}
 	if b, err := leggiFileApp(orePath()); err == nil && len(b) < 1<<20 {
-		_ = json.Unmarshal(b, &oreDati)
+		if json.Unmarshal(b, &oreDati) != nil {
+			oreDati = map[string]map[string]int64{}
+			if e := rinominaApp(orePath(), orePath()+".bak"); e != nil {
+				scriviAvvio("ore di gioco: file rovinato, non spostato: " + e.Error())
+			} else {
+				scriviAvvio("ore di gioco: file rovinato, messo da parte in ore-gioco.json.bak")
+			}
+		}
 	}
 	if oreDati == nil {
 		oreDati = map[string]map[string]int64{}
@@ -915,11 +1001,16 @@ func oreCarica() {
 
 // oreAggiungi: aggiunge il tempo tra da e a (diviso per giorno se passa la mezzanotte).
 func oreAggiungi(gioco string, da, a time.Time) {
+	oreMu.Lock()
+	defer oreMu.Unlock()
+	oreAggiungiSenzaLucchetto(gioco, da, a)
+}
+
+// oreAggiungiSenzaLucchetto: come oreAggiungi, per chi tiene già oreMu.
+func oreAggiungiSenzaLucchetto(gioco string, da, a time.Time) {
 	if gioco == "" || !a.After(da) || a.Sub(da) > 48*time.Hour {
 		return
 	}
-	oreMu.Lock()
-	defer oreMu.Unlock()
 	oreCarica()
 	for t := da; t.Before(a); {
 		fine := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location())
@@ -941,8 +1032,14 @@ func oreAggiungi(gioco string, da, a time.Time) {
 			delete(oreDati, g)
 		}
 	}
+	// prima in un file a parte e poi al suo posto: una scrittura interrotta non rovina la storia
 	if b, err := json.Marshal(oreDati); err == nil {
-		_ = scriviFileApp(orePath(), b, 0o644)
+		tmp := orePath() + ".tmp"
+		if scriviFileApp(tmp, b, 0o644) == nil {
+			if rinominaApp(tmp, orePath()) != nil {
+				_ = os.Remove(tmp)
+			}
+		}
 	}
 }
 
@@ -963,7 +1060,8 @@ func oreRiepilogo() map[string]interface{} {
 			}
 		}
 	}
-	oreMu.Unlock()
+	// oreMu resta preso mentre leggo la partita: chi salva un pezzo tiene oreMu e poi fz.mu
+	defer oreMu.Unlock()
 	fz.mu.Lock()
 	if p := fz.partita; p != nil {
 		ora := time.Now()
@@ -1010,7 +1108,9 @@ func oreRiepilogo() map[string]interface{} {
 func dockClipPronta() bool {
 	v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
 	a, okA := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureEnabled")
-	return ok && v == 1 && (!okA || a == 1)
+	// GameDVR_Enabled = 0 (lo spengono gli "ottimizzatori"): la Game Bar non registra niente
+	g, okG := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled")
+	return ok && v == 1 && (!okA || a == 1) && (!okG || g != 0)
 }
 
 // cartellaCatture: dove la Game Bar salva le clip.

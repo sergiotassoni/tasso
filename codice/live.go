@@ -129,7 +129,10 @@ func startLiveMonitor() {
 			sampleCPU()
 			// La scheda video la leggo solo se qualcuno la guarda (finestra aperta o pannellino in gioco):
 			// sui portatili leggerla sveglia la scheda video e consuma batteria.
-			if n%2 == 0 && gpuWatched() {
+			// Se nessuno la guarda (solo l'avviso di caldo e il riepilogo della partita) ogni 12 s invece
+			// che ogni 4: meno avvii di nvidia-smi durante il gioco. 12 e non di più: gpuFresh tiene buona
+			// una lettura per 15 s, così il caldo e il riepilogo non restano mai senza numeri.
+			if gpuWatched() && (n%2 == 0 && gpuVisto() || n%6 == 0) {
 				gpuSampleMu.Lock()
 				if nvsmi != "" {
 					sampleGPU()
@@ -155,7 +158,7 @@ func liveStats() map[string]interface{} {
 	// FPS del gioco aperto (Gaming): li legge lo stesso lettore dell'isola, 0 = nessuna lettura vera.
 	fps, gioco := 0.0, ""
 	if !officeMode() && gamePid.Load() != 0 {
-		go dockFpsAvvia()
+		// solo lettura: il lettore degli FPS lo avvia chi ne ha bisogno (dockFpsServe)
 		fps = dockFpsOra()
 		gioco, _ = dkGiocoNome.Load().(string)
 	}
@@ -340,6 +343,15 @@ func tassoVisibile() bool {
 	r, _, _ := pIsIconic.Call(uintptr(wv.Window()))
 	v, _, _ := pIsWindowVisible.Call(uintptr(wv.Window()))
 	return r == 0 && v != 0
+}
+
+// gpuVisto: qualcuno guarda adesso i numeri della scheda video (pannellino, isola sullo schermo,
+// finestra di Tasso). Se no basta leggerla più di rado (vedi startLiveMonitor).
+func gpuVisto() bool {
+	ovMu.Lock()
+	ov := ovShown
+	ovMu.Unlock()
+	return ov || dockGuarda() || !dockNascostaOra() || tassoVisibile()
 }
 
 func gpuWatched() bool {
