@@ -100,7 +100,7 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 
 /* aperta */
 /* aperta come un mini pannello: stessa grafica, disegnata all'85% (ZOOM_AP nello script) e più stretta */
-#grande{zoom:.85;width:438px;padding:12px;display:flex;flex-direction:column;gap:8px}
+#grande{zoom:.85;width:462px;padding:12px;display:flex;flex-direction:column;gap:8px}
 #grande .testa{padding:0 2px;cursor:grab}
 #grande .testa .chip{display:inline-flex;align-items:baseline;gap:3px;border-radius:14px;padding:7px 10px;background:var(--tile);font-family:var(--display);font-weight:700;font-size:13px;white-space:nowrap}
 #grande .testa .chip small{font-family:var(--mono);font-weight:500;font-size:9.5px;color:var(--muted)}
@@ -438,9 +438,9 @@ body.vert #piccola .t .lbl{display:none}
 /* aperta in alto, mini pannello: le app in una riga che scorre, numeri senza andare a capo */
 body:not(.vert) #grande .apps{flex-wrap:nowrap;justify-content:center;min-height:0;padding:12px 4px 8px;gap:0}
 /* 8 icone al massimo (Gaming, Ufficio e 6 posti) più il "+": stanno tutte, senza scorrere */
-body:not(.vert) #grande .apps .a{width:44px}
+body:not(.vert) #grande .apps .a{width:46px}
 body:not(.vert) #grande .apps .a .i{width:36px;height:36px;border-radius:11px}
-body:not(.vert) #grande .apps .a .n{font-size:10.5px;max-width:46px;text-overflow:clip}
+body:not(.vert) #grande .apps .a .n{font-size:10.5px;max-width:48px;text-overflow:clip}
 body:not(.vert) #grande .apps .div{margin:0 3px 16px;height:34px}
 body:not(.vert) #grande .apps::-webkit-scrollbar{display:none}
 #grande .tess .k{white-space:nowrap;overflow:hidden}
@@ -980,7 +980,8 @@ function statoGenerale(){
   if (D.cpuTemp >= CALDO_CPU || D.gpuTemp >= CALDO_GPU) return ['rosso', _t('Molto caldo')];
   if (D.cpuTemp >= 80 || D.gpuTemp >= AVVISO_GPU || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
   // "Tutto ok" solo se Tasso ha letto davvero qualcosa: senza numeri non lo dice
-  if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && typeof D.ram !== 'number') return ['giallo', _t('Sto leggendo i sensori…')];
+  // In Gaming conta il calore: senza nessuna temperatura letta non dice "Tutto ok" (la RAM si legge sempre)
+  if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && (!UFF || typeof D.ram !== 'number')) return ['giallo', _t('Sto leggendo i sensori…')];
   return ['', _t('Tutto ok')];
 }
 function durata(da){ const s = Math.max(0, Date.now() / 1000 - da); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; }
