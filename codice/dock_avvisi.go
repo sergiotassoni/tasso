@@ -48,6 +48,9 @@ var (
 	dkAvAvvio  bool
 	dkAvErrore string
 	dkAvFermo  bool // fermata chiesta: gli avvisi che arrivano ancora non si tengono
+	// riavvio chiesto mentre la lettura vecchia si stava ancora chiudendo: riparte appena ha finito
+	dkAvRiavvia bool
+	dkAvRiprova time.Time // ultima volta che si è riprovato dopo "negato" o "errore"
 )
 
 const dkAvMax = 40 // avvisi tenuti in memoria (i più vecchi si tolgono)
@@ -84,7 +87,15 @@ func dockAvvisiElenco() map[string]interface{} {
 // dockAvvisiAvvia fa partire la lettura degli avvisi (se non gira già).
 func dockAvvisiAvvia() {
 	dkAvMu.Lock()
-	if dkAvAvvio || dockChiusura.Load() {
+	if dockChiusura.Load() {
+		dkAvMu.Unlock()
+		return
+	}
+	if dkAvAvvio {
+		// gira già; se si sta chiudendo (spento e riacceso in fretta) riparte appena ha finito
+		if dkAvFermo {
+			dkAvRiavvia = true
+		}
 		dkAvMu.Unlock()
 		return
 	}
@@ -101,7 +112,14 @@ func dockAvvisiAvvia() {
 			if dkAvStato == "avvio" || dkAvStato == "ok" {
 				dkAvStato = "spento"
 			}
+			riparti := dkAvRiavvia
+			dkAvRiavvia = false
 			dkAvMu.Unlock()
+			if riparti {
+				if im := dockImp(); im.AvvisiSi && !im.Nascosta {
+					dockAvvisiAvvia()
+				}
+			}
 		}()
 		for tentativi := 0; tentativi < 3; tentativi++ {
 			inizio := time.Now()
@@ -121,10 +139,30 @@ func dockAvvisiAvvia() {
 	}()
 }
 
+// dockAvvisiRiprova: se la lettura si è fermata per il permesso di Windows o per un errore, ci
+// riprova (al massimo ogni 15 s). Si chiama quando l'isola si apre: chi ha appena dato il permesso
+// nelle Impostazioni di Windows vede le notifiche senza dover spegnere e riaccendere niente.
+func dockAvvisiRiprova() {
+	im := dockImp()
+	if !im.AvvisiSi || im.Nascosta {
+		return
+	}
+	dkAvMu.Lock()
+	ok := !dkAvAvvio && (dkAvStato == "negato" || dkAvStato == "errore") && time.Since(dkAvRiprova) > 15*time.Second
+	if ok {
+		dkAvRiprova = time.Now()
+	}
+	dkAvMu.Unlock()
+	if ok {
+		dockAvvisiAvvia()
+	}
+}
+
 // dockAvvisiFerma chiude la lettura degli avvisi e dimentica quelli letti: i testi dei messaggi
 // non restano in memoria quando la lettura è spenta.
 func dockAvvisiFerma() {
 	dkAvMu.Lock()
+	dkAvRiavvia = false
 	f := dkAvFerma
 	dkAvLista, dkAvStato, dkAvErrore, dkAvFermo = nil, "spento", "", true
 	dkAvMu.Unlock()

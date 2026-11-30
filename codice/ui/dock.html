@@ -436,11 +436,11 @@ body.chiaro .calc .schermo,body.chiaro .appunto .tr{background:#fff;border:1px s
 body.vert #piccola .t .lbl{display:none}
 
 /* aperta in alto, mini pannello: le app in una riga che scorre, numeri senza andare a capo */
-body:not(.vert) #grande .apps{flex-wrap:nowrap;justify-content:center;min-height:0;padding:12px 6px 8px;gap:2px}
+body:not(.vert) #grande .apps{flex-wrap:nowrap;justify-content:center;min-height:0;padding:12px 4px 8px;gap:0}
 /* 8 icone al massimo (Gaming, Ufficio e 6 posti) più il "+": stanno tutte, senza scorrere */
-body:not(.vert) #grande .apps .a{width:42px}
+body:not(.vert) #grande .apps .a{width:44px}
 body:not(.vert) #grande .apps .a .i{width:36px;height:36px;border-radius:11px}
-body:not(.vert) #grande .apps .a .n{font-size:9.5px;max-width:42px}
+body:not(.vert) #grande .apps .a .n{font-size:10.5px;max-width:46px;text-overflow:clip}
 body:not(.vert) #grande .apps .div{margin:0 3px 16px;height:34px}
 body:not(.vert) #grande .apps::-webkit-scrollbar{display:none}
 #grande .tess .k{white-space:nowrap;overflow:hidden}
@@ -452,7 +452,7 @@ body:not(.vert) #grande .tess .n{font-size:23px}
 body:not(.vert) #grande .griglia .tess .val{flex-wrap:wrap;row-gap:4px}
 body:not(.vert) #grande .griglia .tess .spark{flex:1 1 100%;height:16px;min-width:0}
 body:not(.vert) #grande .griglia .tess .u{width:min-content}
-body:not(.vert) #grande .griglia .tess .k{font-size:10.5px;gap:4px}
+body:not(.vert) #grande .griglia .tess .k{font-size:11.5px;gap:4px}
 body:not(.vert) #grande .griglia .tess{padding:9px 9px}
 body:not(.vert) #grande .live .k{flex-wrap:nowrap}
 body:not(.vert) #grande .live svg{height:44px}
@@ -468,7 +468,7 @@ body:not(.vert) #grande .corpo{gap:8px}
 /* le schede sono riquadri come quelli di FPS e temperature: icona, nome e un dato vivo */
 .schede{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;flex:none}
 .schede button{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:7px 8px 8px;border-radius:14px;background:var(--tile);border:1px solid rgba(255,255,255,.06);text-align:left;transition:background .15s,box-shadow .15s}
-.schede .k{display:flex;align-items:center;gap:4px;max-width:100%;color:var(--muted);font-size:10px;font-weight:600}
+.schede .k{display:flex;align-items:center;gap:4px;max-width:100%;color:var(--muted);font-size:11.5px;font-weight:600}
 .schede .k span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .schede .k svg{width:12px;height:12px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .schede b{max-width:100%;font-family:var(--display);font-weight:800;font-size:13px;line-height:1.15;color:var(--text);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
@@ -1440,6 +1440,8 @@ function quando(t){ const s = Math.max(0, Date.now() / 1000 - t); if (s < 60) re
 function vistaAvvisi(){
   const l = AV.lista || [];
   const conc = !!IMP.concentrazione;
+  // notifiche delle app spente (sono spente di base): un tocco le accende, niente "Nessuna notifica" finto
+  if (avvisiTolti()) return testa(_t('Notifiche'), _t('Spente.'), '', true) + '<div class="corpo"><div class="riga"><span style="opacity:.85">' + lin('campana', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Notifiche delle app nell\'isola')) + '</div><div class="t2">WhatsApp, Telegram, Discord…</div></div><button class="sw" role="switch" aria-checked="false" data-az2="accendiAvvisi" aria-label="' + esc(_t('Accendi')) + '"></button></div></div>';
   // contano le stesse che stanno sotto "Adesso" (restano nuove finché la vista è aperta)
   const nn = l.filter(a => !a.letto || (AV_NUOVE && AV_NUOVE.has(a.id))).length;
   let h = testa(_t('Notifiche'), l.length ? ((nn === 1 ? _t('1 nuova') : nn + ' ' + _t('nuove')) + (conc ? ' · ' + _t('le altre restano in coda') : '')) : _t('Nessuna notifica'), '<button class="pill" data-az2="letto">' + lin('ok', '') + esc(_t('Letto')) + '</button>', true);
@@ -1603,6 +1605,7 @@ $('#isola').addEventListener('click', (e) => {
     case 'letto': call('goDockAvvisiLetti'); AV_NUOVE = null; (AV.lista || []).forEach(a => a.letto = true); disegnaTutto(); break;
     case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaGrande(); break;
     case 'permesso': azione('permessoAvvisi'); break;
+    case 'accendiAvvisi': salvaImp(im => { im.avvisiSi = true; }); break;
     case 'nascondi': azione('nascondi'); break;
     case 'stdefault': salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = []; }); break;
   }
@@ -1676,9 +1679,39 @@ document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'ap
 const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:0.95, media:1.1, grande:1.25};
 function zoomAp(){ return ZOOMI[(barra() || {}).grandezza] || ZOOMI.media; }
 let ZOOM_AP = ZOOM_MEDIA;
+// nomi sotto le icone dell'isola aperta (in alto): mai tagliati. Se il nome non ci sta si prova la
+// forma corta ("Microsoft Edge" → "Edge", "Download" invece di "Downloads - Copia"), poi la scritta
+// si rimpicciolisce un poco (fino a 8 px). Il nome intero resta nel suggerimento (title).
+function nomeCorto(n){
+  let x = String(n || '').replace(/\.(exe|lnk|url)$/i, '').split(/\s+[-–|·]\s+/)[0].trim();
+  const w = x.split(/\s+/).filter(p => !/^(microsoft|google|adobe|mozilla|apple|the)$/i.test(p));
+  return w.length ? w.join(' ') : x;
+}
+function adattaNomi(){
+  if (vert()) return;
+  document.querySelectorAll('#grande .apps .a .n').forEach(el => {
+    // già sistemato (e il disegno non l'ha cambiato): niente da fare
+    if (el.dataset.mostra != null && el.textContent === el.dataset.mostra) return;
+    const tutto = el.textContent;
+    const fine = () => { el.dataset.mostra = el.textContent; };
+    el.style.fontSize = ''; el.style.textOverflow = '';
+    const ci = () => el.scrollWidth <= el.clientWidth + 0.5;
+    if (!el.clientWidth || ci()) return fine();
+    const corto = nomeCorto(tutto) || tutto;
+    if (corto !== tutto) { el.textContent = corto; if (ci()) return fine(); }
+    const prove = [corto, corto.split(/\s+/)[0]];
+    for (const t of prove) {
+      el.textContent = t;
+      for (let f = 10; f >= 8.5; f -= 0.5) { el.style.fontSize = f + 'px'; if (ci()) return fine(); }
+      el.style.fontSize = '';
+    }
+    el.textContent = prove[1]; el.style.fontSize = "8.5px"; el.style.textOverflow = 'ellipsis'; fine();
+  });
+}
 function misura(){
   cancelAnimationFrame(misT);
   misT = requestAnimationFrame(() => {
+    adattaNomi();
     ZOOM_AP = zoomAp();
     const gr = $('#grande'); if (gr && gr.style.zoom !== String(ZOOM_AP)) gr.style.zoom = ZOOM_AP;
     // più grande è l'isola, più bassi i limiti in pixel CSS: sullo schermo resta sempre nello spazio che c'è

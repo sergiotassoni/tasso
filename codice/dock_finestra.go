@@ -730,6 +730,7 @@ func dockApri(fisso bool) {
 	dk.fisso, dk.fuoriDa, dk.sopraDa = fisso, time.Time{}, time.Time{}
 	dk.mu.Unlock()
 	dockVai(dkAperto)
+	go dockAvvisiRiprova()
 }
 
 // dockChiudi fa rientrare la barra nel filo (o nel pallino).
@@ -758,9 +759,12 @@ func dockTasto() {
 		return
 	}
 	if dockImp().Nascosta {
-		dockSalva(func(im *dock.Impostazioni) { im.Nascosta = false })
+		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = false })
 		dockManda("imp", dockBoot())
 		emitRaw("onDock", dockInfo())
+		if im.AvvisiSi {
+			dockAvvisiAvvia() // nascondendola la lettura delle notifiche si era fermata
+		}
 	}
 	dockApri(true)
 }
