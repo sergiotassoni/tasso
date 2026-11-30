@@ -176,6 +176,9 @@ public static class TassoInput {
 }
 `
 
+// noinline: vedi ofs (una copia sola degli helper dentro l'exe).
+//
+//go:noinline
 func ofs2(s string) string { return ofHelpers + ofHelpers2 + s }
 
 var officeSteps2 = []Step{

@@ -9,9 +9,9 @@ package main
 // ogni programma che Tasso fa partire, e anche os.Getenv in Tasso legge quelle vere.
 
 import (
-	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -421,22 +421,56 @@ func pulisciTempTasso() {
 
 // psQuote: un testo come valore di PowerShell, sicuro per qualunque carattere.
 // PowerShell chiude una stringa tra apici anche con gli apici "tipografici" (‘ ’ ‚ ‛), non solo con ':
-// raddoppiare solo ' non basta (una cartella "D’Amico", o una preparata apposta con ’;comando;’,
-// farebbe uscire dalla stringa un comando che gira da amministratore). I testi fatti solo di caratteri
-// semplici restano leggibili tra apici; tutti gli altri passano in base64, che non ha apici.
+// ognuno di questi va raddoppiato (due apici di fila = un apice dentro la stringa), altrimenti una
+// cartella "D’Amico", o una preparata apposta con ’;comando;’, farebbe uscire un comando che gira da
+// amministratore. Gli accenti restano come sono (lo script è in UTF-8 con BOM). Niente base64: decodificare
+// base64 in ogni script è proprio quello che gli antivirus cercano negli script dei virus, e succedeva
+// solo sui PC con un nome utente accentato (Nicolò, José). I caratteri di controllo (in un percorso
+// vero non ci sono) diventano ([string][char]N) fuori dalla stringa.
 func psQuote(s string) string {
-	semplice := true
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c >= 0x7f || c == '\'' || c == '`' {
-			semplice = false
-			break
+	var b strings.Builder
+	pezzi := 0
+	aperta := false
+	apri := func() {
+		if !aperta {
+			if pezzi > 0 {
+				b.WriteString("+")
+			}
+			b.WriteByte('\'')
+			aperta = true
+			pezzi++
 		}
 	}
-	if semplice {
-		return "'" + s + "'"
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			if aperta {
+				b.WriteByte('\'')
+				aperta = false
+			}
+			if pezzi > 0 {
+				b.WriteString("+")
+			}
+			b.WriteString("([string][char]" + strconv.Itoa(int(r)) + ")")
+			pezzi++
+			continue
+		}
+		apri()
+		switch r {
+		case '\'', '‘', '’', '‚', '‛':
+			b.WriteRune(r)
+		}
+		b.WriteRune(r)
 	}
-	return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString([]byte(s)) + "')))"
+	if pezzi == 0 {
+		return "''"
+	}
+	if aperta {
+		b.WriteByte('\'')
+	}
+	if pezzi == 1 {
+		return b.String()
+	}
+	return "(" + b.String() + ")"
 }
 
 // psCartelle: le cartelle vere passate a ogni script (non prese da $env:, che uno script potrebbe

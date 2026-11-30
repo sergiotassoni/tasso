@@ -25,7 +25,7 @@ import (
 // ---------------- Salute del PC ----------------
 
 func healthCheck() {
-	r := runPS(healthScript, 3*time.Minute, nil)
+	r := runPS(healthScriptPronto(), 3*time.Minute, nil)
 	emit("onHealth", decodeJSON(r.JSON))
 }
 

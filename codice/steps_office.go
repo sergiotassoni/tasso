@@ -221,6 +221,10 @@ public static class TassoDisplay {
 }
 `
 
+// noinline: senza, Go copia l'helper da 13 KB dentro l'exe a ogni chiamata (124 copie: 2 MB di
+// PowerShell ripetuto, che gli antivirus pesano). Così c'è una copia sola, unita mentre gira.
+//
+//go:noinline
 func ofs(s string) string { return ofHelpers + s }
 
 var officeSteps = []Step{

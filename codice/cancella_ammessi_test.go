@@ -1,8 +1,6 @@
 package main
 
 import (
-	"encoding/base64"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -36,33 +34,81 @@ func TestPercorsoAmmesso(t *testing.T) {
 }
 
 // psQuote: con apici normali, tipografici, accenti, a capo e nomi preparati apposta, il valore
-// arriva identico e niente può uscire dalla stringa.
+// arriva identico e niente può uscire dalla stringa. psLeggi fa quello che fa PowerShell con il
+// risultato (stringhe tra apici, due apici di fila = un apice, ([string][char]N), +); se trova
+// qualunque altra cosa fuori dalle stringhe il test fallisce: vorrebbe dire codice eseguito.
 func TestPsQuote(t *testing.T) {
-	semplice := regexp.MustCompile(`^'[ -&(-_a-~]*'$`) // ASCII stampabile senza ' e `
-	b64 := regexp.MustCompile(`^\(\[Text\.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('([A-Za-z0-9+/=]*)'\)\)\)$`)
 	casi := []string{
 		`C:\Users\Mario\AppData\Local`, `C:\Users\D’Amico\AppData\Local`, `C:\Users\O'Brien`,
 		`C:\x’;Start-Process calc;’`, `C:\x‘;calc;‘`, `C:\x‚;calc;‛`, "C:\\x'\n;calc;#", "C:\\x`$(calc)", `C:\Users\José`,
-		`C:\x";calc;"`, `C:\x$(calc)`, ``,
+		`C:\x";calc;"`, `C:\x$(calc)`, ``, "\n'+calc+'", "a\x7f'’", `C:\Users\Nicolò\AppData`,
 	}
 	for _, s := range casi {
 		q := psQuote(s)
-		if m := b64.FindStringSubmatch(q); m != nil {
-			d, err := base64.StdEncoding.DecodeString(m[1])
-			if err != nil || string(d) != s {
-				t.Errorf("psQuote(%q): base64 non torna uguale", s)
-			}
-			continue
+		got, ok := psLeggi(q)
+		if !ok || got != s {
+			t.Errorf("psQuote(%q) = %q: PowerShell leggerebbe %q (ok=%v)", s, q, got, ok)
 		}
-		if !semplice.MatchString(q) || q[1:len(q)-1] != s {
-			t.Errorf("psQuote(%q) = %q: non è una stringa sicura", s, q)
-		}
-		for _, r := range "‘’‚‛`" {
-			if strings.ContainsRune(q, r) {
-				t.Errorf("psQuote(%q) contiene %q", s, r)
-			}
+		if strings.Contains(q, "Base64") {
+			t.Errorf("psQuote(%q) usa ancora base64", s)
 		}
 	}
+}
+
+func apiceTipo(r rune) bool { return r == '\'' || r == '‘' || r == '’' || r == '‚' || r == '‛' }
+
+// psLeggi: interpreta un'espressione fatta solo di 'testo', ([string][char]N), + e parentesi esterne.
+func psLeggi(q string) (string, bool) {
+	r := []rune(q)
+	if len(r) >= 2 && r[0] == '(' && r[len(r)-1] == ')' && !strings.HasPrefix(q, "([string]") {
+		r = r[1 : len(r)-1]
+	}
+	var out []rune
+	i := 0
+	for i < len(r) {
+		switch {
+		case apiceTipo(r[i]):
+			i++
+			for {
+				if i >= len(r) {
+					return "", false
+				}
+				if apiceTipo(r[i]) {
+					if i+1 < len(r) && apiceTipo(r[i+1]) {
+						out = append(out, r[i+1])
+						i += 2
+						continue
+					}
+					i++
+					break
+				}
+				out = append(out, r[i])
+				i++
+			}
+		case strings.HasPrefix(string(r[i:]), "([string][char]"):
+			j := i + len([]rune("([string][char]"))
+			n := 0
+			k := j
+			for k < len(r) && r[k] >= '0' && r[k] <= '9' {
+				n = n*10 + int(r[k]-'0')
+				k++
+			}
+			if k == j || k >= len(r) || r[k] != ')' {
+				return "", false
+			}
+			out = append(out, rune(n))
+			i = k + 1
+		default:
+			return "", false
+		}
+		if i < len(r) {
+			if r[i] != '+' {
+				return "", false
+			}
+			i++
+		}
+	}
+	return string(out), true
 }
 
 func TestPercorsoAmmessoMai(t *testing.T) {

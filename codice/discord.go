@@ -303,7 +303,7 @@ func buildReport(note string) map[string]interface{} {
 	hwOnce.Do(loadHwCache)
 	var h healthData
 	h.Score = -1
-	if r := runPS(healthScript, 3*time.Minute, nil); r.JSON != "" {
+	if r := runPS(healthScriptPronto(), 3*time.Minute, nil); r.JSON != "" {
 		if json.Unmarshal([]byte(r.JSON), &h) != nil {
 			h.Score = -1
 		}

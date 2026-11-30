@@ -575,14 +575,6 @@ function Ensure-RestorePoint([string]$desc) {
   if ($w -and $w -gt (Get-Date).AddHours(-1)) { Say 'Punto di ripristino creato.'; return $true }
   return $false
 }
-$BrowserRoots = @(
-  @{ Label = 'Chrome';  Proc = 'chrome'; Root = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') },
-  @{ Label = 'Edge';    Proc = 'msedge';  Root = (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data') },
-  @{ Label = 'Brave';   Proc = 'brave';   Root = (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data') },
-  @{ Label = 'Opera';   Proc = 'opera';   Root = (Join-Path $env:APPDATA 'Opera Software') },
-  @{ Label = 'Opera';   Proc = 'opera';   Root = (Join-Path $env:LOCALAPPDATA 'Opera Software') },
-  @{ Label = 'Firefox'; Proc = 'firefox'; Root = (Join-Path $env:LOCALAPPDATA 'Mozilla\Firefox\Profiles') }
-)
 $GpuCaches = @(
   (Join-Path $env:LOCALAPPDATA 'D3DSCache'),
   (Join-Path $env:LOCALAPPDATA 'NVIDIA\DXCache'),
@@ -593,6 +585,20 @@ $GpuCaches = @(
   (Join-Path $env:LOCALAPPDATA 'AMD\GLCache'),
   (Join-Path $env:LOCALAPPDATA 'AMD\VkCache'),
   (Join-Path $env:LOCALAPPDATA 'Intel\ShaderCache')
+)
+`
+
+// psBrowserRoots: le cartelle dei browser, solo negli script che puliscono o misurano la loro cache
+// (prima stava nel preludio di OGNI script: agli antivirus uno script qualsiasi che elenca le cartelle
+// dei browser sembra un programma che ruba password).
+const psBrowserRoots = `
+$BrowserRoots = @(
+  @{ Label = 'Chrome';  Proc = 'chrome'; Root = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') },
+  @{ Label = 'Edge';    Proc = 'msedge';  Root = (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data') },
+  @{ Label = 'Brave';   Proc = 'brave';   Root = (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data') },
+  @{ Label = 'Opera';   Proc = 'opera';   Root = (Join-Path $env:APPDATA 'Opera Software') },
+  @{ Label = 'Opera';   Proc = 'opera';   Root = (Join-Path $env:LOCALAPPDATA 'Opera Software') },
+  @{ Label = 'Firefox'; Proc = 'firefox'; Root = (Join-Path $env:LOCALAPPDATA 'Mozilla\Firefox\Profiles') }
 )
 `
 
@@ -813,7 +819,7 @@ Get-ChildItem -LiteralPath $dir -Filter 'thumbcache_*.db' -Force -ErrorAction Si
 }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
-	{ID: "browser", Name: "Cache dei browser", Desc: "Chrome, Edge, Brave, Opera, Firefox: solo la cache. Password e cookie restano.", Level: 1, Minutes: 0.8, Timeout: 10 * time.Minute, Script: `
+	{ID: "browser", Name: "Cache dei browser", Desc: "Chrome, Edge, Brave, Opera, Firefox: solo la cache. Password e cookie restano.", Level: 1, Minutes: 0.8, Timeout: 10 * time.Minute, Script: psBrowserRoots + `
 foreach ($b in $BrowserRoots) {
   if (-not (Test-Path -LiteralPath $b.Root)) { continue }
   # Conta solo se ha una finestra aperta: Edge e Chrome spesso restano accesi in background senza finestre.
@@ -1201,6 +1207,7 @@ function Get-ExtName([string]$dir) {
   }
   return $n
 }
+` + psBrowserRoots + `
 $total = 0
 foreach ($b in $BrowserRoots) {
   if ($b.Label -eq 'Firefox' -or $b.Label -eq 'Opera') { continue }
@@ -1413,7 +1420,7 @@ if ($messo) { Say 'Quando non ti serve più, Windows File Recovery si toglie da 
 	{ID: "privacy_undo", Name: "Privacy: ripristina", Desc: "Rimette le impostazioni di privacy com'erano prima di Tasso.", Level: 0, Minutes: 0.2, Timeout: 3 * time.Minute},
 }
 
-const analyzeScript = `
+const analyzeScript = psBrowserRoots + `
 # L'anteprima conta con le stesse regole dei passaggi di pulizia (Tasso 3.1.1): se no promette spazio
 # che la pulizia poi lascia apposta (file nuovi o in uso, Cestino recente, Windows Update al lavoro).
 # Prova "in uso" come la pulizia (che apre il file per cancellarlo e, se un altro programma lo tiene
@@ -1549,7 +1556,7 @@ $o = [ordered]@{ junk = $junk; recycle = $rb; recycleRecent = $rbNew; wuBusy = $
 
 const hardwareScript = `
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
-$gpus = @(Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Basic|Remote|Virtual|Parsec|Meta' })
+$gpus = @(Get-CimInstance Win32_VideoController | Where-Object { [string]$_.PNPDeviceID -notlike 'ROOT\*' -and $_.Name -notmatch 'Basic|Remote|Parsec|Meta' })
 $board = Get-CimInstance Win32_BaseBoard
 $bios = Get-CimInstance Win32_BIOS
 $sys = Get-CimInstance Win32_ComputerSystem
