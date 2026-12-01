@@ -540,7 +540,7 @@ func dockAzione(nome, arg string) string {
 		case "zip", "pdf", "studio":
 			if !ecoHa(arg) {
 				if arg == "studio" {
-					return "Foto e clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
+					return "Le clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
 				}
 				return "Questo programma non è installato."
 			}
@@ -618,7 +618,7 @@ func dockAzione(nome, arg string) string {
 		if ecoHa("studio") {
 			return ecoApri("studio")
 		}
-		return "Foto e clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
+		return "Le clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
 	case "gioco":
 		// "Non riesco ad avviare Gioco A." ha dentro il nome: l'isola non la sa tradurre intera, Go sì (a pezzi)
 		if r := launchGame(arg); r != "ok" {
@@ -1146,7 +1146,7 @@ func dockIsolaPiena(im dock.Impostazioni) bool {
 func dockAggiungiMia(a dock.MiaApp) string {
 	prima := dockImp()
 	if dockIsolaPiena(prima) {
-		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto."
 	}
 	for _, x := range prima.MieApp {
 		if strings.EqualFold(strings.TrimSpace(x.Percorso), a.Percorso) {
@@ -1196,7 +1196,7 @@ if ($p -and -not (Test-Path -LiteralPath $p -PathType Container)) { $p = '' }
 // dockAggiungiCartella: la finestra di Windows per scegliere una cartella. "" se hai annullato.
 func dockAggiungiCartella() string {
 	if dockIsolaPiena(dockImp()) {
-		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto."
 	}
 	dockChiudi() // l'isola sta sempre sopra: la chiudo, se no copre la finestra per scegliere
 	r := runPSArgs(scegliCartellaScript, map[string]interface{}{"t": trGo("Scegli la cartella da mettere nell'isola")}, 10*time.Minute, nil)
@@ -1217,7 +1217,7 @@ func dockAggiungiCartella() string {
 // Desktop) e lo mette nella barra. "" se hai annullato.
 func dockAggiungiApp() string {
 	if dockIsolaPiena(dockImp()) {
-		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto."
 	}
 	dockChiudi() // la barra sta sempre sopra: la chiudo, se no copre la finestra per scegliere
 	p := pickFile(trGo("Scegli il programma da mettere nell'isola"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
@@ -1293,7 +1293,7 @@ func dockPercorsoPulito(p string) bool {
 // con un clic dall'isola. "" se hai annullato.
 func dockAggiungiFile() string {
 	if dockIsolaPiena(dockImp()) {
-		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
+		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto."
 	}
 	dockChiudi() // l'isola sta sempre sopra: la chiudo, se no copre la finestra per scegliere
 	p := pickFile(trGo("Scegli il file da mettere nell'isola"), trGo("Tutti i file")+"\x00*.*\x00\x00")

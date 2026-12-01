@@ -1068,6 +1068,12 @@ func dockTastoLoop() {
 	dk.mu.Lock()
 	dk.tastoFilo = windows.GetCurrentThreadId()
 	dk.mu.Unlock()
+	// finito il ciclo il filo torna a Go e può fare altro: stopDock non gli deve più mandare WM_QUIT
+	defer func() {
+		dk.mu.Lock()
+		dk.tastoFilo = 0
+		dk.mu.Unlock()
+	}()
 	// MOD_ALT|MOD_CONTROL|MOD_NOREPEAT, 'B'
 	r, _, _ := dkRegisterHotKey.Call(0, 0xD0C, 0x1|0x2|0x4000, 'B')
 	dk.mu.Lock()

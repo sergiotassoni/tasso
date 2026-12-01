@@ -50,8 +50,10 @@ func statoWSC(provider uint32) string {
 			ch <- "ok"
 		case 2: // POOR
 			ch <- "poor"
-		case 1, 3: // NOTMONITORED, SNOOZE
+		case 3: // SNOOZE: messo in pausa
 			ch <- "off"
+		case 1: // NOTMONITORED: il Centro sicurezza non lo sorveglia, non vuol dire spento (lo script controlla Defender e firewall da sé)
+			ch <- ""
 		default:
 			ch <- ""
 		}

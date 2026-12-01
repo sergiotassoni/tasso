@@ -690,7 +690,7 @@ $ErrorActionPreference = 'Stop'
 # non risponde, Tasso lo vede e non ne avvia un altro)
 try { $lk = [IO.File]::Open((Join-Path $PSScriptRoot 'agenda.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { exit }
 $out = Join-Path $PSScriptRoot 'agenda.json'
-function Scrivi($o) { $t = $out + '.tmp'; [IO.File]::WriteAllText($t, ($o | ConvertTo-Json -Compress -Depth 4), [Text.Encoding]::UTF8); Move-Item -Force $t $out }
+function Scrivi($o) { $t = $out + '.tmp'; try { [IO.File]::WriteAllText($t, ($o | ConvertTo-Json -Compress -Depth 4), [Text.Encoding]::UTF8); Move-Item -Force $t $out } finally { Remove-Item -LiteralPath $t -Force -ErrorAction SilentlyContinue } }
 $ol = $null
 try { $ol = [Runtime.InteropServices.Marshal]::GetActiveObject('Outlook.Application') } catch { Scrivi @{ ok = $false; perche = 'chiuso'; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() }; exit }
 try {
@@ -805,6 +805,9 @@ func agendaProssimo(l []fzAppuntamento, ora, mezzanotte int64) (fzAppuntamento, 
 
 func dockAgendaLoop() {
 	defer guard("dock:agenda")
+	// rimasti da una volta prima (Tasso chiuso mentre lo script scriveva): titoli e luoghi non restano su disco
+	togliDaApp(filepath.Join("agenda", "agenda.json"))
+	togliDaApp(filepath.Join("agenda", "agenda.json.tmp"))
 	time.Sleep(90 * time.Second)
 	dir := filepath.Join(appDir, "agenda")
 	for !dockChiusura.Load() {
@@ -876,6 +879,7 @@ func dockAgendaLeggi(dir string) {
 	}
 	_ = os.Remove(filepath.Join(dir, "agenda.lnk")) // della versione di prova: non serve più
 	togliDaApp(filepath.Join("agenda", "agenda.json"))
+	togliDaApp(filepath.Join("agenda", "agenda.json.tmp"))
 	// la lettura non è riuscita: se non ci sono dati buoni da poco, l'isola lo dice invece di
 	// aspettare per sempre
 	// perche: "errore" se lo script è ancora appeso a Outlook, "lettura" se è Tasso che non riesce
@@ -921,6 +925,7 @@ func dockAgendaLeggi(dir string) {
 	}
 	// letto: il file con titoli e luoghi non resta su disco
 	togliDaApp(filepath.Join("agenda", "agenda.json"))
+	togliDaApp(filepath.Join("agenda", "agenda.json.tmp"))
 	if !trovato {
 		if agendaScriptVivo(blocco) {
 			fallita("errore") // lo script gira ma Outlook non gli risponde

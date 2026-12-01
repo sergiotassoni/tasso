@@ -1073,11 +1073,12 @@ const STRUMENTI = {
     }
     return '<div class="live"><div class="k"><span class="tag">' + esc(_t('ADESSO')) + '</span>' + esc(conFps ? _t('FPS · ultimi 60 s') : _t('Uso · ultimi 60 s')) + '<span class="m">' + m + '</span></div><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + corpo + '</svg></div>';
   },
-  azioni: () => '<div class="azioni">' +
+  // Clip apre Tasso Studio: il tasto c'è solo se Studio è installato (come la fila delle app)
+  azioni: () => '<div class="azioni" style="grid-template-columns:repeat(' + (haApp('studio') ? 4 : 3) + ',1fr)">' +
     '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' +
     '<button class="az' + (D.traduttore ? ' acceso' : '') + '" data-az="traduttore"><span class="beta">BETA</span>' + lin('trad', '') + esc(_t('Traduttore')) + '</button>' +
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
-    '<button class="az' + (D.studio ? '' : ' spento') + '" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button></div>',
+    (haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>',
   // Comprimi e Firma PDF solo se Tasso Zip e Tasso PDF ci sono (la stessa regola della fila delle app)
   azioniUfficio: () => '<div class="azioni" style="grid-template-columns:repeat(' + (2 + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
     (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + '%<span class="lib">' + esc(_t('in corso')) + '</span></button>'
@@ -1354,9 +1355,9 @@ function vistaAggiungi(){
   ['calcolatrice','meteo','orologio','note'].forEach(t => { const on = w.indexOf(t) >= 0; h += '<div class="opz"><span class="ic">' + lin(ICO_WIDGET[t], '') + '</span><div class="tt"><div class="t1">' + esc(_t(NOMI_WIDGET[t])) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-wid="' + t + '" aria-label="' + esc(_t(NOMI_WIDGET[t])) + '"></button></div>'; });
   h += '</div><div class="sez">' + esc(_t('Icone dell\'isola')) + '</div><div class="blocco">';
   // i Tasso della fila: Gaming e Ufficio fissi, gli altri si tolgono e si rimettono
-  const togl = [['zip','Zip'],['pdf','PDF'],['studio','Cattura']].filter(([id]) => haApp(id));
+  const togl = [['zip','Zip'],['pdf','PDF'],['studio','Studio']].filter(([id]) => haApp(id));
   if (togl.length) {
-    togl.forEach(([id, n]) => { const on = !tassoTolto(id); h += '<div class="opz"><img class="ic tic" alt="" src="' + icona(id) + '"><div class="tt"><div class="t1">Tasso ' + esc(_t(n)) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" aria-label="Tasso ' + esc(_t(n)) + '" data-tasso-fila="' + id + '"></button></div>'; });
+    togl.forEach(([id, n]) => { const on = !tassoTolto(id); h += '<div class="opz"><img class="ic tic" alt="" src="' + icona(id) + '"><div class="tt"><div class="t1">Tasso ' + esc(n) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" aria-label="Tasso ' + esc(n) + '" data-tasso-fila="' + id + '"></button></div>'; });
   }
   h += '<div class="opz"><div class="tt"><div class="t2">' + esc(_t('Posti liberi')) + DUE + Math.max(0, postiMie() - MIE.length) + ' / ' + POSTI_ISOLA + '</div></div></div>';
   if (MIE.length < postiMie()) {

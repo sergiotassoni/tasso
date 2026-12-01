@@ -1,5 +1,7 @@
 {
  "go": {
+  "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto.": "The island is full: remove an app (Tasso Zip, PDF or Studio too) to make room.",
+  "Le clip arrivano con Tasso Studio: installalo con l'installatore di Tasso.": "Clips come with Tasso Studio: install it with the Tasso installer.",
   "Pulizia finita": "Cleanup finished",
   "Pulizia fermata": "Cleanup stopped",
   "liberati": "freed",
@@ -3440,6 +3442,9 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Windows background recording stays on: the Tasso island's clip needs it. If you don't use it, turn off the clip in the island and run this step again."
  },
  "ui": {
+  ": li vedi nell'isola e in Tasso mentre giochi. Tasso li legge da fuori, senza entrare nel gioco: nessun rischio con gli anti-cheat. La temperatura del processore appare se hai aperto HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor (gratuiti).": ": you see them in the island and in Tasso while you play. Tasso reads them from outside, without getting inside the game: no risk with anti-cheat. The processor temperature shows up if you have HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor (all free) open.",
+  "<h2>Aggiornare i programmi di Tasso?</h2><p class=\"muted\" style=\"margin:0\">Tasso scarica l'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Le tue impostazioni restano.</p>": "<h2>Update Tasso's programs?</h2><p class=\"muted\" style=\"margin:0\">Tasso downloads the installer from the official page, checks that it is the right one and signed, then closes, updates the installed programs and reopens by itself. Close Tasso Zip and Tasso PDF first, if they are open. Your settings stay.</p>",
+  "Le clip arrivano con Tasso Studio: installalo con l'installatore di Tasso.": "Clips come with Tasso Studio: install it with the Tasso installer.",
   "Boost acceso: ": "Boost on: ",
   "processore al massimo": "processor at full power",
   "regolazioni per giocare": "gaming settings",
