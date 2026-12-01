@@ -4045,6 +4045,8 @@ function ottInizio(){
     '<div class="opt-foot"><div class="opt-hints">' + OTT_INFO + '<span>' + (off ? _t('Salva il lavoro aperto: Tasso apre e chiude Esplora file, Blocco note e il browser (con una sua pagina vuota, che resta nella cronologia).') : _t('Chiudi i giochi e il browser: la misura viene più giusta.')) + '</span></div>' +
     '<button class="' + (off ? 'btn primary' : 'gbig') + '" id="ottGo">' + (off ? _t('Ottimizza tutto') : _t('OTTIMIZZA TUTTO')) + '</button></div></div>');
   $('#ottGo').onclick = ottInizia;
+  // c'è già un risultato: si può riguardare senza rifare la misura
+  if (ottRisultato() && !OTT.fase) { const l = el('button', {class:'opt-link', id:'ottLast'}, _t('Vedi l\'ultimo risultato')); l.onclick = () => { OTT.vista = 'risultato'; ottDisegna(); }; const b = $('#ottGo'); if (b && b.parentNode) b.parentNode.appendChild(l); }
 }
 // 1 e 3: le misure (prima e dopo)
 function ottMisura(){
@@ -4266,7 +4268,9 @@ const ottStartupPrima = window.tasso.onStartup;
 window.tasso.onStartup = function(p){ ottStartupPrima.call(this, p); ottPaintAvvio(); };
 // F05-21: in Ufficio il pulsante della Home apre la schermata d'inizio (salva il lavoro aperto prima
 // che Tasso apra e chiuda i programmi); in Gaming parte subito.
-$$('[data-ottgo]').forEach(b => { b.onclick = () => { if (isOffice() && !(OTT.info && OTT.info.inCorso)) { OTT.vuoleInizio = true; show('opt'); } else ottInizia(); }; });
+// Il pulsante della Home porta alla pagina iniziale di Ottimizza tutto (anche in Gaming): la misura parte solo
+// con "Inizia", mai da sola (Sergio: premendo Ottimizza tutto ripartiva subito la scena di prova).
+$$('[data-ottgo]').forEach(b => { b.onclick = () => { if (!(OTT.info && OTT.info.inCorso)) OTT.vuoleInizio = true; show('opt'); }; });
 
 // ---------- Il biglietto di Ottimizza tutto (stile "tesserino", fatto con il canvas) ----------
 function ottMix(a, b, t){
