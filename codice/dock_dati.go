@@ -90,6 +90,7 @@ func dockBind(w webview2.WebView) {
 	})
 	_ = w.Bind("goDockApri", func(fisso bool) string { go dockApri(fisso); return "ok" })
 	_ = w.Bind("goDockChiudi", func() string { go dockChiudi(); return "ok" })
+	_ = w.Bind("goDockTastiera", func(on bool) string { dockTastiera(on); return "ok" })
 	_ = w.Bind("goDockTrascina", func() string {
 		go func() {
 			defer guard("dock:trascina")
@@ -867,7 +868,7 @@ func dockFpsLeggi(ctx context.Context, pid uint32, gen uint64) {
 		// nel frattempo è ripartito un lettore per lo stesso gioco: la sessione ha lo stesso nome,
 		// chiuderla adesso fermerebbe quello nuovo
 		dkFpsMu.Lock()
-		nuovo := dkFpsGen != gen && dkFpsStop != nil && dkFpsPid == pid
+		nuovo := dkFpsGen != gen && dkFpsStop != nil
 		dkFpsMu.Unlock()
 		if !nuovo {
 			chiudiSessioneDock(pid)
@@ -959,8 +960,10 @@ func dockFpsLeggi(ctx context.Context, pid uint32, gen uint64) {
 	}
 }
 
-// sessioneDock: una sessione per gioco, così chiudere quella vecchia non ferma quella nuova.
-func sessioneDock(pid uint32) string { return "TassoDock" + strconv.FormatUint(uint64(pid), 10) }
+// sessioneDock: sempre lo stesso nome (c'è un solo lettore alla volta). Se Tasso si chiude prima
+// di chiudere la sessione ETW, il lettore dopo la trova e la ferma (--stop_existing_session): non ne
+// restano accese in Windows (ce ne sono al massimo 64 per tutto il PC).
+func sessioneDock(pid uint32) string { return "TassoDock" }
 
 // chiudiSessioneDock ferma la sessione ETW lasciata aperta da un PresentMon fermato.
 func chiudiSessioneDock(pid uint32) {

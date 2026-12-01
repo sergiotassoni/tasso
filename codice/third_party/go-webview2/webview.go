@@ -72,6 +72,7 @@ type webview struct {
 	chiusuraVera int32
 	fuori        bool // modifica di Tasso: finestra di lavoro fuori dallo schermo (vedi FuoriSchermo)
 	barra        bool // modifica di Tasso: finestra della barra laterale (vedi Barra)
+	attivabile   int32 // modifica di Tasso: 1 = la barra può prendere la tastiera (vedi PermettiFuoco)
 	// Modifica di Tasso (blocco al primo avvio): le risposte per la pagina (Dispatch) vanno alla
 	// finestra, non al filo, e un timer le svuota comunque ogni 250 ms (vedi svuotaDispatch).
 	dispatchPronto int32 // 1 = finestra e WebView pronte: Dispatch usa PostMessage alla finestra
@@ -398,15 +399,15 @@ func (w *webview) rispondi(d rpcMessage) {
 	id := strconv.Itoa(d.ID)
 	if res, err := w.callbinding(d); err != nil {
 		w.Dispatch(func() {
-			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); window._rpc[" + id + "] = undefined")
+			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); delete window._rpc[" + id + "]")
 		})
 	} else if b, err := json.Marshal(res); err != nil {
 		w.Dispatch(func() {
-			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); window._rpc[" + id + "] = undefined")
+			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); delete window._rpc[" + id + "]")
 		})
 	} else {
 		w.Dispatch(func() {
-			w.Eval("window._rpc[" + id + "].resolve(" + string(b) + "); window._rpc[" + id + "] = undefined")
+			w.Eval("window._rpc[" + id + "].resolve(" + string(b) + "); delete window._rpc[" + id + "]")
 		})
 	}
 }
@@ -504,7 +505,7 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 			if wp == w32.WAInactive {
 				break
 			}
-			if w.autofocus {
+			if w.autofocus || (w.barra && atomic.LoadInt32(&w.attivabile) != 0) {
 				w.browser.Focus()
 			}
 		case 0x007E, 0x02E0, 0x0047: // WM_DISPLAYCHANGE, WM_DPICHANGED, WM_WINDOWPOSCHANGED
@@ -516,7 +517,7 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 			return r
 		case 0x0021: // WM_MOUSEACTIVATE
 			// Modifica di Tasso: un clic sulla barra non la attiva, il gioco o il programma davanti resta attivo.
-			if w.barra {
+			if w.barra && atomic.LoadInt32(&w.attivabile) == 0 {
 				return 3 // MA_NOACTIVATE
 			}
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
@@ -942,4 +943,19 @@ func (w *webview) preparaBarra() {
 			return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
 		}
 	}
+}
+
+// PermettiFuoco (modifica di Tasso): la barra di solito non prende mai la tastiera (il gioco davanti
+// resta attivo). Quando nella barra si scrive in un campo (promemoria, note, città, indirizzo) serve
+// la tastiera: on=true la lascia attivare, on=false torna come prima.
+func PermettiFuoco(v WebView, on bool) {
+	w, ok := v.(*webview)
+	if !ok || !w.barra {
+		return
+	}
+	var n int32
+	if on {
+		n = 1
+	}
+	atomic.StoreInt32(&w.attivabile, n)
 }

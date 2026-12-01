@@ -261,7 +261,7 @@ func dockNegoziLoop() {
 	var prossGratis, prossSconti time.Time
 	for !dockChiusura.Load() {
 		im := dockImp()
-		if !officeMode() {
+		if !officeMode() && !im.Nascosta { // isola nascosta: nessuno vedrebbe le offerte
 			if im.Fa("gratis") && time.Now().After(prossGratis) {
 				if l, err := epicGratis(); err == nil {
 					fzNegMu.Lock()

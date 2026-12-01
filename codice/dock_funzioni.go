@@ -544,7 +544,7 @@ func dockPromemoriaRimetti(l []dock.Promemoria) {
 // LastUsedTimeStop = 0 vuol dire "lo sta usando adesso". È quello che usa Windows per il
 // pallino nella barra delle applicazioni.
 func dockFzUso(im dock.Impostazioni) {
-	if !im.Fa("micCam") && !im.Fa("riunione") {
+	if im.Nascosta || (!im.Fa("micCam") && !im.Fa("riunione")) { // isola nascosta: niente da mostrare, niente letture
 		fz.mu.Lock()
 		fz.uso, fz.riunione = fzAudioUso{}, nil
 		fz.mu.Unlock()

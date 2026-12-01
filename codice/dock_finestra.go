@@ -788,6 +788,9 @@ func dockVai(stato string) {
 	if stato == dkAperto && prima != dkAperto {
 		dockCopertineDaRimandare() // isola che si apre: le copertine dei giochi recenti si rimandano
 	}
+	if stato != dkAperto && prima == dkAperto {
+		w.Dispatch(func() { dockTastieraSulFilo(w, h, false) }) // chiusa: la tastiera torna a chi l'aveva
+	}
 	if prima == dkNascosto && stato != dkNascosto {
 		go func() { // da nascosta non riceveva dati: subito quelli di adesso, non quelli vecchi
 			defer guard("dock:dati")
@@ -1210,4 +1213,56 @@ func tastoSinistro() uintptr {
 		return 0x02 // VK_RBUTTON
 	}
 	return 0x01 // VK_LBUTTON
+}
+
+// La tastiera nell'isola (promemoria, note, città del meteo, indirizzo di un sito). L'isola di solito
+// non si attiva mai: il gioco o il programma davanti resta attivo. Quando si tocca un campo di testo
+// la pagina chiede la tastiera; quando il campo perde il fuoco (o l'isola si chiude) la ridà alla
+// finestra che c'era prima.
+var (
+	dkSetWindowLong = user32.NewProc("SetWindowLongPtrW")
+	dkSetFg         = user32.NewProc("SetForegroundWindow")
+	dkIsWindow      = user32.NewProc("IsWindow")
+	dkTastieraPrima uintptr // la finestra attiva prima che l'isola prendesse la tastiera
+	dkTastieraSi    bool    // solo sul filo della finestra (Dispatch)
+)
+
+func dockTastiera(on bool) {
+	dk.mu.Lock()
+	w, h := dk.wv, dk.hwnd
+	aperto := dk.stato == dkAperto
+	dk.mu.Unlock()
+	if w == nil || h == 0 {
+		return
+	}
+	w.Dispatch(func() { dockTastieraSulFilo(w, h, on && aperto) })
+}
+
+func dockTastieraSulFilo(w webview2.WebView, h uintptr, on bool) {
+	const gwlExStyle = ^uintptr(19) // GWL_EXSTYLE = -20
+	const noActivate = 0x08000000   // WS_EX_NOACTIVATE
+	if on == dkTastieraSi {
+		return
+	}
+	dkTastieraSi = on
+	ex, _, _ := dkGetWindowLong.Call(h, gwlExStyle)
+	if on {
+		fg, _, _ := dkGetFg.Call()
+		if fg != h {
+			dkTastieraPrima = fg
+		}
+		webview2.PermettiFuoco(w, true)
+		dkSetWindowLong.Call(h, gwlExStyle, ex&^noActivate)
+		dkSetFg.Call(h)
+		return
+	}
+	webview2.PermettiFuoco(w, false)
+	dkSetWindowLong.Call(h, gwlExStyle, ex|noActivate)
+	prima := dkTastieraPrima
+	dkTastieraPrima = 0
+	if fg, _, _ := dkGetFg.Call(); fg == h && prima != 0 {
+		if ok, _, _ := dkIsWindow.Call(prima); ok != 0 {
+			dkSetFg.Call(prima) // la tastiera torna al gioco o al programma di prima
+		}
+	}
 }

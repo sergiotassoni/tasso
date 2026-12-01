@@ -1704,6 +1704,15 @@ function sfumaApps(){
   ap.classList.toggle('scorre', vert() && ap.scrollTop + ap.clientHeight < ap.scrollHeight - 2);
 }
 document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'apps') sfumaApps(); }, true);
+// la tastiera: l'isola non si attiva mai (il gioco davanti resta attivo), tranne mentre si scrive in
+// un campo (promemoria, note, città, indirizzo). Poi la tastiera torna alla finestra di prima.
+const CAMPO_TESTO = 'input:not([type]),input[type=text],input[type=search],input[type=url],input[type=time],input[type=number],textarea';
+const eCampo = (el) => !!(el && el.matches && el.matches(CAMPO_TESTO));
+function chiediTastiera(on){ if (window.goDockTastiera) goDockTastiera(on).catch(() => {}); }
+document.addEventListener('pointerdown', (e) => { if (eCampo(e.target)) chiediTastiera(true); }, true);
+document.addEventListener('focusin', (e) => { if (eCampo(e.target)) chiediTastiera(true); });
+document.addEventListener('focusout', (e) => { if (eCampo(e.target)) setTimeout(() => { if (!eCampo(document.activeElement)) chiediTastiera(false); }, 0); });
+window.addEventListener('blur', () => chiediTastiera(false)); // un clic fuori dall'isola: torna come prima
 // grandezza dell'isola aperta (pagina Tasso Island): "" = Media. Si somma all'ingrandimento di Windows (DPI).
 const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:1, media:1.15, grande:1.3};
 function zoomAp(){ return ZOOMI[(barra() || {}).grandezza] || ZOOMI.media; }
