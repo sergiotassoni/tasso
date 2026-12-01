@@ -756,7 +756,8 @@ function applicaTema(){
   // isola molto trasparente: dietro può esserci di tutto (una pagina bianca), il testo grigio
   // diventa più deciso così resta leggibile
   if (a < 1) r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.8)' : 'rgba(244,245,247,.78)');
-  r.setProperty('--bordo', chiaro ? 'rgba(20,30,60,.12)' : 'rgba(255,255,255,.10)');
+  // il bordo ha il colore del tema, come il programma principale (Sergio): verde Tasso, azzurro Aurora, rosso Carbonio…
+  r.setProperty('--bordo', 'color-mix(in srgb,var(--a1) 85%,transparent)');
   r.setProperty('--tile', chiaro ? 'rgba(20,30,60,.06)' : 'rgba(255,255,255,' + (0.035 + a * 0.03).toFixed(3) + ')');
   r.setProperty('--tileb', chiaro ? 'rgba(20,30,60,.11)' : 'rgba(255,255,255,.11)');
 }
