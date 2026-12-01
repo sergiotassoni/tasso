@@ -564,6 +564,7 @@ let ICO = BOOT.icone || {};
 let MIE = BOOT.mieApp || [];
 let STATO = 'nascosto', POSTO = 'su', FISSO = false, COSA = 'avviso';
 let VISTA = '';          // '' = solo le app (passaggio del mouse); 'hub', 'avvisi', 'impostazioni', 'prestazioni', 'strumenti', 'aggiungi'
+let T_DATI = 0;           // quando sono arrivati i primi numeri (per "Sto leggendo i sensori…")
 let D = {};              // ultimi numeri da Go (da aperta)
 let P = {};              // numeri per l'isola piccola
 let AV = {stato:'spento', lista:[]};
@@ -1022,7 +1023,10 @@ function statoGenerale(){
   if (D.cpuTemp >= 80 || D.gpuTemp >= AVVISO_GPU || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
   // "Tutto ok" solo se Tasso ha letto davvero qualcosa: senza numeri non lo dice
   // In Gaming conta il calore: senza nessuna temperatura letta non dice "Tutto ok" (la RAM si legge sempre)
-  if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && (!UFF || typeof D.ram !== 'number')) return ['giallo', _t('Sto leggendo i sensori…')];
+  if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && (!UFF || typeof D.ram !== 'number')) {
+    // i primi secondi si stanno leggendo; poi, se questo PC non dà temperature, lo dico com'è
+    return (T_DATI && Date.now() - T_DATI > 15000) ? ['', _t('Temperature non disponibili')] : ['giallo', _t('Sto leggendo i sensori…')];
+  }
   return ['', _t('Tutto ok')];
 }
 function durata(da){ const s = Math.max(0, Date.now() / 1000 - da); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return h ? h + ' h ' + m + ' min' : m + ' min'; }
@@ -1144,10 +1148,10 @@ const STRUMENTI = {
   },
   agenda: () => {
     const a = FZ.agenda;
-    if (!fa('agenda') || (a && a.perche === 'assente')) return ''; // senza Outlook classico la riga non c'è
+    if (!fa('agenda')) return ''; // accesa ma senza Outlook classico: lo dice (non un interruttore acceso che non fa niente)
     // "Apri Outlook" solo se Outlook è davvero chiuso; senza dati ancora letti, "—"
     if (!a || a.perche) {
-      const p = a && a.perche, t2 = p === 'chiuso' ? _t('Apri Outlook: qui vedrai il prossimo appuntamento') : p === 'nuovo' ? _t('Serve Outlook classico') : p === 'errore' ? _t('Outlook adesso non risponde') : p === 'lettura' ? _t('Non riesco a leggere l\'agenda') : '—';
+      const p = a && a.perche, t2 = p === 'chiuso' ? _t('Apri Outlook: qui vedrai il prossimo appuntamento') : (p === 'nuovo' || p === 'assente') ? _t('Serve Outlook classico') : p === 'errore' ? _t('Outlook adesso non risponde') : p === 'lettura' ? _t('Non riesco a leggere l\'agenda') : '—';
       return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(t2) + '</div></div></div>';
     }
     if (a.vuota) return '<div class="riga">' + lin('cal', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Agenda')) + '</div><div class="t2">' + esc(_t('Nessun altro appuntamento oggi')) + '</div></div></div>';
@@ -1456,7 +1460,7 @@ function datoScheda(k){
     case 'widget': return String(widget().length);
     case 'altro': { if (avvisiTolti() || strumenti().indexOf('avvisi') < 0) return '—'; const a = avvisiNuovi().length; return a ? String(a) : '—'; }
     case 'sistema': return D.cpu != null ? n(D.cpu) + '%' : '—';
-    case 'strumenti': return D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
+    case 'strumenti': return D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) + ' ' + _t('da liberare') : '—';
     case 'agenda': { const p = FZ.pomodoro; if (p) return _t('Timer') + ' ' + mmss(p.fine - Date.now() / 1000); const a = FZ.agenda; return a && !a.perche && !a.vuota && a.inizio ? oraDi(a.inizio) : '—'; }
   }
   return '—';
@@ -1855,6 +1859,7 @@ window.dock = {
     disegnaTutto(); misura();
   },
   dati(d){
+    if (!T_DATI) T_DATI = Date.now();
     if (d.avvisi) AV = d.avvisi;
     if (d.musica) MUS = d.musica;
     if (d.piccola) P = d.piccola;

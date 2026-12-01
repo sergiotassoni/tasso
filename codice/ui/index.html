@@ -4986,7 +4986,7 @@ function paintDock(){
   top.innerHTML = '<span class="dkstato' + (im.nascosta ? ' no' : '') + '"><i></i>' + esc(im.nascosta ? _t('Nascosta') : _t('Sullo schermo')) + '</span>' +
     '<button class="btn ' + (im.nascosta ? 'primary' : 'ghost') + '" data-dkbtn="' + (im.nascosta ? 'mostra' : 'nascondi') + '">' + esc(im.nascosta ? _t('Mostra Tasso Island') : _t('Nascondi')) + '</button>';
   let h = '';
-  if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('L\'isola non è partita: ') + DOCK.errore + '. ' + _t('Chiudi Tasso e riaprilo.')) + '</div>';
+  if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('L\'isola non è partita. Chiudi Tasso e riaprilo; se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).')) + '</div>';
   h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === true ? 'Funziona anche dentro i giochi.' : '', '<span class="dkkey">Ctrl+Alt+B</span>');
   if (DOCK.tastoOK === false) h += '<div class="dkerr">' + esc(_t('Ctrl+Alt+B lo usa già un altro programma: l\'isola la apri passandoci sopra col mouse o dal menu dell\'icona vicino all\'orologio.')) + '</div>';
   if (!BOOT.modoFisso) h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale isola')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Isola Gaming'], ['ufficio', 'Isola Ufficio']]) + '</div>';

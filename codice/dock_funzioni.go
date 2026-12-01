@@ -1272,7 +1272,7 @@ func dockClip() {
 		return
 	}
 	// con un anti-cheat in kernel acceso non premo tasti finti nel gioco: Win+Alt+G lo premi tu
-	if antiCheatAcceso() {
+	if antiCheatAcceso() || antiCheatRunning() { // le due liste: quella dell'isola e quella dell'autoclic
 		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "anticheat"}, 7*time.Second, false)
 		return
 	}

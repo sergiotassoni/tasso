@@ -3436,6 +3436,8 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Die Hintergrundaufnahme von Windows bleibt an: Der Clip der Tasso-Insel braucht sie. Wenn du ihn nicht nutzt, schalte den Clip in der Insel aus und wiederhole diesen Schritt."
  },
  "ui": {
+  "L'isola non è partita. Chiudi Tasso e riaprilo; se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "Die Insel ist nicht gestartet. Schließe Tasso und öffne es erneut; wenn es wieder passiert, stehen die Details in der Datei avvio.txt (Tasso-Ordner logs).",
+  "Temperature non disponibili": "Temperaturen nicht verfügbar",
   ": una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app. Si apre passandoci sopra con il mouse o con Ctrl+Alt+B, e si cambia nella pagina Tasso Island. Se non la vuoi, la nascondi dal menu dell'icona vicino all'orologio.": ": eine kleine Insel am Bildschirmrand mit FPS, Temperaturen, Musik, Benachrichtigungen und deinen Apps. Sie öffnet sich, wenn du mit der Maus darüberfährst, oder mit Strg+Alt+B, und du änderst sie auf der Seite Tasso Island. Wenn du sie nicht willst, blende sie über das Menü des Symbols neben der Uhr aus.",
   "<b>Tasso Island</b>: una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app; si cambia nella pagina Tasso Island e si nasconde dal menu dell'icona vicino all'orologio": "<b>Tasso Island</b>: eine kleine Insel am Bildschirmrand mit FPS, Temperaturen, Musik, Benachrichtigungen und deinen Apps; du änderst sie auf der Seite Tasso Island und blendest sie über das Menü des Symbols neben der Uhr aus",
   "Spente": "Aus",
