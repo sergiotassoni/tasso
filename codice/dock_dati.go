@@ -467,8 +467,10 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 			if ic := dockIconaGioco(g); ic != "" {
 				cop["ico:"+g.ID] = ic
 			}
+		} else if c := dockCopertinaGioco(g); c != "" {
+			cop[g.ID] = c // larga e leggera, fatta da Go (dock_copertine.go)
 		} else if strings.HasPrefix(g.Img, "data:") && len(g.Img) < 120000 {
-			cop[g.ID] = g.Img // copertina già sul PC (piccola): niente internet dal Dock
+			cop[g.ID] = g.Img // intanto quella già sul PC, se è piccola
 		}
 		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store, "giocato": g.Played})
 	}
