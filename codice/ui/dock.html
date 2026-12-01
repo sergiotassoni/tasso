@@ -70,7 +70,8 @@ body.colorata #isola{border-color:var(--cav);box-shadow:0 0 18px color-mix(in sr
 body.colorata.pulsa #isola{animation:pulsa 2.2s ease-in-out infinite} /* solo durante una chiamata */
 @keyframes pulsa{0%,100%{box-shadow:0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}50%{box-shadow:0 0 6px color-mix(in srgb,var(--cav) 25%,transparent),0 6px 14px rgba(0,0,0,.38)}}
 /* bordo dei temi Oro, Argento, Neon RGB: dentro il bordo vero (inset 0), così overflow:hidden non lo taglia nelle curve (Sergio: "bordi rovinati"); 2 px */
-body.bordoTema:not(.colorata) #isola,body.rgb:not(.colorata) #isola{border-color:transparent}
+/* con Oro, Argento e Neon RGB il bordo è solo quello colorato: nessun bordo scuro né ombra nera che escono fuori (Sergio) */
+body.bordoTema:not(.colorata) #isola,body.rgb:not(.colorata) #isola{border-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
 body.bordoTema:not(.colorata) #isola::after,body.rgb:not(.colorata) #isola::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;z-index:3;
   background:var(--tg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 body.rgb:not(.colorata) #isola::after{background:linear-gradient(var(--rgbang,180deg),#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)}
@@ -1133,8 +1134,8 @@ function colonna(){
   return h;
 }
 // colori dei siti pronti (lettere su un tondo colorato: niente loghi presi da internet)
-const COLORI_SITI = {'discord.com':'#5865F2', 'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4'};
-const SITI_PRONTI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com']];
+const COLORI_SITI = {'discord.com':'#5865F2', 'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4', 'luna.amazon.com':'#7B3FE4'};
+const SITI_PRONTI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com'], ['luna','Amazon Luna','luna.amazon.com']];
 // iconaMia: l'icona di una delle tue app (programma, cartella o sito); cls = classe del riquadro
 const inizialeSito = n => (Array.from(String(n || '?').trim())[0] || '?').toUpperCase();
 function iconaMia(m, cls){

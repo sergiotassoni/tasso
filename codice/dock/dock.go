@@ -231,6 +231,7 @@ var SitiPronti = map[string]MiaApp{
 	"outlook": {Nome: "Outlook", Percorso: "https://outlook.office.com/mail/"},
 	"proton":  {Nome: "Proton Mail", Percorso: "https://mail.proton.me/"},
 	"google":  {Nome: "Google", Percorso: "https://www.google.com/"},
+	"luna":    {Nome: "Amazon Luna", Percorso: "https://luna.amazon.com/"}, // giochi in cloud: si gioca dal browser
 }
 
 // ESito: il percorso è un indirizzo web.

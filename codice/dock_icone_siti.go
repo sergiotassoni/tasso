@@ -30,6 +30,7 @@ var dkSitiDove = map[string][]string{
 	"mail.google.com":    {"https://ssl.gstatic.com/ui/v1/icons/mail/rfr/gmail.ico", "https://mail.google.com/favicon.ico"},
 	"outlook.office.com": {"https://outlook.office.com/favicon.ico", "https://outlook.live.com/favicon.ico", "https://res.cdn.office.net/assets/mail/pwa/v1/pngs/apple-touch-icon.png"},
 	"outlook.live.com":   {"https://outlook.live.com/favicon.ico", "https://outlook.office.com/favicon.ico"},
+	"luna.amazon.com":    {"https://luna.amazon.com/favicon.ico", "https://luna.amazon.com/apple-touch-icon.png"},
 	"mail.proton.me":     {"https://mail.proton.me/assets/favicon.ico", "https://account.proton.me/assets/favicon.ico", "https://proton.me/favicon.ico"},
 }
 

@@ -5007,7 +5007,7 @@ function dockSalvaImp(f){
   return call('goDockImposta', JSON.stringify(im)).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); return r; });
 }
 // siti pronti per l'isola (come in dock.html): id, nome, sito
-const DOCK_SITI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com']];
+const DOCK_SITI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com'], ['luna','Amazon Luna','luna.amazon.com']];
 const DOCK_SITI_COL = {'discord.com':'#5865F2', 'mail.google.com':'#EA4335', 'outlook.office.com':'#0F6CBD', 'outlook.live.com':'#0F6CBD', 'mail.proton.me':'#6D4AFF', 'google.com':'#4285F4'};
 function paintDock(){
   const box = $('#dockSet'), top = $('#dockTop'); if (!box || !DOCK) return;
