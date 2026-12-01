@@ -1065,7 +1065,13 @@ func dockTrascinaPallino() {
 		}
 		var p struct{ X, Y int32 }
 		dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-		if !mosso && (abs32(p.X-p0.X) > 6 || abs32(p.Y-p0.Y) > 6) {
+		// da aperta serve un movimento più deciso (12 px): un clic con la mano che trema un po'
+		// non deve far rientrare l'isola (Sergio: "clicco e si chiude")
+		soglia := int32(6)
+		if st != dkFilo {
+			soglia = 12
+		}
+		if !mosso && (abs32(p.X-p0.X) > soglia || abs32(p.Y-p0.Y) > soglia) {
 			mosso = true
 			if st != dkFilo {
 				// da aperta si trascina piccola
