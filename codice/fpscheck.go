@@ -89,6 +89,7 @@ type devMode struct {
 }
 
 type screenInfo struct {
+	Monitor string `json:"monitor"`
 	Dev     string `json:"dev"`
 	Name    string `json:"name"`
 	W       uint32 `json:"w"`
@@ -119,6 +120,12 @@ func screens() []screenInfo {
 		s := screenInfo{Dev: windows.UTF16ToString(dd.DeviceName[:]), Name: windows.UTF16ToString(dd.DeviceString[:]),
 			W: cur.PelsWidth, H: cur.PelsHeight, Hz: int(cur.DisplayFrequency), Primary: dd.StateFlags&0x4 != 0}
 		s.MaxHz = s.Hz
+		// il nome del monitor collegato a questa uscita (es. "Generic PnP Monitor" o il modello)
+		var md displayDevice
+		md.Cb = uint32(unsafe.Sizeof(md))
+		if r, _, _ := pEnumDisplayDevices.Call(uintptr(unsafe.Pointer(&dd.DeviceName[0])), 0, uintptr(unsafe.Pointer(&md)), 0); r != 0 {
+			s.Monitor = windows.UTF16ToString(md.DeviceString[:])
+		}
 		for m := uint32(0); m < 2000; m++ {
 			dm := devMode{}
 			dm.Size = uint16(unsafe.Sizeof(dm))

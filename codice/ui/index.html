@@ -2850,7 +2850,12 @@ function paintHardware(){
   const c = HW.cpu || {};
   add(_t('Processore'), (c.name || '') + (c.cores ? ' · ' + c.cores + _t(' core / ') + c.threads + _t(' thread') : ''));
   (HW.gpus || []).forEach((g, i) => add(i ? _t('Scheda video ') + (i + 1) : _t('Scheda video'), g.name + (!HW.screen && g.res ? ' · ' + g.res + (g.hz ? _t(' a ') + g.hz + ' Hz' : '') : '')));
-  if (HW.screen && HW.screen.res) add(_t('Schermo principale'), HW.screen.res + (HW.screen.hz ? _t(' a ') + HW.screen.hz + ' Hz' : ''));
+  // Tutti gli schermi collegati, il principale per primo; con uno solo resta "Schermo principale".
+  const scr = (Array.isArray(HW.screens) && HW.screens.length) ? HW.screens : (HW.screen ? [HW.screen] : []);
+  const monNome = m => (m && m.monitor && !/^(generic|monitor pnp generico|generic pnp monitor)/i.test(m.monitor)) ? ' · ' + m.monitor : '';
+  scr.forEach((m, i) => { if (!m || !m.res) return;
+    const nome = scr.length === 1 ? _t('Schermo principale') : (_t('Schermo') + ' ' + (i + 1) + (m.primary ? ' ' + _t('(principale)') : ''));
+    add(nome, m.res + (m.hz ? _t(' a ') + m.hz + ' Hz' : '') + (m.maxHz > m.hz ? ' (' + _t('max') + ' ' + m.maxHz + ' Hz)' : '') + monNome(m)); });
   const b = HW.board || {};
   // Testi di riempimento del BIOS nei PC assemblati ("To be filled by O.E.M.", "System Product Name"...): non li mostro.
   const vero = x => x && !HW_FILLER.test(x);

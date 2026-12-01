@@ -1034,11 +1034,18 @@ func leggiHardware() map[string]interface{} {
 	// Risoluzione e Hz dello schermo principale: Windows li dà giusti per ogni schermo, mentre WMI
 	// ne dà uno solo per scheda video (spesso quello sbagliato con più monitor).
 	if data != nil {
+		// Tutti gli schermi collegati (prima il principale), non solo il principale (chiesto da Sergio).
+		var tutti []map[string]interface{}
 		for _, s := range screens() {
+			m := map[string]interface{}{"res": fmt.Sprintf("%dx%d", s.W, s.H), "hz": s.Hz, "maxHz": s.MaxHz, "monitor": s.Monitor, "primary": s.Primary}
 			if s.Primary {
-				data["screen"] = map[string]interface{}{"res": fmt.Sprintf("%dx%d", s.W, s.H), "hz": s.Hz}
+				data["screen"] = m
+				tutti = append([]map[string]interface{}{m}, tutti...)
+			} else {
+				tutti = append(tutti, m)
 			}
 		}
+		data["screens"] = tutti
 	}
 	return data
 }
