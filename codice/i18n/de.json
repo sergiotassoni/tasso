@@ -1,5 +1,6 @@
 {
  "go": {
+  "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma": "Tassos Ordner werden gelöscht, sobald Tasso sich schließt. Dann öffnet sich das Tasso-Deinstallationsprogramm: Entferne dort das Programm",
   "Tasso non è stato tolto.": "Tasso wurde nicht entfernt.",
   "La cartella non si trova: ricollega il disco, oppure toglila e aggiungila di nuovo.": "Der Ordner wurde nicht gefunden: Schließe das Laufwerk wieder an oder entferne den Ordner und füge ihn erneut hinzu.",
   "passaggi saltati o non riusciti": "Schritte übersprungen oder fehlgeschlagen",
@@ -19,7 +20,7 @@
   "Il file non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "Die Datei ist nicht mehr in diesem Ordner: Entferne sie und füge sie erneut hinzu.",
   "Questo tipo di file Tasso non lo apre: toglilo dall'isola.": "Diesen Dateityp öffnet Tasso nicht: Entferne ihn von der Insel.",
   "Questo tipo di file Tasso non lo apre: scegli una foto, un PDF o un documento.": "Diesen Dateityp öffnet Tasso nicht: Wähle ein Foto, ein PDF oder ein Dokument.",
-  "È un programma: aggiungilo con \"+ Programma\".": "Das ist ein Programm: füge es mit „+ Programm“ hinzu.",
+  "È un programma: aggiungilo come programma.": "Das ist ein Programm: Füge es als Programm hinzu.",
   "Tutti i file": "Alle Dateien",
   "Scegli il file da mettere nell'isola": "Wähle die Datei für die Insel",
   "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto.": "Die Insel ist voll: Entferne eine App (auch Tasso Zip, PDF oder Aufnahme), um Platz zu schaffen.",
@@ -3455,7 +3456,7 @@
   "Boost acceso: ": "Boost an: ",
   "processore al massimo": "Prozessor auf Maximum",
   "regolazioni per giocare": "Spieleinstellungen",
-  "programmi in background chiusi": "Hintergrundprogramme geschlossen",
+  "programmi in sottofondo chiusi": "Hintergrundprogramme geschlossen",
   "modalità Gaming non riuscita": "Gaming-Modus hat nicht geklappt",
   "Spento in Notifiche delle app qui sotto": "Ausgeschaltet unter App-Benachrichtigungen weiter unten",
   "Non partita": "Nicht gestartet",

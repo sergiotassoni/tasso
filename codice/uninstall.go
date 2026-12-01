@@ -200,16 +200,19 @@ func togliTasso(rimetti bool, passo func(int, string)) string {
 		return trGo("Ho tolto tutto tranne le cartelle di Tasso: ") + trGo(err.Error())
 	}
 	switch {
-	case piano.disinst != "":
+	case piano.disinst != "" && piano.zipPdf:
 		disinstDallaCopia.Store(true) // lo apre la copia che cancella, finito il suo lavoro (togliDopoLaChiusura)
 		passo(3, "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma (Tasso Zip e Tasso PDF restano se non li spunti)")
-	case esito != fileNiente && piano.eco:
+	case piano.disinst != "":
+		disinstDallaCopia.Store(true)
+		passo(3, "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma")
+	case esito != fileNiente && piano.zipPdf: // Zip e PDF si nominano solo se ci sono davvero
 		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)",
 			"Tasso's folders are deleted as soon as Tasso closes (Tasso Zip and Tasso PDF stay)"))
 	case esito != fileNiente:
 		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude",
 			"Tasso's folders are deleted as soon as Tasso closes"))
-	case piano.eco:
+	case piano.zipPdf:
 		passo(3, "Le cartelle e il file di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)")
 	default:
 		passo(3, "Le cartelle e il file di Tasso si cancellano appena Tasso si chiude")

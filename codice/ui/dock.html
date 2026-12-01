@@ -1355,7 +1355,7 @@ const NOMI_WIDGET = {calcolatrice:'Calcolatrice', meteo:'Meteo', orologio:'Orolo
 const ICO_WIDGET = {calcolatrice:'calc', meteo:'meteo', orologio:'orologio', note:'note'};
 function vistaAggiungi(){
   const w = widget().map(x => x.tipo);
-  let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('isola Ufficio') : _t('isola Gaming'), '', true) + '<div class="corpo aggiungi">';
+  let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo aggiungi">';
   h += '<div class="sez">' + esc(_t('Strumenti in più')) + '</div><div class="blocco">';
   ['calcolatrice','meteo','orologio','note'].forEach(t => { const on = w.indexOf(t) >= 0; h += '<div class="opz"><span class="ic">' + lin(ICO_WIDGET[t], '') + '</span><div class="tt"><div class="t1">' + esc(_t(NOMI_WIDGET[t])) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-wid="' + t + '" aria-label="' + esc(_t(NOMI_WIDGET[t])) + '"></button></div>'; });
   h += '</div><div class="sez">' + esc(_t('Icone dell\'isola')) + '</div><div class="blocco">';
@@ -1539,7 +1539,7 @@ function vistaStrumenti(){
   // con le notifiche delle app spente lo strumento Notifiche non si offre (gli indici di Su/Giù restano quelli veri)
   const via = (s) => s === 'avvisi' && avvisiTolti();
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
-  let h = testa(_t('Strumenti'), UFF ? _t('isola Ufficio') : _t('isola Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
+  let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
   sel.forEach((s, i) => { if (via(s)) return; h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '" aria-label="' + esc(_t(NOMI_STRUMENTI[s] || s)) + '"></button></div>'; });
   tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(_t(NOMI_STRUMENTI[s] || s)) + '"></button></div>'; });
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';

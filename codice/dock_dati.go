@@ -528,7 +528,7 @@ func boostParti(msgs []string) []string {
 		case strings.HasPrefix(m, "Accese le regolazioni"):
 			p = append(p, "regolazioni per giocare")
 		case strings.HasPrefix(m, "Chiusi in background:"):
-			p = append(p, "programmi in background chiusi")
+			p = append(p, "programmi in sottofondo chiusi")
 		case strings.HasPrefix(m, "Non sono riuscito"):
 			p = append(p, "modalità Gaming non riuscita")
 		}
@@ -1330,7 +1330,7 @@ func dockAggiungiFile() string {
 		return ""
 	}
 	if dockEProgramma(p) {
-		return "È un programma: aggiungilo con \"+ Programma\"."
+		return "È un programma: aggiungilo come programma."
 	}
 	if !dockFileApribile(p) {
 		return "Questo tipo di file Tasso non lo apre: scegli una foto, un PDF o un documento."

@@ -363,7 +363,7 @@ func TestConsiglioAvviaUgualeAlPulsante(t *testing.T) {
 func TestFrancesePunteggiatura(t *testing.T) {
 	prima := regexp.MustCompile(`[ \t]+[;!?:»]([^0-9A-Za-zÀ-ÿ]|$)`)
 	dopo := regexp.MustCompile(`«[ \t]`)
-	stretto := regexp.MustCompile(`\x{00A0}[;!?]`)
+	stretto := regexp.MustCompile(`\x{00A0}[;!?]|\x{202F}[:»]`)
 	n := 0
 	for sez, voci := range leggi(t, "fr") {
 		for k, v := range voci {

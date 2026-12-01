@@ -1,5 +1,6 @@
 {
  "go": {
+  "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma": "Las carpetas de Tasso se borran en cuanto Tasso se cierra. Luego se abre el desinstalador de Tasso: quita ahí el programa",
   "Tasso non è stato tolto.": "Tasso no se ha quitado.",
   "La cartella non si trova: ricollega il disco, oppure toglila e aggiungila di nuovo.": "No encuentro la carpeta: vuelve a conectar el disco, o quítala y añádela de nuevo.",
   "passaggi saltati o non riusciti": "pasos omitidos o fallidos",
@@ -19,7 +20,7 @@
   "Il file non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "El archivo ya no está en esa carpeta: quítalo y añádelo de nuevo.",
   "Questo tipo di file Tasso non lo apre: toglilo dall'isola.": "Tasso no abre este tipo de archivo: quítalo de la isla.",
   "Questo tipo di file Tasso non lo apre: scegli una foto, un PDF o un documento.": "Tasso no abre este tipo de archivo: elige una foto, un PDF o un documento.",
-  "È un programma: aggiungilo con \"+ Programma\".": "Es un programa: añádelo con \"+ Programa\".",
+  "È un programma: aggiungilo come programma.": "Es un programa: añádelo como programa.",
   "Tutti i file": "Todos los archivos",
   "Scegli il file da mettere nell'isola": "Elige el archivo para la isla",
   "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto.": "La isla está llena: quita una app (también Tasso Zip, PDF o Captura) para hacer sitio.",
@@ -3455,7 +3456,7 @@
   "Boost acceso: ": "Boost activado: ",
   "processore al massimo": "procesador al máximo",
   "regolazioni per giocare": "ajustes para jugar",
-  "programmi in background chiusi": "programas en segundo plano cerrados",
+  "programmi in sottofondo chiusi": "programas en segundo plano cerrados",
   "modalità Gaming non riuscita": "el modo Gaming no ha funcionado",
   "Spento in Notifiche delle app qui sotto": "Desactivado en Notificaciones de las apps, aquí abajo",
   "Non partita": "No se ha iniciado",
