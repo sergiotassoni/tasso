@@ -22,6 +22,13 @@
   --bordo:rgba(255,255,255,.10);
   --cav:transparent;      /* colore dell'app dell'ultimo messaggio (contorno) */
   --molla:cubic-bezier(.32,1.28,.52,1);   /* allargarsi: morbido, con un piccolo rimbalzo */
+}
+/* molla vera (fisica di una molla smorzata): arriva subito vicino alla misura e si assesta con un rimbalzo del 4%.
+   WebView2 recente la conosce; altrimenti resta la curva qui sopra */
+@supports (transition-timing-function:linear(0, 1)) {
+  :root{--molla:linear(0, 0.091, 0.284, 0.498, 0.687, 0.832, 0.933, 0.994, 1.026, 1.037, 1.037, 1.031, 1.023, 1.015, 1.009, 1.004, 1.001, 0.999, 0.999, 1)}
+}
+:root{
   --giu:cubic-bezier(.4,0,.2,1);          /* stringersi: veloce e liscio */
   --display:'TassoArchivo','Bahnschrift','Segoe UI Variable Display','Segoe UI',sans-serif;
   --body:'TassoOnest','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
@@ -50,7 +57,7 @@ body.p-su #isola{margin-top:-2px}
 #isola{position:relative;flex:none;overflow:hidden;width:220px;height:40px;border-radius:20px;
   background:var(--vetro);border:1px solid var(--bordo);color:var(--text);
   box-shadow:0 6px 14px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.07);
-  transition:width .34s var(--molla),height .34s var(--molla),border-radius .34s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
+  transition:width .4s var(--molla),height .4s var(--molla),border-radius .4s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
 body.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
 body.nascosta #isola{opacity:0}
 body.chiaro #isola{box-shadow:0 6px 14px rgba(30,40,80,.18),inset 0 1px 0 rgba(255,255,255,.7)}
@@ -66,7 +73,7 @@ body.rgb:not(.colorata) #isola::after{background:linear-gradient(var(--rgbang,18
 
 /* i tre "strati": uno solo si vede, gli altri sfumano */
 .strato{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.94);opacity:0;filter:blur(6px);pointer-events:none;
-  transition:opacity .16s ease,transform .34s var(--molla),filter .2s ease}
+  transition:opacity .16s ease,transform .4s var(--molla),filter .2s ease;will-change:transform,opacity} /* sulla scheda video */
 .strato.su{opacity:1;transform:translate(-50%,-50%) scale(1);filter:none;pointer-events:auto;transition-delay:.05s,0s,.05s}
 body.stringe .strato{transition-duration:.11s,.2s,.11s;transition-delay:0s}
 
