@@ -713,7 +713,7 @@ func dockGuardaMouse() {
 		if dk.sopraDa.IsZero() {
 			dk.sopraDa = time.Now()
 		}
-		pronto := time.Since(dk.sopraDa) >= 200*time.Millisecond
+		pronto := time.Since(dk.sopraDa) >= 150*time.Millisecond
 		dk.mu.Unlock()
 		if pronto {
 			dockApri(false)
@@ -800,7 +800,7 @@ func dockTasto() {
 
 // dockVai porta la finestra nello stato voluto: misura, posizione e pagina. L'isola sta in alto al
 // centro dello schermo scelto. Quando si allarga la finestra cresce subito e la pagina anima
-// l'isola; quando si stringe prima anima la pagina e poi (0,26 s dopo) si stringe la finestra.
+// l'isola; quando si stringe prima anima la pagina e poi (0,2 s dopo) si stringe la finestra.
 func dockVai(stato string) {
 	dk.mu.Lock()
 	w, h := dk.wv, dk.hwnd
@@ -868,7 +868,7 @@ func dockVai(stato string) {
 		})
 	} else {
 		w.Dispatch(func() { w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");") })
-		time.AfterFunc(260*time.Millisecond, func() {
+		time.AfterFunc(200*time.Millisecond, func() {
 			dk.mu.Lock()
 			uguale := dk.stato == stato && dk.rett == r
 			dk.mu.Unlock()
