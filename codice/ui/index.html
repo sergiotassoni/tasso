@@ -5143,7 +5143,12 @@ document.addEventListener('click', (e) => {
   if (d.dkseg === 'grandezza') { dockSalvaImp(im => { bar(im).grandezza = d.v; }); return; }
   if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
   if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
-  if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst); if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }
+  if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst);
+    // il chip grigio tratteggiato (nell'isola, ma la sua funzione è spenta): il tocco la accende
+    const fz = Object.assign({}, im.funzioni || {}), fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
+    if (i >= 0 && d.dkst === 'avvisi' && !im.avvisiSi) { im.avvisiSi = true; return; }
+    if (i >= 0 && DOCK_ST_FUNZ[d.dkst] && !DOCK_ST_FUNZ[d.dkst].some(fa)) { DOCK_ST_FUNZ[d.dkst].forEach(k => { fz[k] = true; }); im.funzioni = fz; return; }
+    if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }
   if (d.dkapp) { dockSalvaImp(im => { const s = (im.appSpente || []).slice(); const i = s.indexOf(d.dkapp); if (i >= 0) s.splice(i, 1); else s.push(d.dkapp); im.appSpente = s; }); return; }
   switch (d.dk) {
     case 'soloTasto': dockSalvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return;

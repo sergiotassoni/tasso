@@ -292,7 +292,7 @@ func togliControlliPrima() string {
 	// le cartelle da cancellare alla fine: se una non va bene lo dico adesso, prima di cambiare
 	// qualsiasi cosa (non una mezza disinstallazione)
 	if _, err := controllaPiano(pianoTogliTasso(), nil); err != nil {
-		return trGo(err.Error()) + ". Tasso non è stato tolto."
+		return trGo(err.Error()) + ". " + trGo("Tasso non è stato tolto.")
 	}
 	return ""
 }
@@ -534,6 +534,8 @@ func sfondoPerTogli() string {
 	}
 	return ""
 }
+
+var togliPrimoPiano = user32.NewProc("AllowSetForegroundWindow")
 
 // finaliNonTolto: la fine dei motivi di togliTassoPassi, in tutte le lingue di Tasso.
 var finaliNonTolto = []string{"Tasso non è stato tolto.", "Tasso was not removed.", "Tasso has not been removed.",
@@ -973,6 +975,9 @@ func cancellaDopoLaChiusura(piano pianoTogli) (esitoFile, string, error) {
 			return fileNiente, "", err
 		}
 	}
+	// la copia aprirà il disinstallatore quando Tasso è già chiuso: le do il permesso di metterlo
+	// in primo piano, se no Windows lo lascia dietro le altre finestre
+	togliPrimoPiano.Call(uintptr(c.Process.Pid))
 	_ = c.Process.Release()
 	esito := fileNiente
 	if tocca(v, exe) {
@@ -1063,7 +1068,8 @@ func togliDopoLaChiusura(args []string) (codice int) {
 	// cartella è ancora acceso (prima lo apriva il Tasso che si chiudeva, e trovava questa copia
 	// ancora al lavoro). Il percorso lo cerco di nuovo, mai preso dalla riga di comando.
 	if disinst {
-		if exe, _ := disinstallatoreEcosistema(); exe != "" && dentroProgrammi(exe) {
+		// fuori da Programmi apriDisinstallatoreSeServe lo fa aprire a Esplora file (senza diritti)
+		if exe, _ := disinstallatoreEcosistema(); exe != "" {
 			disinstAllaChiusura.Store(exe)
 			apriDisinstallatoreSeServe()
 		}

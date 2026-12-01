@@ -306,6 +306,7 @@ func apriDisinstallatoreSeServe() {
 		if !fileExists(exe) {
 			return
 		}
+		togliPrimoPiano.Call(0xFFFFFFFF) // ASFW_ANY: il disinstallatore può venire davanti
 		if dentroProgrammi(exe) {
 			verb, _ := windows.UTF16PtrFromString("open")
 			f, _ := windows.UTF16PtrFromString(exe)
