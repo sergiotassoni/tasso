@@ -854,11 +854,12 @@ function sbirciaEvento(ev){
   const riga = (av, t1, t2, dopo, lungo) => av + '<div class="tt"><div class="t1' + (lungo ? ' lungo' : '') + '"><b>' + esc(t1) + '</b></div>' + (t2 ? '<div class="t2">' + esc(t2) + '</div>' : '') + '</div>' + (dopo || '');
   switch (ev.cosa) {
     case 'riepilogo': {
-      const pz = [oreMin(d.fine - d.inizio)];
+      // il tempo giocato sta nel titolo, così si vede sempre anche quando la seconda riga è tagliata (Sergio)
+      const pz = [d.nome];
       if (d.fpsMed > 0) pz.push(Math.round(d.fpsMed) + ' ' + _t('FPS medi'));
       if (d.gpuMax > 0) pz.push(_t('GPU max ') + Math.round(d.gpuMax) + '°');
       if (d.cpuMax > 0) pz.push(_t('CPU max ') + Math.round(d.cpuMax) + '°');
-      return riga(ico('coppa', 'oro'), _t('Partita finita') + ' · ' + d.nome, pz.join(' · '));
+      return riga(ico('coppa', 'oro'), _t('Partita finita') + ' · ' + _t('hai giocato') + ' ' + oreMin(d.fine - d.inizio), pz.filter(Boolean).join(' · '));
     }
     case 'pausa': return riga(ico('pausa', 'blu'), _t('È ora di una pausa'), _t('Giochi da') + ' ' + oreMin(Date.now() / 1000 - d.da) + ' · ' + d.nome);
     case 'caldo': return riga(ico('term', 'caldo'), d.cosa === 'gpu' ? _t('Scheda video molto calda') : _t('Processore molto caldo'), Math.round(d.gradi) + ' °C ' + _t('da più di 10 secondi'));
