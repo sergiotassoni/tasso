@@ -3450,6 +3450,9 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "L'enregistrement en arrière-plan de Windows reste activé : le clip de l'île de Tasso en a besoin. Si vous ne l'utilisez pas, désactivez le clip dans l'île et refaites cette étape."
  },
  "ui": {
+  "Spento: tocca per accenderlo": "Désactivé : touchez pour l'activer",
+  "Leggi con calma gli avvisi qui sopra: Tasso si chiude quando premi Chiudi adesso (o da solo tra 10 minuti). Per il suo file vale quello che è scritto qui sopra.": "Lisez calmement les avis ci-dessus : Tasso se ferme quand vous appuyez sur Fermer maintenant (ou tout seul dans 10 minutes). Pour son fichier, ce qui est écrit ci-dessus s'applique.",
+  "Tasso si chiude tra pochi secondi. Per il suo file vale quello che è scritto qui sopra. Se un giorno lo rivuoi, lo riscarichi gratis da sergiotassoni.github.io/tasso.": "Tasso se ferme dans quelques secondes. Pour son fichier, ce qui est écrit ci-dessus s'applique. Si un jour vous le voulez de nouveau, retéléchargez-le gratuitement sur sergiotassoni.github.io/tasso.",
   "Tasso Zip resta sul PC.": "Tasso Zip reste sur le PC.",
   "Tasso PDF resta sul PC.": "Tasso PDF reste sur le PC.",
   "Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.": "Nettoyage interrompu par une erreur : consultez le journal ci-dessous ou le dossier des journaux.",

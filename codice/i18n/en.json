@@ -3450,6 +3450,9 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Windows background recording stays on: the Tasso island's clip needs it. If you don't use it, turn off the clip in the island and run this step again."
  },
  "ui": {
+  "Spento: tocca per accenderlo": "Off: tap to turn it on",
+  "Leggi con calma gli avvisi qui sopra: Tasso si chiude quando premi Chiudi adesso (o da solo tra 10 minuti). Per il suo file vale quello che è scritto qui sopra.": "Read the notes above calmly: Tasso closes when you press Close now (or by itself in 10 minutes). For its file, what is written above applies.",
+  "Tasso si chiude tra pochi secondi. Per il suo file vale quello che è scritto qui sopra. Se un giorno lo rivuoi, lo riscarichi gratis da sergiotassoni.github.io/tasso.": "Tasso closes in a few seconds. For its file, what is written above applies. If you want it back one day, download it again for free from sergiotassoni.github.io/tasso.",
   "Tasso Zip resta sul PC.": "Tasso Zip stays on the PC.",
   "Tasso PDF resta sul PC.": "Tasso PDF stays on the PC.",
   "Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.": "Cleanup stopped by an error: see the log below or the logs folder.",

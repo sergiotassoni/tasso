@@ -1089,7 +1089,7 @@ func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "sito", "sito": dock.NomeDaSito(a.Percorso)})
 			continue
 		}
-		if dirExists(a.Percorso) || (filepath.Ext(a.Percorso) == "" && !fileExists(a.Percorso)) {
+		if dirExists(a.Percorso) || (!fileExists(a.Percorso) && !dockEProgramma(a.Percorso) && (filepath.Ext(a.Percorso) == "" || !dockFileApribile(a.Percorso))) {
 			// una cartella che adesso non si trova (disco staccato) resta una cartella, grigia
 			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": dirExists(a.Percorso), "tipo": "cartella"})
 			continue
@@ -1139,7 +1139,7 @@ func dockApriMia(arg string) string {
 		}
 		return "ok"
 	}
-	if filepath.Ext(p) == "" && !fileExists(p) {
+	if !fileExists(p) && !dirExists(p) && !dockEProgramma(p) && (filepath.Ext(p) == "" || !dockFileApribile(p)) {
 		// una cartella su un disco staccato o rinominata: non è "un tipo di file"
 		return "La cartella non si trova: ricollega il disco, oppure toglila e aggiungila di nuovo."
 	}

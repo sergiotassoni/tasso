@@ -282,6 +282,8 @@ var dockChiusura atomic.Bool
 // stopDock chiude il Dock (alla chiusura di Tasso): finestra, tasto, FPS e avvisi.
 func stopDock() {
 	dockChiusura.Store(true)
+	// il gioco degli FPS lo prendo prima di chiudere la finestra: chiudendosi lei ferma il lettore
+	fpsPid := dockFpsFerma()
 	dk.mu.Lock()
 	w, t := dk.wv, dk.tastoFilo
 	dk.mu.Unlock()
@@ -294,8 +296,8 @@ func stopDock() {
 	dockSalvaOreAdesso()
 	// alla chiusura di Tasso il processo esce subito: la sessione degli FPS (ETW) la chiudo qui,
 	// aspettando al massimo 5 s, se no resterebbe accesa in Windows
-	if pid := dockFpsFerma(); pid != 0 {
-		chiudiSessioneDockEntro(pid, 5*time.Second)
+	if fpsPid != 0 {
+		chiudiSessioneDockEntro(fpsPid, 5*time.Second)
 	}
 	dockMusicaFerma()
 	dockAvvisiFerma()

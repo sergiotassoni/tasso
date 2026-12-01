@@ -75,7 +75,7 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 #piccola .logo{width:28px;height:28px;flex:none}
 #piccola .t{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:baseline;gap:3px}
 /* i numeri che cambiano ogni secondo hanno il loro posto: l'isola non si allarga e stringe (99 ↔ 100 FPS) */
-#piccola .t .nn{font-weight:inherit;display:inline-block;min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
+#piccola .t .nn{font-weight:inherit;display:inline-block;min-width:3.3ch;text-align:right;font-variant-numeric:tabular-nums}
 body.vert #piccola .t .nn{text-align:center}
 #piccola .t small{font-family:var(--mono);font-weight:500;font-size:9.5px;color:var(--muted);letter-spacing:.08em}
 #piccola .t.acc{color:var(--a1)}
@@ -627,20 +627,24 @@ function applicaTema(){
     r.setProperty('--text', chiaro ? '#14161C' : '#F4F5F7');
     r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.62)' : 'rgba(244,245,247,.62)');
     r.setProperty('--panel', fondo);
-    // l'accento del tema deve leggersi anche sul colore scelto (verde chiaro su bianco no)
-    if (chiaro && lum(t.a1) > 0.3) { r.setProperty('--a1', '#0B7A4F'); r.setProperty('--ink', '#FFFFFF'); }
-    else if (!chiaro && lum(t.a1) < 0.08) { r.setProperty('--a1', '#7AA7F7'); r.setProperty('--ink', '#0A0B10'); }
+    // l'accento del tema deve leggersi anche sul colore scelto (contrasto almeno 4,5:1)
+    const cr = (x, y) => { const p = lum(x), q = lum(y); return (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05); };
+    if (cr(t.a1, fondo) < 4.5) {
+      const cand = chiaro ? ['#0B7A4F', '#075E3C', '#14161C'] : ['#7AA7F7', '#A9C4FA', '#F4F5F7'];
+      const a1 = cand.find(c => cr(c, fondo) >= 4.5) || (chiaro ? '#14161C' : '#F4F5F7');
+      r.setProperty('--a1', a1); r.setProperty('--ink', chiaro ? '#FFFFFF' : '#0A0B10');
+    }
   }
   document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
   document.body.classList.toggle('rgb', id === 'neonrgb');
-  orologioRgb(id === 'neonrgb' && STATO !== 'nascosto'); // isola nascosta: nessun timer che sveglia la pagina
+  rgbSeServe(); // isola nascosta o piccola sopra un gioco: nessun timer che sveglia la pagina
   const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, UFF ? 20 : 35))));
   // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
   const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
   r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
   // isola molto trasparente: dietro può esserci di tutto (una pagina bianca), il testo grigio
   // diventa più deciso così resta leggibile
-  if (a < 0.8) r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.8)' : 'rgba(244,245,247,.78)');
+  if (a < 1) r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.8)' : 'rgba(244,245,247,.78)');
   r.setProperty('--bordo', chiaro ? 'rgba(20,30,60,.12)' : 'rgba(255,255,255,.10)');
   r.setProperty('--tile', chiaro ? 'rgba(20,30,60,.06)' : 'rgba(255,255,255,' + (0.035 + a * 0.03).toFixed(3) + ')');
   r.setProperty('--tileb', chiaro ? 'rgba(20,30,60,.11)' : 'rgba(255,255,255,.11)');
@@ -651,6 +655,7 @@ let rgbAng = 0;
 function giraRgb(){ const b = document.body.classList; if (b.contains('rgb') && !b.contains('colorata') && STATO !== 'nascosto' && !(P && P.gioco && STATO !== 'aperto')) { rgbAng = (rgbAng + 3) % 360; $('#isola').style.setProperty('--rgbang', rgbAng + 'deg'); } }
 // il giro dei colori solo con il tema Neon RGB: con gli altri temi nessun timer
 let rgbT = 0;
+function rgbSeServe(){ orologioRgb(temaInUso() === 'neonrgb' && STATO !== 'nascosto' && !(P && P.gioco && STATO !== 'aperto')); }
 function orologioRgb(on){ if (on && !rgbT) rgbT = setInterval(giraRgb, 60); else if (!on && rgbT) { clearInterval(rgbT); rgbT = 0; } }
 
 /* ---------- icone lineari ---------- */
@@ -840,7 +845,7 @@ function sbirciaEvento(ev){
     case 'caldo': return riga(ico('term', 'caldo'), d.cosa === 'gpu' ? _t('Scheda video molto calda') : _t('Processore molto caldo'), Math.round(d.gradi) + ' °C ' + _t('da più di 10 secondi'));
     case 'pomodoro': return d.fase === 'pausa' ? riga(ico('pausa', 'blu'), _t('Pausa di 5 minuti'), _t('Hai lavorato 25 minuti')) : riga(ico('timer', 'verde'), _t('Si torna al lavoro'), _t('25 minuti di concentrazione'));
     case 'pulizia':
-      if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>');
+      if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>', true);
       if (d.annullata) return riga(ico('pulisci', 'caldo'), _t('Pulizia fermata'), d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : '');
       return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 || d.problemi > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio saltato o non riuscito' : 'passaggi saltati o non riusciti') : d.secondi > 0 ? ' · ' + oreMin(d.secondi) : ''), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
     case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora), '', true); // tutto il testo: dopo l'avviso il promemoria non c'è più
@@ -1062,7 +1067,7 @@ function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s
 const STRUMENTI = {
   stato: () => '<div class="griglia">' +
     tessera('FPS', 'fps', D.fps ? Math.round(D.fps) : null, '', STORIA.fps, '', pDelta(STORIA.fps)) +
-    tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, caldo(D.cpuTemp, 80, CALDO_CPU)) +
+    tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, (D.cpuTemp > CALDO_CPU ? 'rovente' : D.cpuTemp > 80 ? 'caldo' : '')) +
     tessera('Temp. GPU', 'term', D.gpuTemp ? Math.round(D.gpuTemp) : null, '°C', STORIA.gpuTemp, caldo(D.gpuTemp, AVVISO_GPU, CALDO_GPU), delta(STORIA.gpuTemp) ? delta(STORIA.gpuTemp) + '°' : '') +
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
@@ -1293,7 +1298,8 @@ function calcola(exp, base){
   if (v !== 0 && Math.abs(v) < 1e-12) throw 'piccolo';
   if (Object.is(v, -0)) v = 0;
   // oltre 15 cifre prima della virgola i decimali non sono più esatti: meglio dirlo
-  if (Math.abs(v) >= 1e15 && !Number.isInteger(v)) throw 'cifre';
+  // (da 15 cifre prima della virgola i decimali spariscono nell'arrotondamento: il numero non sarebbe esatto)
+  if (Math.abs(v) >= 1e14 && Math.abs(v - Math.round(v)) >= 0.1) throw 'cifre';
   calcola.esatto = v;
   return Number.isInteger(v) ? v : parseFloat(v.toPrecision(15));
 }
@@ -1553,13 +1559,16 @@ function vistaPrestazioni(){
   return h + '</div>';
 }
 
+// nella lista, ma la sua funzione è spenta (agenda, sconti...): nell'isola non si vedrebbe mai
+const ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis', 'sconti']};
+const stSpento = (s) => !!(ST_FUNZ[s] && !ST_FUNZ[s].some(fa));
 function vistaStrumenti(){
   const sel = strumenti();
   // con le notifiche delle app spente lo strumento Notifiche non si offre (gli indici di Su/Giù restano quelli veri)
   const via = (s) => s === 'avvisi' && avvisiTolti();
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
   let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
-  sel.forEach((s, i) => { if (via(s)) return; h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
+  sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
 }
@@ -1637,7 +1646,9 @@ $('#isola').addEventListener('click', (e) => {
   if (d.posto) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).posto = d.posto; }); return; }
   if (d.colore !== undefined) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = d.colore; }); return; }
   if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
-  if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); const i = s.indexOf(d.st); if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
+  if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); const i = s.indexOf(d.st);
+    if (i >= 0 && stSpento(d.st)) { const f = Object.assign({}, im.funzioni || {}); ST_FUNZ[d.st].forEach(k => { f[k] = true; }); im.funzioni = f; return; } // spento: il tocco lo accende
+    if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
   if (d.su || d.giu) { const i = Number(d.su || d.giu); salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); let j = i; do { j += d.su ? -1 : 1; } while (j >= 0 && j < s.length && s[j] === 'avvisi' && avvisiTolti()); /* le righe nascoste (notifiche spente) si saltano */ if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
   if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
@@ -1918,7 +1929,7 @@ window.dock = {
     if ('pulizia' in d) PUL = d.pulizia || null;
     if (d.fz) { FZ = d.fz; if (FZ.appunti) for (const k in TRAD) if (FZ.appunti.indexOf(k) < 0) delete TRAD[k]; if (FZ.uso && MIC !== null && STATO !== 'aperto') MIC = null; }
     if (d.cpu !== undefined) {
-      D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco};
+      D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco}; rgbSeServe();
       spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
       spingi('cpu', d.cpu); spingi('gpu', d.gpu); spingi('ram', d.ram);
     }
