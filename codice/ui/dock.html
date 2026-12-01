@@ -215,6 +215,13 @@ body.p-dx .colonna .apps .a .i{transform-origin:100% 50%}
 .pannelloV{width:300px;display:flex;flex-direction:column;gap:10px;padding:4px 2px}
 body.vert #grande .corpo{max-height:var(--maxcorpoV,640px)}
 body.vert #grande .griglia{grid-template-columns:1fr 1fr}
+/* isola di lato: la colonna delle app è alta; le tessere di Sistema/Gioco riempiono lo spazio invece di lasciare un vuoto */
+body.vert #grande .corpo:has(> .griglia:only-child){flex:1 1 auto}
+body.vert #grande .corpo > .griglia:only-child{flex:1 1 auto;grid-auto-rows:1fr}
+body.vert #grande .corpo > .griglia:only-child .tess{display:flex;flex-direction:column}
+body.vert #grande .corpo > .griglia:only-child .tess .val{flex:1 1 auto;flex-wrap:wrap;align-content:stretch;row-gap:6px}
+body.vert #grande .corpo > .griglia:only-child .tess .spark{order:-1;flex:1 1 100%;height:auto;min-height:26px;margin-top:4px}
+body.vert #grande .corpo > .griglia:only-child .tess .spark path{vector-effect:non-scaling-stroke}
 
 /* ---------- pannello (le viste di prima, dentro l'isola) ---------- */
 #grande .corpo{display:flex;flex-direction:column;gap:10px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;margin:0 -2px;padding:0 2px}
@@ -425,7 +432,7 @@ textarea.note{width:100%;min-height:90px;resize:vertical;line-height:1.4}
 .calc .schermo{grid-column:1/-1;text-align:right;font-family:var(--display);font-weight:700;font-size:24px;padding:8px 10px;border-radius:12px;background:rgba(0,0,0,.28);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:44px}
 body.chiaro .calc .schermo,body.chiaro .appunto .tr{background:#fff;border:1px solid rgba(20,30,60,.12)}
 .calc .schermo .v{display:block;direction:rtl;overflow:hidden;white-space:nowrap;text-overflow:clip;line-height:28px}
-.calc .schermo small{display:block;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:500;min-height:13px}
+.calc .schermo small{display:block;padding-right:26px;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:500;min-height:13px}
 .calc button{height:38px;border-radius:11px;background:var(--tile);font-weight:700;font-size:15px}
 .calc button:hover{background:var(--tileb)}
 .calc button.op{color:var(--a1)}

@@ -5011,7 +5011,7 @@ function paintDock(){
   h += riga('Trasparenza', uff ? 'Più alta: si vede di più quello che c\'è dietro.' : 'Più alta: si vede di più il gioco dietro l\'isola.', '<input type="range" min="0" max="80" step="5" value="' + tr + '" id="dkTr" aria-label="' + esc(_t('Trasparenza')) + '"><span class="small muted" id="dkTrV" style="width:38px;text-align:right">' + tr + '%</span>');
   const ordine = (uff ? OFFICE_THEMES.concat(GAME_THEMES) : GAME_THEMES.concat(OFFICE_THEMES));
   const temi = ordine.map(id => THEMES.find(t => t.id === id)).filter(Boolean);
-  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Colore')) + '</b><span>' + esc(_t('"Come Tasso" segue il tema che hai scelto in Aspetto.')) + '</span></div><div class="dkchips">' +
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Tema dell\'isola')) + '</b><span>' + esc(_t('"Come Tasso" segue il tema che hai scelto in Aspetto.')) + '</span></div><div class="dkchips">' +
     '<button class="chip dktema' + (!b.tema ? ' on' : '') + '" aria-pressed="' + !b.tema + '" data-dktema=""><i style="background:' + (THEMES.find(t => t.id === curThemeOf(uff)) || THEMES[0]).v.a1 + '"></i>' + esc(_t('Come Tasso')) + '</button>' +
     temi.map(t => '<button class="chip dktema' + (b.tema === t.id ? ' on' : '') + '" aria-pressed="' + (b.tema === t.id) + '" data-dktema="' + t.id + '"><i style="background:' + (t.g || t.v.a1) + '"></i>' + esc(t.name) + '</button>').join('') + '</div></div>';
   // Dove sta l'isola: tutto il bordo dello schermo (lati e angoli). Si può anche trascinare.
