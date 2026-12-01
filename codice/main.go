@@ -790,6 +790,8 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goSetSmartAlerts", func(on bool) string { return setSmartAlerts(on) })
 	_ = w.Bind("goSetPaused", func(id string, on bool) string { return bgCall("sched", id, func() string { return setPaused(on) }) })
 	_ = w.Bind("goRestore", func(pause bool) string { return restoreAndMaybePause(pause) })
+	_ = w.Bind("goEnergia", func() map[string]interface{} { return energiaInfo() })
+	_ = w.Bind("goEnergiaImposta", func(voce string, rete bool, minuti int) string { return energiaImposta(voce, rete, minuti) })
 	_ = w.Bind("goTogliTassoInfo", func() map[string]interface{} { return togliTassoInfo() })
 	_ = w.Bind("goTogliTasso", func(rimetti bool) string {
 		return async("uninstall-tasso", func() {

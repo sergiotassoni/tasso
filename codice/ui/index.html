@@ -1708,6 +1708,10 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
       <div class="small" id="statsWhatRow" style="display:none;padding:10px 0;border-bottom:1px solid var(--line)"><a href="#" id="lnkStatsWhat">📄 Cosa manda Tasso, nel dettaglio</a></div>
       <button role="switch" aria-checked="false" class="toggle" id="tgAlerts"><span><b>Avvisi intelligenti</b><span>Piccoli avvisi in basso a destra (disco quasi pieno, nuovo programma all'avvio). <span class="gm">Mentre giochi con il Boost (acceso a mano o automatico) arrivano solo quelli di temperatura e salute dei dischi.</span></span></span><span class="sw"><i></i></span></button>
       <div style="padding:15px 0;border-bottom:1px solid var(--line)"><b style="font-size:15px">Modalità di Tasso</b><br><span class="small muted">Gaming: pulizia, riparazioni e strumenti di tutti i giorni, più giochi, Boost, FPS e ping. Ufficio: più semplice e tranquilla, con i problemi del lavoro (Word, Outlook, Teams) e la Modalità riunione. Cambia solo cosa vedi, non il PC.</span><div class="row wrap" style="gap:8px;margin-top:10px" id="profBtns"></div></div>
+      <div style="padding:15px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px" id="enBox">
+        <span><b style="font-size:15px">🌙 Sospensione ed energia</b><br><span class="small muted">Dopo quanto tempo senza usare il PC si spegne lo schermo e il PC va a riposo. Sono le impostazioni vere di Windows (le stesse di Impostazioni → Sistema → Alimentazione).</span></span>
+        <div id="enRighe" class="small muted">Lettura…</div>
+      </div>
       <div style="padding:15px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:10px" id="undoBox">
         <span><b style="font-size:15px">↩️ Torna indietro</b><br><span class="small muted">Tutto quello che Tasso ha cambiato, una cosa per riga. Le modifiche <b>restano anche se spegni o riavvii il PC</b>: tornano com'erano solo se premi tu "Rimetti". Prima di cambiare qualcosa la prima volta, Tasso si salva com'era.</span></span>
         <div class="list" id="undoList"><div class="li"><span class="muted">Lettura…</span></div></div>
@@ -2175,7 +2179,7 @@ function show(v){ prepPages(); const prevView = CURVIEW; CURVIEW=v;
   if (v === 'games' && !loaded.games) { loaded.games = 1; call('goLibrary'); paintOverlay(); }
   if (v === 'games') paintGaming().then(profileRefresh);
   if (v === 'games' && !isOffice()) call('ttPrepara');
-  if (v === 'settings') undoRefresh();
+  if (v === 'settings') { undoRefresh(); energiaLeggi(); }
   if (v === 'programs' && !loaded.programs) { loaded.programs = 1; call('goPrograms'); call('goBloat'); updCheck(); }
   if (v === 'perf' && !loaded.perf) { loaded.perf = 1; call('goPerfScan'); }
   if (v === 'vault') vaultRefresh();
@@ -3583,6 +3587,37 @@ function paintSettings(){
   $('#altroUtenteBanner').classList.toggle('on', !!BOOT.altroUtente);
   if (typeof gBoostPaint === 'function') gBoostPaint();
 }
+/* ---------- Sospensione ed energia (energia.go): i tempi veri di Windows, si cambiano con un tocco ---------- */
+const EN_TEMPI = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 180, 300];
+const EN_VOCI = [['schermo', 'Spegni lo schermo dopo'], ['sosp', 'Sospensione dopo'], ['iber', 'Ibernazione dopo']];
+let ENERGIA = null;
+function enTempo(m){ return m === 0 ? _t('Mai') : m < 60 ? m + ' min' : (m % 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : (m / 60) + ' ' + _t(m === 60 ? 'ora' : 'ore')); }
+async function energiaLeggi(){ const r = await call('goEnergia'); ENERGIA = r || {errore: 'errore'}; paintEnergia(); }
+function paintEnergia(){
+  const box = $('#enRighe'); if (!box) return;
+  if (!ENERGIA) { box.textContent = _t('Lettura…'); return; }
+  if (ENERGIA.errore) { box.textContent = _t('Windows non ha dato le impostazioni di energia.'); return; }
+  // sul portatile due colonne: con la corrente e a batteria; sul fisso solo la corrente
+  const col = ENERGIA.batteria ? [[true, 'Con la corrente'], [false, 'A batteria']] : [[true, '']];
+  let h = '<div class="row wrap" style="gap:12px;align-items:flex-end">';
+  EN_VOCI.forEach(([k, n]) => {
+    if (!ENERGIA[k]) return; // ibernazione spenta in Windows: non si offre
+    col.forEach(([rete, cn], ci) => {
+      const v = ENERGIA[k][ci], l = EN_TEMPI.indexOf(v) >= 0 ? EN_TEMPI : EN_TEMPI.concat([v]).sort((a, b) => a - b); // il valore di adesso c'è sempre, anche se è un altro
+      h += '<label class="acf">' + esc(_t(n)) + (cn ? ' · ' + esc(_t(cn)) : '') + '<select data-en="' + k + '" data-rete="' + (rete ? 1 : 0) + '">' + l.map(m => '<option value="' + m + '"' + (m === v ? ' selected' : '') + '>' + esc(enTempo(m)) + '</option>').join('') + '</select></label>';
+    });
+  });
+  h += '</div>';
+  if (!ENERGIA.iberOk) h += '<span class="small muted">' + esc(_t('L\'ibernazione è spenta in Windows su questo PC.')) + '</span>';
+  box.innerHTML = h;
+}
+document.addEventListener('change', async (e) => {
+  const t = e.target; if (!t.matches || !t.matches('select[data-en]')) return;
+  t.disabled = true;
+  const r = await call('goEnergiaImposta', t.dataset.en, t.dataset.rete === '1', Number(t.value));
+  if (r === 'ok') toast(_t('Fatto: Windows ha la nuova impostazione.'), 'var(--a1)'); else toast(r && r !== 'no' ? _t(r) : _t('Non riuscito, riprova.'), 'var(--red)');
+  await energiaLeggi(); // si rilegge da Windows: si vede sempre il valore vero
+});
 const RESTORE_INFO = _t('<div class="note"><b>Tasso rimette com\'erano:</b> piano energetico e limite del processore, spegnimento dello schermo e sospensione, notifiche, mouse, Modalità Gioco, impostazioni di privacy, programmi all\'avvio che hai acceso o spento da Tasso, le modifiche di Ottimizza tutto e il risparmio energetico delle porte USB<span class="gm">, i Comandi gaming e le regolazioni dei giochi</span>.<br><br><b>Non si possono rimettere:</b> i file cancellati, i programmi disinstallati e gli aggiornamenti installati. Per programmi, driver e aggiornamenti c\'è il backup di Windows (punto di ripristino) creato da Tasso prima delle pulizie da Media in su; i file personali cancellati e il Cestino svuotato non tornano.</div>');
 async function setPaused(on){
   if (on) {
