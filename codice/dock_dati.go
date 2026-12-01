@@ -362,7 +362,7 @@ func dockCopertineManda(rec []map[string]interface{}, cop map[string]string) {
 	b.WriteString("v") // mai vuota: "" vuol dire "da rimandare"
 	for _, g := range rec {
 		id, _ := g["id"].(string)
-		b.WriteString("\x00" + id + "\x00" + strconv.Itoa(len(cop[id])))
+		b.WriteString("\x00" + id + "\x00" + strconv.Itoa(len(cop[id])) + "\x00" + strconv.Itoa(len(cop["ico:"+id])))
 	}
 	dkCopMu.Lock()
 	manda := b.String() != dkCopChiave
@@ -461,12 +461,68 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 	out := make([]map[string]interface{}, 0, len(list))
 	cop := map[string]string{}
 	for _, g := range list {
-		if strings.HasPrefix(g.Img, "data:") && len(g.Img) < 120000 {
+		if èSoloIcona(g) {
+			// niente copertina vera (Riot, Xbox, giochi aggiunti a mano): l'icona del gioco, nitida,
+			// e l'isola ci fa la copertina (icona grande sfocata dietro e l'icona davanti)
+			if ic := dockIconaGioco(g); ic != "" {
+				cop["ico:"+g.ID] = ic
+			}
+		} else if strings.HasPrefix(g.Img, "data:") && len(g.Img) < 120000 {
 			cop[g.ID] = g.Img // copertina già sul PC (piccola): niente internet dal Dock
 		}
 		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store, "giocato": g.Played})
 	}
 	return out, cop
+}
+
+// èSoloIcona: l'immagine del gioco è un'icona o un logo quadrato, non una copertina (stirata
+// verrebbe sgranata): Riot dà il suo .ico, Xbox il logo del pacchetto.
+func èSoloIcona(g gameEntry) bool {
+	return g.Img == "" || strings.HasPrefix(g.Img, "data:image/x-icon") || strings.HasPrefix(g.Img, "data:image/vnd.microsoft.icon") || g.Store == "Riot" || g.Store == "Xbox"
+}
+
+var (
+	dkIcoGMu sync.Mutex
+	dkIcoG   = map[string]string{} // id del gioco -> icona PNG 128 (anche "" = non trovata)
+)
+
+// dockIconaGioco: l'icona vera del gioco a 128 pixel, letta una volta sola per gioco.
+func dockIconaGioco(g gameEntry) string {
+	dkIcoGMu.Lock()
+	v, ok := dkIcoG[g.ID]
+	dkIcoGMu.Unlock()
+	if ok {
+		return v
+	}
+	var fonti []string
+	if strings.HasPrefix(g.ID, "riot:") {
+		pid := strings.TrimPrefix(g.ID, "riot:")
+		if pid != "" && !strings.ContainsAny(pid, `\/.:`) {
+			fonti = append(fonti, filepath.Join(os.Getenv("ProgramData"), "Riot Games", "Metadata", pid+".live", pid+".live.ico"))
+		}
+	}
+	if g.Icon != "" && !strings.HasPrefix(g.Icon, "dir:") {
+		fonti = append(fonti, g.Icon)
+	}
+	if g.exe != "" && !strings.HasPrefix(g.ID, "riot:") { // per Riot l'exe è il Riot Client, non il gioco
+		fonti = append(fonti, g.exe)
+	}
+	if g.Store == "Xbox" && strings.HasPrefix(g.Img, "data:image/png") && len(g.Img) < 120000 {
+		fonti = nil
+		v = g.Img // il logo del pacchetto è già un'icona quadrata
+	}
+	for _, p := range fonti {
+		if fileExists(p) {
+			if v = estraiIcona(p, 0, 128); v != "" && len(v) < 120000 {
+				break
+			}
+			v = ""
+		}
+	}
+	dkIcoGMu.Lock()
+	dkIcoG[g.ID] = v
+	dkIcoGMu.Unlock()
+	return v
 }
 
 // dockLibreria: quanti giochi installati per negozio (Steam, Epic, Riot...) e quanto pesano, dalla

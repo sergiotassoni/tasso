@@ -399,6 +399,14 @@ button.riga:hover{background:var(--tileb)}
 .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:12px;color:#fff;flex:none;position:relative}
 .ultimo{position:relative;border-radius:18px;overflow:hidden;min-height:150px;display:flex;align-items:flex-end;gap:10px;padding:14px;border:1px solid rgba(255,255,255,.08);background:var(--tileb)}
 .ultimo .sf{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ultimo .sf.icoG{overflow:hidden;background:#111}
+.icoG .bl,.icoP .bl{position:absolute;inset:-30%;width:160%;height:160%;object-fit:cover;filter:blur(28px) saturate(1.6) brightness(.8)}
+.icoG .ic{position:absolute;right:18px;top:14px;width:76px;height:76px;border-radius:18px;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55))}
+.cresce > .ultimo .icoG .ic{right:22px;top:50%;width:96px;height:96px;transform:translateY(-62%);border-radius:22px}
+.gioco .cop{position:relative}
+.icoP{position:absolute;inset:0;overflow:hidden;display:block}
+.gioco .cop .icoP .bl{filter:blur(10px) saturate(1.6) brightness(.8);width:160%;height:160%}
+.gioco .cop .icoP .ic{position:absolute;left:50%;top:50%;width:58%;height:auto;aspect-ratio:1;transform:translate(-50%,-50%);filter:drop-shadow(0 4px 10px rgba(0,0,0,.5))}
 .ultimo .sf.ini{display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:54px;color:rgba(255,255,255,.18);background:linear-gradient(135deg,var(--a1),var(--a2,#3b5b8a))}
 .ultimo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 25%,rgba(0,0,0,.78))}
 .ultimo .su{position:relative;z-index:1;flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;color:#fff;text-align:left}
@@ -804,6 +812,20 @@ let AV = {stato:'spento', lista:[]};
 let MUS = {};            // la musica che suona
 const NOME_NEGOZIO = {Steam: 'Steam', Epic: 'Epic Games', Riot: 'Riot Client'};
 let COPG = {};         // copertine dei giochi recenti (id -> immagine), arrivano a parte
+// la copertina di un gioco: quella vera, oppure (Riot, Xbox...) fatta con l'icona vera del gioco,
+// grande e sfocata dietro e nitida davanti; senza niente, le iniziali
+function copSfondo(id, nome){
+  if (COPG[id]) return '<img class="sf" alt="" src="' + esc(COPG[id]) + '">';
+  const ic = COPG['ico:' + id];
+  if (ic) return '<span class="sf icoG"><img class="bl" alt="" src="' + esc(ic) + '"><img class="ic" alt="" src="' + esc(ic) + '"></span>';
+  return '<span class="sf ini">' + esc(iniziali(nome)) + '</span>';
+}
+function copPiccola(id, nome){
+  if (COPG[id]) return '<img alt="" src="' + esc(COPG[id]) + '">';
+  const ic = COPG['ico:' + id];
+  if (ic) return '<span class="icoP"><img class="bl" alt="" src="' + esc(ic) + '"><img class="ic" alt="" src="' + esc(ic) + '"></span>';
+  return esc(iniziali(nome));
+}
 const COP = {};          // copertine arrivate (id -> immagine)
 const LOGHI = {};        // icone vere delle app (chiave -> immagine), prese dal PC
 let PUL = null;          // la pulizia in corso (percentuale, passaggio), da Go
@@ -1446,7 +1468,7 @@ const STRUMENTI = {
   giochi: () => {
     const g = D.recenti || [];
     return '<div class="sez">' + esc(_t('Giochi recenti')) + '<button data-az="giochi">' + esc(_t('Tutti i giochi')) + ' ›</button></div>' +
-      (g.length ? '<div class="riga giochi">' + g.map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + (COPG[x.id] ? '<img alt="" src="' + esc(COPG[x.id]) + '">' : esc(iniziali(x.nome))) + '</span><span>' + esc(x.nome) + '</span></button>').join('') + '</div>'
+      (g.length ? '<div class="riga giochi">' + g.map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + copPiccola(x.id, x.nome) + '</span><span>' + esc(x.nome) + '</span></button>').join('') + '</div>'
         : '<div class="riga"><div class="tt"><div class="t2">' + esc(_t('Apri un gioco dalla libreria di Tasso: comparirà qui.')) + '</div></div></div>');
   },
   musica: () => {
@@ -1949,8 +1971,10 @@ setInterval(() => { if (pannelli().indexOf('energia') >= 0 || PEZZI_ORA.indexOf(
 // il riquadro grande in alto dei pannelli (lo stile di Giochi): colore dell'app o copertina, logo vero,
 // il numero che conta in grande e il tasto che serve
 function eroe(o){
-  return '<div class="ultimo app' + (o.img ? ' foto' : '') + '" style="--c1:' + o.c[0] + ';--c2:' + o.c[1] + '">' + (o.img ? '<img class="sf" alt="" src="' + esc(o.img) + '">' : '') +
-    (o.img ? '' : '<span class="wm">' + lin(o.ico || 'stella', '') + '</span>') + '<span class="lgo">' + (o.logo ? '<img alt="" src="' + esc(o.logo) + '">' : lin(o.ico || 'stella', '')) + '</span>' +
+  if (o.gioco && (COPG[o.gioco.id] || COPG['ico:' + o.gioco.id])) o.img = copSfondo(o.gioco.id, o.gioco.nome);
+  else if (o.img) o.img = '<img class="sf" alt="" src="' + esc(o.img) + '">';
+  return '<div class="ultimo app' + (o.img ? ' foto' : '') + '" style="--c1:' + o.c[0] + ';--c2:' + o.c[1] + '">' + (o.img || '') +
+    (o.img ? '' : '<span class="wm">' + lin(o.ico || 'stella', '') + '</span>') + (o.img && !o.logo ? '' : '<span class="lgo">' + (o.logo ? '<img alt="" src="' + esc(o.logo) + '">' : lin(o.ico || 'stella', '')) + '</span>') +
     (o.num != null ? '<div class="num">' + o.num + (o.numK ? '<small>' + esc(o.numK) + '</small>' : '') + '</div>' : '') +
     '<div class="su">' + (o.sopra ? '<small>' + esc(o.sopra) + '</small>' : '') + '<b>' + esc(o.titolo) + '</b>' + (o.sotto ? '<span>' + esc(o.sotto) + '</span>' : '') + '</div>' +
     (o.tasto || '') + (o.barra != null ? '<div class="barraE"><i style="width:' + Math.max(0, Math.min(100, o.barra)).toFixed(1) + '%"></i></div>' : '') + '</div>';
@@ -1964,9 +1988,9 @@ const COL_E = {discord: ['#5865F2', '#2b2f8f'], tel: ['#25D366', '#075E54'], mus
 const PEZZI = {
   eroePartita: () => {
     const g = D.gioco || (FZ.partita && FZ.partita.nome), r = (D.recenti || [])[0];
-    if (!g && r) return eroe({c: COL_E.partita, img: COPG[r.id], ico: 'fps', sopra: _t('Nessun gioco aperto'), titolo: r.nome, sotto: _t('Ultimo gioco'), tasto: tastoE('data-gioco="' + esc(r.id) + '"', '▶ ' + _t('Gioca'), 'acc')});
+    if (!g && r) return eroe({c: COL_E.partita, gioco: r, ico: 'fps', sopra: _t('Nessun gioco aperto'), titolo: r.nome, sotto: _t('Ultimo gioco'), tasto: tastoE('data-gioco="' + esc(r.id) + '"', '▶ ' + _t('Gioca'), 'acc')});
     const rg = g && (D.recenti || []).find(x => x.nome === g);
-    return eroe({c: COL_E.partita, img: rg ? COPG[rg.id] : '', ico: 'fps', sopra: g ? _t('In gioco') : '', titolo: g || _t('Nessun gioco aperto'), sotto: g && D.giocoDa ? _t('hai giocato') + ' ' + oreMin(Date.now() / 1000 - D.giocoDa) : '',
+    return eroe({c: COL_E.partita, gioco: rg || null, ico: 'fps', sopra: g ? _t('In gioco') : '', titolo: g || _t('Nessun gioco aperto'), sotto: g && D.giocoDa ? _t('hai giocato') + ' ' + oreMin(Date.now() / 1000 - D.giocoDa) : '',
       num: D.fps ? Math.round(D.fps) : null, numK: 'FPS', tasto: tastoE('data-az="boost"', 'Boost · ' + (D.boost ? _t('Acceso') : _t('Spento')), D.boost ? 'acc' : 'bianco')});
   },
   eroeDiscord: () => {
@@ -2059,10 +2083,10 @@ const PEZZI = {
     if (!g.length) return '<div class="eroe"><span class="tondo">' + lin('coppa', '') + '</span><b>' + esc(_t('Giochi recenti')) + '</b><p>' + esc(_t('Apri un gioco dalla libreria di Tasso: comparirà qui.')) + '</p><button class="btn acc" data-az="giochi">' + esc(_t('Tutti i giochi')) + '</button></div>';
     const u = g[0], o = FZ.ore || {}, oggi = ((o.oggi || []).find(x => x.nome === u.nome) || {}).sec || 0;
     const info = [NOME_NEGOZIO[u.negozio] || u.negozio, oggi > 0 ? _t('Oggi') + ' ' + oreMin(oggi) : u.giocato ? quando(u.giocato) : ''].filter(Boolean).join(' · ');
-    return '<div class="ultimo">' + (COPG[u.id] ? '<img class="sf" alt="" src="' + esc(COPG[u.id]) + '">' : '<span class="sf ini">' + esc(iniziali(u.nome)) + '</span>') +
+    return '<div class="ultimo">' + copSfondo(u.id, u.nome) +
       '<div class="su"><small>' + esc(_t('Ultimo gioco')) + '</small><b>' + esc(u.nome) + '</b><span>' + esc(info) + '</span></div>' +
       '<button class="btn acc gioca" data-gioco="' + esc(u.id) + '">▶ ' + esc(_t('Gioca')) + '</button></div>' +
-      (g.length > 1 ? '<div class="riga giochi">' + g.slice(1, 6).map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + (COPG[x.id] ? '<img alt="" src="' + esc(COPG[x.id]) + '">' : esc(iniziali(x.nome))) + '</span><span>' + esc(x.nome) + '</span></button>').join('') +
+      (g.length > 1 ? '<div class="riga giochi">' + g.slice(1, 6).map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + copPiccola(x.id, x.nome) + '</span><span>' + esc(x.nome) + '</span></button>').join('') +
         '<button class="gioco" data-az="giochi" title="' + esc(_t('Tutti i giochi')) + '"><span class="cop">' + lin('chev', '') + '</span><span>' + esc(_t('Tutti')) + '</span></button></div>' : '');
   },
   // Steam, Epic Games e Riot uno accanto all'altro, con il logo vero: quanti giochi, quanto pesano, e un tocco li apre
