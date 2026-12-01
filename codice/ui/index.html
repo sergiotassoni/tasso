@@ -2191,7 +2191,10 @@ function navGroups(v){
   const cur = (document.querySelector('#gTabs [aria-selected="true"]') || {dataset:{gt:'lib'}}).dataset.gt;
   $$('nav [data-gtab]').forEach(b => { const on = v === 'games' && b.dataset.gtab === cur; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
 }
-$$('nav button[data-go]').forEach(b => { b.onclick = () => show(b.dataset.go); });
+$$('nav button[data-go]').forEach(b => { b.onclick = () => {
+  // di nuovo "Ottimizza tutto" nel menu mentre ci sei: torna alla sua pagina iniziale (se non sta lavorando)
+  if (b.dataset.go === 'opt' && CURVIEW === 'opt' && typeof OTT === 'object' && OTT && !OTT.fase) OTT.vuoleInizio = true;
+  show(b.dataset.go); }; });
 $$('nav button[data-grp]').forEach(b => { b.onclick = () => show(NAVGRP[b.dataset.grp][0]); });
 navGroups('home');
 
@@ -4173,7 +4176,10 @@ function ottRis(){
     (sa > 0 ? '<p class="r2s">' + (sa === 1 ? _t('1 modifica saltata: resta com\'era.') : _t('{0} modifiche saltate: restano com\'erano.').replace('{0}', sa)) + '</p>' : '') + tab +
     note.map(n => '<p class="r2fn">' + esc(n) + '</p>').join('') +
     '<div class="opt-btns"><button class="btn primary" id="ottShare">' + _t('Condividi il risultato') + '</button><button class="btn ghost" id="ottBack">' + _t('Rimetti com\'era') + '</button></div>' +
-    '<button class="opt-link" id="ottAgain">' + _t('Rifai Ottimizza tutto') + '</button></div>');
+    '<button class="opt-link" id="ottAgain">' + _t('Rifai Ottimizza tutto') + '</button>' +
+    // per uscire dal risultato (Sergio si sentiva bloccato qui): torna alla pagina iniziale di Ottimizza tutto
+    '<button class="opt-link" id="ottHome">' + _t('Torna alla pagina iniziale') + '</button></div>');
+  $('#ottHome').onclick = () => { OTT.vista = 'inizio'; ottDisegna(); };
   $('#ottShare').onclick = () => ottBiglietto();
   $('#ottBack').onclick = () => { OTT.vista = 'elenco'; ottDisegna(); };
   $('#ottAgain').onclick = () => modal('<h2>' + _t('Rifaccio Ottimizza tutto?') + '</h2><p class="muted" style="margin:0">' + _t('Tasso misura di nuovo il PC e ricontrolla le impostazioni: ci vogliono alcuni minuti. Le modifiche già fatte restano.') + '</p>', [{label: _t('Annulla')}, {label: _t('Rifai'), cls: 'primary', fn: () => { ottInizia(); }}]);
