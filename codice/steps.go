@@ -211,6 +211,23 @@ function Wait-Servicing([int]$maxSec = 120) {
   }
   return $true
 }
+function SteamHtmlCache {
+  # La cache del negozio e della comunità di Steam (browser interno): le versioni vecchie la tengono
+  # in %LOCALAPPDATA%\Steam\htmlcache, quelle nuove nella cartella di Steam (config\htmlcache).
+  # Solo le cartelle di cache: accessi e impostazioni (Cookies, Local Storage...) restano.
+  $roots = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache'))
+  try {
+    $sp = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath
+    if ($sp) { $sp = $sp -replace '/', '\'; $roots += (Join-Path $sp 'config\htmlcache'); $roots += (Join-Path $sp 'htmlcache') }
+  } catch {}
+  $l = @()
+  foreach ($r in $roots) {
+    foreach ($b in @($r, (Join-Path $r 'Default'))) {
+      foreach ($n in @('Cache', 'Code Cache', 'GPUCache', 'GrShaderCache', 'DawnCache', 'DawnGraphiteCache', 'DawnWebGPUCache')) { $l += (Join-Path $b $n) }
+    }
+  }
+  return @($l | Select-Object -Unique)
+}
 function Get-FolderSize([string]$p) {
   if (-not (Test-Path -LiteralPath $p)) { return [long]0 }
   $s = (Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
@@ -722,6 +739,13 @@ try { Enable-ComputerRestore -Drive ($TassoSysDrive + '\') -ErrorAction Stop } c
 # "L'ho accesa" solo se adesso è accesa davvero (un criterio dell'azienda può impedirlo).
 if ($srOff) { try { $ri = (Get-ItemProperty -LiteralPath $key -Name 'RPSessionInterval' -ErrorAction Stop).RPSessionInterval; if ([int]$ri -eq 0) { $srOff = $false } } catch { $srOff = $false } }
 if ($srOff) { Say 'Protezione sistema era spenta su questo PC: l''ho accesa per poter fare il backup (usa un po'' di spazio del disco). Se la vuoi spenta: Pannello di controllo > Sistema > Protezione sistema > Configura > Disattiva.' }
+# Un punto di ripristino di meno di 24 ore fa basta (come fa Windows): non ne creo uno nuovo a ogni
+# pulizia, ognuno occupa spazio sul disco.
+$ult = @(Get-ComputerRestorePoint -ErrorAction SilentlyContinue | Sort-Object SequenceNumber)
+if ($ult.Count) {
+  $quando = $null; try { $quando = [Management.ManagementDateTimeConverter]::ToDateTime([string]$ult[-1].CreationTime) } catch {}
+  if ($quando -and $quando -gt (Get-Date).AddHours(-24) -and $quando -le (Get-Date).AddMinutes(5)) { Say ('Uso il backup di poco fa (' + $quando.ToString('dd/MM HH:mm') + ').'); return }
+}
 $oldFreq = (Get-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
 # Mi segno il valore di prima: se il passaggio viene interrotto, Tasso lo rimette al prossimo avvio.
 # Se il segno c'è già (un backup di prima interrotto e non ancora rimesso), il valore vero è quello
@@ -841,7 +865,7 @@ if ($TassoLento) { Say 'Il servizio DNS non risponde: salto, non è importante.'
 	{ID: "app_cache", Name: "Cache delle app", Desc: "Discord, Steam, Teams ed Epic Games: solo la cache, accessi e impostazioni restano.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
 $apps = @(
   @{ Label = 'Discord';    Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
-  @{ Label = 'Steam';      Proc = 'steamwebhelper';    Paths = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Code Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\GPUCache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Default\Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Default\Code Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Default\GPUCache')) },
+  @{ Label = 'Steam';      Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
   @{ Label = 'Teams';      Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
   @{ Label = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
 )
@@ -1502,7 +1526,7 @@ foreach ($p in @((Join-Path $TassoWin 'ServiceProfiles\LocalService\AppData\Loca
 $cat.app_cache = [long]0
 foreach ($a in @(
   @{ Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
-  @{ Proc = 'steamwebhelper';    Paths = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Code Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\GPUCache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Default\Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Default\Code Cache'), (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache\Default\GPUCache')) },
+  @{ Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
   @{ Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
   @{ Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
 )) {

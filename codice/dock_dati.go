@@ -504,6 +504,25 @@ func dockTastoMusica(cosa string) {
 // dkScegliAperta: la finestra per scegliere un programma o una cartella è aperta (una alla volta).
 var dkScegliAperta atomic.Bool
 
+// boostParti: cosa ha cambiato davvero il Boost, in breve, per il messaggio dell'isola (dai messaggi
+// di boostOnOK: solo quello che è successo). Vuoto = non c'era niente da cambiare.
+func boostParti(msgs []string) []string {
+	var p []string
+	for _, m := range msgs {
+		switch {
+		case strings.HasPrefix(m, "Modalità Gaming:"):
+			p = append(p, "processore al massimo")
+		case strings.HasPrefix(m, "Accese le regolazioni"):
+			p = append(p, "regolazioni per giocare")
+		case strings.HasPrefix(m, "Chiusi in background:"):
+			p = append(p, "programmi in background chiusi")
+		case strings.HasPrefix(m, "Non sono riuscito"):
+			p = append(p, "modalità Gaming non riuscita")
+		}
+	}
+	return p
+}
+
 func dockAzione(nome, arg string) string {
 	switch nome {
 	case "app":
@@ -560,13 +579,26 @@ func dockAzione(nome, arg string) string {
 			return "In modalità Ufficio il Boost è spento."
 		}
 		if on, _ := boostInfo()["on"].(bool); on {
-			return async("boostoff", func() { emit("onBoost", map[string]interface{}{"msgs": boostOff(true), "state": boostInfo()}) })
+			return async("boostoff", func() {
+				msgs := boostOff(true)
+				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+				if len(msgs) > 0 {
+					dockManda("messaggio", msgs[len(msgs)-1]) // l'ultima frase dice com'è andata ("Tutto com'era prima del Boost.")
+				}
+			})
 		}
 		return async("boostall", func() {
 			msgs, ok := boostOnOK()
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 			if !ok && len(msgs) > 0 {
 				dockManda("messaggio", msgs[0]) // l'isola dice perché il Boost non è partito
+			}
+			if ok {
+				if p := boostParti(msgs); len(p) > 0 {
+					dockManda("boostFatto", p) // l'isola dice in breve cosa ha cambiato davvero
+				} else if len(msgs) > 0 {
+					dockManda("messaggio", msgs[0]) // "era già pronto", "sei a batteria"...
+				}
 			}
 			if ok {
 				fpsAutoFix(false) // la finestra di Tasso di solito non si vede: niente prova dello schermo

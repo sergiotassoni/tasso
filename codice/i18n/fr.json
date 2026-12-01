@@ -3440,6 +3440,11 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "L'enregistrement en arrière-plan de Windows reste activé : le clip de l'île de Tasso en a besoin. Si vous ne l'utilisez pas, désactivez le clip dans l'île et refaites cette étape."
  },
  "ui": {
+  "Boost acceso: ": "Boost activé : ",
+  "processore al massimo": "processeur au maximum",
+  "regolazioni per giocare": "réglages pour jouer",
+  "programmi in background chiusi": "programmes en arrière-plan fermés",
+  "modalità Gaming non riuscita": "le mode Gaming n’a pas fonctionné",
   "Spento in Notifiche delle app qui sotto": "Désactivé dans Notifications des applis, ci-dessous",
   "Non partita": "Non démarrée",
   "Scrivi l'indirizzo di un sito, per esempio gmail.com.": "Saisissez l'adresse d'un site, par exemple gmail.com.",
