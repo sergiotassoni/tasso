@@ -1100,7 +1100,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
 
 <section class="view" id="v-clean">
   <div id="cleanIdle" style="display:flex;flex-direction:column;gap:22px">
-    <div><h1 style="font-size:26px">Pulizia</h1><p class="sub">Scegli quanto a fondo pulire. Dalla Media in su Tasso crea prima un punto di ripristino di Windows (non è una copia dei tuoi documenti).</p></div>
+    <div><h1 style="font-size:26px">Pulizia</h1><p class="sub">Scegli quanto a fondo pulire. Dalla Media in su Tasso crea prima un punto di ripristino di Windows, se non ce n'è già uno delle ultime 24 ore (non è una copia dei tuoi documenti).</p></div>
     <div class="banner" id="offBanner" style="background:color-mix(in srgb,var(--a4) 12%,var(--panel));border-color:color-mix(in srgb,var(--a4) 45%,var(--line))"></div><!-- il contenuto lo scrive fineBanner -->
     <div class="grid g5" id="levelCards2"></div>
   <div class="card" style="display:flex;flex-direction:column;gap:12px;padding-top:6px" id="wkCard">
@@ -2367,13 +2367,7 @@ function fineWire(){
   call('goBattery').then(b => { const n = box.querySelector('#fineBatt'); if (!n || !b || !b.battery) return; n.innerHTML = '<b>' + esc(_t('🔌 Il portatile è a batteria ({0}%).').replace('{0}', b.pct >= 0 ? b.pct : '?')) + '</b> ' + esc(_t('Attacca il caricatore prima di uscire.')); n.style.display = ''; }).catch(() => {});
 }
 function fineRead(box){ const b = box.querySelector('[data-fine][aria-checked="true"]'), wu = box.querySelector('#chkWU'); return {fine: b ? b.dataset.fine : 'acceso', wu: wu ? wu.checked : true}; }
-function confirmLevel(n){
-  const L = LEVELS[n - 1];
-  const list = levelSteps(n).map(s => '<li>' + esc(s.name) + '</li>').join('');
-  // I browser contano solo se questa pulizia ha la loro cache (la Classica no).
-  let note = levelSteps(n).some(s => s.id === 'browser') ? _t('Salva il tuo lavoro e chiudi i browser prima di iniziare (i programmi aperti vengono saltati).') : _t('Salva il tuo lavoro prima di iniziare (i programmi aperti vengono saltati).');
-  if (n >= 3) note += _t(' Prima di tutto viene creato un punto di ripristino di Windows (non è una copia dei tuoi documenti).');
-  if (n >= 4) note += _t(' Questa pulizia aggiorna driver e Windows: alla fine potrebbe servire un riavvio.');
+function anteprimaLivello(n){
   // 3.1.1: l'anteprima conta come la pulizia. A parte (AN.wuBusy, AN.browserOpen) quello che questa
   // pulizia lascia per forza adesso: lo dico qui, così il numero alla fine non sembra un errore.
   const ids = levelSteps(n).map(s => s.id);
@@ -2394,8 +2388,19 @@ function confirmLevel(n){
     ids.includes('browser') ? _t('</b> di file inutili (temporanei, cache dei browser, Cestino, miniature).</div>') :
     (ids.includes('temp_user') && ids.includes('recycle') && ids.includes('thumbs')) ? _t('</b> di file inutili (temporanei, Cestino, miniature).</div>') : _t('</b> di file inutili.</div>');
   const found = tot > 0 ? _t('<div class="note" style="border-color:color-mix(in srgb,var(--a1) 40%,var(--line))">Anteprima: Tasso ha trovato circa <b style="color:var(--a1t)">') + fmtBytes(tot) + cosa + resta : (rbN ? resta : '');
+  return found;
+}
+function confirmLevel(n){
+  const L = LEVELS[n - 1];
+  const list = levelSteps(n).map(s => '<li>' + esc(s.name) + '</li>').join('');
+  // I browser contano solo se questa pulizia ha la loro cache (la Classica no).
+  let note = levelSteps(n).some(s => s.id === 'browser') ? _t('Salva il tuo lavoro e chiudi i browser prima di iniziare (i programmi aperti vengono saltati).') : _t('Salva il tuo lavoro prima di iniziare (i programmi aperti vengono saltati).');
+  if (n >= 3) note += _t(' Prima di tutto viene creato un punto di ripristino di Windows, se non ce n\'è già uno delle ultime 24 ore (non è una copia dei tuoi documenti).');
+  if (n >= 4) note += _t(' Questa pulizia aggiorna driver e Windows: alla fine potrebbe servire un riavvio.');
+  // l'anteprima deve essere di adesso: se l'analisi ha più di un minuto la rifaccio e il numero si aggiorna qui sotto
+  if (Date.now() - AN_AT > 60000 && !RUN) { AN_AT = Date.now(); call('goAnalyze'); }
   const wu = levelSteps(n).some(s => s.id === 'winupdate');
-  modal('<h2 style="color:' + L.c + _t('">Pulizia ') + L.name + _t('</h2><span class="muted">Durata stimata: circa ') + fmtMin(levelMinutes(n)) + '</span>' + found + '<ul style="max-height:150px;overflow:auto">' + list + '</ul><div class="note">' + note + '</div>' + fineBox(wu),
+  modal('<h2 style="color:' + L.c + _t('">Pulizia ') + L.name + _t('</h2><span class="muted">Durata stimata: circa ') + fmtMin(levelMinutes(n)) + '</span><div id="antLiv" data-n="' + n + '">' + anteprimaLivello(n) + '</div><ul style="max-height:150px;overflow:auto">' + list + '</ul><div class="note">' + note + '</div>' + fineBox(wu),
     [{label:_t('Annulla')}, {label:_t('Avvia pulizia ') + L.name, cls:'primary', risky:true, fn: (box) => { const f = fineRead(box); startLevel(n, f.fine, f.wu); }}]);
   fineWire();
 }
@@ -2531,7 +2536,7 @@ window.tasso = {
     try { if (!lvl0) fbAskOnce(p); } catch (e) {} // la domanda sulla prima pulizia solo dopo una pulizia vera
   },
   onOfficeStati(p){ OF_STATI = p || {}; paintStati(); },
-  onAnalysis(a){ AN = a || {}; AN_AT = Date.now(); paintHero(); hwHealthAlert(); },
+  onAnalysis(a){ AN = a || {}; AN_AT = Date.now(); paintHero(); hwHealthAlert(); const al = $('#modal.on #antLiv'); if (al) al.innerHTML = anteprimaLivello(+al.dataset.n); },
   onHardware(h){ HW = h || {}; HW.at = Date.now(); HW_LOADING = false; paintHardware(); statsHW(HW); hwHealthAlert(); },
   onPerf(d){ PERF = d || {}; paintPerf(); },
   onPerfMsgs(p){ PERF_MSGS = (p && p.msgs) || []; },
