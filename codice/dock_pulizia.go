@@ -94,7 +94,7 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 		go func() {
 			defer guard("dock:pulizia-esito")
 			dati := map[string]interface{}{"liberato": lib, "annullata": ann && !errore, "errore": errore, "problemi": prob, "secondi": sec, "fatti": fatti, "totale": tot}
-			if dockEventoMostra("pulizia", dati, 9*time.Second, true) {
+			if dockEventoMostra("pulizia", dati, 6*time.Second, true) {
 				return
 			}
 			// l'isola non può mostrarlo (gioco davanti, isola nascosta): l'esito non si perde

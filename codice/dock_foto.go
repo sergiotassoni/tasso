@@ -383,7 +383,7 @@ func dockFoto() string {
 				}
 			}
 		}
-		if !dockEventoMostra("foto", ev, 6*time.Second, false) {
+		if !dockEventoMostra("foto", ev, 5*time.Second, false) {
 			// come l'isola: se è riuscita solo a metà lo dico
 			t := "Foto non riuscita."
 			cp, sv := ev["copiata"] == true, ev["salvata"] == true

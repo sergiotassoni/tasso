@@ -181,7 +181,7 @@ func dockFzPartita(im dock.Impostazioni) {
 		if finita != nil {
 			durata := time.Duration(finita.Fine-finita.Inizio) * time.Second
 			if im.Fa("riepilogo") && !officeMode() && durata >= fzMinPartita {
-				dockEvento("riepilogo", finita, 12*time.Second, false)
+				dockEvento("riepilogo", finita, 6*time.Second, false)
 			}
 		}
 	}
@@ -225,7 +225,7 @@ func dockFzPartita(im dock.Impostazioni) {
 	if pausa {
 		go func() {
 			defer guard("dock:pausa")
-			if dockEventoMostra("pausa", map[string]interface{}{"nome": nome, "da": da}, 10*time.Second, false) {
+			if dockEventoMostra("pausa", map[string]interface{}{"nome": nome, "da": da}, 6*time.Second, false) {
 				fz.mu.Lock()
 				if fz.partita == p {
 					p.pausaAt = time.Now() // visto: il prossimo tra altre 2 ore
@@ -279,7 +279,7 @@ func dockFzCaldoLettura(im dock.Impostazioni, gt, ct float64) {
 	}
 	fz.mu.Unlock()
 	if avvisa {
-		dockEvento("caldo", map[string]interface{}{"cosa": cosa, "gradi": gradi}, 6*time.Second, false)
+		dockEvento("caldo", map[string]interface{}{"cosa": cosa, "gradi": gradi}, 5*time.Second, false)
 	}
 }
 
@@ -402,7 +402,7 @@ func dockFzPomodoro() {
 	// con l'isola nascosta (o sopra un gioco) arriva come notifica di Windows; in riunione si tace
 	go func() {
 		defer guard("dock:pomodoro")
-		if !dockEventoMostra("pomodoro", p, 8*time.Second, true) && !dockInRiunione() {
+		if !dockEventoMostra("pomodoro", p, 6*time.Second, true) && !dockInRiunione() {
 			trayAvviso("Timer", testo, false)
 		}
 	}()
@@ -1299,16 +1299,16 @@ func dockClip() {
 		return
 	}
 	if !dockClipPronta() {
-		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "spenta"}, 7*time.Second, false)
+		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "spenta"}, 6*time.Second, false)
 		return
 	}
 	if dockClipBatteriaNo() {
-		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "batteria"}, 7*time.Second, false)
+		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "batteria"}, 6*time.Second, false)
 		return
 	}
 	// con un anti-cheat in kernel acceso non premo tasti finti nel gioco: Win+Alt+G lo premi tu
 	if antiCheatAcceso() || antiCheatRunning() { // le due liste: quella dell'isola e quella dell'autoclic
-		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "anticheat"}, 7*time.Second, false)
+		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "anticheat"}, 6*time.Second, false)
 		return
 	}
 	dir := cartellaCatture()
@@ -1342,7 +1342,7 @@ func dockClip() {
 			}
 		}
 	}
-	dockEvento("clip", map[string]interface{}{"ok": false, "perche": "nessunFile"}, 7*time.Second, false)
+	dockEvento("clip", map[string]interface{}{"ok": false, "perche": "nessunFile"}, 6*time.Second, false)
 }
 
 // dockApriCatture: apre la cartella delle clip.

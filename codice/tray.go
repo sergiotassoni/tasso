@@ -206,7 +206,9 @@ func trayApri() {
 	if wv == nil {
 		return
 	}
-	wv.Dispatch(func() { mostraFinestra(uintptr(wv.Window())) })
+	// portaDavanti (bentornato_apri.go): Windows a volte rifiuta il fuoco a un clic arrivato dall'isola
+	// (finestra che non si attiva): senza l'aggancio "Dettagli" e "Apri" non aprivano niente (Sergio)
+	wv.Dispatch(func() { portaDavanti(uintptr(wv.Window())) })
 }
 
 type trayAvvisoDati struct {
