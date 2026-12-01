@@ -117,9 +117,7 @@ var (
 	trayIcoBig     uintptr
 	trayIcoProprie bool // trayIco/trayIcoBig vengono da LoadImage (non condivise)
 	trayAvvMu      sync.Mutex
-	trayAvvTit     string
-	trayAvvTxt     string
-	trayAvvQuiet   bool
+	trayAvvCoda    []trayAvvisoDati // avvisi in attesa: due insieme non si sovrascrivono
 )
 
 // startTray mette l'icona (da chiamare una volta, dopo aver creato la finestra di Tasso).
@@ -211,6 +209,19 @@ func trayApri() {
 	wv.Dispatch(func() { mostraFinestra(uintptr(wv.Window())) })
 }
 
+type trayAvvisoDati struct {
+	tit, txt string
+	quiet    bool
+}
+
+func trayAvvMetti(tit, txt string, quiet bool) {
+	trayAvvMu.Lock()
+	if len(trayAvvCoda) < 20 {
+		trayAvvCoda = append(trayAvvCoda, trayAvvisoDati{tit, txt, quiet})
+	}
+	trayAvvMu.Unlock()
+}
+
 // trayAvviso mostra un avviso dall'icona (su Windows 10/11 diventa una notifica). Testi in italiano:
 // li traduco qui. quiet: rispetta "Non disturbare" e la prima ora dopo l'installazione.
 func trayAvviso(titolo, testo string, quiet bool) {
@@ -218,9 +229,7 @@ func trayAvviso(titolo, testo string, quiet bool) {
 	if h == 0 || !trayIcona.Load() {
 		return
 	}
-	trayAvvMu.Lock()
-	trayAvvTit, trayAvvTxt, trayAvvQuiet = trGo(titolo), trGo(testo), quiet
-	trayAvvMu.Unlock()
+	trayAvvMetti(trGo(titolo), trGo(testo), quiet)
 	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
 }
 
@@ -232,9 +241,7 @@ func trayAvvisoTesto(titolo, testo string) bool {
 	if h == 0 || !trayIcona.Load() {
 		return false
 	}
-	trayAvvMu.Lock()
-	trayAvvTit, trayAvvTxt, trayAvvQuiet = trGo(titolo), testo, false
-	trayAvvMu.Unlock()
+	trayAvvMetti(trGo(titolo), testo, false)
 	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
 	return true
 }
@@ -374,8 +381,14 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return 0
 	case msg == wmTrayAvviso:
 		trayAvvMu.Lock()
-		tit, txt, quiet := trayAvvTit, trayAvvTxt, trayAvvQuiet
+		if len(trayAvvCoda) == 0 {
+			trayAvvMu.Unlock()
+			return 0
+		}
+		a := trayAvvCoda[0]
+		trayAvvCoda = trayAvvCoda[1:]
 		trayAvvMu.Unlock()
+		tit, txt, quiet := a.tit, a.txt, a.quiet
 		if trayIcona.Load() {
 			nid := trayDati(hwnd)
 			nid.UFlags = nifInfo

@@ -1193,8 +1193,12 @@ func dockDopoCambio(prima, im dock.Impostazioni) {
 		if motivo == "" {
 			dockVai(dockStatoChiuso(im))
 		}
-	case st == dkFilo || st == dkPallino || st == dkSbircia:
+	case st == dkFilo || st == dkPallino:
 		dockVai(dockStatoChiuso(im)) // stile, lato o schermo cambiati
+	case st == dkSbircia:
+		// un messaggio è aperto (per esempio un promemoria, salvato come visto proprio adesso):
+		// resta aperto, si rimette solo al posto giusto; si chiude da solo quando ha finito
+		dockRiposiziona()
 	default:
 		dockRiposiziona()
 	}
