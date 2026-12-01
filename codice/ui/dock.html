@@ -59,16 +59,16 @@ body.p-su #isola{margin-top:-2px}
 /* ---------- l'isola ---------- */
 #isola{position:relative;flex:none;overflow:hidden;width:220px;height:40px;border-radius:20px;
   background:var(--vetro);border:2px solid var(--bordo);color:var(--text);background-clip:padding-box;
-  box-shadow:0 6px 14px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.07);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.07); /* niente ombra nera fuori: il bordo è sempre l'ultima cosa che si vede (Sergio, tutti i temi) */
   transition:width .4s var(--molla),height .4s var(--molla),border-radius .4s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
 #isola:has(#grande.su .vista){background:var(--vetroPieno,var(--vetro))}
 body.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
 body.nascosta #isola{opacity:0}
-body.chiaro #isola{box-shadow:0 6px 14px rgba(30,40,80,.18),inset 0 1px 0 rgba(255,255,255,.7)}
+body.chiaro #isola{box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
 /* contorno del colore dell'app (WhatsApp verde, Discord viola...) */
-body.colorata #isola{border-color:var(--cav);box-shadow:0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}
+body.colorata #isola{border-color:var(--cav);box-shadow:0 0 18px color-mix(in srgb,var(--cav) 55%,transparent)}
 body.colorata.pulsa #isola{animation:pulsa 2.2s ease-in-out infinite} /* solo durante una chiamata */
-@keyframes pulsa{0%,100%{box-shadow:0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}50%{box-shadow:0 0 6px color-mix(in srgb,var(--cav) 25%,transparent),0 6px 14px rgba(0,0,0,.38)}}
+@keyframes pulsa{0%,100%{box-shadow:0 0 18px color-mix(in srgb,var(--cav) 55%,transparent)}50%{box-shadow:0 0 6px color-mix(in srgb,var(--cav) 25%,transparent)}}
 /* bordo dei temi Oro, Argento, Neon RGB: dentro il bordo vero (inset 0), così overflow:hidden non lo taglia nelle curve (Sergio: "bordi rovinati"); 2 px */
 /* con Oro, Argento e Neon RGB il bordo è solo quello colorato: nessun bordo scuro né ombra nera che escono fuori (Sergio) */
 body.bordoTema:not(.colorata) #isola,body.rgb:not(.colorata) #isola{border-width:0;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
@@ -428,7 +428,7 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 .av{background-size:cover}
 
 /* ---------- funzioni in più ---------- */
-body.caldoso:not(.colorata) #isola{border-color:#FF8A2A;box-shadow:0 0 0 1px #FF8A2A,0 0 18px rgba(255,138,42,.55),0 6px 14px rgba(0,0,0,.38)}
+body.caldoso:not(.colorata) #isola{border-color:#FF8A2A;box-shadow:0 0 0 1px #FF8A2A,0 0 18px rgba(255,138,42,.55)}
 #piccola .t.rosso{color:#FF6B6B}
 #piccola .t.giallo{color:#FBBF24}
 /* sull'isola chiara i colori accesi non si leggono: versioni più scure */
