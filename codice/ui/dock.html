@@ -424,7 +424,7 @@ body.chiaro .calc .schermo,body.chiaro .appunto .tr{background:#fff;border:1px s
 .orologio .d::first-letter{text-transform:uppercase}
 .wid{position:relative}
 .wid .togli{position:absolute;top:8px;right:8px;width:24px;height:24px;border-radius:8px;display:grid;place-items:center;opacity:0;transition:opacity .15s}
-.wid:hover .togli{opacity:.8}
+.wid:hover .togli,.wid:focus-within .togli,.wid .togli:focus-visible{opacity:.8}
 .wid .togli svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2.2}
 .tondo{width:22px;height:22px;border-radius:50%;flex:none;border:2px solid transparent}
 .tondo.on{border-color:var(--text)}
@@ -457,6 +457,8 @@ body:not(.vert) #grande .apps::-webkit-scrollbar{display:none}
 #grande .tess .val{overflow:hidden;white-space:nowrap}
 body:not(.vert) #grande .griglia .tess .u{white-space:normal;line-height:1.05;font-size:11px;max-width:3.6em}
 body:not(.vert) #grande .griglia .tess .k .d{display:none}
+#grande .tess .val .q2{display:none}
+body:not(.vert) #grande .griglia .tess .val .q2{display:inline;align-self:flex-end;margin-left:2px;font-size:11px;color:var(--muted);font-weight:600;white-space:nowrap}
 body:not(.vert) #grande .tess .n{font-size:23px}
 /* nel mini pannello il grafico degli ultimi 60 secondi va sotto il numero, largo quanto il riquadro */
 body:not(.vert) #grande .griglia .tess .val{flex-wrap:wrap;row-gap:4px}
@@ -620,6 +622,9 @@ function applicaTema(){
     r.setProperty('--text', chiaro ? '#14161C' : '#F4F5F7');
     r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.62)' : 'rgba(244,245,247,.62)');
     r.setProperty('--panel', fondo);
+    // l'accento del tema deve leggersi anche sul colore scelto (verde chiaro su bianco no)
+    if (chiaro && lum(t.a1) > 0.3) { r.setProperty('--a1', '#0B7A4F'); r.setProperty('--ink', '#FFFFFF'); }
+    else if (!chiaro && lum(t.a1) < 0.08) { r.setProperty('--a1', '#7AA7F7'); r.setProperty('--ink', '#0A0B10'); }
   }
   document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
   document.body.classList.toggle('rgb', id === 'neonrgb');
@@ -628,6 +633,9 @@ function applicaTema(){
   // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
   const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
   r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
+  // isola molto trasparente: dietro può esserci di tutto (una pagina bianca), il testo grigio
+  // diventa più deciso così resta leggibile
+  if (a < 0.8) r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.8)' : 'rgba(244,245,247,.78)');
   r.setProperty('--bordo', chiaro ? 'rgba(20,30,60,.12)' : 'rgba(255,255,255,.10)');
   r.setProperty('--tile', chiaro ? 'rgba(20,30,60,.06)' : 'rgba(255,255,255,' + (0.035 + a * 0.03).toFixed(3) + ')');
   r.setProperty('--tileb', chiaro ? 'rgba(20,30,60,.11)' : 'rgba(255,255,255,.11)');
@@ -1001,8 +1009,8 @@ function discoLib(){
 }
 function tessera(k, ico, n, u, storia, cls, delta){
   const p = sparkPath(storia || [], 70, 26);
-  return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + '<span class="kt">' + esc(_t(k)) + '</span>' + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
-    '<div class="val">' + (n === null ? '<span class="n vuoto">—</span>' : '<span class="n">' + n + '</span><span class="u">' + u + '</span>') +
+  return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + '<span class="kt">' + esc(k === 'Memoria' && LANG === 'de' ? 'Speicher' : _t(k)) + '</span>' + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
+    '<div class="val">' + (n === null ? '<span class="n vuoto">—</span>' : '<span class="n">' + n + '</span><span class="u">' + u + '</span>' + (delta && ico === 'ping' ? '<span class="q2">' + esc(delta) + '</span>' : '')) +
     '<svg class="spark" viewBox="0 0 70 26" preserveAspectRatio="none">' + (p ? '<path d="' + p + '"/>' : '') + '</svg></div></div>';
 }
 // come fmtBytes di Tasso: 3,4 GB · 512 MB · 30 KB
@@ -1530,7 +1538,7 @@ function vistaPrestazioni(){
   h += UFF ? STRUMENTI.statoUfficio() : STRUMENTI.stato();
   h += STRUMENTI.live();
   if (!UFF) h += '<div class="griglia">' + tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) + tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) + '</div>';
-  h += STRUMENTI.ventole();
+  if (!UFF || (D.ventole || []).length) h += STRUMENTI.ventole(); // in Ufficio niente spiegazione su HWiNFO
   return h + '</div>';
 }
 
