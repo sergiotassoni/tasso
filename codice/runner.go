@@ -911,6 +911,15 @@ func spazioLiberoDischi() map[string]uint64 {
 	return out
 }
 
+// fmtBytesLang: come fmtBytes, ma col punto decimale quando Tasso è in inglese (testi della barra).
+func fmtBytesLang(b int64) string {
+	t := fmtBytes(b)
+	if isEN() {
+		t = strings.Replace(t, ",", ".", 1)
+	}
+	return t
+}
+
 func fmtBytes(b int64) string {
 	f := float64(b)
 	switch {

@@ -3444,6 +3444,7 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Windows background recording stays on: the Tasso island's clip needs it. If you don't use it, turn off the clip in the island and run this step again."
  },
  "ui": {
+  "Segna lette": "Mark as read",
   "Windows al momento non dà le notifiche: riprovo da solo.": "Windows isn't giving the notifications right now: I'll try again by myself.",
   "Boost, Traduttore, Foto": "Boost, Translator, Photo",
   ": li vedi nell'isola e in Tasso mentre giochi. Tasso li legge da fuori, senza entrare nel gioco: nessun rischio con gli anti-cheat. La temperatura del processore appare se hai aperto HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor (gratuiti).": ": you see them in the island and in Tasso while you play. Tasso reads them from outside, without getting inside the game: no risk with anti-cheat. The processor temperature shows up if you have HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor (all free) open.",

@@ -96,7 +96,7 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 #sbircia .t1 b{overflow:hidden;text-overflow:ellipsis;min-width:0}
 #sbircia .t1.lungo{white-space:normal}
 #sbircia .t1.lungo b{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;line-height:1.3;overflow-wrap:anywhere}
-#sbircia .t2{color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+#sbircia .t2{color:var(--muted);font-size:12.5px;overflow:hidden;margin-top:1px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3;overflow-wrap:break-word}
 #sbircia .btn{flex:none;border-radius:14px}
 #sbircia .cop{width:46px;height:46px}
 
@@ -206,6 +206,7 @@ body.vert #grande .griglia{grid-template-columns:1fr 1fr}
 #grande .corpo{display:flex;flex-direction:column;gap:10px;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;margin:0 -2px;padding:0 2px}
 #grande .corpo.vista-scheda{padding-top:9px} /* l'etichetta BETA sopra i tasti esce di 8 px: non va tagliata */
 #grande .corpo::-webkit-scrollbar{display:none}
+#grande .corpo.scorre{-webkit-mask-image:linear-gradient(#000 calc(100% - 22px),transparent);mask-image:linear-gradient(#000 calc(100% - 22px),transparent)}
 #grande .corpo>*{flex-shrink:0}
 .testa{display:flex;align-items:center;gap:10px}
 .testa .logo{width:34px;height:34px;flex:none}
@@ -480,7 +481,7 @@ body:not(.vert) #grande .corpo{gap:8px}
 .schede .k{display:flex;align-items:center;gap:4px;max-width:100%;color:var(--muted);font-size:11.5px;font-weight:600}
 .schede .k span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .schede .k svg{width:12px;height:12px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.schede b{max-width:100%;font-family:var(--display);font-weight:800;font-size:13px;line-height:1.15;color:var(--text);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
+.schede b{max-width:100%;font-family:var(--display);font-weight:800;font-size:13px;line-height:1.15;color:var(--text);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:break-word}
 .schede button:hover{background:var(--tileb)}
 .schede button.on{background:var(--tileb);box-shadow:inset 0 0 0 1.5px var(--a1)}
 .schede button.on .k{color:var(--a1)}
@@ -947,6 +948,7 @@ function vistaIn(){
   return '<div class="vista" data-k="v' + VISTA + '">' + v + '</div>';
 }
 function disegnaGrande(){
+  requestAnimationFrame(sfumaCorpo); // dopo il disegno: sfuma in fondo se c'è altro sotto
   const g = $('#grande');
   const c0 = g.querySelector('.corpo'), sc = c0 ? c0.scrollTop : 0, v0 = g.querySelector('.vista'), k0 = v0 ? v0.dataset.k : '';
   morph(g, vert() ? colonna() + (VISTA ? '<div class="pannelloV" data-k="pv">' + vistaIn() + '</div>' : '') : testaIsola() + filaApp() + (VISTA ? vistaIn() : ''));
@@ -993,8 +995,8 @@ function discoLib(){
   const b = Number(D.discoLibero);
   if (!(b > 0)) return [null, _t('GB liberi')];
   const g = b / 1073741824;
-  if (g >= 10) return [Math.round(g), _t('GB liberi')];
-  if (g >= 1) return [g.toFixed(1).replace('.', LANG === 'en' ? '.' : ','), _t('GB liberi')];
+  if (g >= 9.95) return [Math.round(g), _t('GB liberi')];
+  if (g >= 0.995) return [g.toFixed(1).replace('.', LANG === 'en' ? '.' : ','), _t('GB liberi')];
   return [Math.max(1, Math.round(b / 1048576)), _t('MB liberi')];
 }
 function tessera(k, ico, n, u, storia, cls, delta){
@@ -1271,6 +1273,8 @@ function calcola(exp, base){
   // sotto questo valore lo schermo mostrerebbe troppi zeri per leggerlo
   if (v !== 0 && Math.abs(v) < 1e-12) throw 'piccolo';
   if (Object.is(v, -0)) v = 0;
+  // oltre 15 cifre prima della virgola i decimali non sono più esatti: meglio dirlo
+  if (Math.abs(v) >= 1e15 && !Number.isInteger(v)) throw 'cifre';
   calcola.esatto = v;
   return Number.isInteger(v) ? v : parseFloat(v.toPrecision(15));
 }
@@ -1495,7 +1499,7 @@ function vistaAvvisi(){
   if (avvisiTolti()) return testa(_t('Notifiche'), _t('Spente'), '', true) + '<div class="corpo"><div class="riga"><span style="opacity:.85">' + lin('campana', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Notifiche delle app nell\'isola')) + '</div><div class="t2">WhatsApp, Telegram, Discord…</div></div><button class="sw" role="switch" aria-checked="false" data-az2="accendiAvvisi" aria-label="' + esc(_t('Accendi')) + '"></button></div></div>';
   // contano le stesse che stanno sotto "Adesso" (restano nuove finché la vista è aperta)
   const nn = l.filter(a => !a.letto || (AV_NUOVE && AV_NUOVE.has(a.id))).length;
-  let h = testa(_t('Notifiche'), l.length ? ((nn === 1 ? _t('1 nuova') : nn + ' ' + _t('nuove')) + (conc ? ' · ' + _t('le altre restano in coda') : '')) : _t('Nessuna notifica'), '<button class="pill" data-az2="letto">' + lin('ok', '') + esc(_t('Letto')) + '</button>', true);
+  let h = testa(_t('Notifiche'), l.length ? ((nn === 1 ? _t('1 nuova') : nn + ' ' + _t('nuove')) + (conc ? ' · ' + _t('le altre restano in coda') : '')) : _t('Nessuna notifica'), '<button class="pill" data-az2="letto">' + lin('ok', '') + esc(_t('Segna lette')) + '</button>', true);
   h += '<div class="corpo">';
   if (!UFF) h += '<div class="riga"><span style="opacity:.85">' + lin('luna', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Concentrazione')) + '</div><div class="t2">' + esc(_t('In partita solo le chiamate')) + '</div></div><button class="sw' + (conc ? ' on' : '') + '" role="switch" aria-checked="' + conc + '" data-az2="concentrazione" aria-label="' + esc(_t('Concentrazione')) + '"></button></div>';
   if (AV.stato === 'negato') {
@@ -1743,7 +1747,12 @@ function sfumaApps(){
   const ap = $('#apps'); if (!ap) return;
   ap.classList.toggle('scorre', vert() && ap.scrollTop + ap.clientHeight < ap.scrollHeight - 2);
 }
-document.addEventListener('scroll', (e) => { if (e.target && e.target.id === 'apps') sfumaApps(); }, true);
+// il pannello che scorre sfuma in fondo: si capisce che sotto c'è altro
+function sfumaCorpo(){
+  const c = document.querySelector('#grande .corpo'); if (!c) return;
+  c.classList.toggle('scorre', c.scrollTop + c.clientHeight < c.scrollHeight - 2);
+}
+document.addEventListener('scroll', (e) => { if (!e.target) return; if (e.target.id === 'apps') sfumaApps(); else if (e.target.classList && e.target.classList.contains('corpo')) sfumaCorpo(); }, true);
 // la tastiera: l'isola non si attiva mai (il gioco davanti resta attivo), tranne mentre si scrive in
 // un campo (promemoria, note, città, indirizzo). Poi la tastiera torna alla finestra di prima.
 const CAMPO_TESTO = 'input:not([type]),input[type=text],input[type=search],input[type=url],input[type=time],input[type=number],textarea';
