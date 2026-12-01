@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"strconv"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -93,10 +94,16 @@ func mirWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 	return r
 }
 
+var (
+	mirX, mirY int32
+	mirPosAt   time.Time
+)
+
 // mirControlla: il mirino si vede solo con la funzione accesa, in Gaming e con il gioco davanti.
 func mirControlla(hwnd uintptr) {
 	im := dockImp()
-	vedi := im.Fa("mirino") && !officeMode() && gameInFront()
+	// a schermo intero esclusivo Windows non lascia disegnare sopra (come l'isola, che lì si nasconde)
+	vedi := im.Fa("mirino") && !officeMode() && gameInFront() && dkStatoNotifiche() != 3
 	if !vedi {
 		if mirShown {
 			pShowWin.Call(hwnd, 0)
@@ -124,6 +131,11 @@ func mirControlla(hwnd uintptr) {
 		}
 	}
 	x, y := cx-mirLato/2, cy-mirLato/2
+	// la posizione si rimette solo se è cambiata (o ogni 5 s, per restare sopra il gioco)
+	if mirShown && !cambiato && x == mirX && y == mirY && time.Since(mirPosAt) < 5*time.Second {
+		return
+	}
+	mirX, mirY, mirPosAt = x, y, time.Now()
 	pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), mirLato, mirLato, 0x10|0x40)
 	if !mirShown {
 		pShowWin.Call(hwnd, 4)

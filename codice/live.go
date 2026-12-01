@@ -3,11 +3,15 @@ package main
 // Numeri dal vivo del PC (processore, memoria, scheda video) per la pagina principale.
 
 import (
+	"bufio"
+	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -94,11 +98,18 @@ func sampleGPU() {
 	if nvsmi == "" {
 		return
 	}
-	out, err := runHiddenTimeout(3*time.Second, nvsmi, "--query-gpu=name,temperature.gpu,utilization.gpu,fan.speed,memory.used,memory.total", "--format=csv,noheader,nounits")
+	out, err := runHiddenTimeout(3*time.Second, nvsmi, "--query-gpu="+nvCampi, "--format=csv,noheader,nounits")
 	if err != nil {
 		return
 	}
-	line := strings.TrimSpace(strings.Split(out, "\n")[0])
+	nvRiga(strings.Split(out, "\n")[0])
+}
+
+const nvCampi = "name,temperature.gpu,utilization.gpu,fan.speed,memory.used,memory.total"
+
+// nvRiga: una riga di nvidia-smi (csv) nei numeri della scheda video.
+func nvRiga(line string) {
+	line = strings.TrimSpace(line)
 	parts := strings.Split(line, ",")
 	if len(parts) < 6 {
 		return
@@ -141,7 +152,15 @@ func startLiveMonitor() {
 			// Se nessuno la guarda (solo l'avviso di caldo e il riepilogo della partita) ogni 12 s invece
 			// che ogni 4: meno avvii di nvidia-smi durante il gioco. 12 e non di più: gpuFresh tiene buona
 			// una lettura per 15 s, così il caldo e il riepilogo non restano mai senza numeri.
-			if gpuWatched() && (n%2 == 0 && gpuVisto() || n%6 == 0) {
+			// NVIDIA: un solo nvidia-smi acceso finché serve, che legge da sé ogni 4 s (-lms), invece
+			// di un processo nuovo ogni volta: durante i giochi avviare processi sporca l'1% low
+			if nvsmi != "" {
+				if gpuWatched() {
+					nvAccendi()
+				} else {
+					nvSpegni()
+				}
+			} else if gpuWatched() && (n%2 == 0 && gpuVisto() || n%6 == 0) {
 				gpuSampleMu.Lock()
 				if nvsmi != "" {
 					sampleGPU()
@@ -382,4 +401,65 @@ func gpuWatched() bool {
 	r, _, _ := pIsIconic.Call(uintptr(wv.Window()))
 	v, _, _ := pIsWindowVisible.Call(uintptr(wv.Window())) // nascosta nell'icona vicino all'orologio (tray.go)
 	return r == 0 && v != 0
+}
+
+// il lettore NVIDIA che resta acceso (vedi startLiveMonitor)
+var nvLett struct {
+	mu     sync.Mutex
+	stop   context.CancelFunc
+	ultimo time.Time // ultimo avvio: se muore subito non lo rifaccio di continuo
+	gen    uint64
+}
+
+func nvAccendi() {
+	nvLett.mu.Lock()
+	defer nvLett.mu.Unlock()
+	if nvLett.stop != nil || time.Since(nvLett.ultimo) < 30*time.Second {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	nvLett.stop, nvLett.ultimo = cancel, time.Now()
+	nvLett.gen++
+	gen := nvLett.gen
+	go func() {
+		defer guard("nvidia-smi")
+		nvLeggi(ctx)
+		cancel()
+		nvLett.mu.Lock()
+		if nvLett.gen == gen { // solo se nel frattempo non ne è partito un altro
+			nvLett.stop = nil
+		}
+		nvLett.mu.Unlock()
+	}()
+}
+
+func nvSpegni() {
+	nvLett.mu.Lock()
+	if nvLett.stop != nil {
+		nvLett.stop()
+		nvLett.stop = nil
+		nvLett.ultimo = time.Time{} // spento da me, non è morto: può ripartire subito
+	}
+	nvLett.mu.Unlock()
+}
+
+func nvLeggi(ctx context.Context) {
+	cmd := exec.CommandContext(ctx, nvsmi, "--query-gpu="+nvCampi, "--format=csv,noheader,nounits", "-lms", "4000")
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return
+	}
+	if cmd.Start() != nil {
+		return
+	}
+	job := jobCheMuore(cmd.Process.Pid) // se Tasso si chiude (anche male) nvidia-smi si chiude con lui
+	defer job.close()
+	sc := bufio.NewScanner(out)
+	for sc.Scan() {
+		gpuSampleMu.Lock()
+		nvRiga(sc.Text())
+		gpuSampleMu.Unlock()
+	}
+	_ = cmd.Wait()
 }

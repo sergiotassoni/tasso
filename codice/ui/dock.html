@@ -74,6 +74,10 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 #piccola{display:flex;align-items:center;gap:10px;height:38px;padding:0 12px 0 6px;white-space:nowrap;cursor:pointer}
 #piccola .logo{width:28px;height:28px;flex:none}
 #piccola .t{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:baseline;gap:3px}
+/* i numeri che cambiano ogni secondo hanno il loro posto: l'isola non si allarga e stringe (99 ↔ 100 FPS) */
+#piccola .t .nn{font-weight:inherit;display:inline-block;min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
+#piccola .t .nn.n2{min-width:2ch}
+body.vert #piccola .t .nn{text-align:center}
 #piccola .t small{font-family:var(--mono);font-weight:500;font-size:9.5px;color:var(--muted);letter-spacing:.08em}
 #piccola .t.acc{color:var(--a1)}
 #piccola .brano{font-family:var(--body);font-weight:600;font-size:12px;max-width:130px;overflow:hidden;text-overflow:ellipsis}
@@ -628,7 +632,7 @@ function applicaTema(){
   }
   document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
   document.body.classList.toggle('rgb', id === 'neonrgb');
-  orologioRgb(id === 'neonrgb');
+  orologioRgb(id === 'neonrgb' && STATO !== 'nascosto'); // isola nascosta: nessun timer che sveglia la pagina
   const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, UFF ? 20 : 35))));
   // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
   const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
@@ -781,9 +785,9 @@ function disegnaPiccola(){
   const pezzi = [];
   if (FZ.riunione) pezzi.push('<span class="t" data-k="riun"><i class="rec"></i><span class="lbl">' + esc(_t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione')) + ' </span><small>' + esc(_t('da {0}').replace('{0}', oreMin(Date.now() / 1000 - FZ.riunione.da))) + '</small></span>');
   if (FZ.pomodoro) pezzi.push('<span class="t" data-k="pomo">' + lin('timer', '') + esc(mmss(FZ.pomodoro.fine - Date.now() / 1000)) + '<small>' + esc(FZ.pomodoro.fase === 'pausa' ? _t('PAUSA') : _t('LAVORO')) + '</small></span>');
-  if (!UFF && x.fps) pezzi.push('<span class="t acc">' + Math.round(x.fps) + '<small>FPS</small></span>');
-  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '" title="' + esc(_t('Ping verso internet')) + '">' + lin('ping', '') + Math.round(FZ.ping) + '<small>ms</small></span>');
-  if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t">' + Math.round(x.gpuTemp) + '°<small>GPU</small></span>');
+  if (!UFF && x.fps) pezzi.push('<span class="t acc"><b class="nn">' + Math.round(x.fps) + '</b><small>FPS</small></span>');
+  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '" title="' + esc(_t('Ping verso internet')) + '">' + lin('ping', '') + '<b class="nn n2">' + Math.round(FZ.ping) + '</b><small>ms</small></span>');
+  if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t"><b class="nn">' + Math.round(x.gpuTemp) + '°</b><small>GPU</small></span>');
   if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.round(PUL.perc) + '%</span>');
   if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span>');
   if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
