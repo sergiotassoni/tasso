@@ -1,5 +1,9 @@
 {
  "go": {
+  "Pulizia finita": "Bereinigung fertig",
+  "Pulizia fermata": "Bereinigung gestoppt",
+  "liberati": "freigegeben",
+  "Pulizia interrotta da un errore: apri Tasso per vedere cosa è successo.": "Bereinigung durch einen Fehler abgebrochen: öffne Tasso, um zu sehen, was passiert ist.",
   "percorso strano: ": "ungewöhnlicher Pfad: ",
   "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "Das Tasso-Fenster hat sich nicht geöffnet, obwohl Microsoft Edge WebView2 installiert ist.\n\nStarte den PC neu und öffne Tasso erneut. Wenn es wieder passiert, stehen die Details in der Datei avvio.txt (Tasso-Ordner logs).",
   "non trovo il file di Tasso (": "Ich finde die Datei von Tasso nicht (",
@@ -5766,7 +5770,7 @@
   "Traduttore acceso: nel gioco premi ": "Übersetzer an: Drück im Spiel ",
   "Il PC è potenziato per ": "Der PC ist geboostet für ",
   "Il PC è potenziato": "Der PC ist geboostet",
-  "Premi BOOST: Tasso chiude i programmi che non servono e dà tutta la potenza ai giochi. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Drück BOOST: Tasso schließt die Programme, die du nicht brauchst, und gibt deinen Spielen die ganze Leistung. Wähle dann unten das Spiel. Es schaltet sich von selbst aus, wenn du aufhörst zu spielen.",
+  "Premi BOOST: Tasso dà tutta la potenza ai giochi e chiude i programmi in sottofondo che non servono, se ce ne sono. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Drück BOOST: Tasso gibt den Spielen die volle Leistung und schließt unnötige Hintergrundprogramme, falls es welche gibt. Dann wähle unten das Spiel. Er schaltet sich von selbst aus, wenn du aufhörst zu spielen.",
   "Boost: accendi": "Boost: einschalten",
   "Spegne il Boost, rimette le impostazioni di prima e riapre i programmi chiusi.": "Schaltet den Boost aus, stellt die vorherigen Einstellungen her und öffnet die geschlossenen Programme wieder.",
   "Il PC è pronto per giocare. Ora scegli il gioco qui sotto e premi GIOCA. Si spegne da solo dopo ": "Dein PC ist bereit zum Spielen. Wähle jetzt unten das Spiel und drück SPIELEN. Es schaltet sich von selbst aus nach ",

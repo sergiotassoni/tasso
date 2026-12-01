@@ -109,7 +109,11 @@ func dockAvvisiAvvia() {
 		defer func() {
 			dkAvMu.Lock()
 			dkAvAvvio, dkAvFerma = false, nil
-			if dkAvStato == "avvio" || dkAvStato == "ok" {
+			if (dkAvStato == "avvio" || dkAvStato == "ok") && !dkAvFermo {
+				// non l'ha fermata nessuno: la lettura è caduta 3 volte. Lo dico (e "Riprova" all'apertura
+				// dell'isola ci prova di nuovo), non "spento" come se l'avessi spenta tu.
+				dkAvStato, dkAvErrore = "errore", "la lettura degli avvisi si è chiusa"
+			} else if dkAvStato == "avvio" || dkAvStato == "ok" {
 				dkAvStato = "spento"
 			}
 			riparti := dkAvRiavvia
@@ -185,6 +189,7 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.StdoutPipe()
 	if err != nil {
+		dockAvvisiMetti("errore", "PowerShell non parte")
 		return true
 	}
 	if err := cmd.Start(); err != nil {

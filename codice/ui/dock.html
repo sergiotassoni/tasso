@@ -336,7 +336,7 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 .vent .t1{flex:1 1 auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vent .g{font-family:var(--display);font-weight:800;font-size:16px}
 .vent .g small{font-family:var(--body);font-size:11px;color:var(--muted);font-weight:600;margin-left:3px}
-.msg{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(10,11,16,.92);color:#fff;border-radius:12px;padding:8px 12px;font-size:12px;max-width:280px;text-align:center;z-index:9;box-shadow:0 8px 22px rgba(0,0,0,.4)}
+.msg{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(10,11,16,.96);color:#fff;border-radius:12px;padding:8px 14px;font-size:12.5px;line-height:1.35;width:max-content;max-width:calc(100% - 40px);text-align:center;text-wrap:balance;z-index:9;box-shadow:0 8px 22px rgba(0,0,0,.4)}
 .lista-st .opz .muovi{display:flex;gap:4px}
 .lista-st .opz .muovi button{width:26px;height:26px;border-radius:8px;background:var(--tile);display:grid;place-items:center;font-size:12px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -623,8 +623,8 @@ function applicaTema(){
   document.body.classList.toggle('rgb', id === 'neonrgb');
   orologioRgb(id === 'neonrgb');
   const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, UFF ? 20 : 35))));
-  // Trasparenza 0% = isola piena (0.97); 80% = molto trasparente (0.25).
-  const a = 0.97 - tr / 80 * 0.72;
+  // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
+  const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
   r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
   r.setProperty('--bordo', chiaro ? 'rgba(20,30,60,.12)' : 'rgba(255,255,255,.10)');
   r.setProperty('--tile', chiaro ? 'rgba(20,30,60,.06)' : 'rgba(255,255,255,' + (0.035 + a * 0.03).toFixed(3) + ')');
@@ -1511,6 +1511,8 @@ function vistaAvvisi(){
   };
   if (adesso.length) h += '<div class="sez">' + esc(_t('Adesso')) + '</div>' + adesso.slice(0, 3).map(a => card(a, true)).join('') + adesso.slice(3).map(a => card(a, false)).join('');
   if (prima.length) h += '<div class="sez">' + esc(_t('Prima')) + '</div>' + prima.slice(0, 12).map(a => card(a, false)).join('');
+  // accese con un tocco, si spengono con un tocco: sempre qui, in fondo
+  h += '<div class="riga"><span style="opacity:.85">' + lin('campana', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Notifiche delle app nell\'isola')) + '</div></div><button class="sw on" role="switch" aria-checked="true" data-az2="spegniAvvisi" aria-label="' + esc(_t('Notifiche delle app nell\'isola')) + '"></button></div>';
   return h + '</div>';
 }
 
@@ -1652,6 +1654,7 @@ $('#isola').addEventListener('click', (e) => {
     case 'concentrazione': IMP.concentrazione = !IMP.concentrazione; azione('concentrazione', IMP.concentrazione ? 'on' : 'off'); disegnaGrande(); break;
     case 'permesso': azione('permessoAvvisi'); break;
     case 'accendiAvvisi': salvaImp(im => { im.avvisiSi = true; }); break;
+    case 'spegniAvvisi': salvaImp(im => { im.avvisiSi = false; }); break;
     case 'nascondi': azione('nascondi'); break;
     case 'stdefault': salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = []; }); break;
   }

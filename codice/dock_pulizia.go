@@ -90,7 +90,24 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 		tot, _ := m["total"].(int)
 		prob, _ := m["problemi"].(int)
 		errore, _ := m["errore"].(bool)
-		go dockEvento("pulizia", map[string]interface{}{"liberato": lib, "annullata": ann && !errore, "errore": errore, "problemi": prob, "secondi": sec, "fatti": fatti, "totale": tot}, 9*time.Second, true)
+		go func() {
+			defer guard("dock:pulizia-esito")
+			dati := map[string]interface{}{"liberato": lib, "annullata": ann && !errore, "errore": errore, "problemi": prob, "secondi": sec, "fatti": fatti, "totale": tot}
+			if dockEventoMostra("pulizia", dati, 9*time.Second, true) {
+				return
+			}
+			// l'isola non può mostrarlo (gioco davanti, isola nascosta): l'esito non si perde
+			t := trGo("Pulizia finita")
+			switch {
+			case errore:
+				t = trGo("Pulizia interrotta da un errore: apri Tasso per vedere cosa è successo.")
+			case ann:
+				t = trGo("Pulizia fermata")
+			case lib > 0:
+				t = trGo("Pulizia finita") + ": " + trGo("liberati") + " " + fmtBytes(lib)
+			}
+			trayAvvisoTesto("Tasso", t) // il testo è già tradotto qui sopra
+		}()
 	}
 }
 

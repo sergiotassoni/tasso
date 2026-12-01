@@ -1,5 +1,9 @@
 {
  "go": {
+  "Pulizia finita": "Limpieza terminada",
+  "Pulizia fermata": "Limpieza detenida",
+  "liberati": "liberados",
+  "Pulizia interrotta da un errore: apri Tasso per vedere cosa è successo.": "La limpieza se detuvo por un error: abre Tasso para ver qué pasó.",
   "percorso strano: ": "ruta extraña: ",
   "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "La ventana de Tasso no se ha abierto, aunque Microsoft Edge WebView2 está instalado.\n\nReinicia el PC y vuelve a abrir Tasso. Si vuelve a pasar, el detalle está en el archivo avvio.txt (carpeta logs de Tasso).",
   "non trovo il file di Tasso (": "No encuentro el archivo de Tasso (",
@@ -5766,7 +5770,7 @@
   "Traduttore acceso: nel gioco premi ": "Traductor activado: en el juego pulsa ",
   "Il PC è potenziato per ": "El PC está potenciado para ",
   "Il PC è potenziato": "El PC está potenciado",
-  "Premi BOOST: Tasso chiude i programmi che non servono e dà tutta la potenza ai giochi. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Pulsa BOOST: Tasso cierra los programas que no necesitas y da toda la potencia a tus juegos. Luego elige el juego abajo. Se apaga solo cuando dejas de jugar.",
+  "Premi BOOST: Tasso dà tutta la potenza ai giochi e chiude i programmi in sottofondo che non servono, se ce ne sono. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Pulsa BOOST: Tasso da toda la potencia a los juegos y cierra los programas en segundo plano que no hacen falta, si los hay. Luego elige el juego aquí abajo. Se apaga solo cuando dejas de jugar.",
   "Boost: accendi": "Boost: activar",
   "Spegne il Boost, rimette le impostazioni di prima e riapre i programmi chiusi.": "Apaga el Boost, devuelve los ajustes anteriores y vuelve a abrir los programas cerrados.",
   "Il PC è pronto per giocare. Ora scegli il gioco qui sotto e premi GIOCA. Si spegne da solo dopo ": "Tu PC está listo para jugar. Ahora elige el juego abajo y pulsa JUGAR. Se apaga solo tras ",

@@ -1,5 +1,9 @@
 {
  "go": {
+  "Pulizia finita": "Nettoyage terminé",
+  "Pulizia fermata": "Nettoyage arrêté",
+  "liberati": "libérés",
+  "Pulizia interrotta da un errore: apri Tasso per vedere cosa è successo.": "Nettoyage interrompu par une erreur : ouvrez Tasso pour voir ce qui s'est passé.",
   "percorso strano: ": "chemin inhabituel : ",
   "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "La fenêtre de Tasso ne s’est pas ouverte, alors que Microsoft Edge WebView2 est installé.\n\nRedémarrez le PC et rouvrez Tasso. Si cela se reproduit, le détail se trouve dans le fichier avvio.txt (dossier logs de Tasso).",
   "non trovo il file di Tasso (": "Je ne trouve pas le fichier de Tasso (",
@@ -5766,7 +5770,7 @@
   "Traduttore acceso: nel gioco premi ": "Traducteur allumé : dans le jeu appuyez sur ",
   "Il PC è potenziato per ": "Le PC est boosté pour ",
   "Il PC è potenziato": "Le PC est boosté",
-  "Premi BOOST: Tasso chiude i programmi che non servono e dà tutta la potenza ai giochi. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Appuyez sur BOOST : Tasso ferme les logiciels dont vous n'avez pas besoin et donne toute la puissance à vos jeux. Puis choisissez le jeu ci-dessous. Il s'éteint tout seul quand vous arrêtez de jouer.",
+  "Premi BOOST: Tasso dà tutta la potenza ai giochi e chiude i programmi in sottofondo che non servono, se ce ne sono. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Appuyez sur BOOST : Tasso donne toute la puissance aux jeux et ferme les programmes en arrière-plan inutiles, s'il y en a. Choisissez ensuite le jeu ci-dessous. Il s'éteint tout seul quand vous arrêtez de jouer.",
   "Boost: accendi": "Boost : activer",
   "Spegne il Boost, rimette le impostazioni di prima e riapre i programmi chiusi.": "Éteint le Boost, remet les réglages précédents et rouvre les logiciels fermés.",
   "Il PC è pronto per giocare. Ora scegli il gioco qui sotto e premi GIOCA. Si spegne da solo dopo ": "Votre PC est prêt à jouer. Choisissez maintenant le jeu ci-dessous et appuyez sur JOUER. Il s'éteint tout seul après ",

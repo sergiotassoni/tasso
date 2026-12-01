@@ -1,5 +1,9 @@
 {
  "go": {
+  "Pulizia finita": "Cleanup finished",
+  "Pulizia fermata": "Cleanup stopped",
+  "liberati": "freed",
+  "Pulizia interrotta da un errore: apri Tasso per vedere cosa è successo.": "Cleanup stopped by an error: open Tasso to see what happened.",
   "percorso strano: ": "unusual path: ",
   "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "The Tasso window did not open, even though Microsoft Edge WebView2 is installed.\n\nRestart the PC and open Tasso again. If it happens again, the details are in the avvio.txt file (Tasso's logs folder).",
   "non trovo il file di Tasso (": "I can't find Tasso's file (",
@@ -5766,7 +5770,7 @@
   "Traduttore acceso: nel gioco premi ": "Translator on: in the game press ",
   "Il PC è potenziato per ": "The PC is boosted for ",
   "Il PC è potenziato": "The PC is boosted",
-  "Premi BOOST: Tasso chiude i programmi che non servono e dà tutta la potenza ai giochi. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Press BOOST: Tasso closes the programs you don't need and gives all the power to your games. Then pick the game below. It turns itself off when you stop playing.",
+  "Premi BOOST: Tasso dà tutta la potenza ai giochi e chiude i programmi in sottofondo che non servono, se ce ne sono. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.": "Press BOOST: Tasso gives all the power to your games and closes the background programs you don't need, if there are any. Then pick the game below. It turns itself off when you stop playing.",
   "Boost: accendi": "Boost: turn on",
   "Spegne il Boost, rimette le impostazioni di prima e riapre i programmi chiusi.": "Turns off the Boost, puts back the previous settings and reopens the closed programs.",
   "Il PC è pronto per giocare. Ora scegli il gioco qui sotto e premi GIOCA. Si spegne da solo dopo ": "Your PC is ready to play. Now pick the game below and press PLAY. It turns itself off after ",

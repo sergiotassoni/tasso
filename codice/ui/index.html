@@ -1401,7 +1401,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
 <section class="view" id="v-games">
   <div><h1 style="font-size:26px">Giochi</h1><p class="sub">I tuoi giochi, il Boost e la traduzione, in un posto solo.</p></div>
   <div class="card boostcard" id="boostCard">
-    <div style="flex:1 1 320px;min-width:0"><div class="boostk">PRONTO A GIOCARE</div><h2 id="boostTitle">Il PC è in modalità normale</h2><p class="sub" id="boostSub" style="margin:0">Premi BOOST: Tasso chiude i programmi che non servono e dà tutta la potenza ai giochi. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.</p><span hidden><!-- 3.1 (scelta voluta): BOOST accende subito il Boost per tutto il PC, senza scegliere il gioco; il "Boost automatico" non è più nella finestra (il codice resta in boost.go); la misura e il controllo FPS restano nel codice e partono da soli col Boost --><a href="#" id="boostNow"></a><a href="#" id="boostFpsBtn"></a><a href="#" id="boostCheckBtn"></a></span><div class="small" id="boostFps" style="margin-top:8px"></div></div>
+    <div style="flex:1 1 320px;min-width:0"><div class="boostk">PRONTO A GIOCARE</div><h2 id="boostTitle">Il PC è in modalità normale</h2><p class="sub" id="boostSub" style="margin:0">Premi BOOST: Tasso dà tutta la potenza ai giochi e chiude i programmi in sottofondo che non servono, se ce ne sono. Poi scegli il gioco qui sotto. Si spegne da solo quando smetti di giocare.</p><span hidden><!-- 3.1 (scelta voluta): BOOST accende subito il Boost per tutto il PC, senza scegliere il gioco; il "Boost automatico" non è più nella finestra (il codice resta in boost.go); la misura e il controllo FPS restano nel codice e partono da soli col Boost --><a href="#" id="boostNow"></a><a href="#" id="boostFpsBtn"></a><a href="#" id="boostCheckBtn"></a></span><div class="small" id="boostFps" style="margin-top:8px"></div></div>
     <div class="boostside"><button class="btn primary boostgo" id="btnBoost" aria-label="Boost: accendi">BOOST</button><button class="boostundo nascosto" id="boostUndo" tabindex="-1" aria-hidden="true" title="Spegne il Boost, rimette le impostazioni di prima e riapre i programmi chiusi."><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Rimetti com'era</button></div>
   </div>
   <div class="card" id="fpsCheckCard" style="display:none"><div id="fpsCheck" role="status" aria-live="polite" style="display:flex;flex-direction:column;gap:8px"></div></div>
@@ -2941,10 +2941,15 @@ function boostPaintState(){
   // Boost acceso: titolo e testo dicono che il PC è potenziato (scelta voluta); spento tornano quelli di prima
   const bt = $('#boostTitle'), bs = $('#boostSub');
   if (bs && bs.dataset.base === undefined) bs.dataset.base = bs.textContent;
+  if (bt && bt.dataset.base === undefined) bt.dataset.base = bt.textContent;
   if (on) {
     if (bt) bt.textContent = BST.game ? _t('Il PC è potenziato per ') + BST.game : _t('Il PC è potenziato');
     if (bs) bs.textContent = _t('Il PC è pronto per giocare. Ora scegli il gioco qui sotto e premi GIOCA. Si spegne da solo dopo ') + boostOffMin() + _t(' minuti senza giochi aperti.');
-  } else if (bs && bs.dataset.base !== undefined) bs.textContent = bs.dataset.base;
+  } else {
+    // spento: titolo e testo tornano quelli di prima (prima restava "Il PC è potenziato")
+    if (bt && bt.dataset.base !== undefined) bt.textContent = bt.dataset.base;
+    if (bs && bs.dataset.base !== undefined) bs.textContent = bs.dataset.base;
+  }
   const bo = $('#bkOffTxt'); if (bo) bo.textContent = _t('Il Boost si spegne da solo dopo ') + boostOffMin() + _t(' minuti senza giochi aperti.');
   if (typeof gBoostPaint === 'function') gBoostPaint();
 }
