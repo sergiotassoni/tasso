@@ -441,11 +441,32 @@ button.riga:hover{background:var(--tileb)}
 .tasti3 button.rosso{background:#ff4d4f;color:#fff;border-color:transparent}
 .tasti3 button:disabled{opacity:.45}
 .negozi{display:grid;gap:8px}
-.negozio{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
-.negozio img,.negozio .lg{width:34px;height:34px;border-radius:9px}
-.negozio .lg{display:grid;place-items:center;background:var(--tileb);font-weight:800}
-.negozio b{font-size:13px}
-.negozio small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.gratisG{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:2px;scrollbar-width:none}
+.gratisG::-webkit-scrollbar{display:none}
+.gratisC{position:relative;flex:0 0 78%;scroll-snap-align:start;height:100px;border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:linear-gradient(135deg,#2a3550,#141a28);color:#fff;text-align:left;padding:0;cursor:pointer;font:inherit}
+.gratisG .gratisC:only-child{flex-basis:100%}
+.gratisC img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.gratisC::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 30%,rgba(0,0,0,.82))}
+.gratisC .ini{position:absolute;inset:0;display:grid;place-items:center;font:800 40px var(--display);color:rgba(255,255,255,.16)}
+.gratisC .top{position:absolute;z-index:1;top:9px;left:9px;right:9px;display:flex;justify-content:space-between;gap:6px}
+.gratisC .neg{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.6)}
+.gratisC .neg.nEpic{background:#2a2a2a}.gratisC .neg.nSteam{background:#1b2838}.gratisC .neg.nGOG{background:#86328a}
+.gratisC .giu{position:absolute;z-index:1;left:12px;right:12px;bottom:10px;display:flex;flex-direction:column;gap:1px}
+.gratisC .giu b{font-family:var(--display);font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gratisC .giu small{font-size:11px;opacity:.85}
+.gratisC:hover{box-shadow:0 0 0 2px var(--a1) inset}
+.negozio{position:relative;overflow:hidden;border-radius:16px;background:linear-gradient(160deg,var(--nc1,#2a3550),var(--nc2,#141a28));border:1px solid rgba(255,255,255,.08);padding:14px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;color:#fff}
+.negozio.nSteam{--nc1:#2a475e;--nc2:#101822}.negozio.nEpic{--nc1:#3a3a3a;--nc2:#121212}.negozio.nRiot{--nc1:#d13639;--nc2:#3a0d10}
+.negozio .sfN{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.negozio .sfN img{position:absolute;left:50%;top:40%;width:170%;height:auto;aspect-ratio:1;transform:translate(-50%,-50%);filter:blur(22px) saturate(1.5) brightness(.75);opacity:.9}
+.negozio::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.55));pointer-events:none}
+.negozio > *:not(.sfN){position:relative;z-index:1}
+.negozio .lgN,.negozio .lg{width:44px;height:44px;border-radius:12px;filter:drop-shadow(0 6px 14px rgba(0,0,0,.5))}
+.negozio .lg{display:grid;place-items:center;background:rgba(255,255,255,.16);font-weight:800;font-size:20px}
+.negozio b{font-size:13px;margin-top:2px}
+.negozio small{font-size:11px;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.negozio:not(:disabled):hover .lgN{transform:scale(1.06)}
+.negozio .lgN{transition:transform .2s cubic-bezier(.2,.8,.2,1)}
 .negozio:not(:disabled):hover{box-shadow:0 0 0 2px var(--a1) inset}
 .giochi{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
 .giochi::-webkit-scrollbar{display:none}
@@ -1175,7 +1196,7 @@ function sbirciaEvento(ev){
     case 'gratis': {
       const o = (d.lista || [])[0] || {};
       const piu = (d.lista || []).length > 1 ? ' +' + ((d.lista || []).length - 1) : '';
-      return riga(ico('regalo', 'verde'), _t('Gratis su Epic') + DUE + o.titolo + piu, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+      return riga(ico('regalo', 'verde'), (o.negozio && o.negozio !== 'Epic' ? _t('Gratis su') + ' ' + o.negozio : _t('Gratis su Epic')) + DUE + o.titolo + piu, o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : '', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
     }
     case 'sconto': {
       const o = (d.lista || [])[0] || {};
@@ -1521,7 +1542,7 @@ const STRUMENTI = {
     const n = FZ.negozi; if (!n) return '';
     const g = n.gratis || [], sc = n.sconti || [];
     let h = '<div class="sez">' + esc(_t('Giochi gratis e sconti')) + '</div><div class="blocco">';
-    g.slice(0, 3).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge gratis">' + esc(_t('GRATIS')) + '</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">Epic' + (o.fine ? ' · ' + esc(_t('fino a')) + ' ' + esc(giornoDi(o.fine)) : '') + '</div></div>' + lin('chev', 'chev') + '</button>'; });
+    g.slice(0, 3).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge gratis">' + esc(_t('GRATIS')) + '</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">' + esc(NOME_NEGOZIO[o.negozio] || o.negozio || 'Epic') + (o.fine ? ' · ' + esc(_t('fino a')) + ' ' + esc(giornoDi(o.fine)) : '') + '</div></div>' + lin('chev', 'chev') + '</button>'; });
     sc.slice(0, 4).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge sconto">-' + o.sconto + PCT + '</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">' + esc(o.prezzo) + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + ' · Steam</div></div>' + lin('chev', 'chev') + '</button>'; });
     return h + '</div>';
   },
@@ -1845,7 +1866,7 @@ const PANNELLI = {
   discord: ['Discord', 'cuffie', ['eroeDiscord', 'notifiche:discord', 'volume'], 'notifiche:discord'],
   whatsapp: ['WhatsApp', 'tel', ['eroeTel', 'notifiche:tel', 'micro'], 'notifiche:tel'],
   audio: ['Audio', 'vol', ['eroeMusica', 'micro', 'uscita', 'volume'], 'eroeMusica'],
-  steam: ['Giochi', 'coppa', ['giochiGrande', 'libreria', 'download', 'ore'], 'giochiGrande'],
+  steam: ['Giochi', 'coppa', ['giochiGrande', 'libreria', 'gratisGrande', 'download'], 'giochiGrande'],
   energia: ['Energia', 'spina', ['eroeEnergia', 'energia', 'tempi'], 'tempi'],
   musica: ['Musica', 'nota', ['eroeMusica', 'volume', 'uscita'], 'eroeMusica'],
   riunioni: ['Riunioni', 'cam', ['eroeRiunione', 'uscita', 'volume', 'w:cronometro'], 'w:cronometro'],
@@ -1868,7 +1889,7 @@ const PEZZI_MIEI = [['cattura', 'Foto e Cattura una zona'], ['stato', 'FPS, temp
   ['volume', 'Volume delle app'], ['musica', 'Musica'], ['w:discord', 'Discord'], ['notifiche', 'Notifiche'], ['boostGrande', 'Boost'], ['puliziaGrande', 'Pulizia'], ['ottimizzaGrande', 'Ottimizza tutto'],
   ['azioni', 'Traduttore, Foto, Clip'], ['giochi', 'Giochi recenti'], ['ore', 'Ore di gioco'], ['negozi', 'Giochi gratis e sconti'], ['download', 'Download di Steam'], ['ventole', 'Ventole'],
   ['statoUfficio', 'Memoria, Disco, Processore, Internet'], ['azioniUfficio', 'Pulisci, Comprimi, Firma PDF, Foto'], ['agenda', 'Prossimo appuntamento'], ['pomodoro', 'Timer 25 + 5'], ['promemoria', 'Promemoria'],
-  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['eroeMusica', 'Musica in grande'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
+  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['gratisGrande', 'Giochi gratis'], ['eroeMusica', 'Musica in grande'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
 const CRESCE_BENE = ['live', 'tempi', 'catturaGrande', 'giochiGrande', 'eroeMusica', 'eroeCalendario', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
 const nomePezzo = (p) => { const x = PEZZI_MIEI.find(y => y[0] === p); return _t(x ? x[1] : p); };
 const mieiPannelli = () => barra().mieiPannelli || [];
@@ -2089,6 +2110,16 @@ const PEZZI = {
       (g.length > 1 ? '<div class="riga giochi">' + g.slice(1, 6).map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + copPiccola(x.id, x.nome) + '</span><span>' + esc(x.nome) + '</span></button>').join('') +
         '<button class="gioco" data-az="giochi" title="' + esc(_t('Tutti i giochi')) + '"><span class="cop">' + lin('chev', '') + '</span><span>' + esc(_t('Tutti')) + '</span></button></div>' : '');
   },
+  // i giochi regalati adesso (Epic, Steam, GOG) con la copertina del negozio: un tocco apre il negozio
+  gratisGrande: () => {
+    const l = (FZ.negozi && FZ.negozi.gratis) || []; if (!l.length) return '';
+    return '<div class="sez">' + esc(_t('Giochi gratis')) + '</div><div class="gratisG">' + l.slice(0, 6).map(o => {
+      const c = COPG['gratis:' + o.id], neg = o.negozio || 'Epic';
+      return '<button class="gratisC" data-offerta="' + esc(o.url) + '" title="' + esc(o.titolo) + '">' + (c ? '<img alt="" src="' + esc(c) + '">' : '<span class="ini">' + esc(iniziali(o.titolo)) + '</span>') +
+        '<span class="top"><span class="neg n' + esc(neg) + '">' + esc(NOME_NEGOZIO[neg] || neg) + '</span><span class="badge gratis">' + esc(_t('GRATIS')) + '</span></span>' +
+        '<span class="giu"><b>' + esc(o.titolo) + '</b><small>' + esc(o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : _t('Gratis adesso')) + '</small></span></button>';
+    }).join('') + '</div>';
+  },
   // Steam, Epic Games e Riot uno accanto all'altro, con il logo vero: quanti giochi, quanto pesano, e un tocco li apre
   libreria: () => {
     const lb = D.libreria; if (!lb) return '';
@@ -2097,8 +2128,10 @@ const PEZZI = {
     if (!l.length) return '';
     return '<div class="negozi" style="grid-template-columns:repeat(' + l.length + ',1fr)">' + l.map(k => {
       const x = n[k] || {n: 0, byte: 0}, logo = LOGHI['negozio:' + k];
-      return '<button class="negozio"' + (app[k] ? ' data-negozio="' + k + '"' : ' disabled') + ' title="' + esc(app[k] ? _t('Apri') + ' ' + NOME_NEGOZIO[k] : NOME_NEGOZIO[k]) + '">' +
-        (logo ? '<img alt="" src="' + esc(logo) + '">' : '<span class="lg">' + esc(NOME_NEGOZIO[k][0]) + '</span>') + '<b>' + esc(NOME_NEGOZIO[k]) + '</b><small>' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</small></button>';
+      // lo stile della copertina di League: il logo vero del programma (preso dal suo exe, mai ridisegnato)
+      // grande e sfocato dietro, nitido davanti; senza logo, il colore del negozio
+      return '<button class="negozio n' + k + '"' + (app[k] ? ' data-negozio="' + k + '"' : ' disabled') + ' title="' + esc(app[k] ? _t('Apri') + ' ' + NOME_NEGOZIO[k] : NOME_NEGOZIO[k]) + '">' +
+        (logo ? '<span class="sfN"><img alt="" src="' + esc(logo) + '"></span><img class="lgN" alt="" src="' + esc(logo) + '">' : '<span class="lg">' + esc(NOME_NEGOZIO[k][0]) + '</span>') + '<b>' + esc(NOME_NEGOZIO[k]) + '</b><small>' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</small></button>';
     }).join('') + '</div>';
   },
   // Cattura: foto dello schermo, una zona, gli ultimi 30 secondi di gioco e la cartella delle catture

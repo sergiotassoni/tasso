@@ -162,6 +162,9 @@ type fzOfferta struct {
 	Sconto int    `json:"sconto,omitempty"`
 	Prezzo string `json:"prezzo,omitempty"`
 	Prima  string `json:"prima,omitempty"`
+	// giochi gratis: il negozio (Epic, Steam, GOG) e la copertina larga del negozio (https)
+	Negozio string `json:"negozio,omitempty"`
+	Img     string `json:"-"`
 }
 
 var (
@@ -289,7 +292,7 @@ func dockNegoziLoop() {
 		}
 		if !officeMode() && !im.Nascosta { // isola nascosta: nessuno vedrebbe le offerte
 			if im.Fa("gratis") && time.Now().After(prossGratis) {
-				if l, err := epicGratis(); err == nil {
+				if l, err := gratisPerIsola(); err == nil {
 					fzNegMu.Lock()
 					fzGratis, fzGratisAt = l, time.Now()
 					fzNegMu.Unlock()
@@ -469,6 +472,10 @@ func epicGratis() ([]fzOfferta, error) {
 						OfferMappings []struct {
 							PageSlug string `json:"pageSlug"`
 						} `json:"offerMappings"`
+						KeyImages []struct {
+							Type string `json:"type"`
+							URL  string `json:"url"`
+						} `json:"keyImages"`
 						Price struct {
 							TotalPrice struct {
 								DiscountPrice int `json:"discountPrice"`
@@ -538,7 +545,15 @@ func epicGratis() ([]fzOfferta, error) {
 		if slug != "" && slugOk(slug) {
 			u = "https://store.epicgames.com/it/p/" + url.PathEscape(slug)
 		}
-		out = append(out, fzOfferta{ID: "epic:" + e.ID, Titolo: taglia(e.Title, 60), Fine: fine.Unix(), URL: u})
+		img := ""
+		for _, tipo := range []string{"OfferImageWide", "DieselStoreFrontWide", "featuredMedia", "Thumbnail", "DieselGameBoxWide"} {
+			for _, k := range e.KeyImages {
+				if img == "" && k.Type == tipo && copertinaIndirizzoOK(k.URL) && !strings.ContainsAny(k.URL, "\"\r\n <>") {
+					img = k.URL
+				}
+			}
+		}
+		out = append(out, fzOfferta{ID: "epic:" + e.ID, Titolo: taglia(e.Title, 60), Fine: fine.Unix(), URL: u, Negozio: "Epic", Img: img})
 		if len(out) >= 6 {
 			break
 		}
@@ -692,14 +707,7 @@ func steamSconti() (offerte []fzOfferta, nonScontati map[string]bool, err error)
 
 // dockApriOfferta: apre la pagina del negozio (solo indirizzi di Epic e Steam).
 func dockApriOfferta(u string) string {
-	if !strings.HasPrefix(u, "https://store.epicgames.com/") && !strings.HasPrefix(u, "https://store.steampowered.com/app/") {
-		return "no"
-	}
-	if strings.ContainsAny(u, "\"\r\n ") {
-		return "no"
-	}
-	openURL(u)
-	return "ok"
+	return apriGiocoNegozio(u) // l'app del negozio se c'è, altrimenti la pagina (solo Epic, Steam, GOG)
 }
 
 // ------------------------------------------------------------------ Outlook
@@ -1189,6 +1197,22 @@ func dockCercaCitta(nome string) ([]map[string]interface{}, error) {
 	var out []map[string]interface{}
 	for _, x := range r.Results {
 		out = append(out, map[string]interface{}{"nome": taglia(x.Name, 50), "zona": taglia(strings.Trim(x.Admin1+", "+x.Country, ", "), 60), "lat": x.Lat, "lon": x.Lon})
+	}
+	return out, nil
+}
+
+// gratisPerIsola: i giochi gratis di Epic, Steam e GOG per l'isola (la stessa lista di Tasso → Giochi).
+// Errore solo se nessun negozio ha risposto.
+func gratisPerIsola() ([]fzOfferta, error) {
+	r := giochiGratis(true)
+	l, _ := r["lista"].([]giocoNegozio)
+	errs, _ := r["errori"].([]string)
+	if len(l) == 0 && len(errs) == 3 {
+		return nil, errors.New("nessun negozio risponde")
+	}
+	out := make([]fzOfferta, 0, len(l))
+	for _, g := range l {
+		out = append(out, fzOfferta{ID: g.ID, Titolo: g.Titolo, Fine: g.Fine, URL: g.URL, Negozio: g.Negozio, Img: g.Img})
 	}
 	return out, nil
 }

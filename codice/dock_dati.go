@@ -362,7 +362,15 @@ func dockCopertineManda(rec []map[string]interface{}, cop map[string]string) {
 	b.WriteString("v") // mai vuota: "" vuol dire "da rimandare"
 	for _, g := range rec {
 		id, _ := g["id"].(string)
-		b.WriteString("\x00" + id + "\x00" + strconv.Itoa(len(cop[id])) + "\x00" + strconv.Itoa(len(cop["ico:"+id])))
+		b.WriteString("\x00" + id)
+	}
+	chiavi := make([]string, 0, len(cop))
+	for k := range cop {
+		chiavi = append(chiavi, k)
+	}
+	sort.Strings(chiavi)
+	for _, k := range chiavi {
+		b.WriteString("\x00" + k + "\x00" + strconv.Itoa(len(cop[k])))
 	}
 	dkCopMu.Lock()
 	manda := b.String() != dkCopChiave
@@ -473,6 +481,16 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 			cop[g.ID] = g.Img // intanto quella già sul PC, se è piccola
 		}
 		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store, "giocato": g.Played})
+	}
+	// le copertine dei giochi gratis di adesso (pannello Giochi)
+	fzNegMu.Lock()
+	var gl []giocoNegozio
+	for _, o := range fzGratis {
+		gl = append(gl, giocoNegozio{ID: o.ID})
+	}
+	fzNegMu.Unlock()
+	for k, v := range copertineGratisIsola(gl) {
+		cop[k] = v
 	}
 	return out, cop
 }
@@ -616,7 +634,7 @@ func dockLoghiNegozi() {
 			if p == "" || !fileExists(p) {
 				continue
 			}
-			if ic := estraiIcona(p, 0, 64); ic != "" {
+			if ic := estraiIcona(p, 0, 128); ic != "" {
 				dockLogoMetti("negozio:"+k, ic)
 			}
 		}

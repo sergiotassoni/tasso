@@ -885,6 +885,9 @@ func bindAll(w webview2.WebView) {
 	})
 	_ = w.Bind("goOpenLogs", func() string { openPath(filepath.Join(appDir, "logs"), ""); return "ok" })
 	_ = w.Bind("goOfficeStati", func() map[string]bool { return officeStati() })
+	_ = w.Bind("goGiochiGratis", func(fresca bool) map[string]interface{} { return giochiGratis(fresca) })
+	_ = w.Bind("goGiochiOfferta", func(fresca bool) map[string]interface{} { return giochiInOfferta(fresca) })
+	_ = w.Bind("goApriGiocoNegozio", func(u string) string { return apriGiocoNegozio(u) })
 	_ = w.Bind("goOpenURL", func(u string) string {
 		if strings.HasPrefix(u, "https://") {
 			openURL(u)

@@ -108,7 +108,7 @@ func copertinaIndirizzoOK(s string) bool {
 		return false
 	}
 	h := strings.ToLower(u.Hostname())
-	return strings.HasSuffix(h, ".steamstatic.com") || h == "steamcdn-a.akamaihd.net" || strings.HasSuffix(h, ".epicgames.com") || h == "epicgames.com"
+	return strings.HasSuffix(h, ".steamstatic.com") || h == "steamcdn-a.akamaihd.net" || strings.HasSuffix(h, ".epicgames.com") || h == "epicgames.com" || h == "images.gog-statics.com"
 }
 
 func scaricaCopertina(s string) []byte {

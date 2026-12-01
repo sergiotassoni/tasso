@@ -539,6 +539,28 @@ nav [data-sub="gio"] button{--ic:#FF4D6D}
 .gtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);overflow-x:auto}
 .gtabs button{border:0;background:none;color:var(--muted);padding:11px 16px;font:600 15px var(--body,inherit);border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer}
 .gtabs button[aria-selected="true"]{color:var(--text);border-bottom-color:var(--a1)}
+/* Giochi gratis e in offerta: copertina grande del negozio, come le schede dell'isola */
+.ggGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.ggCard{position:relative;display:flex;flex-direction:column;justify-content:flex-end;min-height:190px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:linear-gradient(135deg,#2a3550,#141a28);color:#fff;text-align:left;padding:14px;cursor:pointer;font:inherit;transition:transform .18s cubic-bezier(.2,.8,.2,1),box-shadow .18s}
+.ggCard:hover{transform:translateY(-3px);box-shadow:0 12px 30px rgba(0,0,0,.35)}
+.ggCard:focus-visible{outline:2px solid var(--a1);outline-offset:2px}
+.ggCard > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ggCard::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 30%,rgba(0,0,0,.85))}
+.ggCard .ini{position:absolute;inset:0;display:grid;place-items:center;font:800 48px var(--display,inherit);color:rgba(255,255,255,.16)}
+.ggCard > *:not(img):not(.ini){position:relative;z-index:1}
+.ggTop{position:absolute!important;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px}
+.ggNeg{font:700 12px var(--body,inherit);padding:5px 10px;border-radius:999px;background:rgba(0,0,0,.55);backdrop-filter:blur(6px)}
+.ggNeg.Epic{background:#2a2a2a}.ggNeg.Steam{background:#1b2838}.ggNeg.GOG{background:#86328a}
+.ggBadge{font:800 13px var(--body,inherit);padding:5px 10px;border-radius:999px;background:#22c55e;color:#06210f}
+.ggBadge.sc{background:#facc15;color:#2b2200}
+.ggCard b{font:800 19px var(--display,inherit);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ggRiga{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:4px}
+.ggRiga small{font-size:13px;opacity:.9}
+.ggRiga s{opacity:.65;margin-left:4px}
+.ggVai{flex:none;background:#fff;color:#111;border-radius:12px;padding:8px 14px;font-weight:800;font-size:14px}
+.ggChips button{border:1px solid var(--line);background:transparent;color:var(--muted);border-radius:999px;padding:6px 12px;font:600 13px inherit;cursor:pointer}
+.ggChips button[aria-pressed="true"]{background:var(--a1);border-color:var(--a1);color:#fff}
+.ggVuoto{grid-column:1/-1;padding:18px 4px}
 .gpanel[hidden]{display:none!important}
 #v-games [hidden]{display:none!important}
 .gcard{position:relative;display:flex;flex-direction:column;gap:4px;padding:0;background:none;border:0;cursor:pointer;min-width:0;border-radius:12px}
@@ -974,6 +996,8 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     <button data-go="games" class="gm"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="11" rx="4"/><path d="M7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>Giochi</button>
     <div class="navsub gm" data-sub="gio">
       <button data-gtab="lib"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 12h3M8.5 10.5v3"/></svg>I miei giochi</button>
+      <button data-gtab="gra"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="13" rx="2"/><path d="M12 8v13M3 12h18M12 8c-2-4-6-4-6-1.5S10 8 12 8zM12 8c2-4 6-4 6-1.5S14 8 12 8z"/></svg>Giochi gratis</button>
+      <button data-gtab="off"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8z"/><circle cx="8" cy="8" r="1.5"/></svg>Giochi in offerta</button>
       <button data-gtab="cro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Cronologia</button>
       <button data-gtab="imp"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>Impostazioni giochi</button>
       <div class="navrec" id="navRec"></div>
@@ -1425,7 +1449,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     <span class="small muted">Come funziona, in parole semplici: quando accendi il profilo Tasso mette tutte le cose che hai scelto e si ricorda com'erano prima. A ogni accensione del PC controlla che sia ancora tutto così (a volte un aggiornamento di Windows o il programma del produttore del PC rimette il piano energetico normale) e rimette a posto quello che è cambiato. Quando lo spegni torna tutto com'era prima di accenderlo. Lo trovi anche in Impostazioni → Torna indietro.</span>
   </div>
   <div class="card trbar" id="trBar" style="display:none"><!-- non più in cima alla pagina (scelta voluta): la traduzione si accende dalla pagina del gioco; l'interruttore resta qui nascosto perché lo usa la pagina del gioco --><div style="flex:1 1 260px;min-width:0"><b>🌐 Traduzione dei giochi</b><br><span class="small muted" id="trTxt">Nel gioco premi <span class="kbd">F7</span> e le scritte diventano in italiano. Se il traduttore è spento, si accende da solo.</span><br><a href="#" class="trhint" id="trKeysLink">Tasti rapidi: si cambiano in Impostazioni giochi</a></div><button class="sw" role="switch" aria-checked="false" id="trSw" aria-label="Traduzione dei giochi" title="Accende il traduttore di Tasso: lo prepara in sottofondo, senza toccare il gioco."><i></i></button></div>
-  <div class="gtabs" role="tablist" id="gTabs" aria-label="Sezioni dei giochi"><button role="tab" data-gt="lib" aria-selected="true">🎮 I miei giochi</button><button role="tab" data-gt="cro" aria-selected="false">🕘 Cronologia</button><button role="tab" data-gt="imp" aria-selected="false">⚙️ Impostazioni giochi</button></div>
+  <div class="gtabs" role="tablist" id="gTabs" aria-label="Sezioni dei giochi"><button role="tab" data-gt="lib" aria-selected="true">🎮 I miei giochi</button><button role="tab" data-gt="gra" aria-selected="false">🎁 Giochi gratis</button><button role="tab" data-gt="off" aria-selected="false">🏷️ Giochi in offerta</button><button role="tab" data-gt="cro" aria-selected="false">🕘 Cronologia</button><button role="tab" data-gt="imp" aria-selected="false">⚙️ Impostazioni giochi</button></div>
   <div class="gpanel" data-gp="lib">
   <div class="card" style="display:flex;flex-direction:column;gap:12px">
     <div class="row wrap" style="justify-content:space-between"><div><h2>🕹️ La tua libreria</h2><p class="sub" style="margin:2px 0 0" id="libMsg">Tutti i tuoi giochi in un posto solo: Steam, Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Riot e anche quelli installati a mano.</p></div><div class="row wrap" style="gap:8px"><input id="libSearch" type="search" placeholder="Cerca un gioco…" style="padding:9px 12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;min-width:200px"><button class="btn ghost" id="btnAddGame">➕ Aggiungi un gioco</button><button class="btn ghost" id="btnLib">Aggiorna</button></div></div>
@@ -1436,6 +1460,8 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     <p class="small muted" style="margin:0">Le copertine dei giochi di Steam arrivano dal negozio di Steam (va solo il numero Steam del gioco). Per gli altri giochi Tasso cerca la copertina col nome solo se accendi "Copertine dei giochi da internet" in Impostazioni, e mai per quelli aggiunti a mano o presi da Desktop e Download.</p>
   </div>
   </div>
+  <div class="gpanel" data-gp="gra" hidden><div class="card" style="display:flex;flex-direction:column;gap:14px"><div class="row wrap" style="justify-content:space-between;align-items:flex-end;gap:10px"><div><h2>🎁 Giochi gratis</h2><p class="sub" style="margin:2px 0 0">Giochi regalati adesso da Epic Games, Steam e GOG: sono tuoi per sempre. Un clic apre la pagina del negozio.</p></div><div class="row wrap ggChips" data-ggf="gra"></div></div><div class="ggGrid" id="ggGra"></div><p class="small muted" id="ggGraNota" style="margin:0"></p></div></div>
+  <div class="gpanel" data-gp="off" hidden><div class="card" style="display:flex;flex-direction:column;gap:14px"><div class="row wrap" style="justify-content:space-between;align-items:flex-end;gap:10px"><div><h2>🏷️ Giochi in offerta</h2><p class="sub" style="margin:2px 0 0">Le offerte di adesso su Steam e GOG, con il prezzo vero del negozio.</p></div><div class="row wrap ggChips" data-ggf="off"></div></div><div class="ggGrid" id="ggOff"></div><p class="small muted" id="ggOffNota" style="margin:0"></p></div></div>
   <div class="gpanel" data-gp="cro" hidden><div class="card" style="display:flex;flex-direction:column;gap:12px"><div class="row wrap" style="justify-content:space-between"><div><h2>🕘 Cronologia delle traduzioni</h2><p class="sub" style="margin:2px 0 0">Le ultime scritte tradotte nei giochi, dalla più nuova. Restano solo sul tuo PC.</p></div><div class="row wrap" style="gap:8px"><button class="btn ghost" id="btnCroRe">Aggiorna</button><button class="btn ghost" id="btnCroSave">Salva in un file</button></div></div><div class="list" id="croList"></div></div></div>
   <div class="gpanel" data-gp="imp" hidden style="display:flex;flex-direction:column;gap:18px">
     <div class="card" style="display:flex;flex-direction:column;gap:12px" id="trSetCard">
@@ -5977,6 +6003,41 @@ $('#trSw').onclick = async () => {
   else toast(r ? _t('Traduzione accesa.') : _t('Traduzione spenta.'));
 };
 $('#trKeysLink').onclick = (e) => { e.preventDefault(); gTab('imp'); const c = $('#hkCard'); if (c) c.scrollIntoView({behavior:'smooth', block:'start'}); };
+// ---- Giochi gratis e Giochi in offerta (giochi_gratis.go): fonti ufficiali dei negozi ----
+const GG = {gra: null, off: null, filtro: {gra: '', off: ''}, carica: {}};
+async function caricaGG(t, fresca){
+  if (GG.carica[t]) return;
+  const box = $(t === 'gra' ? '#ggGra' : '#ggOff');
+  if (!GG[t]) box.innerHTML = '<p class="muted ggVuoto">' + esc(_t('Chiedo ai negozi…')) + '</p>';
+  GG.carica[t] = true;
+  let r = null;
+  try { r = await call(t === 'gra' ? 'goGiochiGratis' : 'goGiochiOfferta', !!fresca); } catch (e) {}
+  GG.carica[t] = false;
+  if (r && typeof r === 'object') GG[t] = r;
+  paintGG(t);
+}
+function ggFine(s){ try { return new Date(s * 1000).toLocaleDateString(LANG, {weekday: 'short', day: 'numeric', month: 'long'}); } catch (e) { return ''; } }
+function paintGG(t){
+  const r = GG[t], box = $(t === 'gra' ? '#ggGra' : '#ggOff'), nota = $(t === 'gra' ? '#ggGraNota' : '#ggOffNota'), chips = $('.ggChips[data-ggf="' + t + '"]');
+  if (!r) { box.innerHTML = '<p class="muted ggVuoto">' + esc(_t('I negozi adesso non rispondono: controlla internet e riprova.')) + '</p>'; nota.textContent = ''; chips.innerHTML = ''; return; }
+  const l = r.lista || [], negozi = ['Epic', 'Steam', 'GOG'].filter(n => l.some(g => g.negozio === n));
+  if (GG.filtro[t] && negozi.indexOf(GG.filtro[t]) < 0) GG.filtro[t] = '';
+  chips.innerHTML = negozi.length > 1 ? ['', ...negozi].map(n => '<button data-ggn="' + n + '" aria-pressed="' + (GG.filtro[t] === n) + '">' + esc(n ? (n === 'Epic' ? 'Epic Games' : n) : _t('Tutti')) + '</button>').join('') : '';
+  chips.querySelectorAll('[data-ggn]').forEach(b => { b.onclick = () => { GG.filtro[t] = b.dataset.ggn; paintGG(t); }; });
+  const vis = l.filter(g => !GG.filtro[t] || g.negozio === GG.filtro[t]);
+  box.innerHTML = vis.length ? vis.map(g => {
+    const neg = g.negozio === 'Epic' ? 'Epic Games' : g.negozio;
+    const badge = t === 'gra' ? '<span class="ggBadge">' + esc(_t('GRATIS')) + '</span>' : '<span class="ggBadge sc">-' + g.sconto + '%</span>';
+    const sotto = t === 'gra' ? (g.fine ? _t('Gratis fino a') + ' ' + ggFine(g.fine) : _t('Gratis adesso')) : (g.prezzo ? esc(g.prezzo) + (g.prima ? '<s>' + esc(g.prima) + '</s>' : '') : '');
+    const app = r.app && r.app[g.negozio];
+    return '<button class="ggCard" data-gg="' + esc(g.url) + '" title="' + esc((app ? _t('Apri in') + ' ' : _t('Apri la pagina su') + ' ') + neg) + '">' + (g.img ? '<img alt="" loading="lazy" src="' + esc(g.img) + '" onerror="this.remove()">' : '<span class="ini">' + esc(g.titolo.slice(0, 2).toUpperCase()) + '</span>') +
+      '<div class="ggTop"><span class="ggNeg ' + esc(g.negozio) + '">' + esc(neg) + '</span>' + badge + '</div>' +
+      '<b>' + esc(g.titolo) + '</b><div class="ggRiga"><small>' + (t === 'gra' ? esc(sotto) : sotto) + '</small><span class="ggVai">' + esc(t === 'gra' ? _t('Prendilo') : _t('Vedi')) + '</span></div></button>';
+  }).join('') : '<p class="muted ggVuoto">' + esc(t === 'gra' ? _t('Adesso nessun negozio regala giochi. Tasso ricontrolla da solo ogni ora.') : _t('Nessuna offerta letta adesso.')) + '</p>';
+  box.querySelectorAll('[data-gg]').forEach(b => { b.onclick = async () => { const x = await call('goApriGiocoNegozio', b.dataset.gg); if (x !== 'ok') toast(_t('Non riesco ad aprire questa pagina.'), 'var(--a4)'); }; });
+  const err = (r.errori || []).map(n => n === 'Epic' ? 'Epic Games' : n);
+  nota.textContent = (err.length ? _t('Non hanno risposto:') + ' ' + err.join(', ') + '. ' : '') + (r.letta ? _t('Controllato alle') + ' ' + new Date(r.letta * 1000).toLocaleTimeString(LANG, {hour: '2-digit', minute: '2-digit'}) + '.' : '');
+}
 function gTab(t){
   if (GP_ID) closeGame();
   $$('#gTabs [data-gt]').forEach(b => b.setAttribute('aria-selected', b.dataset.gt === t ? 'true' : 'false'));
@@ -5984,6 +6045,7 @@ function gTab(t){
   $$('#v-games .gpanel').forEach(p => { p.hidden = p.dataset.gp !== t; });
   if (t === 'cro') paintCro();
   if (t === 'imp') paintTrSet();
+  if (t === 'gra' || t === 'off') caricaGG(t);
 }
 $$('#gTabs [data-gt]').forEach(b => { b.onclick = () => gTab(b.dataset.gt); });
 $$('nav [data-gtab]').forEach(b => { b.onclick = () => { show('games'); gTab(b.dataset.gtab); if (b.dataset.gtab !== 'lib') { const t = $('#gTabs'); if (t) t.scrollIntoView({block:'start'}); } }; });
