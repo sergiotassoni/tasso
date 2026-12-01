@@ -93,6 +93,7 @@ type dockStatoT struct {
 	fisso       bool                  // aperto col tasto: resta aperto finché ripremi il tasto o clicchi fuori
 	mis         map[string][2]float64 // spazio chiesto dalla pagina per ogni stato (pixel CSS)
 	sopraDa     time.Time             // da quando il mouse è sopra l'isola piccola
+	asciuga     bool                  // chiusa col mouse ancora sopra (Esc, Ctrl+Alt+B): non si riapre finché il mouse non esce
 	avvisoN     int                   // conta gli "avviso": il timer chiude solo l'ultimo
 	cosaSbircia string                // cosa mostra l'isola allargata: "avviso" o "musica"
 	prioSbircia int                   // quanto conta quello che mostra (vedi dockAllarga)
@@ -705,7 +706,10 @@ func dockGuardaMouse() {
 		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 != 0 { // tasto premuto: forse la trascini
 			premuto = true
 		}
-		if !r.Dentro(p.X, p.Y, 0) || premuto {
+		if !r.Dentro(p.X, p.Y, 0) {
+			dk.asciuga = false // il mouse è uscito: passandoci sopra si riapre
+		}
+		if !r.Dentro(p.X, p.Y, 0) || premuto || dk.asciuga {
 			dk.sopraDa = time.Time{}
 			dk.mu.Unlock()
 			return
@@ -767,6 +771,7 @@ func dockChiudi() {
 	dk.mu.Lock()
 	motivo := dk.motivo
 	dk.fisso = false
+	dk.asciuga = true // se il mouse è ancora sopra, l'isola chiusa non si riapre da sola
 	dk.mu.Unlock()
 	if motivo != "" {
 		dockVai(dkNascosto)
@@ -858,7 +863,8 @@ func dockVai(stato string) {
 			return
 		}
 		// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW
-		dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40)
+		// SWP_NOCOPYBITS: il disegno vecchio non viene ricopiato nel punto nuovo (niente isola fuori posto per un attimo)
+		dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40|0x100)
 	}
 	piu := r.Larg() >= vecchio.Larg() && r.Alt() >= vecchio.Alt()
 	if stato == dkNascosto || piu || prima == dkNascosto || prima == stato {
