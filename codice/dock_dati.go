@@ -689,6 +689,10 @@ func dockAzione(nome, arg string) string {
 			cancelRun()
 		}
 		return "ok"
+	case "ottimizza":
+		// Ottimizza tutto è una pagina di Tasso (misura, sistema, mostra la differenza): l'isola la apre
+		dockApriTasso("gioco", "opt")
+		return "ok"
 	case "impostazioni":
 		dockApriTasso("", "isola")
 		return "ok"

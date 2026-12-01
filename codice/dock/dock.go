@@ -309,7 +309,7 @@ func NomeDaSito(s string) string {
 // Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
 // di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
 var (
-	StrumentiGaming = []string{"stato", "live", "azioni", "pronto", "profilo", "download", "volume", "uscita", "giochi", "ore", "negozi", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiGaming = []string{"stato", "live", "velocizza", "azioni", "profilo", "download", "volume", "uscita", "giochi", "ore", "negozi", "avvisi", "musica", "trasparenza", "app"}
 	// "appunti" (Testi copiati) non è di base: legge gli appunti, si accende solo se lo scegli
 	// (come Win+V).
 	StrumentiUfficio = []string{"statoUfficio", "pronto", "azioniUfficio", "agenda", "pomodoro", "micro", "promemoria", "batteria", "volume", "uscita", "avvisi", "musica", "trasparenza", "app"}
@@ -320,7 +320,7 @@ var (
 		"stato": true, "live": true, "azioni": true, "giochi": true, "ventole": true,
 		"statoUfficio": true, "azioniUfficio": true,
 		"avvisi": true, "musica": true, "trasparenza": true, "app": true,
-		"profilo": true, "pronto": true, "download": true, "volume": true, "uscita": true, "ore": true, "negozi": true,
+		"profilo": true, "pronto": true, "velocizza": true, "download": true, "volume": true, "uscita": true, "ore": true, "negozi": true,
 		"agenda": true, "pomodoro": true, "micro": true, "promemoria": true, "appunti": true, "batteria": true,
 	}
 )

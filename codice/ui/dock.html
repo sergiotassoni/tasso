@@ -307,6 +307,15 @@ body.chiaro .live{background:rgba(255,255,255,.55)}
 .live .m{margin-left:auto;white-space:nowrap;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:500}
 .live .m b{color:var(--text)}
 .live svg{width:100%;height:64px;margin-top:6px}
+.velo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.vbt{position:relative;border-radius:18px;background:var(--tile);border:1px solid rgba(255,255,255,.07);min-height:96px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:transform .18s cubic-bezier(.34,1.56,.64,1),background .2s,border-color .2s}
+.vbt:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--a1) 55%,transparent)}
+.vbt:active{transform:scale(.96)}
+.vbt svg{width:26px;height:26px;stroke:var(--a1);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.vbt b{font-size:13.5px;font-weight:800;text-align:center;line-height:1.15}
+.vbt small{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.vbt.on{background:color-mix(in srgb,var(--a1) 18%,var(--tile));border-color:var(--a1)}
+.vbt.on small{color:var(--a1)}
 .azioni{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .az{position:relative;border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600}
 .az svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -518,6 +527,15 @@ body.chiaro .calc .schermo,body.chiaro .appunto .tr{background:#fff;border:1px s
 .wid .barra{height:4px;border-radius:4px;background:rgba(255,255,255,.12);margin:10px 14px 0;overflow:hidden}
 .wid .barra i{display:block;height:100%;background:var(--acc);border-radius:4px}
 .discordW{display:flex;align-items:center;gap:12px;padding:12px 40px 12px 12px}
+.discordW.col{display:block;padding:12px}
+.discordW .riga1{display:flex;align-items:center;gap:12px;padding-right:28px}
+.dtasti{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.dt{border-radius:14px;background:var(--tileb);padding:10px 4px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11.5px;font-weight:700;transition:transform .18s cubic-bezier(.34,1.56,.64,1),background .2s}
+.dt:hover{transform:translateY(-2px)}
+.dt:active{transform:scale(.95)}
+.dt svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.dt.rosso{background:rgba(255,77,77,.22);color:#FF6B6B}
+.dt.acc{background:#5865F2;color:#fff}
 .discordW .dsc{width:40px;height:40px;border-radius:12px;flex:none;display:grid;place-items:center;background:#5865F2}
 .discordW span.dsc svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:1.8}
 .discordW .tt{flex:1;min-width:0}
@@ -1265,6 +1283,14 @@ function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s
 
 const STRUMENTI = {
   // PC pronto (Gaming, scheda Boost): quanto c'è da liberare, memoria e Boost, coi numeri veri
+  // la schermata Boost: i tre modi per far andare meglio il PC, ognuno col suo numero vero
+  velocizza: () => {
+    const lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
+    return '<div class="velo">' +
+      '<button class="vbt boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + '<b>Boost</b><small>' + esc(D.boost ? _t('Acceso') : _t('Spento')) + '</small></button>' +
+      '<button class="vbt' + (PUL ? ' on' : '') + '" data-az="' + (PUL ? 'paginaPulizia' : 'pulisci') + '">' + lin('pulisci', '') + '<b>' + esc(_t('Pulisci')) + '</b><small>' + (PUL ? Math.round(PUL.perc) + PCT : esc(lib)) + '</small></button>' +
+      '<button class="vbt" data-az="ottimizza">' + lin('elica', '') + '<b>' + esc(_t('Ottimizza tutto')) + '</b><small>' + esc(_t('Apre Tasso')) + '</small></button></div>';
+  },
   pronto: () => {
     const lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
     return '<div class="sez">' + esc(_t(UFF ? 'Il PC in forma' : 'PC pronto per giocare')) + '</div><div class="blocco">' +
@@ -1305,12 +1331,13 @@ const STRUMENTI = {
   // Clip apre Tasso Studio: il tasto c'è solo se Studio è installato (come la fila delle app)
   // il quarto tasto: gli ultimi 30 secondi (Game Bar di Windows) se la funzione Clip è accesa,
   // se no Clip apre Tasso Studio (se c'è)
-  azioni: () => '<div class="azioni" style="grid-template-columns:repeat(' + (fa('clip') || haApp('studio') ? 4 : 3) + ',1fr)">' +
-    '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' +
+  // con la schermata Boost (velocizza) nell'isola il tasto Boost non si ripete qui
+  azioni: () => { const vb = strumenti().indexOf('velocizza') < 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((fa('clip') || haApp('studio') ? 4 : 3) - (vb ? 0 : 1)) + ',1fr)">' +
+    (vb ? '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' : '') +
     '<button class="az' + (D.traduttore ? ' acceso' : '') + '" data-az="traduttore"><span class="beta">BETA</span>' + lin('trad', '') + esc(_t('Traduttore')) + '</button>' +
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
     (fa('clip') ? '<button class="az" data-az="clip30" title="' + esc(_t('Salva gli ultimi 30 secondi di gioco')) + '">' + lin('clip', '') + esc(_t('Ultimi 30 s')) + '</button>'
-      : haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>',
+      : haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>'; },
   // Comprimi e Firma PDF solo se Tasso Zip e Tasso PDF ci sono (la stessa regola della fila delle app)
   azioniUfficio: () => '<div class="azioni" style="grid-template-columns:repeat(' + (2 + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
     (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
@@ -1449,7 +1476,7 @@ const STRUMENTI = {
       : '<div class="nota">' + esc(D.hwinfoAperto ? _t('In HWiNFO accendi "Shared Memory Support" (Impostazioni).') : _t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', uscita:'Cuffie o casse', pronto:'PC pronto per giocare', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const NOMI_STRUMENTI = {velocizza:'Boost, Pulisci e Ottimizza tutto', profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', uscita:'Cuffie o casse', pronto:'PC pronto per giocare', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 // il nome dice i tasti che ci sono davvero (Clip solo con Tasso Studio, Comprimi e Firma PDF con Zip e PDF)
 function nomeSt(s){
   if (s === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(fa('clip') ? ['Ultimi 30 s'] : haApp('studio') ? ['Clip'] : []).map(_t).join(', ');
@@ -1457,12 +1484,12 @@ function nomeSt(s){
   if (s === 'pronto' && UFF) return _t('Il PC in forma');
   return _t(NOMI_STRUMENTI[s] || s);
 }
-const ST_GAMING = ['stato','live','azioni','pronto','profilo','download','volume','uscita','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
+const ST_GAMING = ['stato','live','velocizza','azioni','pronto','profilo','download','volume','uscita','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
 const ST_UFFICIO = ['statoUfficio','pronto','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','uscita','avvisi','musica','trasparenza'];
 // quelli di base: uguali a dock.StrumentiGaming / dock.StrumentiUfficio in Go
 // ("Testi copiati" non è di base: legge gli appunti, si accende solo se lo scegli tu)
-const DEF_GAMING = ['stato','live','azioni','pronto','profilo','download','volume','uscita','giochi','ore','negozi','avvisi','musica','trasparenza'];
+const DEF_GAMING = ['stato','live','velocizza','azioni','profilo','download','volume','uscita','giochi','ore','negozi','avvisi','musica','trasparenza'];
 const DEF_UFFICIO = ['statoUfficio','pronto','azioniUfficio','agenda','pomodoro','micro','promemoria','batteria','volume','uscita','avvisi','musica','trasparenza'];
 // ['app'] da solo vuol dire "nessuno strumento" (la lista vuota vuol dire "quelli di base"):
 // 'app' e 'amici' delle versioni vecchie non si mostrano più
@@ -1594,7 +1621,14 @@ function disegnaWidget(w){
   if (w.tipo === 'discord') {
     const ic = DISCORD && DISCORD.icona ? '<img class="dsc" alt="" src="' + esc(DISCORD.icona) + '">' : '<span class="dsc">' + lin('schermo', '') + '</span>';
     if (DISCORD && DISCORD.c === false) return '<div class="blocco wid discordW" data-k="wds">' + togli + ic + '<div class="tt"><div class="t1">Discord</div><div class="t2">' + esc(_t('Discord non è installato su questo PC.')) + '</div></div></div>';
-    return '<div class="blocco wid discordW" data-k="wds">' + togli + ic + '<div class="tt"><div class="t1">Discord</div><div class="t2">' + esc(_t('Per andare in diretta premi "Condividi schermo" in Discord')) + '</div></div><button class="btn acc" data-discord="1">' + esc(_t('Apri Discord')) + '</button></div>';
+    // tasti veri di Windows (microfono del PC, cuffie o casse) + Discord davanti per la diretta: Tasso non comanda Discord
+    if (MIC === null) caricaMic();
+    const uOra = (USCITE || []).find(u => u.pred), cuffie = !uOra || /cuffi|headphone|headset|auricolar|airpods|buds/i.test(uOra.nome);
+    return '<div class="blocco wid discordW col" data-k="wds">' + togli + '<div class="riga1">' + ic + '<div class="tt"><div class="t1">Discord</div><div class="t2">' + esc(_t('Per andare in diretta premi "Condividi schermo" in Discord')) + '</div></div></div>' +
+      '<div class="dtasti">' +
+      '<button class="dt' + (MIC === true ? ' rosso' : '') + '" data-mic="1"' + (typeof MIC === 'boolean' ? '' : ' disabled') + '>' + lin(MIC === true ? 'micno' : 'mic', '') + '<span>' + esc(MIC === true ? _t('Microfono spento') : _t('Microfono')) + '</span></button>' +
+      '<button class="dt" data-usccicla="1" title="' + esc(uOra ? uOra.nome : '') + '">' + lin(cuffie ? 'cuffie' : 'vol', '') + '<span>' + esc(_t('Cuffie o casse')) + '</span></button>' +
+      '<button class="dt acc" data-discord="1">' + lin('schermo', '') + '<span>' + esc(_t('Diretta')) + '</span></button></div></div>';
   }
   if (w.tipo === 'note') return '<div class="blocco wid" data-k="wno" style="padding:10px 12px">' + togli + '<div class="sez" style="margin:0 0 6px;padding:0">' + esc(_t('Note')) + '</div><textarea class="note" id="noteTa" maxlength="2000" placeholder="' + esc(_t('Scrivi qui…')) + '" aria-label="' + esc(_t('Note')) + '">' + esc(IMP.note || '') + '</textarea></div>';
   if (w.tipo === 'calcolatrice') {
@@ -1711,7 +1745,7 @@ const SCHEDE_UFFICIO = [['sistema','Sistema','cpu'],['strumenti','Azioni','pulis
 function schedaDi(st){
   switch (st) {
     case 'stato': case 'live': case 'profilo': case 'ventole': return 'gioco';
-    case 'azioni': case 'download': return 'boost';
+    case 'velocizza': case 'azioni': case 'download': return 'boost';
     case 'pronto': return UFF ? 'sistema' : 'boost';
     case 'giochi': case 'ore': case 'negozi': return 'giochi';
     case 'musica': case 'volume': case 'uscita': case 'micro': return 'audio';
@@ -1820,17 +1854,23 @@ function profiliPronti(){
   // [chiave, nome, strumenti, widget da aggiungere] (i widget che hai già restano, anche la città del meteo)
   if (UFF) return [['bil', 'Bilanciato', ['statoUfficio','pronto','azioniUfficio','agenda','promemoria','volume','uscita','musica','avvisi'], ['calcolatrice','orologio']],
     ['comp', 'Completo', DEF_UFFICIO, ['calcolatrice','note','orologio','meteo']],
-    ['riun', 'Riunioni', ['agenda','micro','uscita','volume','promemoria','avvisi'], ['orologio','note']],
+    ['riun', 'Teams e Zoom', ['agenda','micro','uscita','volume','promemoria','avvisi'], ['orologio','note']],
+    ['disc', 'Discord', ['micro','uscita','volume','avvisi','statoUfficio'], ['discord']],
+    ['tel', 'WhatsApp e telefono', ['avvisi','micro','uscita','volume','promemoria','statoUfficio'], ['note']],
+    ['web', 'Browser e posta', ['statoUfficio','azioniUfficio','avvisi','promemoria','agenda'], ['calcolatrice','note']],
     ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica'], ['orologio','note']],
     ['ess', 'Essenziale', ['statoUfficio','pronto','azioniUfficio'], ['calcolatrice']],
-    ['mus', 'Musica', ['musica','volume','uscita','statoUfficio'], []],
+    ['mus', 'Spotify e musica', ['musica','volume','uscita','statoUfficio'], []],
     ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita'], ['calcolatrice','meteo']]];
-  return [['bil', 'Bilanciato', ['stato','azioni','pronto','volume','uscita','musica','giochi','ore','avvisi'], []],
+  return [['bil', 'Bilanciato', ['stato','velocizza','azioni','volume','uscita','musica','giochi','ore','avvisi'], []],
     ['comp', 'Completo', DEF_GAMING.concat(['micro','ventole','batteria']), ['orologio']],
-    ['compet', 'Competitivo', ['stato','live','azioni','pronto','micro','uscita','volume','ventole'], ['orologio']],
-    ['stream', 'Discord e live', ['micro','volume','uscita','avvisi','azioni','stato','musica'], []],
-    ['ess', 'Essenziale', ['stato','azioni','giochi'], []],
-    ['mus', 'Musica', ['musica','volume','uscita','stato','azioni','giochi'], []],
+    ['compet', 'Competitivo', ['stato','live','velocizza','azioni','micro','uscita','volume','ventole'], ['orologio']],
+    ['disc', 'Discord', ['micro','uscita','volume','avvisi','stato'], ['discord']],
+    ['tel', 'WhatsApp e telefono', ['avvisi','micro','uscita','volume','stato'], []],
+    ['stream', 'Streaming e OBS', ['stato','live','micro','uscita','volume','azioni','avvisi'], ['discord','cronometro']],
+    ['cloud', 'Luna e cloud', ['stato','velocizza','uscita','volume','avvisi'], ['cronometro']],
+    ['ess', 'Essenziale', ['stato','velocizza','giochi'], []],
+    ['mus', 'Spotify e musica', ['musica','volume','uscita','stato','azioni','giochi'], []],
     ['port', 'Portatile', ['stato','batteria','azioni','volume','uscita','ore'], ['meteo']]];
 }
 // i pannelli pronti (in cima a Impostazioni e a Strumenti): un tocco e l'isola è sistemata
