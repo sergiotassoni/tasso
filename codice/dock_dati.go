@@ -710,6 +710,9 @@ func dockAzione(nome, arg string) string {
 		dk.mu.Lock()
 		dk.fisso = arg == "on"
 		dk.mu.Unlock()
+		if arg == "on" && officeMode() && gamePid.Load() == 0 {
+			dockTastiera(true) // un clic dentro l'isola aperta passandoci sopra: ora è voluta, Esc la chiude
+		}
 		return "ok"
 	case "pomodoro":
 		return dockPomodoro(arg)

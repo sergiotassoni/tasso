@@ -1277,7 +1277,14 @@ func dockTastiera(on bool) {
 	if w == nil || h == 0 {
 		return
 	}
-	w.Dispatch(func() { dockTastieraSulFilo(w, h, on && aperto) })
+	w.Dispatch(func() {
+		if on { // ricontrollo sul filo della finestra: se nel frattempo si è chiusa, niente tastiera
+			dk.mu.Lock()
+			aperto = dk.stato == dkAperto
+			dk.mu.Unlock()
+		}
+		dockTastieraSulFilo(w, h, on && aperto)
+	})
 }
 
 func dockTastieraSulFilo(w webview2.WebView, h uintptr, on bool) {
