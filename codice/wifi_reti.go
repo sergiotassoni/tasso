@@ -45,6 +45,8 @@ type wlanProfiloXML struct {
 	} `xml:"SSIDConfig"`
 	Auth string `xml:"MSM>security>authEncryption>authentication"`
 	Key  string `xml:"MSM>security>sharedKey>keyMaterial"`
+	// protected=true: Windows ha dato la chiave cifrata (una lunga stringa), non la password
+	Protected string `xml:"MSM>security>sharedKey>protected"`
 }
 
 // retiWifi: le reti salvate con la password (se Windows la dà). ok=false se il Wi-Fi non si può leggere.
@@ -101,6 +103,9 @@ func retiWifi() ([]map[string]interface{}, bool) {
 				continue
 			}
 			viste[nome] = true
+			if strings.EqualFold(strings.TrimSpace(p.Protected), "true") {
+				p.Key = ""
+			}
 			nomeRete := p.SSID.Name
 			if nomeRete == "" {
 				nomeRete = p.Name

@@ -1082,8 +1082,9 @@ func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "sito", "sito": dock.NomeDaSito(a.Percorso)})
 			continue
 		}
-		if dirExists(a.Percorso) {
-			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "cartella"})
+		if dirExists(a.Percorso) || (filepath.Ext(a.Percorso) == "" && !fileExists(a.Percorso)) {
+			// una cartella che adesso non si trova (disco staccato) resta una cartella, grigia
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": dirExists(a.Percorso), "tipo": "cartella"})
 			continue
 		}
 		if !dockEProgramma(a.Percorso) { // un file (foto, PDF, documento): si apre col suo programma
@@ -1130,6 +1131,10 @@ func dockApriMia(arg string) string {
 			return "Non riesco ad aprire la cartella."
 		}
 		return "ok"
+	}
+	if filepath.Ext(p) == "" && !fileExists(p) {
+		// una cartella su un disco staccato o rinominata: non è "un tipo di file"
+		return "La cartella non si trova: ricollega il disco, oppure toglila e aggiungila di nuovo."
 	}
 	if !dockEProgramma(p) {
 		if !dockFileApribile(p) {
@@ -1237,7 +1242,7 @@ func dockAggiungiApp() string {
 		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto."
 	}
 	dockChiudi() // la barra sta sempre sopra: la chiudo, se no copre la finestra per scegliere
-	p := pickFile(trGo("Scegli il programma da mettere nell'isola"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
+	p := pickFile(trGo("Scegli il programma da mettere nell'isola"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00", true)
 	if p == "" {
 		return ""
 	}
@@ -1313,7 +1318,7 @@ func dockAggiungiFile() string {
 		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto."
 	}
 	dockChiudi() // l'isola sta sempre sopra: la chiudo, se no copre la finestra per scegliere
-	p := pickFile(trGo("Scegli il file da mettere nell'isola"), trGo("Tutti i file")+"\x00*.*\x00\x00")
+	p := pickFile(trGo("Scegli il file da mettere nell'isola"), trGo("Tutti i file")+"\x00*.*\x00\x00", false)
 	if p == "" {
 		return ""
 	}

@@ -612,7 +612,7 @@ func broadDirSet() map[string]bool {
 
 // addGame: finestra di Windows per scegliere il programma del gioco.
 func addGame() string {
-	p := pickFile(trGo("Scegli il programma del gioco (.exe)"), trGo("Programmi")+"\x00*.exe\x00\x00")
+	p := pickFile(trGo("Scegli il programma del gioco (.exe)"), trGo("Programmi")+"\x00*.exe\x00\x00", false)
 	if p == "" {
 		return "cancel"
 	}
@@ -1016,7 +1016,7 @@ func fillCovers(all []gameEntry) bool {
 func coverDaCercare(permesso bool, giaInCoda int) bool { return permesso && giaInCoda < 40 }
 
 // pickFile: finestra di Windows per scegliere un file. filter: "Nome\x00*.est\x00\x00".
-func pickFile(title, filter string) string {
+func pickFile(title, filter string, collegamenti bool) string {
 	buf := make([]uint16, 4096)
 	f := utf16.Encode([]rune(filter))
 	t, _ := windows.UTF16PtrFromString(title)
@@ -1025,7 +1025,10 @@ func pickFile(title, filter string) string {
 		hwnd = uintptr(wv.Window())
 	}
 	ofn := openFileName{hwndOwner: hwnd, lpstrFilter: &f[0], lpstrFile: &buf[0], nMaxFile: uint32(len(buf)), lpstrTitle: t,
-		flags: 0x00001000 | 0x00000800 | 0x00000008 | 0x00080000 | 0x00100000} // NODEREFERENCELINKS: un .lnk resta il collegamento (con i suoi argomenti), non il file a cui punta
+		flags: 0x00001000 | 0x00000800 | 0x00000008 | 0x00080000}
+	if collegamenti {
+		ofn.flags |= 0x00100000 // NODEREFERENCELINKS: un .lnk resta il collegamento (con i suoi argomenti), non il file a cui punta
+	}
 	ofn.lStructSize = uint32(unsafe.Sizeof(ofn))
 	if r, _, _ := pGetOpenFile.Call(uintptr(unsafe.Pointer(&ofn))); r == 0 {
 		return ""

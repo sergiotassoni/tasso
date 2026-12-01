@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -295,6 +296,7 @@ func netUsage() {
 }
 
 func wifiList() {
+	togliWifiVecchi()
 	// nomi delle reti e password: mai tradotti
 	if l, ok := retiWifi(); ok {
 		v := make([]interface{}, len(l))
@@ -725,4 +727,31 @@ func pidsWithWindow(minW, minH int32) map[uint32]bool {
 	enumMinW, enumMinH = minW, minH
 	pEnumWindows.Call(enumCallback, 0)
 	return enumPids
+}
+
+// togliWifiVecchi: le cartelle tasso_wifi_* lasciate da un'esportazione interrotta delle versioni
+// vecchie (dentro c'erano le password in chiaro). Si tolgono senza seguire collegamenti.
+func togliWifiVecchi() {
+	dirs := []string{os.Getenv("TEMP"), filepath.Join(cartellaTasso(), "lavoro")}
+	if lad := os.Getenv("LOCALAPPDATA"); lad != "" {
+		dirs = append(dirs, filepath.Join(lad, "Temp"))
+	}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		l, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, e := range l {
+			if !strings.HasPrefix(strings.ToLower(e.Name()), "tasso_wifi_") {
+				continue
+			}
+			p := filepath.Join(d, e.Name())
+			if fi, err := os.Lstat(p); err == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
+				togliSicuro(p, true)
+			}
+		}
+	}
 }
