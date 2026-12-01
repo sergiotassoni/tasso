@@ -383,6 +383,10 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 .vent .g small{font-family:var(--body);font-size:11px;color:var(--muted);font-weight:600;margin-left:3px}
 .msg{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(10,11,16,.96);color:#fff;border-radius:12px;padding:8px 14px;font-size:12.5px;line-height:1.35;width:max-content;max-width:calc(100% - 40px);text-align:center;text-wrap:balance;z-index:9;box-shadow:0 8px 22px rgba(0,0,0,.4)}
 /* l'ordine si cambia trascinando la maniglia (Sergio: niente frecce) */
+.profili{display:flex;flex-wrap:wrap;gap:6px}
+.chipP{border-radius:999px;padding:7px 12px;background:var(--tile);border:1px solid rgba(127,127,127,.25);font-size:12.5px;font-weight:600}
+.chipP:hover{background:var(--tileb)}
+.chipP.on{background:var(--a1);color:var(--ink);border-color:transparent}
 .lista-st.mostrati{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--a1) 55%,transparent)}
 .lista-st.nascosti{opacity:.72}
 .lista-st.nascosti:hover{opacity:1}
@@ -1679,12 +1683,21 @@ function vistaPrestazioni(){
 // nella lista, ma la sua funzione è spenta (agenda, sconti...): nell'isola non si vedrebbe mai
 const ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis', 'sconti']};
 const stSpento = (s) => !!(ST_FUNZ[s] && !ST_FUNZ[s].some(fa));
+// 6 profili pronti per isola (Sergio): solo strumenti che esistono, nell'ordine giusto
+function profiliPronti(){
+  if (UFF) return [['comp', 'Completo', DEF_UFFICIO], ['riun', 'Riunioni', ['agenda','micro','uscita','volume','promemoria','avvisi']], ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica']],
+    ['ess', 'Essenziale', ['statoUfficio','azioniUfficio']], ['mus', 'Musica', ['musica','volume','uscita','statoUfficio']], ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita']]];
+  return [['comp', 'Completo', DEF_GAMING], ['compet', 'Competitivo', ['stato','live','azioni','micro','uscita','volume']], ['stream', 'Discord e live', ['micro','volume','uscita','avvisi','azioni','stato']],
+    ['ess', 'Essenziale', ['stato','azioni']], ['mus', 'Musica', ['musica','volume','uscita','stato','azioni']], ['port', 'Portatile', ['stato','batteria','azioni','volume','uscita']]];
+}
 function vistaStrumenti(){
   const sel = strumenti();
   // con le notifiche delle app spente lo strumento Notifiche non si offre (gli indici di Su/Giù restano quelli veri)
   const via = (s) => s === 'avvisi' && avvisiTolti();
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
   let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo lunga">' +
+    // profili pronti: un tocco e l'isola ha gli strumenti giusti per quello che fai (poi li cambi come vuoi)
+    '<div class="sez">' + esc(_t('Profili pronti')) + '</div><div class="profili">' + profiliPronti().map(([k, nome, l]) => '<button class="chipP' + (l.join() === sel.join() ? ' on' : '') + '" data-profilo="' + k + '">' + esc(_t(nome)) + '</button>').join('') + '</div>' +
     // quelli che si vedono nell'isola in un riquadro (si spostano coi puntini), sotto quelli nascosti (Sergio)
     '<div class="sez">' + esc(_t('Nell\'isola')) + '</div><div class="blocco lista-st mostrati">';
   sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz" data-i="' + i + '"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="presa" data-presa="' + i + '" tabindex="0" role="button" title="' + esc(_t('Tieni premuto e trascina per spostarlo')) + '" aria-label="' + esc(_t('Sposta')) + ' ' + esc(nomeSt(s)) + '">' + lin('presa', '') + '</span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
@@ -1775,6 +1788,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
   if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
   if (d.offerta) { azione('offerta', d.offerta); return; }
+  if (d.profilo) { const p = profiliPronti().find(x => x[0] === d.profilo); if (p) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = p[2].filter(x => STRUMENTI[x]); }); msg(_t('Profilo') + ' ' + _t(p[1])); } return; }
   // cuffie o casse dalla colonna: passa all'uscita dopo quella di adesso (giro)
   if (d.usccicla) { (async () => { if (!USCITE) { await caricaUscite(); } const l = USCITE || []; if (l.length < 2) { msg(l.length ? _t('C\'è una sola uscita audio accesa.') : _t('Windows non ha dato le uscite audio.')); return; }
     const i = l.findIndex(u => u.pred), u = l[(i + 1) % l.length];
