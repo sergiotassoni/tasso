@@ -277,6 +277,17 @@ type ovSeg struct {
 
 func rgb(r, g, b uint32) uint32 { return r | g<<8 | b<<16 }
 
+// tempColorCPU: come Tasso e l'isola, il processore è giallo oltre 80 °C e rosso oltre 90 °C.
+func tempColorCPU(t float64) uint32 {
+	switch {
+	case t > 90:
+		return rgb(255, 90, 90)
+	case t > 80:
+		return rgb(255, 196, 70)
+	}
+	return rgb(120, 255, 190)
+}
+
 func tempColor(t float64, warn, hot float64) uint32 {
 	switch {
 	case t >= hot:
@@ -310,7 +321,7 @@ func ovSegments() []ovSeg {
 			segs = append(segs, ovSeg{fmt.Sprintf("%d%%", int(cpu+0.5)), white})
 		}
 		if on["cputemp"] && ct > 0 {
-			segs = append(segs, ovSeg{strings.Repeat(" ", b2i(on["cpu"])) + fmt.Sprintf("%d°", int(ct+0.5)), tempColor(ct, 80, 90)})
+			segs = append(segs, ovSeg{strings.Repeat(" ", b2i(on["cpu"])) + fmt.Sprintf("%d°", int(ct+0.5)), tempColorCPU(ct)})
 		}
 	}
 	if g, ok := ls["gpu"].(map[string]interface{}); ok && g != nil && (on["gpu"] || on["gputemp"]) {
