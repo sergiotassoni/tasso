@@ -753,6 +753,12 @@ func dockApri(fisso bool) {
 	dk.fisso, dk.fuoriDa, dk.sopraDa = fisso, time.Time{}, time.Time{}
 	dk.mu.Unlock()
 	dockVai(dkAperto)
+	// aperta apposta (clic, Ctrl+Alt+B), in Ufficio e senza giochi: prende la tastiera (Esc la chiude),
+	// chiudendola torna al programma di prima. Aperta passandoci sopra col mouse no: chi sta scrivendo
+	// non perde la tastiera. In Gaming mai: il gioco resta attivo.
+	if fisso && officeMode() && gamePid.Load() == 0 {
+		dockTastiera(true)
+	}
 	go dockAvvisiRiprova()
 }
 
@@ -810,11 +816,6 @@ func dockVai(stato string) {
 	}
 	if stato == dkAperto && prima != dkAperto {
 		dockCopertineDaRimandare() // isola che si apre: le copertine dei giochi recenti si rimandano
-		// Ufficio senza giochi aperti: l'isola aperta prende la tastiera (Esc la chiude, Tab va sui tasti);
-		// chiudendola la tastiera torna al programma di prima. In Gaming mai: il gioco resta attivo.
-		if officeMode() && gamePid.Load() == 0 {
-			w.Dispatch(func() { dockTastieraSulFilo(w, h, true) })
-		}
 	}
 	if stato != dkAperto && prima == dkAperto {
 		w.Dispatch(func() { dockTastieraSulFilo(w, h, false) }) // chiusa: la tastiera torna a chi l'aveva
