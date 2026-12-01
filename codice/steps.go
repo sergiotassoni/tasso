@@ -233,6 +233,14 @@ function Get-FolderSize([string]$p) {
   $s = (Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
   if ($s) { return [long]$s } else { return [long]0 }
 }
+function Get-BinItemSize($it) {
+  # Peso vero di una voce del Cestino. Per una CARTELLA buttata via lo Shell dice 0 (Size vale solo
+  # per i file): allora misuro la cartella $R... dentro $Recycle.Bin. Era il "1 KB" con 381 MB nel Cestino.
+  $len = [long]0
+  try { $len = [long]$it.Size } catch {}
+  try { if ($it.IsFolder) { $p = [string]$it.Path; if ($p -and (Test-Path -LiteralPath $p)) { $len = Get-FolderSize $p } } } catch {}
+  return $len
+}
 function In-Dir([string]$p, [string]$base) {
   # $p è $base o sta dentro $base (senza badare a maiuscole e minuscole né alla \ finale).
   if (-not $p -or -not $base) { return $false }
@@ -808,7 +816,7 @@ Freed $f; Say ('Liberati ' + (Fmt $f))
     foreach ($it in @((New-Object -ComObject Shell.Application).Namespace(0xA).Items())) {
       $d = $null; try { $d = [datetime]$it.ExtendedProperty('System.Recycle.DateDeleted') } catch {}
       if (-not $d -or $d -gt $limit) { $kept++; continue }
-      $p = [string]$it.Path; $len = [long]$it.Size
+      $p = [string]$it.Path; $len = Get-BinItemSize $it
       if (-not $p -or -not (Test-Path -LiteralPath $p)) { continue }
       Remove-Safe $p
       if (-not (Test-Path -LiteralPath $p)) {
@@ -823,7 +831,7 @@ Freed $f; Say ('Liberati ' + (Fmt $f))
 }
 `},
 	{ID: "recycle_all", Name: "Svuota tutto il Cestino", Desc: "Svuota il Cestino di tutte le unità, comprese le cose buttate oggi: quello che c'è dentro non si potrà più recuperare. Non fa parte di nessuna pulizia: parte solo se lo scegli tu.", Level: 0, Minutes: 0.3, Timeout: 5 * time.Minute, Script: `
-function Get-BinSize { $s = [long]0; try { $x = ((New-Object -ComObject Shell.Application).Namespace(0xA).Items() | Measure-Object -Property Size -Sum).Sum; if ($x) { $s = [long]$x } } catch {}; return $s }
+function Get-BinSize { $s = [long]0; try { foreach ($it in @((New-Object -ComObject Shell.Application).Namespace(0xA).Items())) { $s += Get-BinItemSize $it } } catch {}; return $s }
 $before = Get-BinSize
 [void](Invoke-Limited { Clear-RecycleBin -Force -ErrorAction SilentlyContinue } 120 'Cestino')
 $after = Get-BinSize
@@ -1504,7 +1512,7 @@ $rb = [long]0; $rbOld = [long]0; $rbNew = 0
 try {
   $rbLim = (Get-Date).AddDays(-7)
   foreach ($it in @((New-Object -ComObject Shell.Application).Namespace(0xA).Items())) {
-    $len = [long]0; try { $len = [long]$it.Size } catch {}
+    $len = Get-BinItemSize $it
     $rb += $len
     $d = $null; try { $d = [datetime]$it.ExtendedProperty('System.Recycle.DateDeleted') } catch {}
     if ($d -and $d -le $rbLim) { $rbOld += $len } else { $rbNew++ }

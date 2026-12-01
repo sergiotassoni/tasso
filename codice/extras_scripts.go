@@ -41,7 +41,7 @@ try {
   $lim = (Get-Date).AddDays(-7); $s = [long]0
   foreach ($it in @((New-Object -ComObject Shell.Application).Namespace(0xA).Items())) {
     $d = $null; try { $d = [datetime]$it.ExtendedProperty('System.Recycle.DateDeleted') } catch {}
-    if ($d -and $d -le $lim) { $s += [long]$it.Size }
+    if ($d -and $d -le $lim) { $s += Get-BinItemSize $it }
   }
   if ($s -gt 1GB) { Bad 5 ('Cestino pieno: ' + (Fmt $s) + ' buttati più di 7 giorni fa') 'Se non ti servono più, toglili.' 'recycle' }
 } catch {}
