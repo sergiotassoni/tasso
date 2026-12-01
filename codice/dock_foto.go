@@ -384,8 +384,17 @@ func dockFoto() string {
 			}
 		}
 		if !dockEventoMostra("foto", ev, 6*time.Second, false) {
+			// come l'isola: se è riuscita solo a metà lo dico
 			t := "Foto non riuscita."
-			if ev["ok"] == true {
+			cp, sv := ev["copiata"] == true, ev["salvata"] == true
+			switch {
+			case cp && sv:
+				t = "Foto copiata e salvata."
+			case cp && f.Fa != "copia":
+				t = "Foto copiata, ma non salvata nella cartella Screenshot."
+			case sv && f.Fa != "salva":
+				t = "Foto salvata, ma non copiata negli appunti."
+			case ev["ok"] == true:
 				t = "Foto fatta."
 			}
 			trayAvviso("Foto", t, false)

@@ -1,5 +1,8 @@
 {
  "go": {
+  "Foto copiata e salvata.": "Foto copiada y guardada.",
+  "Foto copiata, ma non salvata nella cartella Screenshot.": "Foto copiada, pero no guardada en la carpeta Capturas de pantalla.",
+  "Foto salvata, ma non copiata negli appunti.": "Foto guardada, pero no copiada al portapapeles.",
   "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma": "Las carpetas de Tasso se borran en cuanto Tasso se cierra. Luego se abre el desinstalador de Tasso: quita ahí el programa",
   "Tasso non è stato tolto.": "Tasso no se ha quitado.",
   "La cartella non si trova: ricollega il disco, oppure toglila e aggiungila di nuovo.": "No encuentro la carpeta: vuelve a conectar el disco, o quítala y añádela de nuevo.",
