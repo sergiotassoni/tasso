@@ -180,7 +180,7 @@ func profileOff(p *gameProfile) []string {
 			back = "normale"
 		}
 		if back != p.Mode {
-			setMode(back)
+			setModeBoost(back)
 		}
 	}
 	if p.Overlay && !p.PrevOverlay {

@@ -716,7 +716,7 @@ func boostEnd() {
 	if back != "" {
 		updateSettings(func(s *Settings) { s.ModeBeforeBoost = "" })
 		if cur == "gaming" {
-			setMode(back)
+			setModeBoost(back)
 		}
 	}
 	var msgs []string

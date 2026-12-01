@@ -202,7 +202,7 @@ func loadBoost() *boostState {
 			s.GpuPrev[k] = v
 		}
 	}
-	if _, ok := modeScripts[raw.PrevMode]; ok {
+	if _, ok := modeScripts[raw.PrevMode]; ok || raw.PrevMode == "originale" {
 		s.PrevMode = raw.PrevMode
 		s.PrevSempre = raw.PrevSempre
 	}
@@ -571,7 +571,7 @@ func boostOnOK() ([]string, bool) {
 		msgs = append(msgs, "Sei a batteria: lascio il risparmio energetico. Collega il caricatore per avere tutta la potenza.")
 	} else if mode != "gaming" && mode != "fps" {
 		prev := mode
-		if _, ok := modeScripts[prev]; !ok {
+		if _, ok := modeScripts[prev]; !ok && prev != "originale" {
 			prev = "normale"
 		}
 		bMu.Lock()
@@ -580,7 +580,7 @@ func boostOnOK() ([]string, bool) {
 		bMu.Unlock()
 		if setMode("gaming") {
 			msgs = append(msgs, "Modalità Gaming: processore al massimo, notifiche in pausa.")
-		} else if setMode(prev) {
+		} else if setModeBoost(prev) {
 			// La modalità Gaming si è fermata a metà (piano energetico o notifiche già cambiati):
 			// rimetto subito la modalità di prima, così non resta niente di mezzo.
 			bMu.Lock()
@@ -624,10 +624,28 @@ func restoreBoostMode(prev string, sempre bool) (fatto, fallito bool) {
 		updateSettings(func(st *Settings) { st.ModeBeforeGame = prev })
 	}
 	if cur == "gaming" || (target != "" && cur == target) || sempre {
-		ok := setMode(prev)
+		ok := setModeBoost(prev)
 		return ok, !ok
 	}
 	return false, false
+}
+
+// setModeBoost: rimette la modalità di prima del Boost. "Impostazioni originali di Windows" non ha
+// uno script suo: Normale rimette le TUE impostazioni, salvate proprio da quello stato quando il
+// Boost ha acceso Gaming; poi la modalità torna a chiamarsi com'era.
+func setModeBoost(prev string) bool {
+	if prev != "originale" {
+		return setMode(prev)
+	}
+	if !setMode("normale") {
+		return false
+	}
+	updateSettings(func(st *Settings) { st.Mode = "originale" })
+	setMu.Lock()
+	s := settings
+	setMu.Unlock()
+	emit("onModeDone", map[string]interface{}{"id": "originale", "ok": true, "settings": s})
+	return true
 }
 
 // boostOff ("Rimetti com'era"): spegne il Boost e anche il Boost automatico, e rimette solo

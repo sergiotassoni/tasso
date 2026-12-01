@@ -745,7 +745,9 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			}
 			// Nel "Bentornato" un passaggio non riuscito non compare tra quelli fatti.
 			passi = append(passi, passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato != "ok"})
-			if stato != "ok" {
+			// la cache di Windows Update lasciata apposta (Windows sta aggiornando) non è un passaggio
+			// "non andato": il riepilogo lo spiega già con la sua nota
+			if stato != "ok" && !(s.ID == "wu_cache" && r.Skipped && !r.Failed) {
 				problemi++
 				probl.Store(int32(problemi))
 			}

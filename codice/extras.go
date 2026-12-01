@@ -511,7 +511,7 @@ func endGameMode() {
 		}
 		if modoDaRimettereDopoGioco(cur, t) {
 			restored = back
-			go setMode(back)
+			go setModeBoost(back)
 		}
 		gameTarget.Store("")
 	}
@@ -565,7 +565,7 @@ func modalitaGiocoPerUscita() {
 	if t == "" {
 		t = saved
 	}
-	if modoDaRimettereDopoGioco(cur, t) && !setMode(back) {
+	if modoDaRimettereDopoGioco(cur, t) && !setModeBoost(back) {
 		return
 	}
 	updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = "", "" })

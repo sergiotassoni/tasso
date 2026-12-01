@@ -1730,7 +1730,7 @@ $('#msg').addEventListener('click', () => { clearTimeout(msgT); togliMsg(); });
 $('#msg').addEventListener('pointerenter', () => clearTimeout(msgT));
 $('#msg').addEventListener('pointerleave', () => { clearTimeout(msgT); msgT = setTimeout(togliMsg, 1500); });
 document.addEventListener('click', (e) => {
-  if (!msgVia || Date.now() - msgVia.t > 700) return;
+  if (!msgVia || Date.now() - msgVia.t > 1500) return;
   const r = msgVia.r;
   if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { e.stopPropagation(); e.preventDefault(); }
 }, true);
