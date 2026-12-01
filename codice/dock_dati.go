@@ -234,6 +234,28 @@ func dockDati(aperto bool) map[string]interface{} {
 		out["piccola"] = p
 		return out
 	}
+	// le icone vere dei siti (quelli aggiunti e quelli pronti da aggiungere): dock_icone_siti.go
+	for _, a := range dockImp().MieApp {
+		if dock.ESito(a.Percorso) {
+			dockIconaSitoChiedi(dock.NomeDaSito(a.Percorso))
+		}
+	}
+	for _, a := range dock.SitiPronti {
+		dockIconaSitoChiedi(dock.NomeDaSito(a.Percorso))
+	}
+	out["iconeSiti"] = dockIconeSiti()
+	{
+		var mie []string
+		for _, a := range dockImp().MieApp {
+			mie = append(mie, a.Percorso)
+		}
+		out["browser"] = dockBrowserPronti(mie)
+	}
+	for _, w := range dockImp().Widget {
+		if w.Tipo == "discord" {
+			out["discord"] = map[string]any{"c": discordInstallato(), "icona": dockDiscordIcona()}
+		}
+	}
 	out["daLiberare"] = daLiberareOra(dockImp().LivelloPulizia)
 	out["daLiberareMin"] = daLiberareSoloMinimo(dockImp().LivelloPulizia)
 	out["minutiLivelli"] = dockMinutiLivelli()
@@ -773,6 +795,19 @@ func dockAzione(nome, arg string) string {
 		return dockVolume(arg)
 	case "uscita":
 		return dockScegliUscita(arg)
+	case "discord":
+		// solo aprire Discord: la diretta la fa partire la persona dentro Discord (Tasso non la tocca)
+		if !discordInstallato() {
+			return "Discord non è installato su questo PC."
+		}
+		openURL("discord://-/")
+		return "ok"
+	case "aggiungiBrowser":
+		nome, p := dockBrowserTrova(arg) // solo i browser conosciuti, cercati da Tasso: la pagina non manda percorsi
+		if p == "" {
+			return "Questo browser non è installato."
+		}
+		return dockAggiungiMia(dock.MiaApp{Nome: nome, Percorso: p})
 	case "permessoAvvisi":
 		openURL("ms-settings:privacy-notifications")
 		return "ok"

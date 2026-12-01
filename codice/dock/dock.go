@@ -92,7 +92,7 @@ type Widget struct {
 }
 
 // TipiWidget: quello che si può aggiungere col "+".
-var TipiWidget = []string{"calcolatrice", "meteo", "orologio", "note"}
+var TipiWidget = []string{"calcolatrice", "meteo", "orologio", "note", "cronometro", "timer", "discord"}
 
 // MaxWidget: al massimo, se no il pannello diventa lunghissimo.
 const MaxWidget = 6
