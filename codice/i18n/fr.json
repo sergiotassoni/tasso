@@ -3450,6 +3450,8 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "L'enregistrement en arrière-plan de Windows reste activé : le clip de l'île de Tasso en a besoin. Si vous ne l'utilisez pas, désactivez le clip dans l'île et refaites cette étape."
  },
  "ui": {
+  "Tasso Zip resta sul PC.": "Tasso Zip reste sur le PC.",
+  "Tasso PDF resta sul PC.": "Tasso PDF reste sur le PC.",
   "Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.": "Nettoyage interrompu par une erreur : consultez le journal ci-dessous ou le dossier des journaux.",
   "Segna lette": "Marquer comme lues",
   "Windows al momento non dà le notifiche: riprovo da solo.": "Windows ne donne pas les notifications pour le moment : je réessaie tout seul.",

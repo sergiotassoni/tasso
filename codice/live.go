@@ -444,7 +444,7 @@ func nvSpegni() {
 }
 
 func nvLeggi(ctx context.Context) {
-	cmd := exec.CommandContext(ctx, nvsmi, "--query-gpu="+nvCampi, "--format=csv,noheader,nounits", "-lms", "4000")
+	cmd := exec.CommandContext(ctx, nvsmi, "--query-gpu="+nvCampi, "--format=csv,noheader,nounits", "-i", "0", "-lms", "4000") // -i 0: la prima scheda, come sampleGPU
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	out, err := cmd.StdoutPipe()
 	if err != nil {

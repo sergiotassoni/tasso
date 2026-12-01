@@ -76,7 +76,6 @@ body.stringe .strato{transition-duration:.14s,.26s,.14s;transition-delay:0s}
 #piccola .t{font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.02em;display:flex;align-items:baseline;gap:3px}
 /* i numeri che cambiano ogni secondo hanno il loro posto: l'isola non si allarga e stringe (99 ↔ 100 FPS) */
 #piccola .t .nn{font-weight:inherit;display:inline-block;min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
-#piccola .t .nn.n2{min-width:2ch}
 body.vert #piccola .t .nn{text-align:center}
 #piccola .t small{font-family:var(--mono);font-weight:500;font-size:9.5px;color:var(--muted);letter-spacing:.08em}
 #piccola .t.acc{color:var(--a1)}
@@ -525,6 +524,8 @@ const _t = (s) => (EN && typeof s === 'string') ? (TD[s] !== undefined ? TD[s] :
 const LANG = BOOT.lang || 'it';
 // i due punti come si scrivono nella lingua (in francese con lo spazio prima)
 const DUE = LANG === 'fr' ? '\u00a0: ' : ': ';
+// il segno di percento: in francese con lo spazio fine prima (61 %), come nelle tessere
+const PCT = LANG === 'fr' ? '\u202f%' : '%';
 const LOC = ({it:'it-IT', en:'en-GB', es:'es-ES', fr:'fr-FR', de:'de-DE'})[LANG] || 'it-IT';
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
@@ -786,14 +787,14 @@ function disegnaPiccola(){
   if (FZ.riunione) pezzi.push('<span class="t" data-k="riun"><i class="rec"></i><span class="lbl">' + esc(_t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione')) + ' </span><small>' + esc(_t('da {0}').replace('{0}', oreMin(Date.now() / 1000 - FZ.riunione.da))) + '</small></span>');
   if (FZ.pomodoro) pezzi.push('<span class="t" data-k="pomo">' + lin('timer', '') + esc(mmss(FZ.pomodoro.fine - Date.now() / 1000)) + '<small>' + esc(FZ.pomodoro.fase === 'pausa' ? _t('PAUSA') : _t('LAVORO')) + '</small></span>');
   if (!UFF && x.fps) pezzi.push('<span class="t acc"><b class="nn">' + Math.round(x.fps) + '</b><small>FPS</small></span>');
-  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '" title="' + esc(_t('Ping verso internet')) + '">' + lin('ping', '') + '<b class="nn n2">' + Math.round(FZ.ping) + '</b><small>ms</small></span>');
+  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '" title="' + esc(_t('Ping verso internet')) + '">' + lin('ping', '') + '<b class="nn">' + Math.round(FZ.ping) + '</b><small>ms</small></span>');
   if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t"><b class="nn">' + Math.round(x.gpuTemp) + '°</b><small>GPU</small></span>');
-  if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.round(PUL.perc) + '%</span>');
+  if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '</span>');
   if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span>');
-  if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + '%<small>CPU</small></span>');
-  if (FZ.download) pezzi.push('<span class="t" title="' + esc(FZ.download.nome) + '">' + lin('giu', '') + Math.floor(FZ.download.perc) + '%</span>');
+  if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + PCT + '<small>CPU</small></span>');
+  if (FZ.download) pezzi.push('<span class="t" title="' + esc(FZ.download.nome) + '">' + lin('giu', '') + Math.floor(FZ.download.perc) + PCT + '</span>');
   const bt = FZ.batteria;
-  if (bt && !bt.rete && bt.perc <= 20) pezzi.push('<span class="t rosso">' + bt.perc + '%<small>' + esc(_t('Batteria')) + '</small></span>');
+  if (bt && !bt.rete && bt.perc <= 20) pezzi.push('<span class="t rosso">' + bt.perc + PCT + '<small>' + esc(_t('Batteria')) + '</small></span>');
   // in partita le onde stanno ferme: niente animazione che si ridisegna sopra il gioco
   if (m.titolo) pezzi.push(onde(x.gioco ? Object.assign({}, m, {suona: false}) : m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
   h += pezzi.join('<span class="sep"></span>');
@@ -871,7 +872,7 @@ function sbirciaEvento(ev){
     case 'sconto': {
       const o = (d.lista || [])[0] || {};
       const piu = (d.lista || []).length > 1 ? ' +' + ((d.lista || []).length - 1) : '';
-      return riga(ico('tag', 'oro'), '-' + o.sconto + '% · ' + o.titolo + piu, o.prezzo + (o.prima ? ' ' + _t('invece di') + ' ' + o.prima : '') + ' · Steam', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
+      return riga(ico('tag', 'oro'), '-' + o.sconto + PCT + ' · ' + o.titolo + piu, o.prezzo + (o.prima ? ' ' + _t('invece di') + ' ' + o.prima : '') + ' · Steam', '<button class="btn" data-offerta="' + esc(o.url) + '">' + esc(_t('Apri')) + '</button>');
     }
   }
   return '';
@@ -927,7 +928,7 @@ function colonna(){
   const n = avvisiNuovi();
   let h = '<div class="colonna" data-k="col"><img class="logo" alt="" title="' + esc(_t('Apri il pannello di Tasso')) + '" src="' + icona(UFF ? 'ufficio' : 'gaming') + '"><span class="sep"></span>' + filaApp() + '<span class="spazio"></span><span class="sep"></span>';
   // nella colonna stretta l'icona al posto della parola (che in tedesco non ci sta); la parola resta nel suggerimento
-  if (UFF) h += '<button class="num acc" data-vista="prestazioni" title="' + esc(_t('Processore')) + '">' + (D.cpu != null ? Math.round(D.cpu) + '%' : '—') + '<small>' + lin('cpu', '') + '</small></button><button class="num" data-vista="prestazioni" title="' + esc(_t('Memoria')) + '">' + (D.ram != null ? Math.round(D.ram) + '%' : '—') + '<small>' + lin('ram', '') + '</small></button>';
+  if (UFF) h += '<button class="num acc" data-vista="prestazioni" title="' + esc(_t('Processore')) + '">' + (D.cpu != null ? Math.round(D.cpu) + PCT : '—') + '<small>' + lin('cpu', '') + '</small></button><button class="num" data-vista="prestazioni" title="' + esc(_t('Memoria')) + '">' + (D.ram != null ? Math.round(D.ram) + PCT : '—') + '<small>' + lin('ram', '') + '</small></button>';
   else h += '<button class="num acc" data-vista="prestazioni">' + (D.fps ? Math.round(D.fps) : '—') + '<small>FPS</small></button><button class="num" data-vista="prestazioni">' + (D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—') + '<small>GPU</small></button>';
   h += '<button class="ico' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" aria-label="' + esc(_t('Notifiche')) + '" title="' + esc(_t('Notifiche')) + '">' + lin('campana', '') + (n.length ? '<i class="d"></i>' : '') + '</button>' +
     '<button class="ico' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Island')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button></div>';
@@ -949,7 +950,7 @@ function coloreNome(s){ let h = 0; for (const c of String(s)) h = (h * 31 + c.co
 function testaIsola(){
   const n = avvisiNuovi();
   let chip = '';
-  if (UFF) chip = '<button class="chip acc" data-vista="prestazioni" title="' + esc(_t('Processore')) + '">' + (D.cpu != null ? Math.round(D.cpu) + '%' : '—') + '<small>' + lin('cpu', '') + '</small></button><button class="chip" data-vista="prestazioni" title="' + esc(_t('Memoria')) + '">' + (D.ram != null ? Math.round(D.ram) + '%' : '—') + '<small>' + lin('ram', '') + '</small></button>';
+  if (UFF) chip = '<button class="chip acc" data-vista="prestazioni" title="' + esc(_t('Processore')) + '">' + (D.cpu != null ? Math.round(D.cpu) + PCT : '—') + '<small>' + lin('cpu', '') + '</small></button><button class="chip" data-vista="prestazioni" title="' + esc(_t('Memoria')) + '">' + (D.ram != null ? Math.round(D.ram) + PCT : '—') + '<small>' + lin('ram', '') + '</small></button>';
   else chip = '<button class="chip acc" data-vista="prestazioni">' + (D.fps ? Math.round(D.fps) : '—') + '<small>FPS</small></button><button class="chip" data-vista="prestazioni">' + (D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—') + '<small>GPU</small></button>';
   return '<div class="testa" data-k="testa"><img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '"><div class="tt"><h1>Tasso</h1><div class="sub" title="' + esc(sottotitolo()) + '">' + esc(sottotitolo()) + '</div></div>' + chip +
     '<button class="ico' + (VISTA === 'avvisi' ? ' on' : '') + '" data-vista="avvisi" aria-label="' + esc(_t('Notifiche')) + '" title="' + esc(_t('Notifiche')) + '">' + lin('campana', '') + (n.length ? '<i class="d"></i>' : '') + '</button>' +
@@ -971,7 +972,7 @@ function disegnaGrande(){
   const c = g.querySelector('.corpo'), v1 = g.querySelector('.vista');
   if (c) c.scrollTop = (v1 ? v1.dataset.k : '') === k0 ? sc : 0;
   const r = $('#trRange');
-  if (r) r.oninput = () => { $('#trVal').textContent = r.value + '%'; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
+  if (r) r.oninput = () => { $('#trVal').textContent = r.value + PCT; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
   const cc = $('#coloreMio');
   if (cc) cc.oninput = () => { clearTimeout(coT); coT = setTimeout(() => salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = cc.value.toLowerCase(); }), 120); };
 }
@@ -1033,7 +1034,7 @@ const CALDO_CPU = 90, CALDO_GPU = 85;
 const AVVISO_GPU = 80;
 const caldo = (t, w, h) => t >= h ? 'rovente' : t >= w ? 'caldo' : '';
 function delta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, a.length - 1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round(v - m); return d === 0 ? '' : (d > 0 ? '+' : '') + d; }
-function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, -1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round((v - m) / m * 100); return d === 0 ? '' : (d > 0 ? '+' : '') + d + '%'; }
+function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, -1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round((v - m) / m * 100); return d === 0 ? '' : (d > 0 ? '+' : '') + d + PCT; }
 
 function statoGenerale(){
   if (D.cpuTemp > CALDO_CPU || D.gpuTemp >= CALDO_GPU) return ['rosso', _t('Molto caldo')];
@@ -1082,7 +1083,7 @@ const STRUMENTI = {
       corpo = '<defs><linearGradient id="lg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#2FF3A6" stop-opacity=".35"/><stop offset="1" stop-color="#2FF3A6" stop-opacity="0"/></linearGradient></defs>' +
         (p ? '<path d="' + p + ' L' + W + ' ' + H + ' L0 ' + H + 'Z" fill="url(#lg)"/><path d="' + p + '" fill="none" stroke="#2FF3A6" stroke-width="2"/>' : '');
     } else {
-      m = '<span style="color:#3BE8FF">━</span> CPU <b>' + (D.cpu != null ? Math.round(D.cpu) + '%' : '—') + '</b> · <span style="color:#FF5FD2">━</span> GPU <b>' + (D.gpu != null ? Math.round(D.gpu) + '%' : '—') + '</b>';
+      m = '<span style="color:#3BE8FF">━</span> CPU <b>' + (D.cpu != null ? Math.round(D.cpu) + PCT : '—') + '</b> · <span style="color:#FF5FD2">━</span> GPU <b>' + (D.gpu != null ? Math.round(D.gpu) + PCT : '—') + '</b>';
       const pc = sparkPath(STORIA.cpu.map(x => x == null ? null : x), W, H), pg = sparkPath(STORIA.gpu, W, H);
       corpo = (pg ? '<path d="' + pg + '" fill="none" stroke="#FF5FD2" stroke-width="2"/>' : '') + (pc ? '<path d="' + pc + '" fill="none" stroke="#3BE8FF" stroke-width="2"/>' : '');
     }
@@ -1096,7 +1097,7 @@ const STRUMENTI = {
     (haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>',
   // Comprimi e Firma PDF solo se Tasso Zip e Tasso PDF ci sono (la stessa regola della fila delle app)
   azioniUfficio: () => '<div class="azioni" style="grid-template-columns:repeat(' + (2 + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
-    (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + '%<span class="lib">' + esc(_t('in corso')) + '</span></button>'
+    (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
       : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia {0}').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + (D.daLiberareMin ? '≥ ' : '') + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
     (haApp('zip') ? '<button class="az" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' : '') +
     (haApp('pdf') ? '<button class="az" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' : '') +
@@ -1128,7 +1129,7 @@ const STRUMENTI = {
   },
   trasparenza: () => {
     const v = Number(b0(barra().trasparenza, UFF ? 20 : 35));
-    return '<div class="riga cursore">' + lin('occhio', 'ico') + '<b style="font-size:13px">' + esc(_t('Trasparenza')) + '</b><input type="range" min="0" max="80" step="5" value="' + v + '" id="trRange" aria-label="' + esc(_t('Trasparenza')) + '"><span class="p" id="trVal">' + v + '%</span></div>';
+    return '<div class="riga cursore">' + lin('occhio', 'ico') + '<b style="font-size:13px">' + esc(_t('Trasparenza')) + '</b><input type="range" min="0" max="80" step="5" value="' + v + '" id="trRange" aria-label="' + esc(_t('Trasparenza')) + '"><span class="p" id="trVal">' + v + PCT + '</span></div>';
   },
   profilo: () => {
     const g = D.gioco || (FZ.partita && FZ.partita.nome); if (!g) return '';
@@ -1140,7 +1141,7 @@ const STRUMENTI = {
   },
   download: () => {
     const d = FZ.download; if (!d) return '';
-    return '<div class="riga">' + lin('giu', 'ico') + '<div class="tt"><div class="t1">' + esc(d.nome) + '</div><div class="t2">' + Math.floor(d.perc) + '% · ' + esc(fmtByte(d.fatti)) + ' / ' + esc(fmtByte(d.totale)) + ' · Steam</div><div class="barraP"><i style="width:' + Math.min(100, d.perc).toFixed(1) + '%"></i></div></div></div>';
+    return '<div class="riga">' + lin('giu', 'ico') + '<div class="tt"><div class="t1">' + esc(d.nome) + '</div><div class="t2">' + Math.floor(d.perc) + PCT + ' · ' + esc(fmtByte(d.fatti)) + ' / ' + esc(fmtByte(d.totale)) + ' · Steam</div><div class="barraP"><i style="width:' + Math.min(100, d.perc).toFixed(1) + '%"></i></div></div></div>';
   },
   volume: () => {
     if (VOLUMI === null && !VOLERR) caricaVolumi();
@@ -1148,7 +1149,7 @@ const STRUMENTI = {
     if (VOLERR) h += '<div class="nota">' + esc(_t('Windows non ha dato i volumi delle app.')) + '</div>';
     else if (!VOLUMI) h += '<div class="nota">…</div>';
     else if (!VOLUMI.length) h += '<div class="nota">' + esc(_t('Nessun programma sta suonando.')) + '</div>';
-    else VOLUMI.slice(0, 8).forEach((v, i) => { const p = Math.round(v.vol * 100); h += '<div class="vol" data-voli="' + i + '"><div class="t1">' + esc(v.nome) + (v.gioco ? '<small>' + esc(_t('GIOCO')) + '</small>' : '') + '</div><input type="range" min="0" max="100" step="1" value="' + p + '" data-vol="' + i + '" aria-label="' + esc(_t('Volume') + ' ' + v.nome) + '"><span class="p">' + (v.muto ? esc(_t('muto')) : p + '%') + '</span></div>'; });
+    else VOLUMI.slice(0, 8).forEach((v, i) => { const p = Math.round(v.vol * 100); h += '<div class="vol" data-voli="' + i + '"><div class="t1">' + esc(v.nome) + (v.gioco ? '<small>' + esc(_t('GIOCO')) + '</small>' : '') + '</div><input type="range" min="0" max="100" step="1" value="' + p + '" data-vol="' + i + '" aria-label="' + esc(_t('Volume') + ' ' + v.nome) + '"><span class="p">' + (v.muto ? esc(_t('muto')) : p + PCT) + '</span></div>'; });
     return h + '</div>';
   },
   ore: () => {
@@ -1161,7 +1162,7 @@ const STRUMENTI = {
     const g = n.gratis || [], sc = n.sconti || [];
     let h = '<div class="sez">' + esc(_t('Giochi gratis e sconti')) + '</div><div class="blocco">';
     g.slice(0, 3).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge gratis">' + esc(_t('GRATIS')) + '</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">Epic' + (o.fine ? ' · ' + esc(_t('fino a')) + ' ' + esc(giornoDi(o.fine)) : '') + '</div></div>' + lin('chev', 'chev') + '</button>'; });
-    sc.slice(0, 4).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge sconto">-' + o.sconto + '%</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">' + esc(o.prezzo) + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + ' · Steam</div></div>' + lin('chev', 'chev') + '</button>'; });
+    sc.slice(0, 4).forEach(o => { h += '<button class="opz" data-offerta="' + esc(o.url) + '"><span class="badge sconto">-' + o.sconto + PCT + '</span><div class="tt"><div class="t1">' + esc(o.titolo) + '</div><div class="t2">' + esc(o.prezzo) + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + ' · Steam</div></div>' + lin('chev', 'chev') + '</button>'; });
     return h + '</div>';
   },
   agenda: () => {
@@ -1212,8 +1213,8 @@ const STRUMENTI = {
     const b = FZ.batteria, c = FZ.cuffie || [];
     if (!b && !c.length) return '';
     let h = '<div class="blocco">';
-    if (b) h += '<div class="opz">' + lin('batt', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Batteria')) + ' ' + b.perc + '%</div><div class="t2">' + esc(b.carica ? _t('In carica') : b.rete ? _t('Collegato alla corrente') : b.minuti ? _t('Circa') + ' ' + oreMin(b.minuti * 60) : _t('A batteria')) + '</div><div class="barraP"><i' + (b.perc <= 20 && !b.carica ? ' class="basso"' : '') + ' style="width:' + b.perc + '%"></i></div></div></div>';
-    c.forEach(x => { h += '<div class="opz">' + lin('cuffie', 'ico') + '<div class="tt"><div class="t1">' + esc(x.nome) + '</div><div class="barraP"><i style="width:' + x.perc + '%"></i></div></div><span class="p" style="font-family:var(--mono);font-size:12px">' + x.perc + '%</span></div>'; });
+    if (b) h += '<div class="opz">' + lin('batt', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Batteria')) + ' ' + b.perc + PCT + '</div><div class="t2">' + esc(b.carica ? _t('In carica') : b.rete ? _t('Collegato alla corrente') : b.minuti ? _t('Circa') + ' ' + oreMin(b.minuti * 60) : _t('A batteria')) + '</div><div class="barraP"><i' + (b.perc <= 20 && !b.carica ? ' class="basso"' : '') + ' style="width:' + b.perc + '%"></i></div></div></div>';
+    c.forEach(x => { h += '<div class="opz">' + lin('cuffie', 'ico') + '<div class="tt"><div class="t1">' + esc(x.nome) + '</div><div class="barraP"><i style="width:' + x.perc + '%"></i></div></div><span class="p" style="font-family:var(--mono);font-size:12px">' + x.perc + PCT + '</span></div>'; });
     return h + '</div>';
   },
   ventole: () => {
@@ -1362,7 +1363,7 @@ function disegnaWidget(w){
     // il meteo di un'altra città (arrivato dopo il cambio) non si mostra con questo nome
     if (!METEO || METEO.citta !== w.citta) return h + '<div class="t1">' + esc(w.citta) + '</div><div class="nota">…</div></div>';
     const gr = (x) => typeof x === 'number' && isFinite(x) ? Math.round(x) + '°' : '—';
-    const piog = typeof METEO.pioggia === 'number' && isFinite(METEO.pioggia) ? METEO.pioggia + '%' : '—';
+    const piog = typeof METEO.pioggia === 'number' && isFinite(METEO.pioggia) ? METEO.pioggia + PCT : '—';
     return h + '<div class="meteo"><span class="ic">' + METEO_ICO(METEO.codice) + '</span><span class="gr">' + gr(METEO.gradi) + '</span><div class="tt"><div class="t1">' + esc(w.citta) + '</div><div class="t2">' + esc(_t(METEO_NOME(METEO.codice))) + ' · ' + gr(METEO.min) + ' / ' + gr(METEO.max) + ' · ' + esc(_t('pioggia')) + ' ' + piog + '</div></div></div></div>';
   }
   return '';
@@ -1410,7 +1411,7 @@ let pulConferma = 0;
 const livello = () => (IMP.livelloPulizia >= 1 && IMP.livelloPulizia <= 5) ? IMP.livelloPulizia : 3;
 function rigaPulizia(){
   if (!PUL) return '';
-  return '<div class="riga">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pulizia')) + ' ' + Math.round(PUL.perc) + '%</div><div class="t2">' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</div><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div></div>' +
+  return '<div class="riga">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pulizia')) + ' ' + Math.round(PUL.perc) + PCT + '</div><div class="t2">' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</div><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div></div>' +
     '<span class="mini"><button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button><button class="btn" data-az="fermaPulizia">' + esc(_t('Ferma')) + '</button></span></div>';
 }
 // circa quanto dura un livello (minuti stimati dai passaggi veri)
@@ -1486,7 +1487,7 @@ function datoScheda(k){
     case 'audio': return MIC === true ? _t('Microfono spento') : (D.musica && D.musica.titolo) ? D.musica.titolo : '—';
     case 'widget': return String(widget().length);
     case 'altro': { if (avvisiTolti() || strumenti().indexOf('avvisi') < 0) return '—'; const a = avvisiNuovi().length; return a ? String(a) : '—'; }
-    case 'sistema': return D.cpu != null ? n(D.cpu) + '%' : '—';
+    case 'sistema': return D.cpu != null ? n(D.cpu) + PCT : '—';
     case 'strumenti': return D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) + ' ' + _t('da liberare') : '—';
     case 'agenda': { const p = FZ.pomodoro; if (p) return _t('Timer') + ' ' + mmss(p.fine - Date.now() / 1000); const a = FZ.agenda; return a && !a.perche && !a.vuota && a.inizio ? oraDi(a.inizio) : '—'; }
   }
@@ -1701,7 +1702,7 @@ $('#isola').addEventListener('change', (e) => {
 $('#isola').addEventListener('input', (e) => {
   const t = e.target;
   ultimoTasto = Date.now();
-  if (t.dataset.vol !== undefined) { const s = t.parentNode.querySelector('.p'); if (s) s.textContent = t.value + '%'; }
+  if (t.dataset.vol !== undefined) { const s = t.parentNode.querySelector('.p'); if (s) s.textContent = t.value + PCT; }
   else if (t.id === 'noteTa') {
     clearTimeout(noteT);
     noteT = setTimeout(() => { IMP.note = t.value; call('goDockImposta', JSON.stringify(IMP)).then(r => { if (r && r !== 'ok') msg(r); }); }, 700);

@@ -604,6 +604,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 
 	inizio := time.Now()
 	var fatti atomic.Int32 // i passaggi finiti, per dirli veri anche se la pulizia cade
+	var liberati atomic.Int64
+	var probl atomic.Int32
 	go func() {
 		// Se un passaggio va in errore grave, Tasso non si chiude: lo scrive in crash.txt
 		// e mostra la pulizia come interrotta, così l'interfaccia non resta bloccata.
@@ -614,7 +616,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				letturaAnalisi.vecchia()
 				go analyze(false)
 				emit("onRunDone", map[string]interface{}{
-					"freed": 0, "seconds": int(time.Since(inizio).Seconds()), "reboot": false, "cancelled": true,
+					"freed": liberati.Load(), "problemi": int(probl.Load()), "seconds": int(time.Since(inizio).Seconds()), "reboot": false, "cancelled": true,
 					"done": int(fatti.Load()), "total": len(sel), "log": "", "shutdown": false, "restart": false,
 					"errore": true,
 				})
@@ -700,6 +702,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				done++
 				fatti.Store(int32(done))
 				problemi++
+				probl.Store(int32(problemi))
 				emit("onStepDone", map[string]interface{}{"index": i, "freed": 0, "stato": "saltato"})
 				continue
 			}
@@ -720,6 +723,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				logLine("   (dettaglio tecnico: " + r.Err.Error() + ")")
 			}
 			total += r.Freed
+			liberati.Store(total)
 			if r.Reboot {
 				reboot = true
 			}
@@ -743,6 +747,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			passi = append(passi, passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato != "ok"})
 			if stato != "ok" {
 				problemi++
+				probl.Store(int32(problemi))
 			}
 			// Per la data dell'ultima pulizia contano solo i passaggi che puliscono: un punto di
 			// ripristino che Windows non permette (es. criterio aziendale) o una riparazione/controllo

@@ -3644,7 +3644,7 @@ $('#btnTogli').onclick = async () => {
     '<p class="small muted" style="margin:8px 0 0">' + esc(_t('Restano: i punti di ripristino di Windows e i backup del registro fatti da Tasso, che sposto in Documenti > Tasso - copie di sicurezza.')) +
     // F14-11: le tre cose che la persona vuole sapere prima
     (isOffice() ? '' : ' ' + esc(_t('Anche le copie dei giochi tradotti vanno lì.'))) + ' ' + esc(_t('Le modifiche di Ottimizza tutto tornano sempre com\'erano, anche senza la spunta qui sopra.')) +
-    (info.zipPdf ? ' ' + esc(_t('Tasso Zip e Tasso PDF restano sul PC.')) : '') + (info.studio ? ' ' + esc(_t('Tasso Studio resta sul PC.')) : '') + '</p>';
+    (info.zip && info.pdf ? ' ' + esc(_t('Tasso Zip e Tasso PDF restano sul PC.')) : info.zip ? ' ' + esc(_t('Tasso Zip resta sul PC.')) : info.pdf ? ' ' + esc(_t('Tasso PDF resta sul PC.')) : info.zipPdf ? ' ' + esc(_t('Tasso Zip e Tasso PDF restano sul PC.')) : '') + (info.studio ? ' ' + esc(_t('Tasso Studio resta sul PC.')) : '') + '</p>';
   modal(h, [{label:_t('Annulla')}, {label:_t('Togli Tasso'), cls:'danger', risky:true, fn:(box) => {
     const v = box.querySelector('#tgVault');
     if (v && !v.checked) { toast(_t('Prima copia le password e spunta "Ho copiato le password che mi servono".'), 'var(--a4)'); return 'keep'; }

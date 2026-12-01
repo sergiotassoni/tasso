@@ -46,7 +46,10 @@ type pianoTogli struct {
 	disinst string   // disinstallatore dell'ecosistema da aprire alla chiusura ("" se non c'è)
 	eco     bool     // c'è l'ecosistema (disinstallatore o Tasso Zip / Tasso PDF / Tasso Studio): restano
 	zipPdf  bool     // Tasso Zip o Tasso PDF restano sul PC ("Il tuo nome" serve ancora a loro)
-	studio  bool     // 3.3: Tasso Studio (o Tasso Cattura, il nome di prima) resta sul PC (non usa "Il tuo nome", ha le sue impostazioni)
+	zipEPdf bool     // ci sono tutti e due: solo allora i testi dicono "Tasso Zip e Tasso PDF restano"
+	zip     bool
+	pdf     bool
+	studio  bool // 3.3: Tasso Studio (o Tasso Cattura, il nome di prima) resta sul PC (non usa "Il tuo nome", ha le sue impostazioni)
 }
 
 // dentroAltroProgramma: p è (o sta dentro) la cartella di Tasso Zip, Tasso PDF o Tasso Studio
@@ -95,7 +98,8 @@ func pianoTogliTasso() pianoTogli {
 	std := filepath.Join(pf, "Tasso")
 	disinst, dirInst := disinstallatoreEcosistema()
 	p.disinst = disinst
-	p.zipPdf = cartellaVera(filepath.Join(base, "Tasso Zip")) || cartellaVera(filepath.Join(base, "Tasso PDF"))
+	zip, pdf := cartellaVera(filepath.Join(base, "Tasso Zip")), cartellaVera(filepath.Join(base, "Tasso PDF"))
+	p.zipPdf, p.zipEPdf, p.zip, p.pdf = zip || pdf, zip && pdf, zip, pdf
 	p.studio = cartellaVera(filepath.Join(base, "Tasso Studio")) || cartellaVera(filepath.Join(base, ecoagg.CartellaVecchiaStudio))
 	p.eco = disinst != "" || p.zipPdf || p.studio
 	exe, _ := os.Executable()
@@ -169,7 +173,7 @@ func togliTassoInfo() map[string]interface{} {
 	}
 	// il portachiavi è cifrato col PIN: so solo se c'è, non quante password contiene
 	// zipPdf: Tasso Zip o Tasso PDF restano sul PC (la finestra lo dice prima, F14-11)
-	return map[string]interface{}{"bytes": tot, "vault": vaultExists(), "zipPdf": piano.zipPdf, "studio": piano.studio}
+	return map[string]interface{}{"bytes": tot, "vault": vaultExists(), "zipPdf": piano.zipPdf, "zip": piano.zip, "pdf": piano.pdf, "studio": piano.studio}
 }
 
 // anche "Tasso (1).exe", il nome che dà il browser quando lo riscarichi
@@ -200,19 +204,19 @@ func togliTasso(rimetti bool, passo func(int, string)) string {
 		return trGo("Ho tolto tutto tranne le cartelle di Tasso: ") + trGo(err.Error())
 	}
 	switch {
-	case piano.disinst != "" && piano.zipPdf:
+	case piano.disinst != "" && piano.zipEPdf:
 		disinstDallaCopia.Store(true) // lo apre la copia che cancella, finito il suo lavoro (togliDopoLaChiusura)
 		passo(3, "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma (Tasso Zip e Tasso PDF restano se non li spunti)")
 	case piano.disinst != "":
 		disinstDallaCopia.Store(true)
 		passo(3, "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma")
-	case esito != fileNiente && piano.zipPdf: // Zip e PDF si nominano solo se ci sono davvero
+	case esito != fileNiente && piano.zipEPdf: // Zip e PDF si nominano solo se ci sono davvero tutti e due
 		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)",
 			"Tasso's folders are deleted as soon as Tasso closes (Tasso Zip and Tasso PDF stay)"))
 	case esito != fileNiente:
 		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude",
 			"Tasso's folders are deleted as soon as Tasso closes"))
-	case piano.zipPdf:
+	case piano.zipEPdf:
 		passo(3, "Le cartelle e il file di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)")
 	default:
 		passo(3, "Le cartelle e il file di Tasso si cancellano appena Tasso si chiude")
@@ -850,7 +854,7 @@ func percorsoStrano(p string) bool {
 // i nomi di fileTasso. tieni: copie di sicurezza non messe in Documenti (copieNonSalvate): la
 // cartella che le contiene resta. Un percorso strano ferma tutto (non si cancella niente).
 func controllaPiano(piano pianoTogli, tieni []string) (pianoTogli, error) {
-	v := pianoTogli{disinst: piano.disinst, eco: piano.eco, zipPdf: piano.zipPdf, studio: piano.studio}
+	v := pianoTogli{disinst: piano.disinst, eco: piano.eco, zipPdf: piano.zipPdf, zipEPdf: piano.zipEPdf, zip: piano.zip, pdf: piano.pdf, studio: piano.studio}
 	for _, d := range piano.intere {
 		salta := false
 		for _, c := range tieni {
