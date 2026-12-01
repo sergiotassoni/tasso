@@ -343,8 +343,8 @@ const MaxTrasparenza = 80
 
 // Trasparenze di base: Gaming più trasparente (si vede il gioco), Ufficio quasi pieno.
 const (
-	TrasparenzaGaming  = 50 // Sergio: tutto parte al 50%
-	TrasparenzaUfficio = 50
+	TrasparenzaGaming  = 45 // Sergio: tutto parte al 45%
+	TrasparenzaUfficio = 45
 )
 
 func normalizzaBarra(b Barra, ufficio bool) Barra {

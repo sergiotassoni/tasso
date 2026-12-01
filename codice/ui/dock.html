@@ -366,8 +366,12 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 .vent .g{font-family:var(--display);font-weight:800;font-size:16px}
 .vent .g small{font-family:var(--body);font-size:11px;color:var(--muted);font-weight:600;margin-left:3px}
 .msg{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);background:rgba(10,11,16,.96);color:#fff;border-radius:12px;padding:8px 14px;font-size:12.5px;line-height:1.35;width:max-content;max-width:calc(100% - 40px);text-align:center;text-wrap:balance;z-index:9;box-shadow:0 8px 22px rgba(0,0,0,.4)}
-.lista-st .opz .muovi{display:flex;gap:4px}
-.lista-st .opz .muovi button{width:26px;height:26px;border-radius:8px;background:var(--tile);display:grid;place-items:center;font-size:12px}
+/* l'ordine si cambia trascinando la maniglia (Sergio: niente frecce) */
+.lista-st .opz .presa{order:-1;width:28px;height:34px;margin-left:-6px;border-radius:8px;display:grid;place-items:center;cursor:grab;touch-action:none;color:var(--muted);flex:none}
+.lista-st .opz .presa:hover{background:var(--tileb);color:var(--text)}
+.lista-st .opz .presa svg{width:18px;height:18px;fill:currentColor;stroke:none}
+.lista-st .opz.sposta{transition:transform .18s var(--molla,ease)}
+.lista-st .opz.preso{position:relative;z-index:5;background:var(--panel);border-radius:12px;box-shadow:0 10px 24px rgba(0,0,0,.45);transition:none;cursor:grabbing}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* nell'isola larga i numeri stanno su una riga sola */
 #grande .griglia{grid-template-columns:repeat(4,1fr)}
@@ -611,6 +615,7 @@ let PUL = null;          // la pulizia in corso (percentuale, passaggio), da Go
 let FZ = {};             // le funzioni in più (caldo, ping, timer, microfono, download…), da Go
 let EV = null;           // l'ultima cosa mostrata allargando l'isola (riepilogo, pausa, promemoria…)
 let COLORE_ORA = null;   // il colore che Go dice di usare adesso (profilo del gioco), null = quello della barra
+let TRASC = null;            // lo strumento che stai spostando nella lista (trascinando la maniglia)
 let VOLUMI = null, VOLERR = '';  // i programmi con l'audio aperto
 let MIC = null;          // microfono muto (true/false), null = non letto
 const TRAD = {};         // traduzioni degli appunti (testo -> risultato)
@@ -664,7 +669,7 @@ function applicaTema(){
   document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
   document.body.classList.toggle('rgb', id === 'neonrgb');
   rgbSeServe(); // isola nascosta o piccola sopra un gioco: nessun timer che sveglia la pagina
-  const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, 50))));
+  const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, 45))));
   // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
   const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
   r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
@@ -703,6 +708,7 @@ const L = {
   clip:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
   pulisci:'<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   chev:'<path d="M9 6l6 6-6 6"/>',
+  presa:'<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
   pannello:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M13 9h4M13 13h4"/>',
   ind:'<path d="M15 6l-6 6 6 6"/>',
   occhio:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
@@ -999,6 +1005,7 @@ function vistaIn(){
   return '<div class="vista" data-k="v' + VISTA + '">' + v + '</div>';
 }
 function disegnaGrande(){
+  if (TRASC) return; // mentre sposti uno strumento la lista non si ridisegna sotto il dito
   requestAnimationFrame(sfumaCorpo); // dopo il disegno: sfuma in fondo se c'è altro sotto
   const g = $('#grande');
   const c0 = g.querySelector('.corpo'), sc = c0 ? c0.scrollTop : 0, v0 = g.querySelector('.vista'), k0 = v0 ? v0.dataset.k : '';
@@ -1169,7 +1176,7 @@ const STRUMENTI = {
     return '<div class="riga musica">' + copertina(m) + '<div class="tt"><div class="t1">' + esc(titolo) + '</div><div class="t2">' + esc(sub) + '</div>' + barraTempo(m) + '</div>' + comandi(m) + '</div>';
   },
   trasparenza: () => {
-    const v = Number(b0(barra().trasparenza, 50));
+    const v = Number(b0(barra().trasparenza, 45));
     return '<div class="riga cursore">' + lin('occhio', 'ico') + '<b style="font-size:13px">' + esc(_t('Trasparenza')) + '</b><input type="range" min="0" max="80" step="5" value="' + v + '" id="trRange" aria-label="' + esc(_t('Trasparenza')) + '"><span class="p" id="trVal">' + v + PCT + '</span></div>';
   },
   profilo: () => {
@@ -1624,7 +1631,7 @@ function vistaStrumenti(){
   const via = (s) => s === 'avvisi' && avvisiTolti();
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
   let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo lunga"><div class="blocco lista-st">';
-  sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
+  sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz" data-i="' + i + '"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="presa" data-presa="' + i + '" tabindex="0" role="button" title="' + esc(_t('Tieni premuto e trascina per spostarlo')) + '" aria-label="' + esc(_t('Sposta')) + ' ' + esc(nomeSt(s)) + '">' + lin('presa', '') + '</span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
 }
@@ -1816,6 +1823,43 @@ $('#isola').addEventListener('keydown', (e) => {
 // (solo se ha scritto negli ultimi 3 secondi: col cursore fermo nel campo i numeri restano dal vivo)
 let ultimoTasto = 0;
 const staScrivendo = () => STATO === 'aperto' && Date.now() - ultimoTasto < 3000 && document.hasFocus() && document.activeElement && document.activeElement.matches('input[type=text],input[type=time],textarea');
+
+// Strumenti: l'ordine si cambia tenendo la maniglia e trascinando su o giù; gli altri si spostano
+// morbidi per fargli posto. Con la tastiera: frecce su e giù sulla maniglia.
+function spostaStrumento(da, a){ salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); if (da < 0 || da >= s.length || a < 0 || a >= s.length || da === a) return; const [x] = s.splice(da, 1); s.splice(a, 0, x); b.strumenti = s; }); }
+$('#isola').addEventListener('pointerdown', (e) => {
+  const h = e.target.closest('.presa'); if (!h || e.button !== 0) return;
+  const riga = h.closest('.opz'), lista = riga && riga.parentElement; if (!lista) return;
+  e.preventDefault(); e.stopPropagation();
+  const righe = Array.from(lista.querySelectorAll('.opz[data-i]'));
+  const da = righe.indexOf(riga), alt = riga.getBoundingClientRect().height + (parseFloat(getComputedStyle(lista).rowGap) || 0);
+  TRASC = {riga, righe, da, a: da, y0: e.clientY, alt, id: e.pointerId};
+  try { h.setPointerCapture(e.pointerId); } catch (x) {}
+  riga.classList.add('preso'); righe.forEach(r => { if (r !== riga) r.classList.add('sposta'); });
+}, true);
+$('#isola').addEventListener('pointermove', (e) => {
+  const t = TRASC; if (!t || e.pointerId !== t.id) return;
+  const n = t.righe.length, dy = Math.max(-t.da * t.alt, Math.min((n - 1 - t.da) * t.alt, e.clientY - t.y0));
+  t.riga.style.transform = 'translateY(' + dy + 'px)';
+  t.a = Math.max(0, Math.min(n - 1, t.da + Math.round(dy / t.alt)));
+  t.righe.forEach((r, k) => { if (r === t.riga) return; let m = 0; if (t.a > t.da && k > t.da && k <= t.a) m = -t.alt; if (t.a < t.da && k < t.da && k >= t.a) m = t.alt; r.style.transform = m ? 'translateY(' + m + 'px)' : ''; });
+});
+function lasciaStrumento(e){
+  const t = TRASC; if (!t || (e && e.pointerId !== t.id)) return;
+  TRASC = null;
+  const da = +t.righe[t.da].dataset.i, a = +t.righe[t.a].dataset.i;
+  t.righe.forEach(r => { r.style.transform = ''; r.classList.remove('preso', 'sposta'); });
+  if (t.a !== t.da) spostaStrumento(da, a); else disegnaGrande();
+}
+$('#isola').addEventListener('pointerup', lasciaStrumento);
+$('#isola').addEventListener('pointercancel', lasciaStrumento);
+$('#isola').addEventListener('keydown', (e) => {
+  const h = e.target.closest && e.target.closest('.presa'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  e.preventDefault();
+  const righe = Array.from(h.closest('.lista-st').querySelectorAll('.opz[data-i]')), k = righe.indexOf(h.closest('.opz')), j = k + (e.key === 'ArrowUp' ? -1 : 1);
+  if (j < 0 || j >= righe.length) return;
+  spostaStrumento(+righe[k].dataset.i, +righe[j].dataset.i);
+});
 
 // trascinare: dall'isola piccola o dalla testa dell'isola aperta (un clic senza muovere la apre)
 $('#isola').addEventListener('pointerdown', (e) => {
