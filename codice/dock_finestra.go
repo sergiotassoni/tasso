@@ -713,7 +713,7 @@ func dockGuardaMouse() {
 		if dk.sopraDa.IsZero() {
 			dk.sopraDa = time.Now()
 		}
-		pronto := time.Since(dk.sopraDa) >= 150*time.Millisecond
+		pronto := time.Since(dk.sopraDa) >= 200*time.Millisecond
 		dk.mu.Unlock()
 		if pronto {
 			dockApri(false)
