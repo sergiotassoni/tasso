@@ -4177,10 +4177,9 @@ function ottRis(){
     (nr > 0 ? '<p class="r2s" style="color:var(--a4)">' + (nr === 1 ? _t('1 modifica non è riuscita: Windows non l\'ha accettata, resta com\'era.') : _t('{0} modifiche non sono riuscite: Windows non le ha accettate, restano com\'erano.').replace('{0}', nr)) + '</p>' : '') +
     (sa > 0 ? '<p class="r2s">' + (sa === 1 ? _t('1 modifica saltata: resta com\'era.') : _t('{0} modifiche saltate: restano com\'erano.').replace('{0}', sa)) + '</p>' : '') + tab +
     note.map(n => '<p class="r2fn">' + esc(n) + '</p>').join('') +
-    '<div class="opt-btns"><button class="btn primary" id="ottShare">' + _t('Condividi il risultato') + '</button><button class="btn ghost" id="ottBack">' + _t('Rimetti com\'era') + '</button></div>' +
-    '<button class="opt-link" id="ottAgain">' + _t('Rifai Ottimizza tutto') + '</button>' +
-    // per uscire dal risultato (Sergio si sentiva bloccato qui): torna alla pagina iniziale di Ottimizza tutto
-    '<button class="opt-link" id="ottHome">' + _t('Torna alla pagina iniziale') + '</button></div>');
+    '<div class="opt-btns"><button class="btn primary" id="ottShare">' + _t('Condividi il risultato') + '</button><button class="btn ghost" id="ottBack">' + _t('Rimetti com\'era') + '</button><button class="btn ghost" id="ottHome">' + _t('Fine') + '</button></div>' +
+    '<button class="opt-link" id="ottAgain">' + _t('Rifai Ottimizza tutto') + '</button></div>');
+  // "Fine": esce dal risultato e torna alla pagina iniziale di Ottimizza tutto (Sergio si sentiva bloccato qui)
   $('#ottHome').onclick = () => { OTT.vista = 'inizio'; ottDisegna(); };
   $('#ottShare').onclick = () => ottBiglietto();
   $('#ottBack').onclick = () => { OTT.vista = 'elenco'; ottDisegna(); };
