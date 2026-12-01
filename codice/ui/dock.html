@@ -696,7 +696,7 @@ const PREV = '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></s
 let msgT = 0;
 // il messaggio non copre mai i 5 tasti in basso dell'isola aperta: sta subito sopra (un clic lo chiude)
 function posMsg(m){ const sc = STATO === 'aperto' && document.querySelector('#grande .schede'); m.style.bottom = sc ? Math.max(14, Math.round(window.innerHeight - sc.getBoundingClientRect().top + 8)) + 'px' : ''; }
-function msg(t){ const m = $('#msg'); m.textContent = _t(t); posMsg(m); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.add('hide'), 3600); }
+function msg(t){ const m = $('#msg'); m.textContent = _t(t); posMsg(m); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(togliMsg, 3600); }
 async function azione(nome, arg){
   const r = await call('goDockAzione', nome, arg || '');
   if (r === 'busy') msg('Tasso sta lavorando: riprova quando ha finito.');
@@ -1207,7 +1207,7 @@ const STRUMENTI = {
       : '<div class="nota">' + esc(D.hwinfoAperto ? _t('In HWiNFO accendi "Shared Memory Support" (Impostazioni).') : _t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto, Clip', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 const ST_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
 const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','avvisi','musica','trasparenza'];
@@ -1695,12 +1695,24 @@ $('#isola').addEventListener('wheel', (e) => {
   t.value = Math.round(v.vol * 100);
   disegnaGrande();
 }, {passive: false});
-$('#msg').addEventListener('click', () => { clearTimeout(msgT); $('#msg').classList.add('hide'); });
+// Esc chiude l'isola aperta (quando ha la tastiera: dopo un clic dentro). Sul documento: il fuoco
+// può essere sul body (clic su un punto senza tasti)
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && STATO === 'aperto') { e.preventDefault(); call('goDockChiudi'); } }, true);
+// il messaggio: un clic lo chiude; col mouse sopra non sparisce da solo. Appena sparito, un clic nel
+// punto dove stava non preme il tasto che c'era sotto (si mirava al messaggio, non al tasto)
+let msgVia = null;
+function togliMsg(){ const m = $('#msg'); if (m.classList.contains('hide')) return; const r = m.getBoundingClientRect(); msgVia = {r, t: Date.now()}; m.classList.add('hide'); }
+$('#msg').addEventListener('click', () => { clearTimeout(msgT); togliMsg(); });
+$('#msg').addEventListener('pointerenter', () => clearTimeout(msgT));
+$('#msg').addEventListener('pointerleave', () => { clearTimeout(msgT); msgT = setTimeout(togliMsg, 1500); });
+document.addEventListener('click', (e) => {
+  if (!msgVia || Date.now() - msgVia.t > 700) return;
+  const r = msgVia.r;
+  if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) { e.stopPropagation(); e.preventDefault(); }
+}, true);
 $('#isola').addEventListener('keydown', (e) => {
   // le notifiche si aprono anche dalla tastiera (Tab, poi Invio o Spazio)
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('[data-apri][role=button]')) { e.preventDefault(); e.target.click(); return; }
-  // Esc chiude l'isola aperta (quando ha la tastiera: dopo un clic dentro)
-  if (e.key === 'Escape' && STATO === 'aperto') { e.preventDefault(); call('goDockChiudi'); return; }
   if (e.key !== 'Enter') return;
   if (e.target.id === 'cittaIn') { const b = $('[data-cerca]'); if (b) b.click(); }
   else if (e.target.id === 'memoTesto' || e.target.id === 'memoOra') { const b = $('[data-memo]'); if (b) b.click(); }
@@ -1891,7 +1903,7 @@ window.dock = {
     if (STATO === 'aperto') {
       const t = document.createElement('div'); t.innerHTML = sbirciaEvento(ev);
       const a = t.querySelector('.t1'), b = t.querySelector('.t2');
-      if (a) { const m = $('#msg'); m.textContent = a.textContent + (b && b.textContent ? ' · ' + b.textContent : ''); posMsg(m); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(() => m.classList.add('hide'), 5000); }
+      if (a) { const m = $('#msg'); m.textContent = a.textContent + (b && b.textContent ? ' · ' + b.textContent : ''); posMsg(m); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(togliMsg, 5000); }
     }
     disegnaTutto(); misura();
   },
