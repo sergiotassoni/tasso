@@ -54,16 +54,16 @@ type PannelloMio struct {
 var (
 	PannelliGaming  = []string{"partita", "boost", "pulizia", "ottimizza", "discord", "whatsapp", "audio", "steam", "energia"}
 	PannelliUfficio = []string{"sistema", "azioni", "ottimizza", "riunioni", "agenda", "appunti", "whatsapp", "audio", "energia"}
-	AltriGaming     = []string{"musica", "riunioni", "agenda", "appunti", "cattura", "diretta", "portatile", "widget"}
-	AltriUfficio    = []string{"musica", "cattura", "discord", "portatile", "widget"}
+	AltriGaming     = []string{"musica", "riunioni", "agenda", "appunti", "cattura", "diretta", "widget"}
+	AltriUfficio    = []string{"musica", "cattura", "discord", "widget"}
 	// i nomi vecchi, salvati prima: Libreria è diventata Steam
-	pannelliRinominati = map[string]string{"libreria": "steam"}
+	pannelliRinominati = map[string]string{"libreria": "steam", "portatile": "energia"}
 	// i pezzi che si possono mettere in un pannello tuo (uguali a PEZZI_MIEI in dock.html)
 	pezziMiei = map[string]bool{
 		"cattura": true, "stato": true, "live": true, "risorse": true, "micro": true, "uscita": true, "volume": true, "musica": true,
 		"boostGrande": true, "puliziaGrande": true, "ottimizzaGrande": true, "azioni": true, "giochi": true, "ore": true,
 		"negozi": true, "download": true, "notifiche": true, "statoUfficio": true, "azioniUfficio": true, "agenda": true,
-		"pomodoro": true, "promemoria": true, "batteria": true, "ventole": true, "appunti": true, "energia": true, "tempi": true, "libreria": true, "catturaGrande": true,
+		"pomodoro": true, "promemoria": true, "batteria": true, "ventole": true, "appunti": true, "energia": true, "tempi": true, "libreria": true, "catturaGrande": true, "giochiGrande": true, "eroeMusica": true,
 		"w:discord": true, "w:orologio": true, "w:cronometro": true, "w:timer": true, "w:calcolatrice": true, "w:note": true, "w:meteo": true,
 	}
 )

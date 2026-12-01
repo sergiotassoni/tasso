@@ -315,6 +315,7 @@ func dockDati(aperto bool) map[string]interface{} {
 	rec, cop := dockRecenti()
 	out["recenti"] = rec
 	out["libreria"] = dockLibreria()
+	out["appTel"] = dockAppTel()
 	dockCopertineManda(rec, cop)
 	eco := dockEcoStato() // una lettura sola per giro (registro, file e JSON), tenuta 30 s
 	out["studio"] = eco != nil && eco.Ha("studio")
@@ -505,6 +506,30 @@ func dockLibreria() map[string]interface{} {
 	dkAppNegoziMu.Unlock()
 	dockLoghiNegozi()
 	return map[string]interface{}{"tot": tot, "negozi": negozi, "app": app}
+}
+
+// dockAppTel: WhatsApp e Collegamento al telefono sono installati? Con le chiavi del loro logo vero
+// (che arriva alla pagina una volta sola). Si guarda al massimo una volta al minuto.
+var (
+	dkAppTelMu sync.Mutex
+	dkAppTel   map[string]interface{}
+	dkAppTelT  time.Time
+)
+
+func dockAppTel() map[string]interface{} {
+	dkAppTelMu.Lock()
+	defer dkAppTelMu.Unlock()
+	if dkAppTel != nil && time.Since(dkAppTelT) < time.Minute {
+		return dkAppTel
+	}
+	out := map[string]interface{}{}
+	for _, id := range []string{"whatsapp", "telefono"} {
+		if _, aumid, appID := dockNegozioTrova(id); aumid != "" {
+			out[id] = map[string]interface{}{"loghi": dockChiaviLogo(appID, aumid)}
+		}
+	}
+	dkAppTel, dkAppTelT = out, time.Now()
+	return out
 }
 
 // dockLoghiNegozi: le icone vere di Steam, Epic Games e Riot Client, prese dai loro programmi sul PC
@@ -837,6 +862,14 @@ func dockAzione(nome, arg string) string {
 		return "ok"
 	case "calcolatrice":
 		openURL("calculator:")
+		return "ok"
+	case "apriApp":
+		// WhatsApp o Collegamento al telefono (app del Microsoft Store), solo se installate
+		_, aumid, _ := dockNegozioTrova(arg)
+		if aumid == "" {
+			return "Non è installato su questo PC."
+		}
+		openURL(`shell:appsfolder\` + aumid)
 		return "ok"
 	case "negozio":
 		// la libreria di Steam, di Epic Games o il Riot Client, solo se installati (altrimenti Windows

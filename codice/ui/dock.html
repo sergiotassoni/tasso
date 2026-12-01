@@ -407,7 +407,31 @@ button.riga:hover{background:var(--tileb)}
 .ultimo .su span{font-size:12px;opacity:.85}
 .ultimo .gioca{position:relative;z-index:1;flex:none;font-size:15px;padding:10px 18px;border-radius:14px}
 .cresce > .ultimo{flex:1 1 auto;min-height:170px}
-.cresce > .ultimo + .giochi{flex:0 0 auto}
+.cresce > .ultimo ~ *{flex:0 0 auto}
+.ultimo.app{background:linear-gradient(135deg,var(--c1),var(--c2));align-items:flex-end}
+.ultimo.app::after{background:linear-gradient(180deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.38))}
+.ultimo.app.foto::after{background:linear-gradient(180deg,rgba(0,0,0,.05) 15%,rgba(0,0,0,.8))}
+.ultimo .wm{position:absolute;right:-6%;top:50%;transform:translateY(-50%);width:min(62%,240px);aspect-ratio:1;opacity:.13;pointer-events:none}
+.ultimo .wm svg{width:100%;height:100%;stroke:#fff;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.ultimo .lgo{position:absolute;z-index:1;top:14px;left:14px;width:40px;height:40px;border-radius:12px;display:grid;place-items:center;background:rgba(255,255,255,.18);backdrop-filter:blur(6px)}
+.ultimo .lgo img{width:30px;height:30px;border-radius:8px}
+.ultimo .lgo svg{width:22px;height:22px;stroke:#fff;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ultimo .num{position:absolute;z-index:1;top:10px;right:16px;color:#fff;font-family:var(--display);font-weight:800;font-size:40px;line-height:1.1;text-align:right}
+.ultimo .num small{display:block;font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.12em;opacity:.8;text-transform:uppercase}
+.ultimo .gioca.bianco{background:#fff;color:#111}
+.ultimo .gioca.rosso{background:#ff4d4f;color:#fff}
+.ultimo .tasti2{position:relative;z-index:1;display:flex;gap:8px;flex:none}
+.ultimo .tonde{width:46px;height:46px;border-radius:50%;background:rgba(255,255,255,.2);display:grid;place-items:center;color:#fff}
+.ultimo .tonde svg{width:20px;height:20px;fill:#fff}
+.ultimo .tonde.grande{width:56px;height:56px;background:#fff}
+.ultimo .tonde.grande svg{fill:#111}
+.ultimo .barraE{position:absolute;z-index:1;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.2)}
+.ultimo .barraE i{display:block;height:100%;background:#fff}
+.tasti3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.tasti3 button{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:12px 6px;display:flex;flex-direction:column;align-items:center;gap:6px;font-size:12px;font-weight:600}
+.tasti3 button svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tasti3 button.rosso{background:#ff4d4f;color:#fff;border-color:transparent}
+.tasti3 button:disabled{opacity:.45}
 .negozi{display:grid;gap:8px}
 .negozio{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
 .negozio img,.negozio .lg{width:34px;height:34px;border-radius:9px}
@@ -1512,9 +1536,12 @@ const STRUMENTI = {
   appunti: () => {
     const l = FZ.appunti || [];
     AP_VISTI = l.slice(0, 5); // i tasti trovano il testo in questa lista, quella che si vede (non quella arrivata dopo)
+    const daPrimo = PEZZI_ORA.indexOf('eroeAppunti') >= 0 ? 1 : 0; // il primo è già grande in alto
+    if (daPrimo && l.length <= 1) return '';
     let h = '<div class="sez">' + esc(_t('Testi copiati')) + '<button data-az="cattura">' + esc(_t('Cattura una zona')) + ' ›</button></div><div class="blocco">';
-    if (!l.length) h += '<div class="nota">' + esc(_t('Copia un testo (Ctrl+C): lo ritrovi qui.')) + '</div>';
+    if (!l.length && !daPrimo) h += '<div class="nota">' + esc(_t('Copia un testo (Ctrl+C): lo ritrovi qui.')) + '</div>';
     l.slice(0, 5).forEach((t, i) => {
+      if (i < daPrimo) return;
       const tr = TRAD[t];
       h += '<div class="opz appunto"><div class="tt"><div class="t1">' + esc(t) + '</div>' +
         (tr ? (tr.attesa ? '<div class="tr">' + esc(_t('Traduco…')) + '</div>' : tr.errore ? '<div class="tr">' + esc(tr.errore) + '</div>' : '<div class="tr">' + esc(tr.testo) + '</div>') : '') + '</div><span class="mini">' +
@@ -1789,39 +1816,38 @@ function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' '
 const MAX_PANNELLI = 9, MAX_MIEI = 6, MAX_PEZZI = 8;
 // [chiave, nome, icona, pezzi, pezzo che cresce e riempie lo spazio]: uguali a dock.Pannelli* in Go
 const PANNELLI = {
-  partita: ['Partita', 'fps', ['stato', 'live', 'risorse', 'profilo'], 'live'],
+  partita: ['Partita', 'fps', ['eroePartita', 'stato', 'live'], 'live'],
   boost: ['Boost', 'boost', ['boostGrande', 'risorse', 'azioni'], 'boostGrande'],
   pulizia: ['Pulizia', 'pulisci', ['puliziaGrande', 'risorse'], 'puliziaGrande'],
   ottimizza: ['Ottimizza', 'elica', ['ottimizzaGrande', 'risorse', 'live'], 'ottimizzaGrande'],
-  discord: ['Discord', 'cuffie', ['w:discord', 'cattura', 'notifiche:discord', 'volume'], 'notifiche:discord'],
-  whatsapp: ['WhatsApp', 'tel', ['notifiche:tel', 'micro', 'uscita'], 'notifiche:tel'],
-  audio: ['Audio', 'vol', ['musica', 'micro', 'uscita', 'volume'], 'volume'],
+  discord: ['Discord', 'cuffie', ['eroeDiscord', 'notifiche:discord', 'volume'], 'notifiche:discord'],
+  whatsapp: ['WhatsApp', 'tel', ['eroeTel', 'notifiche:tel', 'micro'], 'notifiche:tel'],
+  audio: ['Audio', 'vol', ['eroeMusica', 'micro', 'uscita', 'volume'], 'eroeMusica'],
   steam: ['Giochi', 'coppa', ['giochiGrande', 'libreria', 'download', 'ore'], 'giochiGrande'],
-  energia: ['Energia', 'spina', ['energia', 'tempi'], 'tempi'],
-  musica: ['Musica', 'nota', ['musica', 'volume', 'uscita'], 'volume'],
-  riunioni: ['Riunioni', 'cam', ['agenda', 'micro', 'uscita', 'volume', 'w:cronometro'], 'w:cronometro'],
-  agenda: ['Calendario', 'cal', ['agenda', 'w:orologio', 'pomodoro', 'promemoria'], 'w:orologio'],
-  appunti: ['Appunti', 'appunti', ['appunti', 'w:note'], 'w:note'],
+  energia: ['Energia', 'spina', ['eroeEnergia', 'energia', 'tempi'], 'tempi'],
+  musica: ['Musica', 'nota', ['eroeMusica', 'volume', 'uscita'], 'eroeMusica'],
+  riunioni: ['Riunioni', 'cam', ['eroeRiunione', 'uscita', 'volume', 'w:cronometro'], 'w:cronometro'],
+  agenda: ['Calendario', 'cal', ['eroeCalendario', 'promemoria'], 'eroeCalendario'],
+  appunti: ['Appunti', 'appunti', ['eroeAppunti', 'appunti', 'w:note'], 'w:note'],
   cattura: ['Cattura', 'foto', ['catturaGrande', 'risorse'], 'catturaGrande'],
-  diretta: ['Diretta e OBS', 'schermo', ['live', 'micro', 'uscita', 'azioni'], 'live'],
-  portatile: ['Portatile', 'batt', ['batteria', 'risorse', 'puliziaGrande'], 'puliziaGrande'],
+  diretta: ['Diretta e OBS', 'schermo', ['eroeDiretta', 'live', 'micro', 'uscita'], 'live'],
   widget: ['Altro', 'calc', ['widgets'], 'widgets'],
-  sistema: ['Sistema', 'cpu', ['statoUfficio', 'live'], 'live'],
+  sistema: ['Sistema', 'cpu', ['eroeSistema', 'statoUfficio', 'live'], 'live'],
   azioni: ['Azioni', 'pulisci', ['azioniUfficio', 'puliziaGrande'], 'puliziaGrande']
 };
 // i 9 di partenza (quelli che vedi la prima volta) e quelli da accendere nelle impostazioni
 const PANN_GAMING = ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'steam', 'energia'];
 const PANN_UFFICIO = ['sistema', 'azioni', 'ottimizza', 'riunioni', 'agenda', 'appunti', 'whatsapp', 'audio', 'energia'];
-const ALTRI_GAMING = ['musica', 'riunioni', 'agenda', 'appunti', 'cattura', 'diretta', 'portatile', 'widget'];
-const ALTRI_UFFICIO = ['musica', 'cattura', 'discord', 'portatile', 'widget'];
+const ALTRI_GAMING = ['musica', 'riunioni', 'agenda', 'appunti', 'cattura', 'diretta', 'widget'];
+const ALTRI_UFFICIO = ['musica', 'cattura', 'discord', 'widget'];
 // i nomi salvati prima: Libreria adesso è Steam
-const PANN_RINOMINATI = {libreria: 'steam'};
+const PANN_RINOMINATI = {libreria: 'steam', portatile: 'energia'};
 const PEZZI_MIEI = [['cattura', 'Foto e Cattura una zona'], ['stato', 'FPS, temperature e ping'], ['live', 'Grafico dal vivo'], ['risorse', 'Processore, memoria e disco'], ['micro', 'Microfono'], ['uscita', 'Cuffie o casse'],
   ['volume', 'Volume delle app'], ['musica', 'Musica'], ['w:discord', 'Discord'], ['notifiche', 'Notifiche'], ['boostGrande', 'Boost'], ['puliziaGrande', 'Pulizia'], ['ottimizzaGrande', 'Ottimizza tutto'],
   ['azioni', 'Traduttore, Foto, Clip'], ['giochi', 'Giochi recenti'], ['ore', 'Ore di gioco'], ['negozi', 'Giochi gratis e sconti'], ['download', 'Download di Steam'], ['ventole', 'Ventole'],
   ['statoUfficio', 'Memoria, Disco, Processore, Internet'], ['azioniUfficio', 'Pulisci, Comprimi, Firma PDF, Foto'], ['agenda', 'Prossimo appuntamento'], ['pomodoro', 'Timer 25 + 5'], ['promemoria', 'Promemoria'],
-  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
-const CRESCE_BENE = ['live', 'tempi', 'catturaGrande', 'giochiGrande', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
+  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['eroeMusica', 'Musica in grande'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
+const CRESCE_BENE = ['live', 'tempi', 'catturaGrande', 'giochiGrande', 'eroeMusica', 'eroeCalendario', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
 const nomePezzo = (p) => { const x = PEZZI_MIEI.find(y => y[0] === p); return _t(x ? x[1] : p); };
 const mieiPannelli = () => barra().mieiPannelli || [];
 const mioDi = (k) => k.indexOf('mio:') === 0 ? mieiPannelli().find(m => 'mio:' + m.id === k) : null;
@@ -1874,7 +1900,7 @@ function datoPannello(k){
   switch (k) {
     case 'partita': return D.fps ? n(D.fps) + ' FPS' : D.gpuTemp ? n(D.gpuTemp) + '° GPU' : D.cpu != null ? n(D.cpu) + PCT + ' CPU' : '—';
     case 'boost': return D.boost ? _t('Acceso') : _t('Spento');
-    case 'pulizia': case 'azioni': case 'portatile': return k === 'portatile' && FZ.batteria ? FZ.batteria.perc + PCT : lib();
+    case 'pulizia': case 'azioni': return lib();
     case 'ottimizza': return D.ram != null ? 'RAM ' + n(D.ram) + PCT : '—';
     case 'discord': return MIC === true ? _t('Microfono spento') : nuove('discord');
     case 'whatsapp': return nuove('tel');
@@ -1920,17 +1946,96 @@ async function cambiaEnergia(voce, rete, min){
 setTimeout(() => { if (pannelli().indexOf('energia') >= 0) caricaEnergia(); if (MIC === null && pannelli().some(k => k === 'riunioni' || k === 'discord')) caricaMic(); }, 300);
 setInterval(() => { if (pannelli().indexOf('energia') >= 0 || PEZZI_ORA.indexOf('energia') >= 0 || PEZZI_ORA.indexOf('tempi') >= 0) caricaEnergia(); }, 10000);
 
+// il riquadro grande in alto dei pannelli (lo stile di Giochi): colore dell'app o copertina, logo vero,
+// il numero che conta in grande e il tasto che serve
+function eroe(o){
+  return '<div class="ultimo app' + (o.img ? ' foto' : '') + '" style="--c1:' + o.c[0] + ';--c2:' + o.c[1] + '">' + (o.img ? '<img class="sf" alt="" src="' + esc(o.img) + '">' : '') +
+    (o.img ? '' : '<span class="wm">' + lin(o.ico || 'stella', '') + '</span>') + '<span class="lgo">' + (o.logo ? '<img alt="" src="' + esc(o.logo) + '">' : lin(o.ico || 'stella', '')) + '</span>' +
+    (o.num != null ? '<div class="num">' + o.num + (o.numK ? '<small>' + esc(o.numK) + '</small>' : '') + '</div>' : '') +
+    '<div class="su">' + (o.sopra ? '<small>' + esc(o.sopra) + '</small>' : '') + '<b>' + esc(o.titolo) + '</b>' + (o.sotto ? '<span>' + esc(o.sotto) + '</span>' : '') + '</div>' +
+    (o.tasto || '') + (o.barra != null ? '<div class="barraE"><i style="width:' + Math.max(0, Math.min(100, o.barra)).toFixed(1) + '%"></i></div>' : '') + '</div>';
+}
+const tastoE = (attr, testo, cls) => '<button class="btn gioca ' + (cls || 'bianco') + '" ' + attr + '>' + esc(testo) + '</button>';
+const COL_E = {discord: ['#5865F2', '#2b2f8f'], tel: ['#25D366', '#075E54'], musica: ['#ff4f8b', '#4a1d7a'], riunione: ['#5b5fc7', '#232566'], cal: ['#0a84ff', '#06366b'],
+  energia: ['#22c55e', '#0f4f2e'], spina: ['#f59e0b', '#7c3a06'], partita: ['#7c3aed', '#1e1250'], boostOn: ['#ff7a18', '#af002d'], boostOff: ['#475569', '#151a22'], pulizia: ['#10b981', '#064e3b'],
+  ottimizza: ['#6366f1', '#2e1065'], sistema: ['#0ea5e9', '#0c3b5e'], appunti: ['#a855f7', '#3b0d6b'], cattura: ['#f43f5e', '#6b1020'], diretta: ['#ef4444', '#3f0a0a']};
+
 // i pezzi grandi dei pannelli: un numero vero in grande e il tasto che serve
 const PEZZI = {
+  eroePartita: () => {
+    const g = D.gioco || (FZ.partita && FZ.partita.nome), r = (D.recenti || [])[0];
+    if (!g && r) return eroe({c: COL_E.partita, img: COPG[r.id], ico: 'fps', sopra: _t('Nessun gioco aperto'), titolo: r.nome, sotto: _t('Ultimo gioco'), tasto: tastoE('data-gioco="' + esc(r.id) + '"', '▶ ' + _t('Gioca'), 'acc')});
+    const rg = g && (D.recenti || []).find(x => x.nome === g);
+    return eroe({c: COL_E.partita, img: rg ? COPG[rg.id] : '', ico: 'fps', sopra: g ? _t('In gioco') : '', titolo: g || _t('Nessun gioco aperto'), sotto: g && D.giocoDa ? _t('hai giocato') + ' ' + oreMin(Date.now() / 1000 - D.giocoDa) : '',
+      num: D.fps ? Math.round(D.fps) : null, numK: 'FPS', tasto: tastoE('data-az="boost"', 'Boost · ' + (D.boost ? _t('Acceso') : _t('Spento')), D.boost ? 'acc' : 'bianco')});
+  },
+  eroeDiscord: () => {
+    if (MIC === null) caricaMic();
+    const nuove = notificheDi('discord').filter(x => !x.letto).length, inst = !(DISCORD && DISCORD.c === false);
+    return eroe({c: COL_E.discord, logo: DISCORD && DISCORD.icona, ico: 'cuffie', titolo: 'Discord', sotto: !inst ? _t('Discord non è installato su questo PC.') : MIC === true ? _t('Microfono spento') : nuove ? nuove + ' ' + _t(nuove === 1 ? 'nuova' : 'nuove') : _t('Nessuna nuova'),
+      tasto: inst ? tastoE('data-discord="1"', _t('Apri')) : ''}) +
+      '<div class="tasti3"><button class="' + (MIC === true ? 'rosso' : '') + '" data-mic="1"' + (typeof MIC === 'boolean' ? '' : ' disabled') + '>' + lin(MIC === true ? 'micno' : 'mic', '') + esc(MIC === true ? _t('Microfono spento') : _t('Microfono')) + '</button>' +
+      '<button class="' + (discordSordo() ? 'rosso' : '') + '" data-sordo="1" title="' + esc(_t('Silenzia o riaccendi l\'audio di Discord')) + '">' + lin(discordSordo() ? 'cuffieno' : 'cuffie', '') + esc(discordSordo() ? _t('Audio spento') : _t('Cuffie')) + '</button>' +
+      '<button data-az="cattura">' + lin('forbici', '') + esc(_t('Cattura una zona')) + '</button></div>';
+  },
+  eroeTel: () => {
+    const at = D.appTel || {}, wa = at.whatsapp, tf = at.telefono, nuove = notificheDi('tel').filter(x => !x.letto).length;
+    const lg = wa ? logoDi(wa) : tf ? logoDi(tf) : '';
+    return eroe({c: COL_E.tel, logo: lg, ico: 'tel', titolo: wa ? 'WhatsApp' : tf ? _t('Collegamento al telefono') : 'WhatsApp', sotto: avvisiTolti() ? _t('Notifiche spente') : nuove ? nuove + ' ' + _t(nuove === 1 ? 'messaggio nuovo' : 'messaggi nuovi') : _t('Nessun messaggio nuovo'),
+      tasto: wa ? tastoE('data-apriapp="whatsapp"', _t('Apri')) : tf ? tastoE('data-apriapp="telefono"', _t('Apri')) : ''});
+  },
+  eroeMusica: () => {
+    const m = D.musica || {}, img = m.cop && COP[m.cop], lg = logoDi(m);
+    return eroe({c: COL_E.musica, img, logo: lg, ico: 'nota', sopra: m.titolo ? _t(m.da || '') : _t('Musica'), titolo: m.titolo || _t('Niente in riproduzione'), sotto: m.titolo ? (m.artista || '') : _t('Fai partire Spotify, YouTube o un altro lettore'),
+      tasto: '<div class="tasti2"><button class="tonde" data-mus="indietro" aria-label="' + esc(_t('Indietro')) + '">' + PREV + '</button><button class="tonde grande" data-mus="play" aria-label="' + esc(_t('Play o pausa')) + '">' + (m.titolo && m.suona !== false ? PAUSA : PLAY) + '</button><button class="tonde" data-mus="avanti" aria-label="' + esc(_t('Avanti')) + '">' + NEXT + '</button></div>',
+      barra: m.dur >= 5 ? (m.pos || 0) / m.dur * 100 : null});
+  },
+  eroeRiunione: () => {
+    if (MIC === null) caricaMic();
+    const a = FZ.agenda, u = FZ.uso || {}, ok = a && !a.perche && !a.vuota && a.inizio;
+    const sotto = [u.cam ? _t('Webcam') + ': ' + (u.camDa || _t('In uso')) : '', u.mic ? _t('Microfono') + ': ' + (u.micDa || _t('In uso')) : ''].filter(Boolean).join(' · ');
+    return eroe({c: COL_E.riunione, ico: 'cam', sopra: ok ? (a.adesso ? _t('ADESSO') : fraQuanto(a.inizio)) : _t('Riunioni'), titolo: ok ? (a.titolo || _t('Appuntamento')) : MIC === true ? _t('Microfono spento') : _t('Microfono acceso'),
+      sotto: ok ? oraDi(a.inizio) + '–' + oraDi(a.fine) + (sotto ? ' · ' + sotto : '') : sotto,
+      tasto: typeof MIC === 'boolean' ? tastoE('data-mic="1"', MIC ? _t('Accendi il microfono') : _t('Spegni il microfono'), MIC ? 'rosso' : 'bianco') : ''});
+  },
+  eroeCalendario: () => {
+    const d = new Date(), a = fa('agenda') ? FZ.agenda : null, ok = a && !a.perche && !a.vuota && a.inizio, p = FZ.pomodoro;
+    return eroe({c: COL_E.cal, ico: 'cal', num: d.toLocaleTimeString(LOC, {hour: '2-digit', minute: '2-digit'}), sopra: d.toLocaleDateString(LOC, {weekday: 'long', day: 'numeric', month: 'long'}),
+      titolo: ok ? (a.titolo || _t('Appuntamento')) : p ? mmss(p.fine - Date.now() / 1000) + ' · ' + (p.fase === 'pausa' ? _t('Pausa del timer') : _t('Lavoro')) : _t('Nessun altro appuntamento oggi'),
+      sotto: ok ? oraDi(a.inizio) + '–' + oraDi(a.fine) + (a.luogo ? ' · ' + a.luogo : '') : _t('Timer 25 + 5'),
+      tasto: p ? tastoE('data-pomo="stop"', _t('Ferma')) : tastoE('data-pomo="via"', '▶ ' + _t('Timer 25 + 5')),
+      barra: p ? 100 - (p.fine - Date.now() / 1000) / p.durata * 100 : null});
+  },
+  eroeEnergia: () => {
+    const e = ENE; if (!e) { caricaEnergia(); return ''; }
+    const batt = e.perc != null;
+    const st = !batt ? _t('Collegato alla corrente') : e.inCarica ? _t('In carica') : e.rete ? _t('Collegato alla corrente') : _t('A batteria');
+    return eroe({c: batt && !e.rete ? (e.perc <= 20 ? ['#ef4444', '#5c0b0b'] : COL_E.energia) : COL_E.spina, ico: batt ? 'batt' : 'spina', num: batt ? e.perc + '%' : null, numK: batt ? _t('Batteria') : '',
+      titolo: st, sotto: e.piano ? _t('Piano energetico') + ': ' + e.piano : '', barra: batt ? e.perc : null});
+  },
+  eroeSistema: () => {
+    const v = (x) => x == null ? '—' : Math.round(x) + '%';
+    const peggio = Math.max(D.cpu || 0, D.ram || 0);
+    return eroe({c: COL_E.sistema, ico: 'cpu', num: v(D.ram), numK: _t('Memoria'), titolo: peggio >= 90 ? _t('Il PC è sotto sforzo') : _t('Tutto ok'), sotto: _t('Processore') + ' ' + v(D.cpu),
+      tasto: tastoE('data-az="ottimizza"', _t('Ottimizza'))});
+  },
+  eroeAppunti: () => {
+    const l = FZ.appunti || [];
+    AP_VISTI = l.slice(0, 5); // il tasto Copia trova il testo in questa lista
+    return eroe({c: COL_E.appunti, ico: 'appunti', sopra: _t('Ultimo testo copiato'), titolo: l.length ? l[0] : _t('Copia un testo (Ctrl+C): lo ritrovi qui.'), tasto: l.length ? tastoE('data-rimetti="0"', _t('Copia')) : ''});
+  },
+  eroeDiretta: () => eroe({c: COL_E.diretta, ico: 'schermo', num: D.cpu != null ? Math.round(D.cpu) + '%' : null, numK: 'CPU', titolo: _t('Diretta'), sotto: _t('Per andare in diretta premi "Condividi schermo" in Discord'),
+    tasto: DISCORD && DISCORD.c === false ? '' : tastoE('data-discord="1"', _t('Apri Discord'))}),
+
   // il pannello Energia: batteria, quanto consuma adesso (watt veri di Windows) e il piano attivo
   energia: () => {
     const e = ENE; if (!e) { caricaEnergia(); return '<div class="nota">…</div>'; }
-    const t = [];
-    if (e.perc != null) t.push(tessera('Batteria', 'batt', e.perc, '%', []));
+    const t = [], conEroe = PEZZI_ORA.indexOf('eroeEnergia') >= 0; // stato e batteria sono già grandi in alto
+    if (e.perc != null && !conEroe) t.push(tessera('Batteria', 'batt', e.perc, '%', []));
     if (e.watt) t.push(tessera(e.wattCarica ? 'In carica' : 'Consumo', 'spina', e.watt < 10 ? e.watt.toFixed(1).replace('.', DEC) : Math.round(e.watt), 'W', STORIA.watt));
     if (e.minuti) t.push(tessera('Autonomia', 'clessidra', Math.floor(e.minuti / 60) + ':' + String(e.minuti % 60).padStart(2, '0'), 'h', []));
     const st = e.perc == null ? _t('Collegato alla corrente') : e.inCarica ? _t('In carica') : e.rete ? _t('Collegato alla corrente') : _t('A batteria');
-    return '<div class="blocco"><div class="opz">' + lin('spina', 'ico') + '<div class="tt"><div class="t1">' + esc(st) + '</div>' + (e.piano ? '<div class="t2">' + esc(_t('Piano energetico') + ': ' + e.piano) + '</div>' : '') + '</div></div></div>' +
+    return (conEroe ? '' : '<div class="blocco"><div class="opz">' + lin('spina', 'ico') + '<div class="tt"><div class="t1">' + esc(st) + '</div>' + (e.piano ? '<div class="t2">' + esc(_t('Piano energetico') + ': ' + e.piano) + '</div>' : '') + '</div></div></div>') +
       (t.length ? '<div class="griglia' + (t.length === 3 ? ' tre' : '') + '">' + t.join('') + '</div>' : '');
   },
   // dopo quanto si spengono lo schermo e il PC: i valori veri di Windows, cambiati con − e +
@@ -1975,21 +2080,27 @@ const PEZZI = {
   // Cattura: foto dello schermo, una zona, gli ultimi 30 secondi di gioco e la cartella delle catture
   catturaGrande: () => {
     const clip = !UFF && fa('clip');
-    return '<div class="azioni" style="grid-template-columns:1fr 1fr"><button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button><button class="az" data-az="cattura">' + lin('forbici', '') + esc(_t('Cattura una zona')) + '</button>' +
-      (clip ? '<button class="az" data-az="clip30" title="' + esc(_t('Salva gli ultimi 30 secondi di gioco')) + '">' + lin('clip', '') + esc(_t('Ultimi 30 s')) + '</button>' : '') +
-      '<button class="az" data-az="catture"' + (clip ? '' : ' style="grid-column:1 / -1"') + '>' + lin('cartella', '') + esc(_t('Apri le catture')) + '</button></div>';
+    return eroe({c: COL_E.cattura, ico: 'foto', sopra: _t('Cattura'), titolo: _t('Foto dello schermo'), sotto: _t('Tutto lo schermo, subito'), tasto: tastoE('data-az="foto"', _t('Foto'))}) +
+      '<div class="tasti3"' + (clip ? '' : ' style="grid-template-columns:1fr 1fr"') + '><button data-az="cattura">' + lin('forbici', '') + esc(_t('Cattura una zona')) + '</button>' +
+      (clip ? '<button data-az="clip30" title="' + esc(_t('Salva gli ultimi 30 secondi di gioco')) + '">' + lin('clip', '') + esc(_t('Ultimi 30 s')) + '</button>' : '') +
+      '<button data-az="catture">' + lin('cartella', '') + esc(_t('Apri le catture')) + '</button></div>';
   },
+
   // cattura dello schermo intero (Foto di Tasso) o di una zona (lo strumento di Windows)
   cattura: () => '<div class="azioni" style="grid-template-columns:1fr 1fr"><button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button><button class="az" data-az="cattura">' + lin('forbici', '') + esc(_t('Cattura una zona')) + '</button></div>',
   risorse: () => { const dl = discoLib(); return '<div class="griglia tre">' + tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) + tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) + tessera(_t('Disco C:').replace('C:', (D.discoLettera || 'C:').toUpperCase()), 'disco', dl[0], dl[1], []) + '</div>'; },
-  boostGrande: () => '<div class="eroe' + (D.boost ? ' acceso' : '') + '"><span class="tondo">' + lin('boost', '') + '</span><b>Boost · ' + esc(D.boost ? _t('Acceso') : _t('Spento')) + '</b><p>' + esc(_t('Boost mette il PC al massimo solo mentre giochi.')) + '</p><button class="btn acc" data-az="boost">' + esc(D.boost ? _t('Spegni') : _t('Accendi')) + '</button></div>',
+  boostGrande: () => eroe({c: D.boost ? COL_E.boostOn : COL_E.boostOff, ico: 'boost', sopra: 'Boost', titolo: D.boost ? _t('Acceso') : _t('Spento'), sotto: _t('Boost mette il PC al massimo solo mentre giochi.'),
+    tasto: tastoE('data-az="boost"', D.boost ? _t('Spegni') : _t('Accendi'), D.boost ? 'bianco' : 'acc')}),
   puliziaGrande: () => {
-    if (PUL) return '<div class="eroe"><span class="tondo">' + lin('pulisci', '') + '</span><b>' + esc(_t('Pulizia')) + ' ' + Math.round(PUL.perc) + PCT + '</b><p>' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</p><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div><span class="mini"><button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button><button class="btn" data-az="fermaPulizia">' + esc(_t('Ferma')) + '</button></span></div>';
+    if (PUL) return eroe({c: COL_E.pulizia, ico: 'pulisci', num: Math.round(PUL.perc) + PCT, sopra: _t('Pulizia'), titolo: PUL.passo || '', sotto: PUL.n + '/' + PUL.di, barra: PUL.perc,
+      tasto: '<div class="tasti2">' + tastoE('data-az="paginaPulizia"', _t('Apri')) + tastoE('data-az="fermaPulizia"', _t('Ferma'), 'rosso') + '</div>'});
     const l = livello(), lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—', du = durataLivello(l);
-    return '<div class="eroe"><span class="tondo">' + lin('pulisci', '') + '</span><small>' + esc(_t('Da liberare')) + '</small><b class="gr">' + esc(lib) + '</b><div class="forme livelli">' +
-      NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div>' + (du ? '<p>' + esc(_t(NOMI_LIVELLI[l - 1]) + ' ' + du) + '</p>' : '') + '<button class="btn acc" data-az="pulisci">' + esc(_t('Pulisci')) + '</button></div>';
+    return eroe({c: COL_E.pulizia, ico: 'pulisci', num: esc(lib), numK: _t('Da liberare'), sopra: _t('Pulizia'), titolo: _t(NOMI_LIVELLI[l - 1]), sotto: du, tasto: tastoE('data-az="pulisci"', _t('Pulisci'))}) +
+      '<div class="forme livelli">' + NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div>';
   },
-  ottimizzaGrande: () => '<div class="eroe"><span class="tondo">' + lin('elica', '') + '</span><b>' + esc(_t('Ottimizza tutto')) + '</b><p>' + esc(_t('Si apre in Tasso: misura il PC, sistema e ti mostra la differenza.')) + '</p><button class="btn acc" data-az="ottimizza">' + esc(_t('Apri in Tasso')) + '</button></div>',
+
+  ottimizzaGrande: () => eroe({c: COL_E.ottimizza, ico: 'elica', num: D.ram != null ? Math.round(D.ram) + '%' : null, numK: 'RAM', titolo: _t('Ottimizza tutto'), sotto: _t('Si apre in Tasso: misura il PC, sistema e ti mostra la differenza.'),
+    tasto: tastoE('data-az="ottimizza"', _t('Apri in Tasso'))}),
   widgets: () => { const w = widget(); return w.length ? w.map(x => disegnaWidget(x)).join('') : '<div class="eroe"><span class="tondo">' + lin('calc', '') + '</span><b>' + esc(_t('Nessun widget')) + '</b><button class="btn acc" data-vista="aggiungi">+ ' + esc(_t('Aggiungi')) + '</button></div>'; },
   notifiche: (g) => {
     if (avvisiTolti()) return '<div class="eroe"><span class="tondo">' + lin('campana', '') + '</span><b>' + esc(_t('Notifiche delle app nell\'isola')) + '</b><p>' + esc(_t('Spente: accendile per vedere qui i messaggi.')) + '</p><button class="btn acc" data-az2="accendiAvvisi">' + esc(_t('Accendi')) + '</button></div>';
@@ -2204,6 +2315,7 @@ $('#isola').addEventListener('click', (e) => {
   }
   if (d.az === 'pulisci') pulConferma = 0;
   if (d.negozio) { azione('negozio', d.negozio); return; }
+  if (d.apriapp) { azione('apriApp', d.apriapp); return; }
   if (d.ene !== undefined) { const [v, r, m] = d.ene.split('|'); if (m !== '') cambiaEnergia(v, r === '1', Number(m)); return; }
   if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia {0} avviata').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))); setTimeout(chiediDati, 600); }); return; }
   if (d.gioco) { azione('gioco', d.gioco); return; }
