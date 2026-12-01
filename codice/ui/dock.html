@@ -400,13 +400,15 @@ button.riga:hover{background:var(--tileb)}
 .ultimo{position:relative;border-radius:18px;overflow:hidden;min-height:150px;display:flex;align-items:flex-end;gap:10px;padding:14px;border:1px solid rgba(255,255,255,.08);background:var(--tileb)}
 .ultimo .sf{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .ultimo .sf.icoG{overflow:hidden;background:#111}
+.tf{display:grid;place-items:center;box-sizing:border-box;border-radius:28%;background:linear-gradient(145deg,#1f2a3a,#0a0e15);border:2px solid var(--a1);box-shadow:0 0 0 4px rgba(47,243,166,.14),0 0 18px rgba(47,243,166,.22),0 10px 22px rgba(0,0,0,.55);overflow:hidden}
+.tf img{width:74%!important;height:74%!important;object-fit:contain;border-radius:18%;position:static!important;transform:none!important;filter:none!important}
 .icoG .bl,.icoP .bl{position:absolute;inset:-30%;width:160%;height:160%;object-fit:cover;filter:blur(28px) saturate(1.6) brightness(.8)}
-.icoG .ic{position:absolute;right:18px;top:14px;width:76px;height:76px;border-radius:18px;filter:drop-shadow(0 10px 24px rgba(0,0,0,.55))}
-.cresce > .ultimo .icoG .ic{right:22px;top:50%;width:96px;height:96px;transform:translateY(-62%);border-radius:22px}
+.icoG .ic{position:absolute;right:18px;top:14px;width:76px;height:76px}
+.cresce > .ultimo .icoG .ic{right:22px;top:50%;width:100px;height:100px;transform:translateY(-62%)}
 .gioco .cop{position:relative}
 .icoP{position:absolute;inset:0;overflow:hidden;display:block}
 .gioco .cop .icoP .bl{filter:blur(10px) saturate(1.6) brightness(.8);width:160%;height:160%}
-.gioco .cop .icoP .ic{position:absolute;left:50%;top:50%;width:58%;height:auto;aspect-ratio:1;transform:translate(-50%,-50%);filter:drop-shadow(0 4px 10px rgba(0,0,0,.5))}
+.gioco .cop .icoP .ic{position:absolute;left:50%;top:50%;width:66%;height:66%;transform:translate(-50%,-50%);border-width:1.5px;box-shadow:0 0 8px rgba(47,243,166,.25)}
 .ultimo .sf.ini{display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:54px;color:rgba(255,255,255,.18);background:linear-gradient(135deg,var(--a1),var(--a2,#3b5b8a))}
 .ultimo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 25%,rgba(0,0,0,.78))}
 .ultimo .su{position:relative;z-index:1;flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;color:#fff;text-align:left}
@@ -449,7 +451,7 @@ button.riga:hover{background:var(--tileb)}
 .gratisC::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 30%,rgba(0,0,0,.82))}
 .gratisC .ini{position:absolute;inset:0;display:grid;place-items:center;font:800 40px var(--display);color:rgba(255,255,255,.16)}
 .gratisC .top{position:absolute;z-index:1;top:9px;left:9px;right:9px;display:flex;justify-content:space-between;gap:6px}
-.gratisC .neg{font-size:11px;font-weight:700;padding:3px 8px;border-radius:999px;background:rgba(0,0,0,.6)}
+.gratisC .neg{font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:rgba(0,0,0,.6);box-shadow:0 0 0 1.5px var(--a1) inset}
 .gratisC .neg.nEpic{background:#2a2a2a}.gratisC .neg.nSteam{background:#1b2838}.gratisC .neg.nGOG{background:#86328a}
 .gratisC .giu{position:absolute;z-index:1;left:12px;right:12px;bottom:10px;display:flex;flex-direction:column;gap:1px}
 .gratisC .giu b{font-family:var(--display);font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -461,8 +463,8 @@ button.riga:hover{background:var(--tileb)}
 .negozio .sfN img{position:absolute;left:50%;top:40%;width:170%;height:auto;aspect-ratio:1;transform:translate(-50%,-50%);filter:blur(22px) saturate(1.5) brightness(.75);opacity:.9}
 .negozio::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.55));pointer-events:none}
 .negozio > *:not(.sfN){position:relative;z-index:1}
-.negozio .lgN,.negozio .lg{width:44px;height:44px;border-radius:12px;filter:drop-shadow(0 6px 14px rgba(0,0,0,.5))}
-.negozio .lg{display:grid;place-items:center;background:rgba(255,255,255,.16);font-weight:800;font-size:20px}
+.negozio .lgN{width:48px;height:48px}
+.negozio .lg{font-weight:800;font-size:20px;color:#fff}
 .negozio b{font-size:13px;margin-top:2px}
 .negozio small{font-size:11px;color:rgba(255,255,255,.78);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .negozio:not(:disabled):hover .lgN{transform:scale(1.06)}
@@ -838,13 +840,13 @@ let COPG = {};         // copertine dei giochi recenti (id -> immagine), arrivan
 function copSfondo(id, nome){
   if (COPG[id]) return '<img class="sf" alt="" src="' + esc(COPG[id]) + '">';
   const ic = COPG['ico:' + id];
-  if (ic) return '<span class="sf icoG"><img class="bl" alt="" src="' + esc(ic) + '"><img class="ic" alt="" src="' + esc(ic) + '"></span>';
+  if (ic) return '<span class="sf icoG"><img class="bl" alt="" src="' + esc(ic) + '"><span class="tf ic"><img alt="" src="' + esc(ic) + '"></span></span>';
   return '<span class="sf ini">' + esc(iniziali(nome)) + '</span>';
 }
 function copPiccola(id, nome){
   if (COPG[id]) return '<img alt="" src="' + esc(COPG[id]) + '">';
   const ic = COPG['ico:' + id];
-  if (ic) return '<span class="icoP"><img class="bl" alt="" src="' + esc(ic) + '"><img class="ic" alt="" src="' + esc(ic) + '"></span>';
+  if (ic) return '<span class="icoP"><img class="bl" alt="" src="' + esc(ic) + '"><span class="tf ic"><img alt="" src="' + esc(ic) + '"></span></span>';
   return esc(iniziali(nome));
 }
 const COP = {};          // copertine arrivate (id -> immagine)
@@ -2131,7 +2133,7 @@ const PEZZI = {
       // lo stile della copertina di League: il logo vero del programma (preso dal suo exe, mai ridisegnato)
       // grande e sfocato dietro, nitido davanti; senza logo, il colore del negozio
       return '<button class="negozio n' + k + '"' + (app[k] ? ' data-negozio="' + k + '"' : ' disabled') + ' title="' + esc(app[k] ? _t('Apri') + ' ' + NOME_NEGOZIO[k] : NOME_NEGOZIO[k]) + '">' +
-        (logo ? '<span class="sfN"><img alt="" src="' + esc(logo) + '"></span><img class="lgN" alt="" src="' + esc(logo) + '">' : '<span class="lg">' + esc(NOME_NEGOZIO[k][0]) + '</span>') + '<b>' + esc(NOME_NEGOZIO[k]) + '</b><small>' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</small></button>';
+        (logo ? '<span class="sfN"><img alt="" src="' + esc(logo) + '"></span><span class="tf lgN"><img alt="" src="' + esc(logo) + '"></span>' : '<span class="tf lgN lg">' + esc(NOME_NEGOZIO[k][0]) + '</span>') + '<b>' + esc(NOME_NEGOZIO[k]) + '</b><small>' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</small></button>';
     }).join('') + '</div>';
   },
   // Cattura: foto dello schermo, una zona, gli ultimi 30 secondi di gioco e la cartella delle catture
