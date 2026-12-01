@@ -906,6 +906,9 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 		if g, s := dockNegoziOra(im); len(g)+len(s) > 0 {
 			out["negozi"] = map[string]interface{}{"gratis": g, "sconti": s}
 		}
+		if im.Fa("sconti") {
+			out["scontiPerche"] = scontiPerche() // le Impostazioni dell'isola dicono perché non arrivano
+		}
 		if im.Fa("agenda") {
 			if a := dockAgendaOra(); a != nil {
 				out["agenda"] = a

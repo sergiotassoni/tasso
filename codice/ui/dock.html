@@ -1399,6 +1399,7 @@ function bloccoFunzioni(){
   (UFF ? FUNZ_UFFICIO : FUNZ_GAMING).forEach(k => {
     const on = fa(k);
     h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_FUNZ[k][0])) + '</div><div class="t2">' + esc(_t(NOMI_FUNZ[k][1])) + '</div>';
+    if (k === 'sconti' && on && FZ.scontiPerche) h += '<div class="t2" style="color:var(--a4);white-space:normal">' + esc(_t(FZ.scontiPerche === 'steam' ? 'Non trovo Steam con un account su questo PC.' : FZ.scontiPerche === 'privata' ? 'La lista dei desideri di Steam è vuota o privata: rendila pubblica nel profilo di Steam.' : 'Steam adesso non risponde: riprovo tra 15 minuti.')) + '</div>';
     if (k === 'clip' && on && FZ.clipPronta === false) h += '<button class="btn" style="margin-top:6px" data-az="gamedvr">' + esc(_t('Accendi la registrazione in sottofondo')) + '</button>';
     if (k === 'mirino' && on) {
       const m = IMP.mirino || {}, f = m.forma || 'croce-punto', c = (m.colore || '#39ff88').toLowerCase(), mis = m.misura || 22;

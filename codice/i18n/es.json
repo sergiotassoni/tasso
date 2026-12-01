@@ -3440,6 +3440,9 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "La grabación en segundo plano de Windows se queda activada: la necesita el clip de la isla de Tasso. Si no lo usas, desactiva el clip en la isla y repite este paso."
  },
  "ui": {
+  "Non trovo Steam con un account su questo PC.": "No encuentro Steam con una cuenta en este PC.",
+  "La lista dei desideri di Steam è vuota o privata: rendila pubblica nel profilo di Steam.": "Tu lista de deseados de Steam está vacía o es privada: hazla pública en tu perfil de Steam.",
+  "Steam adesso non risponde: riprovo tra 15 minuti.": "Steam no responde ahora: lo vuelvo a intentar en 15 minutos.",
   "L'isola non è partita. Chiudi Tasso e riaprilo; se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "La isla no se ha iniciado. Cierra Tasso y vuelve a abrirlo; si vuelve a pasar, el detalle está en el archivo avvio.txt (carpeta logs de Tasso).",
   "Temperature non disponibili": "Temperaturas no disponibles",
   ": una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app. Si apre passandoci sopra con il mouse o con Ctrl+Alt+B, e si cambia nella pagina Tasso Island. Se non la vuoi, la nascondi dal menu dell'icona vicino all'orologio.": ": una pequeña isla en el borde de la pantalla con FPS, temperaturas, música, notificaciones y tus apps. Se abre al pasar el ratón por encima o con Ctrl+Alt+B, y se cambia en la página Tasso Island. Si no la quieres, ocúltala desde el menú del icono junto al reloj.",

@@ -165,14 +165,15 @@ type fzOfferta struct {
 }
 
 var (
-	fzNegMu       sync.Mutex
-	fzGratis      []fzOfferta
-	fzSconti      []fzOfferta
-	fzGratisAt    time.Time // ultima lettura riuscita
-	fzScontiAt    time.Time
-	fzNegVisti    map[string]bool
-	fzNegOrdine   []string // le chiavi viste, dalla più vecchia: si tengono le 500 più recenti
-	fzNegCaricati bool
+	fzNegMu        sync.Mutex
+	fzGratis       []fzOfferta
+	fzSconti       []fzOfferta
+	fzScontiPerche string    // perché gli sconti non si leggono: "steam", "privata", "rete"; "" = letti
+	fzGratisAt     time.Time // ultima lettura riuscita
+	fzScontiAt     time.Time
+	fzNegVisti     map[string]bool
+	fzNegOrdine    []string // le chiavi viste, dalla più vecchia: si tengono le 500 più recenti
+	fzNegCaricati  bool
 )
 
 func negVistiPath() string { return filepath.Join(appDir, "offerte-viste.json") }
@@ -281,7 +282,7 @@ func dockNegoziLoop() {
 			if im.Fa("sconti") && time.Now().After(prossSconti) {
 				if l, finiti, err := steamSconti(); err == nil {
 					fzNegMu.Lock()
-					fzSconti, fzScontiAt = l, time.Now()
+					fzSconti, fzScontiAt, fzScontiPerche = l, time.Now(), ""
 					fzNegMu.Unlock()
 					negDimenticaSconti(finiti)
 					// ogni ora: uno sconto finito non deve restare nell'isola con un prezzo non più vero
@@ -291,6 +292,16 @@ func dockNegoziLoop() {
 						prossSconti = c
 					}
 				} else {
+					perche := "rete"
+					switch {
+					case errors.Is(err, errSteamNonTrovato):
+						perche = "steam"
+					case errors.Is(err, errListaVuota):
+						perche = "privata"
+					}
+					fzNegMu.Lock()
+					fzScontiPerche = perche
+					fzNegMu.Unlock()
 					prossSconti = time.Now().Add(15 * time.Minute)
 				}
 			}
@@ -542,10 +553,22 @@ func steamIDRecente() string {
 // steamSconti: i giochi della lista desideri di Steam che adesso sono scontati. Serve la lista
 // desideri pubblica (Steam non la dà a nessuno se è privata). nonScontati: i giochi della lista che
 // Steam dice sicuramente senza sconto adesso (per dimenticare gli sconti finiti, vedi dockNegoziLoop).
+var (
+	errSteamNonTrovato = errors.New("steam non trovato")
+	errListaVuota      = errors.New("lista dei desideri vuota o privata")
+)
+
+// scontiPerche: perché gli sconti della lista dei desideri non si leggono ("" = si leggono).
+func scontiPerche() string {
+	fzNegMu.Lock()
+	defer fzNegMu.Unlock()
+	return fzScontiPerche
+}
+
 func steamSconti() (offerte []fzOfferta, nonScontati map[string]bool, err error) {
 	id := steamIDRecente()
 	if id == "" {
-		return nil, nil, fmt.Errorf("steam non trovato")
+		return nil, nil, errSteamNonTrovato
 	}
 	b, err := httpGet("https://api.steampowered.com/IWishlistService/GetWishlist/v1/?steamid="+id, 2<<20, 20*time.Second)
 	if err != nil {
@@ -560,6 +583,9 @@ func steamSconti() (offerte []fzOfferta, nonScontati map[string]bool, err error)
 	}
 	if err := json.Unmarshal(b, &w); err != nil {
 		return nil, nil, err
+	}
+	if len(w.Response.Items) == 0 {
+		return nil, nil, errListaVuota // lista dei desideri privata o vuota: Steam non la dà
 	}
 	// fino a 1000 giochi: 20 richieste da 50 all'ora, molto sotto il limite di Steam
 	var ids []string
