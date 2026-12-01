@@ -1685,10 +1685,19 @@ const ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda']
 const stSpento = (s) => !!(ST_FUNZ[s] && !ST_FUNZ[s].some(fa));
 // 6 profili pronti per isola (Sergio): solo strumenti che esistono, nell'ordine giusto
 function profiliPronti(){
-  if (UFF) return [['comp', 'Completo', DEF_UFFICIO], ['riun', 'Riunioni', ['agenda','micro','uscita','volume','promemoria','avvisi']], ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica']],
-    ['ess', 'Essenziale', ['statoUfficio','azioniUfficio']], ['mus', 'Musica', ['musica','volume','uscita','statoUfficio']], ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita']]];
-  return [['comp', 'Completo', DEF_GAMING], ['compet', 'Competitivo', ['stato','live','azioni','micro','uscita','volume']], ['stream', 'Discord e live', ['micro','volume','uscita','avvisi','azioni','stato']],
-    ['ess', 'Essenziale', ['stato','azioni']], ['mus', 'Musica', ['musica','volume','uscita','stato','azioni']], ['port', 'Portatile', ['stato','batteria','azioni','volume','uscita']]];
+  // [chiave, nome, strumenti, widget da aggiungere] (i widget che hai già restano, anche la città del meteo)
+  if (UFF) return [['comp', 'Completo', DEF_UFFICIO, ['calcolatrice','note','orologio','meteo']],
+    ['riun', 'Riunioni', ['agenda','micro','uscita','volume','promemoria','avvisi'], ['orologio','note']],
+    ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica'], ['orologio','note']],
+    ['ess', 'Essenziale', ['statoUfficio','azioniUfficio'], ['calcolatrice']],
+    ['mus', 'Musica', ['musica','volume','uscita','statoUfficio'], []],
+    ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita'], ['calcolatrice','meteo']]];
+  return [['comp', 'Completo', DEF_GAMING.concat(['micro','ventole','batteria']), ['orologio']],
+    ['compet', 'Competitivo', ['stato','live','azioni','micro','uscita','volume','ventole'], ['orologio']],
+    ['stream', 'Discord e live', ['micro','volume','uscita','avvisi','azioni','stato','musica'], []],
+    ['ess', 'Essenziale', ['stato','azioni','giochi'], []],
+    ['mus', 'Musica', ['musica','volume','uscita','stato','azioni','giochi'], []],
+    ['port', 'Portatile', ['stato','batteria','azioni','volume','uscita','ore'], ['meteo']]];
 }
 function vistaStrumenti(){
   const sel = strumenti();
@@ -1788,7 +1797,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
   if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
   if (d.offerta) { azione('offerta', d.offerta); return; }
-  if (d.profilo) { const p = profiliPronti().find(x => x[0] === d.profilo); if (p) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = p[2].filter(x => STRUMENTI[x]); }); msg(_t('Profilo') + ' ' + _t(p[1])); } return; }
+  if (d.profilo) { const p = profiliPronti().find(x => x[0] === d.profilo); if (p) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = p[2].filter(x => STRUMENTI[x]); const w = im.widget || []; im.widget = w.concat(p[3].filter(t => !w.some(x => x.tipo === t)).map(t => ({tipo: t}))); }); msg(_t('Profilo') + ' ' + _t(p[1])); } return; }
   // cuffie o casse dalla colonna: passa all'uscita dopo quella di adesso (giro)
   if (d.usccicla) { (async () => { if (!USCITE) { await caricaUscite(); } const l = USCITE || []; if (l.length < 2) { msg(l.length ? _t('C\'è una sola uscita audio accesa.') : _t('Windows non ha dato le uscite audio.')); return; }
     const i = l.findIndex(u => u.pred), u = l[(i + 1) % l.length];
