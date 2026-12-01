@@ -816,7 +816,7 @@ func dockAzione(nome, arg string) string {
 	case "aggiungiBrowser":
 		nome, p := dockBrowserTrova(arg) // solo i browser conosciuti, cercati da Tasso: la pagina non manda percorsi
 		if p == "" {
-			return "Questo browser non è installato."
+			return "Questo programma non è installato."
 		}
 		return dockAggiungiMia(dock.MiaApp{Nome: nome, Percorso: p})
 	case "permessoAvvisi":

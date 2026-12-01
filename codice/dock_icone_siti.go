@@ -139,6 +139,11 @@ var dkBrowser = []struct {
 	{"edge", "Edge", []string{`%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe`, `%ProgramFiles%\Microsoft\Edge\Application\msedge.exe`}},
 	{"brave", "Brave", []string{`%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe`, `%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe`}},
 	{"opera", "Opera", []string{`%LOCALAPPDATA%\Programs\Opera\opera.exe`, `%ProgramFiles%\Opera\opera.exe`}},
+	// i launcher dei giochi (Sergio): stessa cosa, icona vera presa dal programma
+	{"steam", "Steam", []string{`%ProgramFiles(x86)%\Steam\steam.exe`, `%ProgramFiles%\Steam\steam.exe`, `C:\Steam\steam.exe`, `D:\Steam\steam.exe`}},
+	{"epic", "Epic Games", []string{`%ProgramFiles(x86)%\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe`, `%ProgramFiles(x86)%\Epic Games\Launcher\Portal\Binaries\Win32\EpicGamesLauncher.exe`, `%ProgramFiles%\Epic Games\Launcher\Portal\Binaries\Win64\EpicGamesLauncher.exe`}},
+	// League of Legends si apre dal Riot Client (è il modo ufficiale: il client di LoL da solo no)
+	{"riot", "Riot Client", []string{`C:\Riot Games\Riot Client\RiotClientServices.exe`, `D:\Riot Games\Riot Client\RiotClientServices.exe`, `%ProgramFiles%\Riot Games\Riot Client\RiotClientServices.exe`}},
 }
 
 // dockBrowserTrova: il percorso del browser sul PC ("" se non c'è)
