@@ -6981,6 +6981,24 @@
   "L'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o da qui.": "The island is hidden. Bring it back with Ctrl+Alt+B, from the menu of the icon next to the clock or from here.",
   "L'isola non è partita: ": "The island didn't start: ",
   "L'isola è nascosta. La riapri dal menu dell'icona vicino all'orologio o da qui.": "The island is hidden. Bring it back from the menu of the icon next to the clock or from here.",
-  "Con questo gioco premi tu Win+Alt+G": "With this game, press Win+Alt+G yourself"
+  "Con questo gioco premi tu Win+Alt+G": "With this game, press Win+Alt+G yourself",
+  "Appunti": "Clipboard",
+  "Apri Steam": "Open Steam",
+  "Apri le catture": "Open captures",
+  "Autonomia": "Time left",
+  "Batteria e consumo": "Battery and power use",
+  "Calcolatrice, timer": "Calculator, timer",
+  "Calendario": "Calendar",
+  "Corrente": "Plugged in",
+  "Foto e zona": "Photo and area",
+  "Foto, zona e clip": "Photo, area and clip",
+  "Libreria dei giochi": "Game library",
+  "Nessun gioco trovato sul PC.": "No games found on this PC.",
+  "Schermo e sospensione": "Screen and sleep",
+  "Steam non è installato su questo PC.": "Steam is not installed on this PC.",
+  "Consumo": "Power use",
+  "Spina": "Plugged in",
+  "gioco": "game",
+  "giochi": "games"
  }
 }

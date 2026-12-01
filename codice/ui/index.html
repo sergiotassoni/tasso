@@ -5013,11 +5013,11 @@ function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffic
 let DOCK = null, DOCK_TAB = null;
 // I pannelli dell'isola (i quadrati in basso, al massimo 9): uguali a PANNELLI in dock.html e a
 // dock.Pannelli* in Go. Si accendono qui o nell'isola; l'ordine si cambia nell'isola.
-const DOCK_PANNELLI = {partita:'Partita', boost:'Boost', pulizia:'Pulizia', ottimizza:'Ottimizza', discord:'Discord', whatsapp:'WhatsApp', audio:'Audio', libreria:'Libreria', widget:'Widget',
-  essenziale:'Essenziale', steam:'Steam', diretta:'Diretta e OBS', cloud:'Luna e cloud', portatile:'Portatile', sistema:'Sistema', azioni:'Azioni', agenda:'Agenda', riunioni:'Riunioni', appunti:'Testi copiati', concentrazione:'Concentrazione'};
-const DOCK_PANN_BASE = {g: ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'libreria', 'widget'], u: ['sistema', 'azioni', 'agenda', 'riunioni', 'whatsapp', 'audio', 'discord', 'widget']};
-const DOCK_PANN_ALTRI = {g: ['essenziale', 'steam', 'diretta', 'cloud', 'portatile'], u: ['portatile', 'appunti', 'concentrazione']};
-function dockPannelli(b, uff){ const miei = (b.mieiPannelli || []).map(m => 'mio:' + m.id); const ok = (k) => DOCK_PANNELLI[k] || miei.indexOf(k) >= 0; const l = (b.pannelli && b.pannelli.length ? b.pannelli : DOCK_PANN_BASE[uff ? 'u' : 'g']).filter(ok); return l.length ? l.slice(0, 9) : DOCK_PANN_BASE[uff ? 'u' : 'g'].slice(); }
+const DOCK_PANNELLI = {partita:'Partita', boost:'Boost', pulizia:'Pulizia', ottimizza:'Ottimizza', discord:'Discord', whatsapp:'WhatsApp', audio:'Audio', steam:'Steam', energia:'Energia',
+  musica:'Musica', riunioni:'Riunioni', agenda:'Calendario', appunti:'Appunti', cattura:'Cattura', diretta:'Diretta e OBS', portatile:'Portatile', widget:'Altro', sistema:'Sistema', azioni:'Azioni'};
+const DOCK_PANN_BASE = {g: ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'steam', 'energia'], u: ['sistema', 'azioni', 'ottimizza', 'riunioni', 'agenda', 'appunti', 'whatsapp', 'audio', 'energia']};
+const DOCK_PANN_ALTRI = {g: ['musica', 'riunioni', 'agenda', 'appunti', 'cattura', 'diretta', 'portatile', 'widget'], u: ['musica', 'cattura', 'discord', 'portatile', 'widget']};
+function dockPannelli(b, uff){ const miei = (b.mieiPannelli || []).map(m => 'mio:' + m.id); const ok = (k) => DOCK_PANNELLI[k] || miei.indexOf(k) >= 0; const l = (b.pannelli && b.pannelli.length ? b.pannelli : DOCK_PANN_BASE[uff ? 'u' : 'g']).map(k => k === 'libreria' ? 'steam' : k).filter((k, i, a) => ok(k) && a.indexOf(k) === i); return l.length ? l.slice(0, 9) : DOCK_PANN_BASE[uff ? 'u' : 'g'].slice(); }
 // goDockInfo arriva senza traduzione (TX_RAW): le impostazioni dell'isola hanno testi scritti
 // dall'utente (promemoria, note, città, nomi dei programmi) che non vanno tradotti e poi risalvati
 // cambiati. Si traduce tutto il resto, come prima.

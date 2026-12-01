@@ -49,18 +49,21 @@ type PannelloMio struct {
 	Pezzi []string `json:"pezzi"`
 }
 
-// I pannelli pronti dell'isola (i quadrati in basso). I primi 9 di Gaming e gli 8 di Ufficio sono
-// quelli di base; gli altri si accendono dalle impostazioni.
+// I pannelli pronti dell'isola (i quadrati in basso). I 9 di Gaming e i 9 di Ufficio sono quelli
+// di base (si vedono la prima volta); gli altri si accendono dalle impostazioni (Sergio, 1 dic).
 var (
-	PannelliGaming  = []string{"partita", "boost", "pulizia", "ottimizza", "discord", "whatsapp", "audio", "libreria", "widget"}
-	PannelliUfficio = []string{"sistema", "azioni", "agenda", "riunioni", "whatsapp", "audio", "discord", "widget"}
-	altriPannelli   = []string{"essenziale", "steam", "diretta", "cloud", "portatile", "appunti", "concentrazione"}
+	PannelliGaming  = []string{"partita", "boost", "pulizia", "ottimizza", "discord", "whatsapp", "audio", "steam", "energia"}
+	PannelliUfficio = []string{"sistema", "azioni", "ottimizza", "riunioni", "agenda", "appunti", "whatsapp", "audio", "energia"}
+	AltriGaming     = []string{"musica", "riunioni", "agenda", "appunti", "cattura", "diretta", "portatile", "widget"}
+	AltriUfficio    = []string{"musica", "cattura", "discord", "portatile", "widget"}
+	// i nomi vecchi, salvati prima: Libreria è diventata Steam
+	pannelliRinominati = map[string]string{"libreria": "steam"}
 	// i pezzi che si possono mettere in un pannello tuo (uguali a PEZZI_MIEI in dock.html)
 	pezziMiei = map[string]bool{
 		"cattura": true, "stato": true, "live": true, "risorse": true, "micro": true, "uscita": true, "volume": true, "musica": true,
 		"boostGrande": true, "puliziaGrande": true, "ottimizzaGrande": true, "azioni": true, "giochi": true, "ore": true,
 		"negozi": true, "download": true, "notifiche": true, "statoUfficio": true, "azioniUfficio": true, "agenda": true,
-		"pomodoro": true, "promemoria": true, "batteria": true, "ventole": true, "appunti": true,
+		"pomodoro": true, "promemoria": true, "batteria": true, "ventole": true, "appunti": true, "energia": true, "tempi": true, "libreria": true, "catturaGrande": true,
 		"w:discord": true, "w:orologio": true, "w:cronometro": true, "w:timer": true, "w:calcolatrice": true, "w:note": true, "w:meteo": true,
 	}
 )
@@ -76,7 +79,7 @@ const (
 
 // PannelloValido: un pannello pronto (di Gaming o di Ufficio).
 func PannelloValido(k string) bool {
-	for _, l := range [][]string{PannelliGaming, PannelliUfficio, altriPannelli} {
+	for _, l := range [][]string{PannelliGaming, PannelliUfficio, AltriGaming, AltriUfficio} {
 		for _, x := range l {
 			if x == k {
 				return true
@@ -106,6 +109,9 @@ func PezziDi(b Barra, ufficio bool) map[string]bool {
 	for _, k := range PannelliDi(b, ufficio) {
 		if k == "appunti" {
 			out["appunti"] = true
+		}
+		if k == "energia" {
+			out["energia"] = true
 		}
 		if !strings.HasPrefix(k, "mio:") {
 			continue
@@ -153,6 +159,9 @@ func normalizzaPannelli(b Barra) Barra {
 	visti := map[string]bool{}
 	var pn []string
 	for _, k := range b.Pannelli {
+		if n, ok := pannelliRinominati[k]; ok {
+			k = n
+		}
 		ok := PannelloValido(k) || (strings.HasPrefix(k, "mio:") && ids[strings.TrimPrefix(k, "mio:")])
 		if ok && !visti[k] && len(pn) < MaxPannelli {
 			visti[k] = true

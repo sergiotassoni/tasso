@@ -10,9 +10,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -23,6 +25,99 @@ import (
 func init() {
 	webview2.Subito["goEnergia"] = true
 	webview2.Subito["goEnergiaImposta"] = true
+	webview2.Subito["goDockEnergia"] = true
+	webview2.Subito["goDockEnergiaImposta"] = true
+}
+
+// ---------------- il pannello Energia dell'isola ----------------
+
+// stato della batteria con il consumo vero (CallNtPowerInformation, SystemBatteryState = 5): Rate è
+// in milliwatt, negativo quando si scarica. 0x80000000 = Windows non lo sa.
+type sysBatteryState struct {
+	AcOnLine, BatteryPresent, Charging, Discharging byte
+	Spare1                                          [3]byte
+	Tag                                             byte
+	MaxCapacity, RemainingCapacity                  uint32
+	Rate                                            int32
+	EstimatedTime, DefaultAlert1, DefaultAlert2     uint32
+}
+
+var pNtPowerInfo = windows.NewLazySystemDLL("powrprof.dll").NewProc("CallNtPowerInformation")
+
+// energiaWatt: quanti watt sta consumando (a batteria) o caricando il portatile; ok=false se non si sa.
+func energiaWatt() (float64, bool, bool) {
+	if pNtPowerInfo.Find() != nil {
+		return 0, false, false
+	}
+	var st sysBatteryState
+	r, _, _ := pNtPowerInfo.Call(5, 0, 0, uintptr(unsafe.Pointer(&st)), unsafe.Sizeof(st))
+	if r != 0 || st.BatteryPresent == 0 || st.Rate == 0 || uint32(st.Rate) == 0x80000000 {
+		return 0, false, false
+	}
+	w := float64(st.Rate) / 1000
+	if w < 0 {
+		w = -w
+	}
+	if w > 500 { // un numero assurdo non si mostra
+		return 0, false, false
+	}
+	return w, st.Charging != 0, true
+}
+
+// energiaPiano: il nome del piano energetico attivo, come lo scrive Windows ("Bilanciato"...).
+var energiaNomePiano = regexp.MustCompile(`\(([^()]+)\)\s*\*?\s*$`)
+
+func energiaPiano() string {
+	out, err := runHiddenTimeout(8*time.Second, "powercfg.exe", "/getactivescheme")
+	if err != nil {
+		return ""
+	}
+	m := energiaNomePiano.FindStringSubmatch(strings.TrimSpace(out))
+	if len(m) < 2 {
+		return ""
+	}
+	return strings.TrimSpace(m[1])
+}
+
+// una lettura alla volta: powercfg ci mette un attimo e l'isola chiede ogni pochi secondi
+var (
+	energiaIsolaMu     sync.Mutex
+	energiaIsolaUlt    map[string]interface{}
+	energiaIsolaQuando time.Time
+)
+
+// energiaIsola: le impostazioni vere (schermo, sospensione, ibernazione), il piano attivo e la
+// batteria con il consumo. I tempi si rileggono al massimo ogni 20 secondi; batteria e watt sempre.
+func energiaIsola(fresca bool) map[string]interface{} {
+	energiaIsolaMu.Lock()
+	defer energiaIsolaMu.Unlock()
+	if fresca || energiaIsolaUlt == nil || time.Since(energiaIsolaQuando) > 20*time.Second {
+		m := energiaInfo()
+		if p := energiaPiano(); p != "" {
+			m["piano"] = p
+		}
+		energiaIsolaUlt, energiaIsolaQuando = m, time.Now()
+	}
+	out := map[string]interface{}{}
+	for k, v := range energiaIsolaUlt {
+		out[k] = v
+	}
+	var ps sysPower
+	if r, _, _ := pGetPowerStatus.Call(uintptr(unsafe.Pointer(&ps))); r != 0 {
+		out["rete"] = ps.ACLine == 1
+		if ps.Flag != 128 && ps.Flag != 255 && ps.Percent <= 100 {
+			out["perc"] = int(ps.Percent)
+			out["inCarica"] = ps.ACLine == 1 && ps.Flag&8 != 0
+			if ps.ACLine != 1 && ps.LifeTime != 0xFFFFFFFF {
+				out["minuti"] = int(ps.LifeTime / 60)
+			}
+		}
+	}
+	if w, carica, ok := energiaWatt(); ok {
+		out["watt"] = w
+		out["wattCarica"] = carica
+	}
+	return out
 }
 
 // le tre impostazioni: [sottogruppo e nome di powercfg /q, nome per powercfg /change]

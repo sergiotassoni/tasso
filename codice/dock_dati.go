@@ -140,6 +140,9 @@ func dockBind(w webview2.WebView) {
 		}
 		return map[string]interface{}{"muto": m}
 	})
+	// il pannello Energia: i valori veri di Windows, e cambiarli da lì come nelle Impostazioni di Tasso
+	_ = w.Bind("goDockEnergia", func(fresca bool) map[string]interface{} { return energiaIsola(fresca) })
+	_ = w.Bind("goDockEnergiaImposta", func(voce string, rete bool, minuti int) string { return energiaImposta(voce, rete, minuti) })
 	_ = w.Bind("goDockTraduci", func(vista string) map[string]interface{} { return dockTraduciAppunto(vista) })
 	_ = w.Bind("goDockMeteo", func() map[string]interface{} { return dockMeteoPagina() })
 	_ = w.Bind("goDockCitta", func(nome string) map[string]interface{} {
@@ -311,6 +314,7 @@ func dockDati(aperto bool) map[string]interface{} {
 	dk.mu.Unlock()
 	rec, cop := dockRecenti()
 	out["recenti"] = rec
+	out["libreria"] = dockLibreria()
 	dockCopertineManda(rec, cop)
 	eco := dockEcoStato() // una lettura sola per giro (registro, file e JSON), tenuta 30 s
 	out["studio"] = eco != nil && eco.Ha("studio")
@@ -462,6 +466,36 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store})
 	}
 	return out, cop
+}
+
+// dockLibreria: quanti giochi installati per negozio (Steam, Epic, Riot...) e quanto pesano, dalla
+// libreria di Tasso (la stessa della pagina Giochi). steam = Steam è installato su questo PC.
+func dockLibreria() map[string]interface{} {
+	libMu.Lock()
+	n := map[string]int{}
+	pesa := map[string]int64{}
+	tot := 0
+	for _, g := range library {
+		if g.Hidden {
+			continue
+		}
+		n[g.Store]++
+		pesa[g.Store] += g.Size
+		tot++
+	}
+	libMu.Unlock()
+	negozi := make([]map[string]interface{}, 0, len(n))
+	for k, v := range n {
+		negozi = append(negozi, map[string]interface{}{"nome": k, "n": v, "byte": pesa[k]})
+	}
+	sort.Slice(negozi, func(i, j int) bool {
+		a, b := negozi[i]["n"].(int), negozi[j]["n"].(int)
+		if a != b {
+			return a > b
+		}
+		return negozi[i]["nome"].(string) < negozi[j]["nome"].(string)
+	})
+	return map[string]interface{}{"tot": tot, "negozi": negozi, "steam": steamRoot() != ""}
 }
 
 // ------------------------------------------------------------------ musica
@@ -761,6 +795,13 @@ func dockAzione(nome, arg string) string {
 		return "ok"
 	case "calcolatrice":
 		openURL("calculator:")
+		return "ok"
+	case "steamLib":
+		// la libreria di Steam (solo se Steam c'è: altrimenti Windows chiederebbe con cosa aprirlo)
+		if steamRoot() == "" {
+			return "Steam non è installato su questo PC."
+		}
+		openURL("steam://open/games")
 		return "ok"
 	case "gamedvr":
 		// GameDVR_Enabled = 0 (spento da Tasso col comando Gaming o da un altro programma): le
