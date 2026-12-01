@@ -1273,7 +1273,7 @@ function calcola(exp, base){
 // la virgola o il punto, come si scrive nella lingua scelta
 const DEC = (1.5).toLocaleString(LOC).replace(/\d/g, '') || ',';
 // 15 cifre significative, come tiene calcola: così un conto che riparte dal risultato resta giusto
-const numCalc = (v) => (Number.isInteger(v) ? v.toLocaleString('en-US', {useGrouping: false}) : v.toLocaleString('en-US', {useGrouping: false, maximumSignificantDigits: 15})).replace('.', DEC);
+const numCalc = (v) => (Number.isInteger(v) ? v.toLocaleString('en-US', {useGrouping: false}) : v.toLocaleString('en-US', {useGrouping: false, maximumSignificantDigits: 15})).replace('.', DEC).replace('-', '−');
 const numIt = (v) => v.toLocaleString(LOC, {maximumFractionDigits: 10});
 function tastoCalc(k){
   // dopo "=" una cifra comincia un conto nuovo, un operatore continua dal risultato

@@ -4988,8 +4988,8 @@ function paintDock(){
   const seg = (k, val, opz) => '<span class="seg">' + opz.map(o => '<button data-dkseg="' + k + '" data-v="' + o[0] + '" class="' + (String(val) === String(o[0]) ? 'on' : '') + '" aria-pressed="' + (String(val) === String(o[0])) + '">' + esc(_t(o[1])) + '</button>').join('') + '</span>';
   const riga = (tit, sub, dx) => '<div class="dkriga"><div class="dkt"><b>' + esc(_t(tit)) + '</b>' + (sub ? '<span>' + esc(_t(sub)) + '</span>' : '') + '</div>' + dx + '</div>';
   // In alto: sullo schermo o nascosta, il tasto e gli eventuali problemi.
-  top.innerHTML = '<span class="dkstato' + (im.nascosta ? ' no' : '') + '"><i></i>' + esc(im.nascosta ? _t('Nascosta') : _t('Sullo schermo')) + '</span>' +
-    '<button class="btn ' + (im.nascosta ? 'primary' : 'ghost') + '" data-dkbtn="' + (im.nascosta ? 'mostra' : 'nascondi') + '">' + esc(im.nascosta ? _t('Mostra Tasso Island') : _t('Nascondi')) + '</button>';
+  top.innerHTML = '<span class="dkstato' + (im.nascosta || DOCK.errore ? ' no' : '') + '"><i></i>' + esc(DOCK.errore ? _t('Non partita') : im.nascosta ? _t('Nascosta') : _t('Sullo schermo')) + '</span>' +
+    (DOCK.errore ? '' : '<button class="btn ' + (im.nascosta ? 'primary' : 'ghost') + '" data-dkbtn="' + (im.nascosta ? 'mostra' : 'nascondi') + '">' + esc(im.nascosta ? _t('Mostra Tasso Island') : _t('Nascondi')) + '</button>');
   let h = '';
   if (DOCK.errore) h += '<div class="dkerr">' + esc(_t('L\'isola non è partita. Chiudi Tasso e riaprilo; se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).')) + '</div>';
   h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === true ? 'Funziona anche dentro i giochi.' : '', '<span class="dkkey">Ctrl+Alt+B</span>');
@@ -5031,8 +5031,8 @@ function paintDock(){
   const fz = im.funzioni || {}, fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
   const chip = (id) => {
     // acceso, ma la sua funzione è spenta: nell'isola non si vedrebbe mai
-    const on = accesi.indexOf(id) >= 0, spento = on && DOCK_ST_FUNZ[id] && !DOCK_ST_FUNZ[id].some(fa);
-    return '<button class="chip' + (on && !spento ? ' on' : '') + (spento ? ' dkspento' : '') + '" aria-pressed="' + (on && !spento) + '" data-dkst="' + id + '"' + (spento ? ' title="' + esc(_t('Spento in Funzioni dell\'isola qui sotto')) + '"' : '') + '>' + esc(_t(DOCK_STRUMENTI[id] || id)) + '</button>';
+    const on = accesi.indexOf(id) >= 0, avvSp = id === 'avvisi' && !im.avvisiSi, spento = on && (avvSp || (DOCK_ST_FUNZ[id] && !DOCK_ST_FUNZ[id].some(fa)));
+    return '<button class="chip' + (on && !spento ? ' on' : '') + (spento ? ' dkspento' : '') + '" aria-pressed="' + (on && !spento) + '" data-dkst="' + id + '"' + (spento ? ' title="' + esc(avvSp ? _t('Spento in Notifiche delle app qui sotto') : _t('Spento in Funzioni dell\'isola qui sotto')) + '"' : '') + '>' + esc(_t(DOCK_STRUMENTI[id] || id)) + '</button>';
   };
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Cosa c\'è nell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. L\'ordine lo cambi dall\'isola stessa (Aggiungi o togli strumenti).')) + '</span></div><div class="dkchips">' + tutti.filter(id => DOCK_STRUMENTI[id]).map(chip).join('') +
     (uff ? '' : '<span class="dkgruppo">' + esc(_t('Pezzi di Tasso Ufficio anche nell\'isola Gaming:')) + '</span>' + DOCK_UFF_IN_GAMING.map(chip).join('')) +

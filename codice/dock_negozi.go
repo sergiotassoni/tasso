@@ -705,7 +705,7 @@ try {
     if ($i.End -le (Get-Date)) { continue }
     if ($i.MeetingStatus -eq 5 -or $i.MeetingStatus -eq 7) { continue } # riunione annullata
     if ($i.AllDayEvent) { if ($g -ge 2) { continue }; $g++ } elseif ($i.Start -gt (Get-Date)) { $n++ }
-    $l += [ordered]@{ titolo = [string]$i.Subject; inizio = ([DateTimeOffset]$i.Start).ToUnixTimeSeconds(); fine = ([DateTimeOffset]$i.End).ToUnixTimeSeconds(); luogo = [string]$i.Location; tutto = [bool]$i.AllDayEvent }
+    $l += [ordered]@{ titolo = [string]$i.Subject; inizio = ([DateTimeOffset]$i.Start).ToUnixTimeSeconds(); fine = ([DateTimeOffset]$i.End).ToUnixTimeSeconds(); luogo = [string]$i.Location; tutto = [bool]$i.AllDayEvent; stato = [int]$i.BusyStatus }
     if ($n -ge 3 -or $l.Count -ge 20) { break }
   }
   Scrivi @{ ok = $true; lista = $l; t = [DateTimeOffset]::Now.ToUnixTimeSeconds() }
@@ -718,6 +718,7 @@ type fzAppuntamento struct {
 	Fine   int64  `json:"fine"`
 	Luogo  string `json:"luogo"`
 	Tutto  bool   `json:"tutto"`
+	Stato  int    `json:"stato"` // BusyStatus di Outlook: 0 libero, 1 provvisorio, 2 occupato, 3 fuori sede, 4 altrove
 }
 
 var (
@@ -770,13 +771,36 @@ func dockAgendaOra() map[string]interface{} {
 	}
 	ora := time.Now()
 	mezzanotte := time.Date(ora.Year(), ora.Month(), ora.Day()+1, 0, 0, 0, 0, ora.Location()).Unix()
-	for _, a := range fzAgenda {
-		// solo quelli di oggi: l'isola scrive "Nessun altro appuntamento oggi"
-		if a.Fine > ora.Unix() && !a.Tutto && a.Inizio < mezzanotte {
-			return map[string]interface{}{"titolo": a.Titolo, "inizio": a.Inizio, "fine": a.Fine, "luogo": a.Luogo, "adesso": a.Inizio <= ora.Unix()}
-		}
+	if a, ok := agendaProssimo(fzAgenda, ora.Unix(), mezzanotte); ok {
+		return map[string]interface{}{"titolo": a.Titolo, "inizio": a.Inizio, "fine": a.Fine, "luogo": a.Luogo, "adesso": a.Inizio <= ora.Unix()}
 	}
 	return map[string]interface{}{"vuota": true}
+}
+
+// agendaProssimo: l'appuntamento da mostrare, solo quelli di oggi (l'isola scrive "Nessun altro
+// appuntamento oggi"). Un blocco lungo già cominciato ("In ufficio 9-18", segnato Libero o Altrove,
+// o di 4 ore e più) non nasconde la riunione che viene dopo: si mostra lui solo se dopo non c'è niente.
+func agendaProssimo(l []fzAppuntamento, ora, mezzanotte int64) (fzAppuntamento, bool) {
+	var ripiego *fzAppuntamento
+	for i := range l {
+		a := l[i]
+		if a.Fine <= ora || a.Tutto || a.Inizio >= mezzanotte {
+			continue
+		}
+		if a.Inizio > ora {
+			return a, true
+		}
+		if a.Stato != 0 && a.Stato != 4 && a.Fine-a.Inizio < 4*3600 {
+			return a, true // riunione in corso: è lei la cosa da sapere adesso
+		}
+		if ripiego == nil {
+			ripiego = &l[i]
+		}
+	}
+	if ripiego != nil {
+		return *ripiego, true
+	}
+	return fzAppuntamento{}, false
 }
 
 func dockAgendaLoop() {

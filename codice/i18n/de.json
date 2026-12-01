@@ -3440,6 +3440,9 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Die Hintergrundaufnahme von Windows bleibt an: Der Clip der Tasso-Insel braucht sie. Wenn du ihn nicht nutzt, schalte den Clip in der Insel aus und wiederhole diesen Schritt."
  },
  "ui": {
+  "Spento in Notifiche delle app qui sotto": "Ausgeschaltet unter App-Benachrichtigungen weiter unten",
+  "Non partita": "Nicht gestartet",
+  "Scrivi l'indirizzo di un sito, per esempio gmail.com.": "Gib die Adresse einer Website ein, zum Beispiel gmail.com.",
   "Non trovo Steam con un account su questo PC.": "Ich finde Steam mit einem Konto auf diesem PC nicht.",
   "La lista dei desideri di Steam è vuota o privata: rendila pubblica nel profilo di Steam.": "Deine Steam-Wunschliste ist leer oder privat: mach sie in deinem Steam-Profil öffentlich.",
   "Steam adesso non risponde: riprovo tra 15 minuti.": "Steam antwortet gerade nicht: ich versuche es in 15 Minuten erneut.",

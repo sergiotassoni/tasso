@@ -469,15 +469,20 @@ func dockFzPromemoria(im dock.Impostazioni) {
 	if len(arrivati) == 0 {
 		return
 	}
+	// restano salvati finché non si vedono davvero, con una nuova ora di riprova dopo la fila: se
+	// Tasso si chiude o il PC si spegne a metà, quelli non ancora mostrati tornano al riavvio
+	attesa := ora + int64(len(arrivati))*21 + 120
+	quali := map[int64]bool{}
+	for _, p := range arrivati {
+		quali[p.ID] = true
+	}
 	prima := dockImp()
 	nuove := dockSalva(func(im *dock.Impostazioni) {
-		var l []dock.Promemoria
-		for _, p := range im.Promemoria {
-			if p.Scade() > ora {
-				l = append(l, p)
+		for i := range im.Promemoria {
+			if quali[im.Promemoria[i].ID] && im.Promemoria[i].Scade() <= ora {
+				im.Promemoria[i].Riprova = attesa
 			}
 		}
-		im.Promemoria = l
 	})
 	dockDopoCambio(prima, nuove)
 	// uno alla volta, ognuno per il suo tempo; quelli che l'isola non può mostrare arrivano tutti
@@ -487,6 +492,7 @@ func dockFzPromemoria(im dock.Impostazioni) {
 		var nonVisti []dock.Promemoria
 		for _, p := range arrivati {
 			if dockEventoMostra("promemoria", p, 20*time.Second, false) {
+				dockPromemoriaVisti([]dock.Promemoria{p})
 				time.Sleep(20*time.Second + 500*time.Millisecond)
 			} else {
 				nonVisti = append(nonVisti, p)
@@ -515,6 +521,11 @@ func dockFzPromemoria(im dock.Impostazioni) {
 				dockPromemoriaRimetti(nonVisti[primo[i]:])
 				return
 			}
+			fine := len(nonVisti)
+			if i+1 < len(primo) {
+				fine = primo[i+1]
+			}
+			dockPromemoriaVisti(nonVisti[primo[i]:fine])
 		}
 	}()
 }
@@ -523,17 +534,38 @@ func dockFzPromemoria(im dock.Impostazioni) {
 // riprovare tra un minuto (l'ora mostrata resta quella scelta dall'utente).
 func dockPromemoriaRimetti(l []dock.Promemoria) {
 	riprova := time.Now().Unix() + 60
+	quali := map[int64]bool{}
+	for _, p := range l {
+		quali[p.ID] = true
+	}
 	prima := dockImp()
 	nuove := dockSalva(func(im *dock.Impostazioni) {
-		// in testa: oltre MaxPromemoria Normalizza scarta gli ultimi, e questi sono già scaduti
-		rimessi := make([]dock.Promemoria, 0, len(l)+len(im.Promemoria))
-		for _, p := range l {
-			if p.Riprova < riprova {
-				p.Riprova = riprova
+		// sono ancora nell'elenco (si tolgono solo quando si vedono): cambia solo l'ora di riprova.
+		// Se intanto l'utente li ha tolti, restano tolti.
+		for i := range im.Promemoria {
+			if quali[im.Promemoria[i].ID] {
+				im.Promemoria[i].Riprova = riprova
 			}
-			rimessi = append(rimessi, p)
 		}
-		im.Promemoria = append(rimessi, im.Promemoria...)
+	})
+	dockDopoCambio(prima, nuove)
+}
+
+// dockPromemoriaVisti: i promemoria appena mostrati escono dall'elenco salvato.
+func dockPromemoriaVisti(l []dock.Promemoria) {
+	quali := map[int64]bool{}
+	for _, p := range l {
+		quali[p.ID] = true
+	}
+	prima := dockImp()
+	nuove := dockSalva(func(im *dock.Impostazioni) {
+		var resta []dock.Promemoria
+		for _, p := range im.Promemoria {
+			if !quali[p.ID] {
+				resta = append(resta, p)
+			}
+		}
+		im.Promemoria = resta
 	})
 	dockDopoCambio(prima, nuove)
 }
