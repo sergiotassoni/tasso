@@ -1163,6 +1163,15 @@ function testa(titolo, sub, destra, indietro){
 function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s[0] + '"><i></i>' + esc(s[1]) + '</span>'; }
 
 const STRUMENTI = {
+  // PC pronto (Gaming, scheda Boost): quanto c'è da liberare, memoria e Boost, coi numeri veri
+  pronto: () => {
+    const lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
+    return '<div class="sez">' + esc(_t(UFF ? 'Il PC in forma' : 'PC pronto per giocare')) + '</div><div class="blocco">' +
+      '<div class="opz">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Da liberare')) + '</div><div class="t2">' + esc(lib) + ' · ' + esc(_t(NOMI_LIVELLI[livello() - 1])) + '</div></div>' + (PUL ? '' : '<button class="btn" data-az="pulisci">' + esc(_t('Pulisci')) + '</button>') + '</div>' +
+      '<div class="opz">' + lin('ram', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Memoria')) + '</div><div class="t2">' + (D.ram != null ? Math.round(D.ram) + PCT + ' ' + esc(_t('in uso')) : '—') + '</div></div></div>' +
+      (UFF ? '<div class="opz">' + lin('disco', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Disco C:')) + '</div><div class="t2">' + (D.discoLibero > 0 ? esc(fmtByte(D.discoLibero)) + ' ' + esc(_t('liberi')) : '—') + '</div></div></div></div>'
+      : '<div class="opz">' + lin('boost', 'ico') + '<div class="tt"><div class="t1">Boost</div><div class="t2">' + esc(D.boost ? _t('Acceso') : _t('Spento')) + '</div></div><button class="btn" data-az="boost">' + esc(D.boost ? _t('Spegni') : _t('Accendi')) + '</button></div></div>');
+  },
   stato: () => '<div class="griglia">' +
     tessera('FPS', 'fps', D.fps ? Math.round(D.fps) : null, '', STORIA.fps, '', pDelta(STORIA.fps)) +
     tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, (D.cpuTemp > CALDO_CPU ? 'rovente' : D.cpuTemp > 80 ? 'caldo' : '')) +
@@ -1339,20 +1348,21 @@ const STRUMENTI = {
       : '<div class="nota">' + esc(D.hwinfoAperto ? _t('In HWiNFO accendi "Shared Memory Support" (Impostazioni).') : _t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', uscita:'Cuffie o casse', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', uscita:'Cuffie o casse', pronto:'PC pronto per giocare', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 // il nome dice i tasti che ci sono davvero (Clip solo con Tasso Studio, Comprimi e Firma PDF con Zip e PDF)
 function nomeSt(s){
   if (s === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(fa('clip') ? ['Ultimi 30 s'] : haApp('studio') ? ['Clip'] : []).map(_t).join(', ');
   if (s === 'azioniUfficio') return ['Pulisci'].concat(haApp('zip') ? ['Comprimi'] : [], haApp('pdf') ? ['Firma PDF'] : [], ['Foto']).map(_t).join(', ');
+  if (s === 'pronto' && UFF) return _t('Il PC in forma');
   return _t(NOMI_STRUMENTI[s] || s);
 }
-const ST_GAMING = ['stato','live','azioni','profilo','download','volume','uscita','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
+const ST_GAMING = ['stato','live','azioni','pronto','profilo','download','volume','uscita','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
-const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','uscita','avvisi','musica','trasparenza'];
+const ST_UFFICIO = ['statoUfficio','pronto','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','uscita','avvisi','musica','trasparenza'];
 // quelli di base: uguali a dock.StrumentiGaming / dock.StrumentiUfficio in Go
 // ("Testi copiati" non è di base: legge gli appunti, si accende solo se lo scegli tu)
-const DEF_GAMING = ['stato','live','azioni','profilo','download','volume','uscita','giochi','ore','negozi','avvisi','musica','trasparenza'];
-const DEF_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','batteria','volume','uscita','avvisi','musica','trasparenza'];
+const DEF_GAMING = ['stato','live','azioni','pronto','profilo','download','volume','uscita','giochi','ore','negozi','avvisi','musica','trasparenza'];
+const DEF_UFFICIO = ['statoUfficio','pronto','azioniUfficio','agenda','pomodoro','micro','promemoria','batteria','volume','uscita','avvisi','musica','trasparenza'];
 // ['app'] da solo vuol dire "nessuno strumento" (la lista vuota vuol dire "quelli di base"):
 // 'app' e 'amici' delle versioni vecchie non si mostrano più
 const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s.filter(x => STRUMENTI[x] && x !== 'app') : (UFF ? DEF_UFFICIO : DEF_GAMING); };
@@ -1576,12 +1586,14 @@ function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' '
 
 /* La vista principale è divisa in schede (bottoni in basso): ogni scheda mostra poche cose,
    così l'isola resta piccola e non serve scorrere. Ogni strumento sta sempre nella sua scheda. */
-const SCHEDE_GAMING = [['gioco','Gioco','fps'],['boost','Boost','boost'],['giochi','Giochi','coppa'],['audio','Audio','vol'],['widget','Widget','calc'],['altro','Altro','piu']];
-const SCHEDE_UFFICIO = [['sistema','Sistema','cpu'],['strumenti','Strumenti','pulisci'],['agenda','Agenda','cal'],['audio','Audio','vol'],['widget','Widget','calc'],['altro','Altro','piu']];
+// nomi tutti diversi (Sergio: "Gioco" e "Giochi" si confondevano; "Strumenti" era già la lista degli strumenti)
+const SCHEDE_GAMING = [['gioco','Partita','fps'],['boost','Boost','boost'],['giochi','Libreria','coppa'],['audio','Audio','vol'],['widget','Widget','calc'],['altro','Altro','piu']];
+const SCHEDE_UFFICIO = [['sistema','Sistema','cpu'],['strumenti','Azioni','pulisci'],['agenda','Agenda','cal'],['audio','Audio','vol'],['widget','Widget','calc'],['altro','Altro','piu']];
 function schedaDi(st){
   switch (st) {
     case 'stato': case 'live': case 'profilo': case 'ventole': return 'gioco';
     case 'azioni': case 'download': return 'boost';
+    case 'pronto': return UFF ? 'sistema' : 'boost';
     case 'giochi': case 'ore': case 'negozi': return 'giochi';
     case 'musica': case 'volume': case 'uscita': case 'micro': return 'audio';
     case 'batteria': return UFF ? 'sistema' : 'audio';
@@ -1608,12 +1620,13 @@ function vistaHub(){
 function datoScheda(k){
   const n = (x) => x == null || !isFinite(x) ? '—' : String(Math.round(x));
   switch (k) {
-    case 'gioco': return D.fps ? n(D.fps) + ' FPS' : '—';
+    // senza gioco aperto: la temperatura della scheda video (vera), non un trattino
+    case 'gioco': return D.fps ? n(D.fps) + ' FPS' : D.gpuTemp ? n(D.gpuTemp) + '° GPU' : D.cpu != null ? n(D.cpu) + PCT + ' CPU' : '—';
     case 'boost': return D.boost ? _t('Acceso') : _t('Spento');
     case 'giochi': { const o = FZ.ore; return o ? oreMin(o.totOggi != null ? o.totOggi : (o.oggi || []).reduce((a, x) => a + x.sec, 0)) : '—'; }
-    case 'audio': return MIC === true ? _t('Microfono spento') : (D.musica && D.musica.titolo) ? D.musica.titolo : '—';
+    case 'audio': { if (MIC === true) return _t('Microfono spento'); if (MUS && MUS.titolo) return MUS.titolo; const u = (USCITE || []).find(x => x.pred); return u ? u.nome.replace(/\s*\(.*$/, '') : '—'; }
     case 'widget': return String(widget().length);
-    case 'altro': { if (avvisiTolti() || strumenti().indexOf('avvisi') < 0) return '—'; const a = avvisiNuovi().length; return a ? String(a) : '—'; }
+    case 'altro': { if (avvisiTolti() || strumenti().indexOf('avvisi') < 0) return '—'; const a = avvisiNuovi().length; return a ? a + ' ' + _t(a === 1 ? 'nuova' : 'nuove') : _t('Nessuna nuova'); }
     case 'sistema': return D.cpu != null ? n(D.cpu) + PCT : '—';
     case 'strumenti': return D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) + ' ' + _t('da liberare') : '—';
     case 'agenda': { const p = FZ.pomodoro; if (p) return _t('Timer') + ' ' + mmss(p.fine - Date.now() / 1000); const a = FZ.agenda; return a && !a.perche && !a.vuota && a.inizio ? oraDi(a.inizio) : '—'; }
@@ -1686,16 +1699,16 @@ const stSpento = (s) => !!(ST_FUNZ[s] && !ST_FUNZ[s].some(fa));
 // 6 profili pronti per isola (Sergio): solo strumenti che esistono, nell'ordine giusto
 function profiliPronti(){
   // [chiave, nome, strumenti, widget da aggiungere] (i widget che hai già restano, anche la città del meteo)
-  if (UFF) return [['bil', 'Bilanciato', ['statoUfficio','azioniUfficio','agenda','promemoria','volume','uscita','musica','avvisi'], ['calcolatrice','orologio']],
+  if (UFF) return [['bil', 'Bilanciato', ['statoUfficio','pronto','azioniUfficio','agenda','promemoria','volume','uscita','musica','avvisi'], ['calcolatrice','orologio']],
     ['comp', 'Completo', DEF_UFFICIO, ['calcolatrice','note','orologio','meteo']],
     ['riun', 'Riunioni', ['agenda','micro','uscita','volume','promemoria','avvisi'], ['orologio','note']],
     ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica'], ['orologio','note']],
-    ['ess', 'Essenziale', ['statoUfficio','azioniUfficio'], ['calcolatrice']],
+    ['ess', 'Essenziale', ['statoUfficio','pronto','azioniUfficio'], ['calcolatrice']],
     ['mus', 'Musica', ['musica','volume','uscita','statoUfficio'], []],
     ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita'], ['calcolatrice','meteo']]];
-  return [['bil', 'Bilanciato', ['stato','azioni','volume','uscita','musica','giochi','avvisi'], []],
+  return [['bil', 'Bilanciato', ['stato','azioni','pronto','volume','uscita','musica','giochi','ore','avvisi'], []],
     ['comp', 'Completo', DEF_GAMING.concat(['micro','ventole','batteria']), ['orologio']],
-    ['compet', 'Competitivo', ['stato','live','azioni','micro','uscita','volume','ventole'], ['orologio']],
+    ['compet', 'Competitivo', ['stato','live','azioni','pronto','micro','uscita','volume','ventole'], ['orologio']],
     ['stream', 'Discord e live', ['micro','volume','uscita','avvisi','azioni','stato','musica'], []],
     ['ess', 'Essenziale', ['stato','azioni','giochi'], []],
     ['mus', 'Musica', ['musica','volume','uscita','stato','azioni','giochi'], []],
