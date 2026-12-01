@@ -1686,18 +1686,25 @@ const stSpento = (s) => !!(ST_FUNZ[s] && !ST_FUNZ[s].some(fa));
 // 6 profili pronti per isola (Sergio): solo strumenti che esistono, nell'ordine giusto
 function profiliPronti(){
   // [chiave, nome, strumenti, widget da aggiungere] (i widget che hai già restano, anche la città del meteo)
-  if (UFF) return [['comp', 'Completo', DEF_UFFICIO, ['calcolatrice','note','orologio','meteo']],
+  if (UFF) return [['bil', 'Bilanciato', ['statoUfficio','azioniUfficio','agenda','promemoria','volume','uscita','musica','avvisi'], ['calcolatrice','orologio']],
+    ['comp', 'Completo', DEF_UFFICIO, ['calcolatrice','note','orologio','meteo']],
     ['riun', 'Riunioni', ['agenda','micro','uscita','volume','promemoria','avvisi'], ['orologio','note']],
     ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica'], ['orologio','note']],
     ['ess', 'Essenziale', ['statoUfficio','azioniUfficio'], ['calcolatrice']],
     ['mus', 'Musica', ['musica','volume','uscita','statoUfficio'], []],
     ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita'], ['calcolatrice','meteo']]];
-  return [['comp', 'Completo', DEF_GAMING.concat(['micro','ventole','batteria']), ['orologio']],
+  return [['bil', 'Bilanciato', ['stato','azioni','volume','uscita','musica','giochi','avvisi'], []],
+    ['comp', 'Completo', DEF_GAMING.concat(['micro','ventole','batteria']), ['orologio']],
     ['compet', 'Competitivo', ['stato','live','azioni','micro','uscita','volume','ventole'], ['orologio']],
     ['stream', 'Discord e live', ['micro','volume','uscita','avvisi','azioni','stato','musica'], []],
     ['ess', 'Essenziale', ['stato','azioni','giochi'], []],
     ['mus', 'Musica', ['musica','volume','uscita','stato','azioni','giochi'], []],
     ['port', 'Portatile', ['stato','batteria','azioni','volume','uscita','ore'], ['meteo']]];
+}
+// i pannelli pronti (in cima a Impostazioni e a Strumenti): un tocco e l'isola è sistemata
+function chipProfili(){
+  const sel = strumenti().join();
+  return '<div class="sez">' + esc(_t('Pannelli pronti')) + '</div><div class="profili">' + profiliPronti().map(([k, nome, l]) => '<button class="chipP' + (l.filter(x => STRUMENTI[x]).join() === sel ? ' on' : '') + '" data-profilo="' + k + '">' + esc(_t(nome)) + '</button>').join('') + '</div>';
 }
 function vistaStrumenti(){
   const sel = strumenti();
@@ -1706,7 +1713,7 @@ function vistaStrumenti(){
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
   let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo lunga">' +
     // profili pronti: un tocco e l'isola ha gli strumenti giusti per quello che fai (poi li cambi come vuoi)
-    '<div class="sez">' + esc(_t('Profili pronti')) + '</div><div class="profili">' + profiliPronti().map(([k, nome, l]) => '<button class="chipP' + (l.join() === sel.join() ? ' on' : '') + '" data-profilo="' + k + '">' + esc(_t(nome)) + '</button>').join('') + '</div>' +
+    chipProfili() +
     // quelli che si vedono nell'isola in un riquadro (si spostano coi puntini), sotto quelli nascosti (Sergio)
     '<div class="sez">' + esc(_t('Nell\'isola')) + '</div><div class="blocco lista-st mostrati">';
   sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz" data-i="' + i + '"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="presa" data-presa="' + i + '" tabindex="0" role="button" title="' + esc(_t('Tieni premuto e trascina per spostarlo')) + '" aria-label="' + esc(_t('Sposta')) + ' ' + esc(nomeSt(s)) + '">' + lin('presa', '') + '</span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
@@ -1718,7 +1725,7 @@ function vistaStrumenti(){
 
 function vistaImpostazioni(){
   const b = barra(), posto = b.posto || 'su', col = b.colore || '';
-  let h = testa(_t('Impostazioni'), 'Tasso Island · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo lunga">';
+  let h = testa(_t('Impostazioni'), 'Tasso Island · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo lunga">' + chipProfili();
   h += STRUMENTI.trasparenza();
   // dove sta: un piccolo schermo con i posti sul bordo (lati e angoli)
   const g = ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'];
