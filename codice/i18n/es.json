@@ -1,5 +1,6 @@
 {
  "go": {
+  "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "La ventana de Tasso no se ha abierto, aunque Microsoft Edge WebView2 está instalado.\n\nReinicia el PC y vuelve a abrir Tasso. Si vuelve a pasar, el detalle está en el archivo avvio.txt (carpeta logs de Tasso).",
   "non trovo il file di Tasso (": "No encuentro el archivo de Tasso (",
   "la copia che cancella si chiuderebbe insieme a Tasso (": "la copia que borra se cerraría junto con Tasso (",
   "dentro ci sono Tasso Zip, Tasso PDF o Tasso Studio: ": "dentro están Tasso Zip, Tasso PDF o Tasso Studio: ",

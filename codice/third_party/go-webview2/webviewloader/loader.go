@@ -18,6 +18,7 @@ import (
 	"runtime"
 	"unsafe"
 
+	"github.com/jchv/go-webview2/pkg/combridge"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -179,6 +180,19 @@ func CreateCoreWebView2EnvironmentWithOptions(browserExecutableFolder, userDataF
 	proc, err := dll.FindProc("CreateWebViewEnvironmentWithOptionsInternal")
 	if err != nil {
 		return 0, fmt.Errorf("Unable to find CreateWebViewEnvironmentWithOptionsInternal entrypoint: %w", err)
+	}
+	// senza opzioni EmbeddedBrowserWebView.dll non crea l'ambiente (WebView2Loader.dll ne metteva
+	// uno suo): ne preparo uno con i valori di base, come fa wails
+	if environmentOptions == 0 {
+		var o opzioniAmbiente
+		com := combridge.New2[iCoreWebView2EnvironmentOptions, iCoreWebView2EnvironmentOptions2](&o, &o)
+		defer com.Close()
+		environmentOptions = com.Ref()
+	}
+	if environmentCompletedHandle != 0 {
+		pronto := combridge.New[iCoreWebView2CreateCoreWebView2EnvironmentCompletedHandler](&ambientePronto{environmentCompletedHandle})
+		defer pronto.Close()
+		environmentCompletedHandle = pronto.Ref()
 	}
 	preventEnvAndRegistryOverrides()
 	const unknown = 1 // come WebView2Loader e OpenWebView2Loader

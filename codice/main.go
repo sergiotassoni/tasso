@@ -16,6 +16,7 @@ import (
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
@@ -215,8 +216,17 @@ func main() {
 		w = newWindow()
 	}
 	if w == nil {
-		messageBox("Per funzionare Tasso ha bisogno di Microsoft Edge WebView2, un componente gratuito di Windows.\n\nPremi OK: si apre la pagina ufficiale Microsoft per installarlo, poi riapri Tasso.", "Tasso")
-		openURL("https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+		scriviAvvio("WebView2 non partito: " + webview2.UltimoErrore())
+		if v, _ := webviewloader.GetInstalledVersion(); v != "" {
+			// WebView2 c'è: non mando l'utente a installare una cosa che ha già
+			scriviAvvio("WebView2 installato: " + v)
+			messageBox("La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).", "Tasso")
+			return
+		}
+		// OK apre la pagina Microsoft; Annulla o la X chiudono e basta
+		if messageBoxOkAnnulla("Per funzionare Tasso ha bisogno di Microsoft Edge WebView2, un componente gratuito di Windows.\n\nPremi OK: si apre la pagina ufficiale Microsoft per installarlo, poi riapri Tasso.", "Tasso") {
+			openURL("https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+		}
 		return
 	}
 	wv = w
@@ -655,6 +665,14 @@ func messageBox(text, title string) {
 	t, _ := windows.UTF16PtrFromString(trGo(text))
 	c, _ := windows.UTF16PtrFromString(title)
 	pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
+}
+
+// messageBoxOkAnnulla: true solo se l'utente preme OK (la X conta come Annulla).
+func messageBoxOkAnnulla(text, title string) bool {
+	t, _ := windows.UTF16PtrFromString(trGo(text))
+	c, _ := windows.UTF16PtrFromString(title)
+	r, _, _ := pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x41) // MB_OKCANCEL|MB_ICONINFORMATION
+	return r == 1 // IDOK
 }
 
 func openURL(u string) {
