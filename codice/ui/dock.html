@@ -1648,6 +1648,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
   if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); const i = s.indexOf(d.st);
     if (i >= 0 && stSpento(d.st)) { const f = Object.assign({}, im.funzioni || {}); ST_FUNZ[d.st].forEach(k => { f[k] = true; }); im.funzioni = f; return; } // spento: il tocco lo accende
+    if (i < 0 && stSpento(d.st)) { const f = Object.assign({}, im.funzioni || {}); ST_FUNZ[d.st].forEach(k => { f[k] = true; }); im.funzioni = f; } // aggiunto da spento: si accende subito
     if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
   if (d.su || d.giu) { const i = Number(d.su || d.giu); salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); let j = i; do { j += d.su ? -1 : 1; } while (j >= 0 && j < s.length && s[j] === 'avvisi' && avvisiTolti()); /* le righe nascoste (notifiche spente) si saltano */ if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
