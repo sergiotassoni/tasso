@@ -5198,6 +5198,8 @@ async function setLook(p){
   // il risultato di prima non vale più.
   if (!DET_RUN) { DET = null; paintDetect(); }
   applyLook(); repaintLook();
+  // la pagina Tasso Island torna a mostrare l'isola della modalità appena scelta
+  DOCK_TAB = null; if (CURVIEW === 'isola') paintDock();
   if (p === 'ufficio' && typeof GP_ID !== 'undefined' && GP_ID) closeGame();
   if (p === 'ufficio' && (CURVIEW === 'games' || CURVIEW === 'perf')) show('home');
   // La Modalità riunione accesa resta così anche in Gaming (notifiche e aggiornamenti in pausa), ma lì il suo
