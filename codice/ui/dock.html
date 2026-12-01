@@ -218,6 +218,7 @@ body.vert #grande .griglia{grid-template-columns:1fr 1fr}
 .pill i{width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 6px #22C55E}
 .pill.giallo i{background:#FBBF24;box-shadow:0 0 6px #FBBF24}
 .pill.rosso i{background:#F43F5E;box-shadow:0 0 6px #F43F5E}
+.pill.spento i{background:rgba(255,255,255,.35);box-shadow:none}
 .griglia{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tess{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:10px 11px;min-width:0;position:relative}
 body.chiaro .tess,body.chiaro .riga,body.chiaro .az:not(.primo):not(.boost){background:rgba(255,255,255,.6);border-color:rgba(20,30,60,.08)}
@@ -1027,7 +1028,7 @@ function statoGenerale(){
   // In Gaming conta il calore: senza nessuna temperatura letta non dice "Tutto ok" (la RAM si legge sempre)
   if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && (!UFF || typeof D.ram !== 'number')) {
     // i primi secondi si stanno leggendo; poi, se questo PC non dà temperature, lo dico com'è
-    return (T_DATI && Date.now() - T_DATI > 15000) ? ['', _t('Temperature non disponibili')] : ['giallo', _t('Sto leggendo i sensori…')];
+    return (T_DATI && Date.now() - T_DATI > 15000) ? ['spento', _t('Temperature non disponibili')] : ['giallo', _t('Sto leggendo i sensori…')];
   }
   return ['', _t('Tutto ok')];
 }
@@ -1247,7 +1248,7 @@ function calcola(exp, base){
   function numero(){
     spazi();
     // il risultato di prima, anche col segno meno davanti (−1÷3 = poi ×3 = dà −1)
-    if (i === 0 && base && t.startsWith(base.txt) && !/[\d.]/.test(t[base.txt.length] || '')) { i = base.txt.length; return base.v; }
+    if (i === 0 && base) { const bt = base.txt.replace(/−/g, '-'); if (t.startsWith(bt) && !/[\d.]/.test(t[bt.length] || '')) { i = bt.length; return base.v; } }
     if (t[i] === '(') { i++; const v = somma(); spazi(); if (t[i] !== ')') throw 0; i++; return v; }
     if (t[i] === '-') { i++; return -numero(); }
     if (t[i] === '+') { i++; return numero(); }
@@ -1524,7 +1525,7 @@ function vistaPrestazioni(){
   let h = testa(_t('Prestazioni'), sottotitolo(), pillStato(), true) + '<div class="corpo">';
   h += UFF ? STRUMENTI.statoUfficio() : STRUMENTI.stato();
   h += STRUMENTI.live();
-  h += '<div class="griglia">' + tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) + tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) + '</div>';
+  if (!UFF) h += '<div class="griglia">' + tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) + tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) + '</div>';
   h += STRUMENTI.ventole();
   return h + '</div>';
 }
@@ -1614,7 +1615,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.colore !== undefined) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = d.colore; }); return; }
   if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
   if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); const i = s.indexOf(d.st); if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
-  if (d.su || d.giu) { const i = Number(d.su || d.giu), j = d.su ? i - 1 : i + 1; salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
+  if (d.su || d.giu) { const i = Number(d.su || d.giu); salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); let j = i; do { j += d.su ? -1 : 1; } while (j >= 0 && j < s.length && s[j] === 'avvisi' && avvisiTolti()); /* le righe nascoste (notifiche spente) si saltano */ if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
   if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
   if (d.offerta) { azione('offerta', d.offerta); return; }
@@ -1860,6 +1861,7 @@ window.dock = {
       for (const k in STORIA) STORIA[k].length = 0;
       // i numeri vivi di prima (forse di ore fa) non si mostrano: "—" finché arrivano quelli nuovi
       ['fps', 'cpu', 'ram', 'gpu', 'gpuTemp', 'cpuTemp', 'ping', 'ventole'].forEach(k => { delete D[k]; });
+      T_DATI = Date.now(); // a ogni apertura i sensori hanno di nuovo 15 s prima di "Temperature non disponibili"
     }
     const posto = s.posto || 'su';
     if (posto !== POSTO) { document.body.classList.remove('p-' + POSTO); POSTO = posto; MIS_RESET(); }

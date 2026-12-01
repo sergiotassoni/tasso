@@ -1,5 +1,7 @@
 {
  "go": {
+  "passaggi saltati o non riusciti": "pasos omitidos o fallidos",
+  "passaggio saltato o non riuscito": "paso omitido o fallido",
   "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Studio) per fare posto.": "La isla está llena: quita una app (también Tasso Zip, PDF o Studio) para hacer sitio.",
   "Le clip arrivano con Tasso Studio: installalo con l'installatore di Tasso.": "Los clips llegan con Tasso Studio: instálalo con el instalador de Tasso.",
   "Pulizia finita": "Limpieza terminada",
@@ -3442,6 +3444,7 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "La grabación en segundo plano de Windows se queda activada: la necesita el clip de la isla de Tasso. Si no lo usas, desactiva el clip en la isla y repite este paso."
  },
  "ui": {
+  "Windows al momento non dà le notifiche: riprovo da solo.": "Windows no da las notificaciones en este momento: lo vuelvo a intentar solo.",
   "Boost, Traduttore, Foto": "Boost, Traductor, Foto",
   ": li vedi nell'isola e in Tasso mentre giochi. Tasso li legge da fuori, senza entrare nel gioco: nessun rischio con gli anti-cheat. La temperatura del processore appare se hai aperto HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor (gratuiti).": ": los ves en la isla y en Tasso mientras juegas. Tasso los lee desde fuera, sin entrar en el juego: ningún riesgo con los anti-cheat. La temperatura del procesador aparece si tienes abierto HWiNFO, LibreHardwareMonitor u OpenHardwareMonitor (gratuitos).",
   "<h2>Aggiornare i programmi di Tasso?</h2><p class=\"muted\" style=\"margin:0\">Tasso scarica l'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Le tue impostazioni restano.</p>": "<h2>¿Actualizar los programas de Tasso?</h2><p class=\"muted\" style=\"margin:0\">Tasso descarga el instalador de la página oficial, comprueba que es el correcto y está firmado, luego se cierra, actualiza los programas instalados y se vuelve a abrir solo. Antes cierra Tasso Zip y Tasso PDF, si están abiertos. Tus ajustes se mantienen.</p>",

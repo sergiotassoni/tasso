@@ -654,6 +654,13 @@ func elencoAmmessi() cartelleAmmesse {
 		for _, s := range []string{"dumps", "logs", `appcache\httpcache`} {
 			add(&a.intere, filepath.Join(st, s))
 		}
+		// la cache del negozio di Steam nelle versioni che la tengono nella cartella di Steam (come
+		// SteamHtmlCache in steps.go): solo le cartelle di cache, accessi e impostazioni restano
+		for _, b := range []string{`config\htmlcache`, `config\htmlcache\Default`, `htmlcache`, `htmlcache\Default`} {
+			for _, n := range []string{"Cache", "Code Cache", "GPUCache", "GrShaderCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache"} {
+				add(&a.intere, filepath.Join(st, b, n))
+			}
+		}
 	}
 	// I temporanei di Tasso (Programmi\Tasso\lavoro): le esportazioni Wi-Fi e simili.
 	add(&a.intere, filepath.Join(cartellaTasso(), "lavoro"))

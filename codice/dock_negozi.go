@@ -256,12 +256,37 @@ func dockNegoziOra(im dock.Impostazioni) ([]fzOfferta, []fzOfferta) {
 // dockNegoziLoop: in Gaming chiede ai negozi le offerte ogni 6 ore (la prima volta dopo 2 minuti;
 // dopo un errore riprova tra 15 minuti). Le offerte nuove che l'isola non ha potuto mostrare
 // (in partita, isola nascosta) riprova a mostrarle ogni 5 minuti.
+// negSveglia: una funzione dei negozi appena accesa non aspetta il giro dei 5 minuti.
+var negSveglia = make(chan struct{}, 1)
+
+func negoziSveglia() {
+	select {
+	case negSveglia <- struct{}{}:
+	default:
+	}
+}
+
 func dockNegoziLoop() {
 	defer guard("dock:negozi")
-	time.Sleep(2 * time.Minute)
 	var prossGratis, prossSconti time.Time
+	aspetta := func(d time.Duration) {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		select {
+		case <-negSveglia:
+			prossGratis, prossSconti = time.Time{}, time.Time{} // appena accese: si legge subito
+		case <-t.C:
+		}
+	}
+	aspetta(2 * time.Minute)
 	for !dockChiusura.Load() {
 		im := dockImp()
+		if !im.Fa("sconti") {
+			// spenti: il motivo di prima ("Steam non risponde") non vale più quando si riaccendono
+			fzNegMu.Lock()
+			fzScontiPerche = ""
+			fzNegMu.Unlock()
+		}
 		if !officeMode() && !im.Nascosta { // isola nascosta: nessuno vedrebbe le offerte
 			if im.Fa("gratis") && time.Now().After(prossGratis) {
 				if l, err := epicGratis(); err == nil {
@@ -311,9 +336,7 @@ func dockNegoziLoop() {
 			}
 			dockNegoziNuove("sconto", sc)
 		}
-		for i := 0; i < 5*60 && !dockChiusura.Load(); i++ {
-			time.Sleep(time.Second)
-		}
+		aspetta(5 * time.Minute)
 	}
 }
 
@@ -824,6 +847,7 @@ func dockAgendaLoop() {
 			fzAgMu.Lock()
 			fzAgenda, fzAgOk, fzAgAt = nil, false, time.Time{}
 			fzAgMu.Unlock()
+			fzAgUltima, fzAgChiusoDiFila = time.Time{}, 0 // riaccesa: si legge subito, non tra 5 minuti
 			togliDaApp("agenda")
 		}
 		// avviso 10 minuti prima

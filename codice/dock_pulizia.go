@@ -7,6 +7,7 @@ package main
 
 import (
 	"math"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -105,6 +106,14 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 				t = trGo("Pulizia fermata")
 			case lib > 0:
 				t = trGo("Pulizia finita") + ": " + trGo("liberati") + " " + fmtBytes(lib)
+			}
+			// come nell'isola: si dice anche se qualche passaggio non è andato
+			if !errore && !ann && prob > 0 {
+				pp := "passaggi saltati o non riusciti"
+				if prob == 1 {
+					pp = "passaggio saltato o non riuscito"
+				}
+				t += " · " + strconv.Itoa(prob) + " " + trGo(pp)
 			}
 			trayAvvisoTesto("Tasso", t) // il testo è già tradotto qui sopra
 		}()

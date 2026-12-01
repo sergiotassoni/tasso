@@ -608,6 +608,9 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		defer func() {
 			if r := recover(); r != nil {
 				logPanic("pulizia", r, debug.Stack())
+				// una parte dei file può essere già cancellata: il "da liberare" di prima non vale più
+				letturaAnalisi.vecchia()
+				go analyze(false)
 				emit("onRunDone", map[string]interface{}{
 					"freed": 0, "seconds": 0, "reboot": false, "cancelled": true,
 					"done": 0, "total": len(sel), "log": "", "shutdown": false, "restart": false,

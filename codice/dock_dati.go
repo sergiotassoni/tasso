@@ -146,11 +146,24 @@ func dockBind(w webview2.WebView) {
 
 // bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
 func bindDockTasso(w webview2.WebView) {
-	_ = w.Bind("goDockInfo", func() map[string]interface{} { return dockInfo() })
+	_ = w.Bind("goDockInfo", func() map[string]interface{} {
+		go dockAvvisiRiprova() // aprire la pagina Tasso Island riprova le notifiche (permesso dato intanto)
+		return dockInfo()
+	})
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
-	_ = w.Bind("goDockAggiungiApp", func() string { return dockAggiungiApp() })
-	_ = w.Bind("goDockAggiungiCartella", func() string { return dockAggiungiCartella() })
-	_ = w.Bind("goDockAggiungiFile", func() string { return dockAggiungiFile() })
+	// dalla pagina Tasso Island di Tasso: una finestra per scegliere alla volta (anche con l'isola)
+	unaScelta := func(f func() string) func() string {
+		return func() string {
+			if !dkScegliAperta.CompareAndSwap(false, true) {
+				return ""
+			}
+			defer dkScegliAperta.Store(false)
+			return f()
+		}
+	}
+	_ = w.Bind("goDockAggiungiApp", unaScelta(dockAggiungiApp))
+	_ = w.Bind("goDockAggiungiCartella", unaScelta(dockAggiungiCartella))
+	_ = w.Bind("goDockAggiungiFile", unaScelta(dockAggiungiFile))
 	_ = w.Bind("goDockAggiungiSito", func(arg string) string { return dockAggiungiSito(arg) })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
 	// Dalla pagina di Tasso serve solo "Permesso di Windows" per le notifiche.
@@ -363,7 +376,7 @@ func dockTempCPU() (float64, []tempcpu.Ventola) {
 			ovMu.Lock()
 			t, src, at := hwCPUTemp, hwCPUTempSrc, ovCPUTempAt
 			ovMu.Unlock()
-			if t > 0 && time.Since(at) < 60*time.Second && src != tempcpu.FonteZona {
+			if t > 0 && time.Since(at) < 75*time.Second && src != tempcpu.FonteZona { // come hwWatch: la lettura arriva ogni 60 s più il tempo di PowerShell
 				dkCpuT = t
 			}
 		}
@@ -568,7 +581,11 @@ func dockAzione(nome, arg string) string {
 				r = dockAggiungiCartella()
 			}
 			if r != "" && r != "ok" && r != "no" {
-				dockManda("messaggio", r)
+				// l'isola si è chiusa per lasciar vedere la finestra per scegliere: il messaggio va in
+				// un avviso di Windows, se no nella finestrella del filo non si leggerebbe
+				if !trayAvvisoTesto("Tasso Island", trGo(r)) {
+					dockManda("messaggio", r)
+				}
 			}
 		}()
 		return "ok"
@@ -583,7 +600,7 @@ func dockAzione(nome, arg string) string {
 				msgs := boostOff(true)
 				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 				if len(msgs) > 0 {
-					dockManda("messaggio", msgs[len(msgs)-1]) // l'ultima frase dice com'è andata ("Tutto com'era prima del Boost.")
+					dockManda("messaggio", trGo(msgs[len(msgs)-1])) // l'ultima frase dice com'è andata ("Tutto com'era prima del Boost.")
 				}
 			})
 		}
@@ -597,7 +614,7 @@ func dockAzione(nome, arg string) string {
 				if p := boostParti(msgs); len(p) > 0 {
 					dockManda("boostFatto", p) // l'isola dice in breve cosa ha cambiato davvero
 				} else if len(msgs) > 0 {
-					dockManda("messaggio", msgs[0]) // "era già pronto", "sei a batteria"...
+					dockManda("messaggio", trGo(msgs[0])) // "era già pronto", "sei a batteria"... (Go traduce anche le frasi con un nome dentro)
 				}
 			}
 			if ok {

@@ -493,7 +493,17 @@ func cpuTempLoop() {
 		shown := ovShown
 		watch := time.Since(hwWatchAt) < 30*time.Second && !ovInGame
 		hwPage := hwWatchView == "hw"
+		inPartita := ovInGame
 		ovMu.Unlock()
+		// anche l'isola usa la temperatura del processore: aperta (Temp. CPU), o in partita per
+		// l'avviso di caldo e il riepilogo. Con LibreHardwareMonitor/OpenHardwareMonitor serve
+		// questa lettura (HWiNFO l'isola lo legge da sola)
+		isola := false
+		if !shown {
+			im := dockImp()
+			isola = dockGuarda() || (inPartita && !im.Nascosta && (im.Fa("caldo") || im.Fa("riepilogo")))
+			shown = isola
+		}
 		if watch && !shown {
 			// un gioco è aperto: niente letture per le pagine di Tasso (controllo ogni 15 secondi)
 			if time.Since(gameCheck) >= 15*time.Second {
@@ -516,7 +526,7 @@ func cpuTempLoop() {
 			time.Sleep(2 * time.Second)
 			continue
 		}
-		if shown && !watch && !ovItems()["cputemp"] {
+		if shown && !watch && !isola && !ovItems()["cputemp"] {
 			time.Sleep(2 * time.Second) // il pannellino non mostra la temperatura
 			continue
 		}

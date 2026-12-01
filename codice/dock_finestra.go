@@ -1152,6 +1152,9 @@ func dockDopoCambio(prima, im dock.Impostazioni) {
 	dockManda("imp", dockBoot())
 	emitRaw("onDock", dockInfo())
 	dockFzColoreGioco(im) // "Colore per gioco" scelto o tolto durante la partita: l'isola cambia subito
+	if (!prima.Fa("sconti") && im.Fa("sconti")) || (!prima.Fa("gratis") && im.Fa("gratis")) {
+		negoziSveglia() // appena accesi: la prima lettura (o il motivo per cui non arriva) subito
+	}
 	// le notifiche si leggono solo se le hai accese e l'isola non l'hai nascosta tu (non per film o giochi)
 	vuole := im.AvvisiSi && !im.Nascosta
 	primaVoleva := prima.AvvisiSi && !prima.Nascosta
