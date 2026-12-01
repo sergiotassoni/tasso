@@ -810,6 +810,11 @@ func dockVai(stato string) {
 	}
 	if stato == dkAperto && prima != dkAperto {
 		dockCopertineDaRimandare() // isola che si apre: le copertine dei giochi recenti si rimandano
+		// Ufficio senza giochi aperti: l'isola aperta prende la tastiera (Esc la chiude, Tab va sui tasti);
+		// chiudendola la tastiera torna al programma di prima. In Gaming mai: il gioco resta attivo.
+		if officeMode() && gamePid.Load() == 0 {
+			w.Dispatch(func() { dockTastieraSulFilo(w, h, true) })
+		}
 	}
 	if stato != dkAperto && prima == dkAperto {
 		w.Dispatch(func() { dockTastieraSulFilo(w, h, false) }) // chiusa: la tastiera torna a chi l'aveva

@@ -1793,7 +1793,7 @@ const eCampo = (el) => !!(el && el.matches && el.matches(CAMPO_TESTO));
 function chiediTastiera(on){ if (window.goDockTastiera) goDockTastiera(on).catch(() => {}); }
 document.addEventListener('pointerdown', (e) => { if (eCampo(e.target)) chiediTastiera(true); }, true);
 document.addEventListener('focusin', (e) => { if (eCampo(e.target)) chiediTastiera(true); });
-document.addEventListener('focusout', (e) => { if (eCampo(e.target)) setTimeout(() => { if (!eCampo(document.activeElement)) chiediTastiera(false); }, 0); });
+document.addEventListener('focusout', (e) => { if (eCampo(e.target) && !UFF) setTimeout(() => { if (!eCampo(document.activeElement)) chiediTastiera(false); }, 0); }); // in Ufficio l'isola aperta tiene la tastiera finché si chiude
 window.addEventListener('blur', () => chiediTastiera(false)); // un clic fuori dall'isola: torna come prima
 // grandezza dell'isola aperta (pagina Tasso Island): "" = Media. Si somma all'ingrandimento di Windows (DPI).
 const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:1, media:1.15, grande:1.3};
