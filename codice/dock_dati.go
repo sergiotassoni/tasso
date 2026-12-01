@@ -613,9 +613,9 @@ func dockAzione(nome, arg string) string {
 		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = true })
 		dockDopoCambio(prima, im)
 		if dockTastoOK() {
-			trayAvviso("Tasso Island", "L'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+			trayAvviso("Tasso Island", "L'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell'icona vicino all'orologio o dalla pagina Tasso Island di Tasso.", false)
 		} else {
-			trayAvviso("Tasso Island", "L'isola è nascosta. La riapri dal menu dell'icona vicino all'orologio o dalle Impostazioni di Tasso.", false)
+			trayAvviso("Tasso Island", "L'isola è nascosta. La riapri dal menu dell'icona vicino all'orologio o dalla pagina Tasso Island di Tasso.", false)
 		}
 		return "ok"
 	case "stile":
@@ -1211,15 +1211,40 @@ func dockEProgramma(p string) bool {
 	return false
 }
 
-// dockFileApribile: i file che si possono mettere nell'isola. Niente script né installatori:
-// l'isola apre foto, PDF, documenti, musica e video, non fa partire comandi.
+// dockFileApribile: i file che si possono mettere nell'isola. Solo tipi conosciuti (foto, PDF,
+// documenti, fogli, presentazioni, musica, video, archivi): l'isola apre file, non fa partire comandi.
+// Una lista di quelli permessi, non di quelli vietati: un tipo nuovo o strano (.chm, .lnk nascosti
+// dietro un punto finale, flussi "file:nome") resta fuori.
 func dockFileApribile(p string) bool {
-	switch strings.ToLower(filepath.Ext(p)) {
-	case "", ".bat", ".cmd", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".scr",
-		".msi", ".msp", ".com", ".pif", ".reg", ".cpl", ".inf", ".jar", ".appref-ms", ".application", ".msc", ".sys", ".dll":
+	if !dockPercorsoPulito(p) {
 		return false
 	}
-	return true
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".pdf",
+		".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif", ".tif", ".tiff", ".avif",
+		".mp3", ".wav", ".flac", ".m4a", ".ogg", ".aac", ".wma", ".opus",
+		".mp4", ".mkv", ".mov", ".avi", ".wmv", ".webm", ".m4v",
+		".doc", ".docx", ".odt", ".rtf", ".txt", ".md",
+		".xls", ".xlsx", ".ods", ".csv",
+		".ppt", ".pptx", ".odp",
+		".epub", ".zip", ".7z", ".rar":
+		return true
+	}
+	return false
+}
+
+// dockPercorsoPulito: un percorso normale. No ":" dopo la lettera del disco (flussi nascosti
+// "file:nome"), no nomi che finiscono con un punto o uno spazio (Windows li toglie e "x.bat." diventa
+// "x.bat"), no caratteri di controllo.
+func dockPercorsoPulito(p string) bool {
+	if len(p) < 4 || !filepath.IsAbs(p) {
+		return false
+	}
+	if strings.Contains(p[2:], ":") || strings.ContainsAny(p, "\x00\r\n\"<>|?*") {
+		return false
+	}
+	b := filepath.Base(p)
+	return b != "" && !strings.HasSuffix(b, ".") && !strings.HasSuffix(b, " ")
 }
 
 // dockAggiungiFile: la finestra di Windows per scegliere un file (foto, PDF, documento…) da aprire
@@ -1234,7 +1259,7 @@ func dockAggiungiFile() string {
 		return ""
 	}
 	if dockEProgramma(p) {
-		return "Per un programma usa \"Aggiungi un programma\"."
+		return "È un programma: aggiungilo con \"+ Programma\"."
 	}
 	if !dockFileApribile(p) {
 		return "Questo tipo di file Tasso non lo apre: scegli una foto, un PDF o un documento."

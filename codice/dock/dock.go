@@ -193,8 +193,10 @@ func normalizzaFoto(f Foto) Foto {
 // Togliendo un Tasso dall'isola il suo posto si libera per un'altra app.
 const PostiIsola = 6
 
-// MaxMieApp: le tue app al massimo (quando hai tolto tutti i Tasso dalla fila).
-const MaxMieApp = PostiIsola
+// MaxMieApp: quante app tue si conservano al massimo (le versioni vecchie ne permettevano 8: dopo
+// l'aggiornamento non se ne perde nessuna). Se ne aggiungono di nuove solo finché c'è posto nella
+// fila (PostiPerMie); quelle che non ci stanno restano salvate e la pagina dice che sono fuori.
+const MaxMieApp = 8
 
 // TassoTogliibili: i Tasso che si possono togliere dalla fila (Gaming e Ufficio restano sempre).
 var TassoTogliibili = []string{"zip", "pdf", "studio"}
@@ -524,7 +526,7 @@ func normalizzaMieApp(l []MiaApp) []MiaApp {
 			continue
 		}
 		visti[k] = true
-		a.Nome = strings.TrimSpace(a.Nome)
+		a.Nome = strings.TrimSpace(SenzaBidi(a.Nome))
 		if r := []rune(a.Nome); len(r) > 40 {
 			a.Nome = string(r[:40])
 		}
@@ -547,13 +549,18 @@ func NomeDaPercorso(p string) string {
 		p = p[:i]
 	}
 	// niente segni invisibili che girano il testo (U+202E…): il nome si legge com'è davvero
-	p = strings.Map(func(r rune) rune {
-		if r == 0x200E || r == 0x200F || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) {
+	return strings.TrimSpace(SenzaBidi(p))
+}
+
+// SenzaBidi toglie i segni invisibili che girano o nascondono il testo (U+202E, U+200B…): un nome si
+// legge sempre com'è davvero.
+func SenzaBidi(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r == 0x061C || (r >= 0x200B && r <= 0x200F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069) || r == 0xFEFF {
 			return -1
 		}
 		return r
-	}, p)
-	return strings.TrimSpace(p)
+	}, s)
 }
 
 // TieniMieApp: delle app arrivate dalla pagina tiene solo quelle che c'erano già (per togliere,

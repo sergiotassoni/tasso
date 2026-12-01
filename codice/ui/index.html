@@ -972,13 +972,13 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
   <nav aria-label="Menu">
     <button data-go="home" class="on"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></svg>Home</button>
     <button data-go="games" class="gm"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="11" rx="4"/><path d="M7 11v3M5.5 12.5h3M15.5 12h.01M18 13.5h.01"/></svg>Giochi</button>
-    <button data-go="isola"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="9" rx="4.5"/><path d="M8 17h8M10 20h4"/></svg>Tasso Island</button>
     <div class="navsub gm" data-sub="gio">
       <button data-gtab="lib"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="10" rx="5"/><path d="M7 12h3M8.5 10.5v3"/></svg>I miei giochi</button>
       <button data-gtab="cro"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Cronologia</button>
       <button data-gtab="imp"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="8" cy="18" r="2"/></svg>Impostazioni giochi</button>
       <div class="navrec" id="navRec"></div>
     </div>
+    <button data-go="isola"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="9" rx="4.5"/><path d="M8 17h8M10 20h4"/></svg>Tasso Island</button>
     <button data-grp="rip" class="navgrp" aria-controls="navsub-rip"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2-2.2-.8 2.2-.8z"/></svg>Pulisci e ripara</button>
     <div class="navsub" data-sub="rip" id="navsub-rip">
       <button data-go="opt"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 18a8 8 0 1 1 16 0"/><path d="M12 18l4-6"/><circle cx="12" cy="18" r="1.2"/></svg>Ottimizza tutto</button>
@@ -1782,6 +1782,8 @@ const TG = EN ? (I18N.g || {}) : {};
 const TF = EN ? (I18N.frags || []).filter(k => k.length >= 6 && TG[k] !== undefined) : [];
 // t: un testo scritto qui nella finestra.
 const _t = (s) => (EN && typeof s === 'string' && TD[s] !== undefined) ? TD[s] : s;
+// _tc: una parola con lo stesso italiano ma un'altra traduzione (chiave con il contesto tra parentesi)
+const _tc = (k, it) => (EN && TD[k] !== undefined) ? TD[k] : it;
 // dp (RECENSIONE-4c): i due punti delle frasi composte nel codice; in francese con lo spazio non separabile davanti.
 const dp = () => LANG === 'fr' ? '\u00a0: ' : ': ';
 // tx: i dati che arrivano da Go (messaggi, elenchi). Nomi, percorsi e codici non si toccano.
@@ -4959,9 +4961,9 @@ function dockTraduttoreManca(){
   return !!(TT && (!(TT.mozilla_ok || TT.mozilla_file) || !TT.chat_file));
 }
 function dockSalvaImp(f){
-  if (!DOCK) return;
+  if (!DOCK) return Promise.resolve();
   const im = JSON.parse(JSON.stringify(DOCK.imp)); f(im); DOCK.imp = im; paintDock();
-  call('goDockImposta', JSON.stringify(im)).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); });
+  return call('goDockImposta', JSON.stringify(im)).then(r => { if (r && r !== 'ok') toast(_t(r), 'var(--red)'); return r; });
 }
 // siti pronti per l'isola (come in dock.html): id, nome, sito
 const DOCK_SITI = [['gmail','Gmail','mail.google.com'], ['outlook','Outlook','outlook.office.com'], ['proton','Proton Mail','mail.proton.me'], ['google','Google','google.com']];
@@ -4993,7 +4995,7 @@ function paintDock(){
   h += riga('Dove sta l\'isola', 'Tocca un posto sul bordo. Puoi anche trascinare l\'isola: si attacca al bordo più vicino.', '<span class="dkposti">' +
     ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'].map(p => p ? '<button data-dkposto="' + p + '" class="' + (p === posto ? 'on' : '') + '" aria-pressed="' + (p === posto) + '" title="' + esc(_t(DOCK_POSTI[p])) + '" aria-label="' + esc(_t(DOCK_POSTI[p])) + '"></button>' : '<span></span>').join('') + '</span>');
   // Grandezza dell'isola aperta (si somma all'ingrandimento di Windows)
-  h += riga('Grandezza', 'Quanto è grande l\'isola aperta.', seg('grandezza', b.grandezza || 'media', [['piccola', 'Piccola'], ['media', 'Media'], ['grande', 'Grande']]));
+  h += riga('Grandezza', 'Quanto è grande l\'isola aperta.', seg('grandezza', b.grandezza || 'media', [['piccola', 'Piccola'], ['media', _tc('Media (grandezza)', 'Media')], ['grande', 'Grande']]));
   // Colore dell'isola
   const col = b.colore || '', mio = /^#[0-9a-f]{6}$/i.test(col);
   // l'anteprima di "Come il tema" come la disegna l'isola: il fondo quasi nero sui temi scuri, il pannello del tema
@@ -5059,10 +5061,10 @@ function paintDock(){
     togl.map(([id, n]) => { const on = tolti.indexOf(id) < 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-dktasso="' + id + '">Tasso ' + esc(_t(n)) + '</button>'; }).join('') +
     '<span class="small muted" style="align-self:center">' + esc(_t('Posti liberi')) + dp() + Math.max(0, posti - mie.length) + ' / ' + (DOCK.postiIsola || 6) + '</span></div></div>';
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Le tue app')) + '</b><span>' + esc(_t('Programmi, file (foto, PDF, documenti), cartelle e siti che usi di più: un clic nell\'isola e si aprono. Col link di un canale di Discord (Copia link) si apre Discord dritto in quel canale.')) + '</span></div>' +
-    (mie.length < posti ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Programma')) + '</button><button class="btn ghost" data-dkbtn="aggiungiFile">+ ' + esc(_t('File')) + '</button><button class="btn ghost" data-dkbtn="aggiungiCartella">+ ' + esc(_t('Cartella')) + '</button>' +
+    (mie.length < posti ? '<button class="btn ghost" data-dkbtn="aggiungiApp">+ ' + esc(_t('Programma')) + '</button><button class="btn ghost" data-dkbtn="aggiungiFile">+ ' + esc(_tc('Un file', 'File')) + '</button><button class="btn ghost" data-dkbtn="aggiungiCartella">+ ' + esc(_t('Cartella')) + '</button>' +
       DOCK_SITI.filter(x => !giaSiti.has(x[2])).map(x => '<button class="btn ghost" data-dksito="' + x[0] + '">+ ' + esc(x[1]) + '</button>').join('') +
       '<span class="dkmia"><input type="text" id="dkSitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '"><button class="btn ghost" data-dkbtn="sitoMio">' + esc(_t('Aggiungi')) + '</button></span>' : '') +
-    mie.map(m => '<div class="dkmia">' + icoMia(m) + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
+    mie.map(m => '<div class="dkmia">' + icoMia(m) + '<b>' + esc(m.nome) + (m.c === false ? ' · ' + esc(_t('Non si trova più sul PC')) : mie.indexOf(m) >= posti ? ' · ' + esc(_t('Non c\'è posto nella fila: togli un Tasso o un\'altra app')) : '') + '</b><button class="btn ghost" data-dktogli="' + m.n + '">' + esc(_t('Togli')) + '</button></div>').join('') + '</div>';
   // Notifiche (uguali per le due isole).
   const av = DOCK.avvisi || {};
   const avTxt = !im.avvisiSi ? 'Spente.' : av.stato === 'ok' ? 'Funzionano: i messaggi nuovi arrivano nell\'isola con il colore dell\'app.' : av.stato === 'negato' ? 'Windows non dà il permesso: premi "Permesso di Windows" e accendi l\'accesso alle notifiche.' : av.stato === 'errore' ? 'Su questo PC Windows non lascia leggere le notifiche a Tasso.' : 'Si accendono quando parte l\'isola.';
@@ -5115,7 +5117,7 @@ document.addEventListener('click', (e) => {
   const bar = (im) => uff ? im.ufficio : im.gaming;
   if (d.dktasso) { const id = d.dktasso; const tol = DOCK.imp.tassoTolti || [], rimetti = tol.indexOf(id) >= 0;
     if (rimetti && (DOCK.mieApp || []).length >= (DOCK.postiMie ?? 6)) { toast(_t('L\'isola è piena: togli un\'app per fare posto.'), 'var(--red)'); return; }
-    salvaDock(im => { const l = (im.tassoTolti || []).filter(x => x !== id); if (!rimetti) l.push(id); im.tassoTolti = l; }).then(loadDock); return; }
+    dockSalvaImp(im => { const l = (im.tassoTolti || []).filter(x => x !== id); if (!rimetti) l.push(id); im.tassoTolti = l; }).then(() => loadDock()); return; }
   if (d.dkseg === 'tab') { DOCK_TAB = d.v; paintDock(); return; }
   if (d.dkposto) { dockSalvaImp(im => { bar(im).posto = d.dkposto; }); return; }
   if (d.dkcol !== undefined) { dockSalvaImp(im => { bar(im).colore = d.dkcol; }); return; }
@@ -6089,8 +6091,8 @@ function gpRepaintTr(){
 }
 window.tt = {
   aggiorna(st){ if (st) { const prima = TT; TT = st; paintTr(); ttRepaint();
-    // "Scarica il traduttore" in Impostazioni → Tasso Dock: si ridisegna solo quando cambia qualcosa che mostra
-    if (DOCK && CURVIEW === 'settings' && (!prima || !!prima.scaricando !== !!st.scaricando || !!prima.mozilla_ok !== !!st.mozilla_ok || !!prima.mozilla_file !== !!st.mozilla_file || !!prima.scaricando_chat !== !!st.scaricando_chat || !!prima.chat_file !== !!st.chat_file)) paintDock(); } },
+    // "Scarica il traduttore" nella pagina Tasso Island: si ridisegna solo quando cambia qualcosa che mostra
+    if (DOCK && CURVIEW === 'isola' && (!prima || !!prima.scaricando !== !!st.scaricando || !!prima.mozilla_ok !== !!st.mozilla_ok || !!prima.mozilla_file !== !!st.mozilla_file || !!prima.scaricando_chat !== !!st.scaricando_chat || !!prima.chat_file !== !!st.chat_file)) paintDock(); } },
   info(x){ if (x && x.testo && !document.body.classList.contains('office')) toast(tx(x.testo)); },
   avanzamento(x){
     if (!x) return; const pc = x.totale ? Math.round(x.fatti * 100 / x.totale) : 0;
