@@ -495,6 +495,11 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 		switch msg {
 		case w32.WMMove, w32.WMMoving:
 			_ = w.browser.NotifyParentWindowPositionChanged()
+			if w.barra && msg == w32.WMMove {
+				// Modifica di Tasso (isola): la finestra si è spostata; la pagina resta ferma sullo
+				// schermo (VistaBarra), nello stesso giro in cui la finestra si muove
+				w.browser.Resize()
+			}
 		case w32.WMNCLButtonDown:
 			_, _, _ = w32.User32SetFocus.Call(w.hwnd)
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
@@ -963,4 +968,27 @@ func PermettiFuoco(v WebView, on bool) {
 		n = 1
 	}
 	atomic.StoreInt32(&w.attivabile, n)
+}
+
+// VistaBarra (modifica di Tasso, isola): la pagina dell'isola ha un posto FISSO sullo schermo
+// (x, y, larg, alt: pixel veri, rispetto all'angolo della finestra; può uscire dalla finestra) e
+// la finestra ne mostra solo il pezzo dell'isola. Quando l'isola si apre la finestra si allarga
+// e si sposta, ma la pagina non si muove e non cambia misura: Windows non mostra mai, nemmeno per
+// un fotogramma, il disegno vecchio nel punto sbagliato. Va chiamata sul filo della finestra
+// prima di SetWindowPos: la pagina si sposta dentro la stessa chiamata (WM_SIZE / WM_MOVE).
+// applica=true la mette subito (quando la finestra non cambia né posto né misura).
+func VistaBarra(v WebView, x, y, larg, alt int32, applica bool) {
+	w, ok := v.(*webview)
+	if !ok || !w.barra {
+		return
+	}
+	c, ok := w.browser.(*edge.Chromium)
+	if !ok {
+		return
+	}
+	c.Vista = w32.Rect{Left: x, Top: y, Right: x + larg, Bottom: y + alt}
+	c.VistaSu = true
+	if applica {
+		c.Resize()
+	}
 }

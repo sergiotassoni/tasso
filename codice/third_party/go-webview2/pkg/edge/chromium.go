@@ -18,6 +18,10 @@ import (
 
 type Chromium struct {
 	hwnd                  uintptr
+	// Modifica di Tasso (isola): la pagina ha un posto fisso sullo schermo, più grande della
+	// finestra; la finestra ne mostra solo un pezzo (vedi limiti e VistaBarra in webview.go).
+	VistaSu bool
+	Vista   w32.Rect
 	focusOnInit           bool
 	controller            *ICoreWebView2Controller
 	webview               *ICoreWebView2
@@ -457,4 +461,16 @@ func (e *Chromium) ProcessFailed(sender *ICoreWebView2, args *ICoreWebView2Proce
 		e.ProcessFailedCallback(tipo)
 	}
 	return 0
+}
+
+// limiti (modifica di Tasso): dove sta la pagina dentro la finestra. Di solito tutta la finestra;
+// per l'isola il rettangolo fisso scelto dal programma (anche fuori dalla finestra: si vede solo
+// la parte dentro).
+func (e *Chromium) limiti() w32.Rect {
+	if e.VistaSu {
+		return e.Vista
+	}
+	var bounds w32.Rect
+	_, _, _ = w32.User32GetClientRect.Call(e.hwnd, uintptr(unsafe.Pointer(&bounds)))
+	return bounds
 }

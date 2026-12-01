@@ -23,6 +23,7 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -855,16 +856,26 @@ func dockVai(stato string) {
 		dk.monTutto, dk.monLavoro, dk.monScala = s.tutto, s.lavoro, s.scala
 		dk.mu.Unlock()
 	}
+	// la pagina sta ferma in un rettangolo fisso dello schermo (e), la finestra ne mostra il pezzo r
+	e := dkInvolucro(s, b.Posto, r)
 	info := map[string]interface{}{"stato": stato, "lato": b.Posto, "posto": b.Posto, "colore": dockColoreIsola(b, ufficio), "ufficio": ufficio, "fisso": fisso, "prima": prima, "cosa": cosa}
+	if stato != dkNascosto {
+		info["fin"] = []int32{r.L - e.L, r.T - e.T, r.Larg(), r.Alt()} // dov'è la finestra nella pagina (pixel veri)
+	}
 	js, _ := json.Marshal(info)
 	metti := func() {
 		if stato == dkNascosto {
 			dkShowWindow.Call(h, 0) // SW_HIDE
 			return
 		}
-		// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW
-		// SWP_NOCOPYBITS: il disegno vecchio non viene ricopiato nel punto nuovo (niente isola fuori posto per un attimo)
+		// La pagina resta ferma sullo schermo (in e) mentre la finestra cambia posto e misura: si
+		// sposta dentro la finestra nella stessa chiamata. Così l'isola che si apre non compare mai,
+		// nemmeno per un fotogramma, nel punto sbagliato (prima la pagina restava attaccata
+		// all'angolo della finestra finché non si ridisegnava).
+		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), false)
+		// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOCOPYBITS
 		dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40|0x100)
+		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), true) // se la finestra non si è mossa
 	}
 	piu := r.Larg() >= vecchio.Larg() && r.Alt() >= vecchio.Alt()
 	if stato == dkNascosto || piu || prima == dkNascosto || prima == stato {
@@ -889,6 +900,39 @@ func dockVai(stato string) {
 	} else {
 		dockMusicaAvvia()
 	}
+}
+
+// dkInvolucro: il rettangolo fisso dello schermo dove sta la pagina dell'isola (pixel veri). È
+// grande quanto basta per l'isola più grande (fino a 1000 pixel CSS di larghezza, alto quanto lo
+// schermo), attaccato allo stesso bordo dell'isola. Non dipende dallo stato (piccola, avviso,
+// aperta) né dal gioco davanti: aprendo e chiudendo l'isola la pagina non si sposta e non cambia
+// misura. Se l'isola non ci sta dentro, tutto lo schermo.
+func dkInvolucro(s dkSchermo, posto string, r dock.Rett) dock.Rett {
+	t := s.tutto
+	sc := s.scala
+	if sc <= 0 || math.IsNaN(sc) {
+		sc = 1
+	}
+	larg := int32(math.Ceil(1000 * sc))
+	if larg > t.Larg() {
+		larg = t.Larg()
+	}
+	x := t.L + (t.Larg()-larg)/2
+	v, o, _ := strings.Cut(posto, "-")
+	if v == "sx" || v == "dx" {
+		o = v
+	}
+	switch o {
+	case "sx":
+		x = t.L
+	case "dx":
+		x = t.R - larg
+	}
+	e := dock.Rett{L: x, T: t.T, R: x + larg, B: t.B}
+	if r.L < e.L || r.T < e.T || r.R > e.R || r.B > e.B {
+		return t
+	}
+	return e
 }
 
 // dockMisura: la pagina dice quanto spazio le serve nello stato in cui è.

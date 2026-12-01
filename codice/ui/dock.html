@@ -43,6 +43,9 @@ svg{display:block}
 
 /* ---------- dove sta l'isola nella finestra (la finestra tocca il bordo dello schermo) ---------- */
 body{display:flex;padding:10px}
+/* la pagina è più grande della finestra e resta ferma sullo schermo: il corpo è il pezzo che la finestra
+   mostra (lo mette Go a ogni cambio). contain:layout: i messaggi (position:fixed) restano dentro l'isola. */
+body.fin{position:absolute;left:var(--fx);top:var(--fy);width:var(--fw);height:var(--fh);overflow:visible;contain:layout}
 body.p-su{justify-content:center;align-items:flex-start}
 body.p-su-sx{justify-content:flex-start;align-items:flex-start}
 body.p-su-dx{justify-content:flex-end;align-items:flex-start}
@@ -724,7 +727,7 @@ const PREV = '<svg viewBox="0 0 24 24"><path d="M6 5h2v14H6zM20 5v14L9 12z"/></s
 /* ---------- messaggi ---------- */
 let msgT = 0;
 // il messaggio non copre mai i 5 tasti in basso dell'isola aperta: sta subito sopra (un clic lo chiude)
-function posMsg(m){ const sc = STATO === 'aperto' && document.querySelector('#grande .schede'); m.style.bottom = sc ? Math.max(14, Math.round(window.innerHeight - sc.getBoundingClientRect().top + 8)) + 'px' : ''; }
+function posMsg(m){ const sc = STATO === 'aperto' && document.querySelector('#grande .schede'); m.style.bottom = sc ? Math.max(14, Math.round(document.body.getBoundingClientRect().bottom - sc.getBoundingClientRect().top + 8)) + 'px' : ''; }
 function msg(t){ const m = $('#msg'); m.textContent = _t(t); posMsg(m); m.classList.remove('hide'); clearTimeout(msgT); msgT = setTimeout(togliMsg, 3600); }
 async function azione(nome, arg){
   const r = await call('goDockAzione', nome, arg || '');
@@ -1923,6 +1926,13 @@ window.dock = {
       // i numeri vivi di prima (forse di ore fa) non si mostrano: "—" finché arrivano quelli nuovi
       ['fps', 'cpu', 'ram', 'gpu', 'gpuTemp', 'cpuTemp', 'ping', 'ventole'].forEach(k => { delete D[k]; });
       T_DATI = Date.now(); // a ogni apertura i sensori hanno di nuovo 15 s prima di "Temperature non disponibili"
+    }
+    if (Array.isArray(s.fin) && s.fin.length === 4) {
+      // dove la finestra mostra la pagina (pixel veri → pixel CSS); l'isola dentro resta nello stesso punto
+      const k = window.devicePixelRatio || 1, b = document.body.style;
+      b.setProperty('--fx', (s.fin[0] / k) + 'px'); b.setProperty('--fy', (s.fin[1] / k) + 'px');
+      b.setProperty('--fw', (s.fin[2] / k) + 'px'); b.setProperty('--fh', (s.fin[3] / k) + 'px');
+      document.body.classList.add('fin');
     }
     const posto = s.posto || 'su';
     if (posto !== POSTO) { document.body.classList.remove('p-' + POSTO); POSTO = posto; MIS_RESET(); }
