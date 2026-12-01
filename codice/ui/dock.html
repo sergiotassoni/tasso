@@ -397,11 +397,30 @@ button.riga:hover{background:var(--tileb)}
 .riga .chev{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .riga svg.ico{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none;opacity:.85}
 .av{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:12px;color:#fff;flex:none;position:relative}
+.ultimo{position:relative;border-radius:18px;overflow:hidden;min-height:150px;display:flex;align-items:flex-end;gap:10px;padding:14px;border:1px solid rgba(255,255,255,.08);background:var(--tileb)}
+.ultimo .sf{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.ultimo .sf.ini{display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:54px;color:rgba(255,255,255,.18);background:linear-gradient(135deg,var(--a1),var(--a2,#3b5b8a))}
+.ultimo::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 25%,rgba(0,0,0,.78))}
+.ultimo .su{position:relative;z-index:1;flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;color:#fff;text-align:left}
+.ultimo .su small{font-family:var(--mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;opacity:.8}
+.ultimo .su b{font-family:var(--display);font-size:20px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ultimo .su span{font-size:12px;opacity:.85}
+.ultimo .gioca{position:relative;z-index:1;flex:none;font-size:15px;padding:10px 18px;border-radius:14px}
+.cresce > .ultimo{flex:1 1 auto;min-height:170px}
+.cresce > .ultimo + .giochi{flex:0 0 auto}
+.negozi{display:grid;gap:8px}
+.negozio{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:12px 8px;display:flex;flex-direction:column;align-items:center;gap:5px;min-width:0}
+.negozio img,.negozio .lg{width:34px;height:34px;border-radius:9px}
+.negozio .lg{display:grid;place-items:center;background:var(--tileb);font-weight:800}
+.negozio b{font-size:13px}
+.negozio small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.negozio:not(:disabled):hover{box-shadow:0 0 0 2px var(--a1) inset}
 .giochi{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}
 .giochi::-webkit-scrollbar{display:none}
 .gioco{flex:none;width:62px;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:11px;color:var(--muted)}
 .gioco .cop{width:54px;height:54px;border-radius:14px;background:var(--tileb);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:16px;color:var(--text);overflow:hidden;border:1px solid rgba(255,255,255,.08)}
 .gioco .cop img{width:100%;height:100%;object-fit:cover}
+.gioco .cop svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .gioco span{max-width:62px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gioco:hover .cop{box-shadow:0 0 0 2px var(--a1)}
 .musica .cop{width:42px;height:42px;border-radius:12px;background:conic-gradient(from 210deg,#FF6A88,#FFB86B,#6BE4FF,#9A7BFF,#FF6A88);flex:none;position:relative}
@@ -759,6 +778,7 @@ let D = {};              // ultimi numeri da Go (da aperta)
 let P = {};              // numeri per l'isola piccola
 let AV = {stato:'spento', lista:[]};
 let MUS = {};            // la musica che suona
+const NOME_NEGOZIO = {Steam: 'Steam', Epic: 'Epic Games', Riot: 'Riot Client'};
 let COPG = {};         // copertine dei giochi recenti (id -> immagine), arrivano a parte
 const COP = {};          // copertine arrivate (id -> immagine)
 const LOGHI = {};        // icone vere delle app (chiave -> immagine), prese dal PC
@@ -1776,7 +1796,7 @@ const PANNELLI = {
   discord: ['Discord', 'cuffie', ['w:discord', 'cattura', 'notifiche:discord', 'volume'], 'notifiche:discord'],
   whatsapp: ['WhatsApp', 'tel', ['notifiche:tel', 'micro', 'uscita'], 'notifiche:tel'],
   audio: ['Audio', 'vol', ['musica', 'micro', 'uscita', 'volume'], 'volume'],
-  steam: ['Steam', 'coppa', ['giochi', 'libreria', 'download', 'ore'], 'ore'],
+  steam: ['Giochi', 'coppa', ['giochiGrande', 'libreria', 'download', 'ore'], 'giochiGrande'],
   energia: ['Energia', 'spina', ['energia', 'tempi'], 'tempi'],
   musica: ['Musica', 'nota', ['musica', 'volume', 'uscita'], 'volume'],
   riunioni: ['Riunioni', 'cam', ['agenda', 'micro', 'uscita', 'volume', 'w:cronometro'], 'w:cronometro'],
@@ -1800,8 +1820,8 @@ const PEZZI_MIEI = [['cattura', 'Foto e Cattura una zona'], ['stato', 'FPS, temp
   ['volume', 'Volume delle app'], ['musica', 'Musica'], ['w:discord', 'Discord'], ['notifiche', 'Notifiche'], ['boostGrande', 'Boost'], ['puliziaGrande', 'Pulizia'], ['ottimizzaGrande', 'Ottimizza tutto'],
   ['azioni', 'Traduttore, Foto, Clip'], ['giochi', 'Giochi recenti'], ['ore', 'Ore di gioco'], ['negozi', 'Giochi gratis e sconti'], ['download', 'Download di Steam'], ['ventole', 'Ventole'],
   ['statoUfficio', 'Memoria, Disco, Processore, Internet'], ['azioniUfficio', 'Pulisci, Comprimi, Firma PDF, Foto'], ['agenda', 'Prossimo appuntamento'], ['pomodoro', 'Timer 25 + 5'], ['promemoria', 'Promemoria'],
-  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['libreria', 'Libreria dei giochi'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
-const CRESCE_BENE = ['live', 'tempi', 'catturaGrande', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
+  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
+const CRESCE_BENE = ['live', 'tempi', 'catturaGrande', 'giochiGrande', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
 const nomePezzo = (p) => { const x = PEZZI_MIEI.find(y => y[0] === p); return _t(x ? x[1] : p); };
 const mieiPannelli = () => barra().mieiPannelli || [];
 const mioDi = (k) => k.indexOf('mio:') === 0 ? mieiPannelli().find(m => 'mio:' + m.id === k) : null;
@@ -1928,14 +1948,29 @@ const PEZZI = {
     });
     return h + '</div>';
   },
-  // quanti giochi hai per negozio e quanto pesano (la libreria di Tasso), e le librerie da aprire
+  // l'ultimo gioco in grande, con la sua copertina vera e il tasto Gioca; sotto gli altri recenti
+  giochiGrande: () => {
+    const g = D.recenti || [];
+    if (!g.length) return '<div class="eroe"><span class="tondo">' + lin('coppa', '') + '</span><b>' + esc(_t('Giochi recenti')) + '</b><p>' + esc(_t('Apri un gioco dalla libreria di Tasso: comparirà qui.')) + '</p><button class="btn acc" data-az="giochi">' + esc(_t('Tutti i giochi')) + '</button></div>';
+    const u = g[0], o = FZ.ore || {}, oggi = ((o.oggi || []).find(x => x.nome === u.nome) || {}).sec || 0;
+    const info = [NOME_NEGOZIO[u.negozio] || u.negozio, oggi > 0 ? _t('Oggi') + ' ' + oreMin(oggi) : u.giocato ? quando(u.giocato) : ''].filter(Boolean).join(' · ');
+    return '<div class="ultimo">' + (COPG[u.id] ? '<img class="sf" alt="" src="' + esc(COPG[u.id]) + '">' : '<span class="sf ini">' + esc(iniziali(u.nome)) + '</span>') +
+      '<div class="su"><small>' + esc(_t('Ultimo gioco')) + '</small><b>' + esc(u.nome) + '</b><span>' + esc(info) + '</span></div>' +
+      '<button class="btn acc gioca" data-gioco="' + esc(u.id) + '">▶ ' + esc(_t('Gioca')) + '</button></div>' +
+      (g.length > 1 ? '<div class="riga giochi">' + g.slice(1, 6).map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + (COPG[x.id] ? '<img alt="" src="' + esc(COPG[x.id]) + '">' : esc(iniziali(x.nome))) + '</span><span>' + esc(x.nome) + '</span></button>').join('') +
+        '<button class="gioco" data-az="giochi" title="' + esc(_t('Tutti i giochi')) + '"><span class="cop">' + lin('chev', '') + '</span><span>' + esc(_t('Tutti')) + '</span></button></div>' : '');
+  },
+  // Steam, Epic Games e Riot uno accanto all'altro, con il logo vero: quanti giochi, quanto pesano, e un tocco li apre
   libreria: () => {
     const lb = D.libreria; if (!lb) return '';
-    const ng = (lb.negozi || []).filter(x => x.n > 0).slice(0, 4);
-    let h = '<div class="sez">' + esc(_t('Libreria')) + (lb.tot ? ' · ' + lb.tot + ' ' + esc(_t(lb.tot === 1 ? 'gioco' : 'giochi')) : '') + '</div><div class="blocco">';
-    if (!ng.length) h += '<div class="nota">' + esc(_t('Nessun gioco trovato sul PC.')) + '</div>';
-    ng.forEach(x => { h += '<div class="opz">' + lin('coppa', 'ico') + '<div class="tt"><div class="t1">' + esc(x.nome) + '</div><div class="t2">' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</div></div>' + (x.nome === 'Steam' && lb.steam ? '<button class="btn" data-az="steamLib">' + esc(_t('Apri Steam')) + '</button>' : '') + '</div>'; });
-    return h + '</div>';
+    const app = lb.app || {}, n = {}; (lb.negozi || []).forEach(x => { n[x.nome] = x; });
+    const l = ['Steam', 'Epic', 'Riot'].filter(k => app[k] || (n[k] && n[k].n > 0));
+    if (!l.length) return '';
+    return '<div class="negozi" style="grid-template-columns:repeat(' + l.length + ',1fr)">' + l.map(k => {
+      const x = n[k] || {n: 0, byte: 0}, logo = LOGHI['negozio:' + k];
+      return '<button class="negozio"' + (app[k] ? ' data-negozio="' + k + '"' : ' disabled') + ' title="' + esc(app[k] ? _t('Apri') + ' ' + NOME_NEGOZIO[k] : NOME_NEGOZIO[k]) + '">' +
+        (logo ? '<img alt="" src="' + esc(logo) + '">' : '<span class="lg">' + esc(NOME_NEGOZIO[k][0]) + '</span>') + '<b>' + esc(NOME_NEGOZIO[k]) + '</b><small>' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</small></button>';
+    }).join('') + '</div>';
   },
   // Cattura: foto dello schermo, una zona, gli ultimi 30 secondi di gioco e la cartella delle catture
   catturaGrande: () => {
@@ -2168,6 +2203,7 @@ $('#isola').addEventListener('click', (e) => {
     return;
   }
   if (d.az === 'pulisci') pulConferma = 0;
+  if (d.negozio) { azione('negozio', d.negozio); return; }
   if (d.ene !== undefined) { const [v, r, m] = d.ene.split('|'); if (m !== '') cambiaEnergia(v, r === '1', Number(m)); return; }
   if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia {0} avviata').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))); setTimeout(chiediDati, 600); }); return; }
   if (d.gioco) { azione('gioco', d.gioco); return; }

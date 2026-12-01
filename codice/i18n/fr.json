@@ -6983,7 +6983,6 @@
   "L'isola è nascosta. La riapri dal menu dell'icona vicino all'orologio o da qui.": "L'île est masquée. Rouvrez-la depuis le menu de l'icône près de l'horloge ou d'ici.",
   "Con questo gioco premi tu Win+Alt+G": "Avec ce jeu, appuyez vous-même sur Win+Alt+G",
   "Appunti": "Presse-papiers",
-  "Apri Steam": "Ouvrir Steam",
   "Apri le catture": "Ouvrir les captures",
   "Autonomia": "Autonomie",
   "Batteria e consumo": "Batterie et consommation",
@@ -6995,10 +6994,14 @@
   "Libreria dei giochi": "Bibliothèque de jeux",
   "Nessun gioco trovato sul PC.": "Aucun jeu trouvé sur le PC.",
   "Schermo e sospensione": "Écran et veille",
-  "Steam non è installato su questo PC.": "Steam n'est pas installé sur ce PC.",
   "Consumo": "Consommation",
   "Spina": "Secteur",
   "gioco": "jeu",
-  "giochi": "jeux"
+  "giochi": "jeux",
+  "Ultimo gioco": "Dernier jeu",
+  "Ultimo gioco e Gioca": "Dernier jeu et Jouer",
+  "Steam, Epic Games, Riot": "Steam, Epic Games, Riot",
+  "Non è installato su questo PC.": "Ce n’est pas installé sur ce PC.",
+  "Non riesco ad aprire Riot Client.": "Impossible d’ouvrir Riot Client."
  }
 }

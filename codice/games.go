@@ -87,6 +87,18 @@ func steamRoot() string {
 	return ""
 }
 
+// steamExe: steam.exe se Steam è davvero installato ("" se il registro è rimasto da una vecchia installazione).
+func steamExe() string {
+	r := steamRoot()
+	if r == "" {
+		return ""
+	}
+	if p := filepath.Join(r, "steam.exe"); fileExists(p) {
+		return p
+	}
+	return ""
+}
+
 // Programmi di Steam che non sono giochi.
 var steamNotGames = map[string]bool{"228980": true, "1070560": true, "1391110": true, "1628350": true, "431960": true, "250820": true, "1493710": true}
 
@@ -185,20 +197,60 @@ func scanEpic() []gameEntry {
 	return out
 }
 
-func scanRiot() []gameEntry {
+// riotClient: il programma Riot Client installato ("" se non c'è).
+func riotClient() string {
 	pd := os.Getenv("ProgramData")
-	var client string
 	if b, err := os.ReadFile(filepath.Join(pd, "Riot Games", "RiotClientInstalls.json")); err == nil {
 		var m map[string]interface{}
 		if json.Unmarshal(b, &m) == nil {
 			for _, k := range []string{"rc_default", "rc_live"} {
 				if s, ok := m[k].(string); ok && fileExists(s) {
-					client = s
-					break
+					return s
 				}
 			}
 		}
 	}
+	return ""
+}
+
+// epicExe: il programma di Epic Games Launcher, dal comando registrato per i suoi indirizzi.
+func epicExe() string {
+	k, err := registry.OpenKey(registry.CLASSES_ROOT, `com.epicgames.launcher\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("")
+	if err != nil {
+		return ""
+	}
+	v = strings.TrimSpace(v)
+	if strings.HasPrefix(v, `"`) {
+		if i := strings.Index(v[1:], `"`); i > 0 {
+			v = v[1 : i+1]
+		}
+	} else if i := strings.Index(strings.ToLower(v), ".exe"); i > 0 {
+		v = v[:i+4]
+	}
+	if !fileExists(v) {
+		return ""
+	}
+	return v
+}
+
+// epicInstallato: c'è Epic Games Launcher (ha registrato i suoi indirizzi com.epicgames.launcher://).
+func epicInstallato() bool {
+	k, err := registry.OpenKey(registry.CLASSES_ROOT, `com.epicgames.launcher\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	k.Close()
+	return true
+}
+
+func scanRiot() []gameEntry {
+	pd := os.Getenv("ProgramData")
+	client := riotClient()
 	if client == "" {
 		return nil
 	}

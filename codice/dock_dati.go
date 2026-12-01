@@ -463,7 +463,7 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 		if strings.HasPrefix(g.Img, "data:") && len(g.Img) < 120000 {
 			cop[g.ID] = g.Img // copertina già sul PC (piccola): niente internet dal Dock
 		}
-		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store})
+		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "negozio": g.Store, "giocato": g.Played})
 	}
 	return out, cop
 }
@@ -495,7 +495,49 @@ func dockLibreria() map[string]interface{} {
 		}
 		return negozi[i]["nome"].(string) < negozi[j]["nome"].(string)
 	})
-	return map[string]interface{}{"tot": tot, "negozi": negozi, "steam": steamRoot() != ""}
+	// i programmi dei negozi installati: si aprono con un tocco dal pannello Giochi
+	dkAppNegoziMu.Lock()
+	if dkAppNegozi == nil || time.Since(dkAppNegoziT) > time.Minute { // si guarda al massimo una volta al minuto
+		dkAppNegozi = map[string]bool{"Steam": steamExe() != "", "Epic": epicInstallato(), "Riot": riotClient() != ""}
+		dkAppNegoziT = time.Now()
+	}
+	app := dkAppNegozi
+	dkAppNegoziMu.Unlock()
+	dockLoghiNegozi()
+	return map[string]interface{}{"tot": tot, "negozi": negozi, "app": app}
+}
+
+// dockLoghiNegozi: le icone vere di Steam, Epic Games e Riot Client, prese dai loro programmi sul PC
+// (niente internet). Arrivano alla pagina una volta sola, come i loghi delle app ("negozio:Steam"...).
+var (
+	dkLoghiNegoziT time.Time
+	dkAppNegoziMu  sync.Mutex
+	dkAppNegozi    map[string]bool
+	dkAppNegoziT   time.Time
+)
+
+func dockLoghiNegozi() {
+	dkLogoMu.Lock()
+	presto := time.Since(dkLoghiNegoziT) < 10*time.Minute
+	if !presto {
+		dkLoghiNegoziT = time.Now()
+	}
+	dkLogoMu.Unlock()
+	if presto {
+		return
+	}
+	go func() {
+		defer guard("dock:loghiNegozi")
+		exe := map[string]string{"Steam": steamExe(), "Epic": epicExe(), "Riot": riotClient()}
+		for k, p := range exe {
+			if p == "" || !fileExists(p) {
+				continue
+			}
+			if ic := estraiIcona(p, 0, 64); ic != "" {
+				dockLogoMetti("negozio:"+k, ic)
+			}
+		}
+	}()
 }
 
 // ------------------------------------------------------------------ musica
@@ -796,13 +838,29 @@ func dockAzione(nome, arg string) string {
 	case "calcolatrice":
 		openURL("calculator:")
 		return "ok"
-	case "steamLib":
-		// la libreria di Steam (solo se Steam c'è: altrimenti Windows chiederebbe con cosa aprirlo)
-		if steamRoot() == "" {
-			return "Steam non è installato su questo PC."
+	case "negozio":
+		// la libreria di Steam, di Epic Games o il Riot Client, solo se installati (altrimenti Windows
+		// chiederebbe con cosa aprire l'indirizzo)
+		switch arg {
+		case "Steam":
+			if steamExe() != "" {
+				openURL("steam://open/games")
+				return "ok"
+			}
+		case "Epic":
+			if epicInstallato() {
+				openURL("com.epicgames.launcher://apps")
+				return "ok"
+			}
+		case "Riot":
+			if c := riotClient(); c != "" {
+				if openUser(c, " ") {
+					return "ok"
+				}
+				return "Non riesco ad aprire Riot Client."
+			}
 		}
-		openURL("steam://open/games")
-		return "ok"
+		return "Non è installato su questo PC."
 	case "gamedvr":
 		// GameDVR_Enabled = 0 (spento da Tasso col comando Gaming o da un altro programma): le
 		// Impostazioni di Windows non lo rimettono, quindi lo rimetto io prima di aprirle
