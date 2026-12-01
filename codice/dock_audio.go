@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"syscall"
@@ -42,7 +43,29 @@ namespace TassoAudio {
   [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IMMDevice {
     int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+    int OpenPropertyStore(int access, out IPropertyStore ps);
+    int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
   }
+  [StructLayout(LayoutKind.Sequential)] struct PKey { public Guid fmtid; public int pid; }
+  [StructLayout(LayoutKind.Explicit, Size = 24)] struct PVar { [FieldOffset(0)] public short vt; [FieldOffset(8)] public IntPtr p; }
+  [Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPropertyStore {
+    int GetCount(out int n);
+    int GetAt(int i, out PKey k);
+    int GetValue(ref PKey k, out PVar v);
+  }
+  // "Uscita predefinita" come nelle Impostazioni audio di Windows (lo stesso che usano SoundSwitch,
+  // EarTrumpet e il modulo AudioDeviceCmdlets): IPolicyConfig del servizio audio di Windows
+  [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyConfigClient {}
+  [Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+  interface IPolicyConfig {
+    int GetMixFormat(IntPtr a, IntPtr b); int GetDeviceFormat(IntPtr a, int b, IntPtr c); int ResetDeviceFormat(IntPtr a);
+    int SetDeviceFormat(IntPtr a, IntPtr b, IntPtr c); int GetProcessingPeriod(IntPtr a, int b, IntPtr c, IntPtr d);
+    int SetProcessingPeriod(IntPtr a, IntPtr b); int GetShareMode(IntPtr a, IntPtr b); int SetShareMode(IntPtr a, IntPtr b);
+    int GetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d); int SetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d);
+    int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
+  }
+  public class Uscita { public string Id; public string Nome; public bool Pred; }
   [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
   interface IAudioSessionManager2 {
     int GetAudioSessionControl(IntPtr a, int b, out IntPtr c);
@@ -97,6 +120,39 @@ namespace TassoAudio {
   public class Sessione { public uint Pid; public string Nome; public float Vol; public bool Muto; }
   public static class Mixer {
     static Guid ctx = Guid.Empty;
+    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PVar v);
+    static string NomeDi(IMMDevice d) {
+      IPropertyStore ps; if (d.OpenPropertyStore(0, out ps) != 0 || ps == null) return "";
+      var k = new PKey { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 }; // PKEY_Device_FriendlyName
+      PVar v; if (ps.GetValue(ref k, out v) != 0) return "";
+      string n = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "";
+      PropVariantClear(ref v);
+      return n ?? "";
+    }
+    // le uscite audio accese (casse, cuffie, monitor…) e quale è quella di adesso
+    public static List<Uscita> Uscite() {
+      var l = new List<Uscita>();
+      var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+      string pred = "";
+      try { IMMDevice dp; if (e.GetDefaultAudioEndpoint(0, 1, out dp) == 0) dp.GetId(out pred); } catch { }
+      IMMDeviceCollection c;
+      Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0, 1, out c)); // eRender, DEVICE_STATE_ACTIVE
+      uint n; Marshal.ThrowExceptionForHR(c.GetCount(out n));
+      for (uint i = 0; i < n && i < 12; i++) {
+        try { IMMDevice d; Marshal.ThrowExceptionForHR(c.Item(i, out d)); string id; Marshal.ThrowExceptionForHR(d.GetId(out id));
+          l.Add(new Uscita { Id = id, Nome = NomeDi(d), Pred = id == pred }); } catch { }
+      }
+      return l;
+    }
+    // la rende predefinita per tutto (console, multimedia, comunicazioni), poi ricontrolla
+    public static bool ScegliUscita(string id) {
+      bool c = false; foreach (var u in Uscite()) c = c || u.Id == id;
+      if (!c) return false; // solo un'uscita che c'è davvero
+      var pc = (IPolicyConfig)(new PolicyConfigClient());
+      for (int r = 0; r < 3; r++) Marshal.ThrowExceptionForHR(pc.SetDefaultEndpoint(id, r));
+      foreach (var u in Uscite()) if (u.Id == id) return u.Pred;
+      return false;
+    }
     static IMMDevice Dispositivo(int flow, int role) {
       var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
       IMMDevice d; Marshal.ThrowExceptionForHR(e.GetDefaultAudioEndpoint(flow, role, out d));
@@ -205,6 +261,13 @@ while ($true) {
       'SET' {
         $ok = [TassoAudio.Mixer]::Imposta([uint32]$p[1], [single]::Parse($p[2], [Globalization.CultureInfo]::InvariantCulture))
         [Console]::Out.WriteLine('SET ' + $ok)
+      }
+      'USCITE' {
+        $l = @([TassoAudio.Mixer]::Uscite() | ForEach-Object { [ordered]@{ id = $_.Id; nome = $_.Nome; pred = $_.Pred } })
+        [Console]::Out.WriteLine('USC ' + (ConvertTo-Json -Compress -InputObject $l))
+      }
+      'USCITA' {
+        [Console]::Out.WriteLine('USCOK ' + [TassoAudio.Mixer]::ScegliUscita($p[1]))
       }
       'MIC' {
         [Console]::Out.WriteLine('MIC ' + [TassoAudio.Mixer]::MicMuto())
@@ -526,4 +589,55 @@ func dockMicrofono(arg string) (bool, error) {
 		return false, err
 	}
 	return strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "MIC ")), "True"), nil
+}
+
+// ------------------------------------------------------------------ uscita audio (cuffie o casse)
+
+type dkUscita struct {
+	ID   string `json:"id"`
+	Nome string `json:"nome"`
+	Pred bool   `json:"pred"`
+}
+
+// idUscita: com'è fatto l'indirizzo di un'uscita di Windows ({0.0.0.00000000}.{guid}): niente altro
+// arriva al PowerShell
+var idUscita = regexp.MustCompile(`^\{[0-9.]{1,32}\}\.\{[0-9A-Fa-f-]{36}\}$`)
+
+// dockUscite: le uscite audio accese, con quella di adesso.
+func dockUscite() ([]dkUscita, error) {
+	r, err := audioChiedi("USCITE", 8*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var l []dkUscita
+	if !strings.HasPrefix(r, "USC ") || json.Unmarshal([]byte(strings.TrimPrefix(r, "USC ")), &l) != nil {
+		return nil, fmt.Errorf("risposta strana")
+	}
+	out := []dkUscita{}
+	for _, u := range l {
+		if !idUscita.MatchString(u.ID) {
+			continue
+		}
+		if strings.TrimSpace(u.Nome) == "" {
+			u.Nome = "Uscita audio"
+		}
+		out = append(out, u)
+	}
+	return out, nil
+}
+
+// dockScegliUscita: rende predefinita l'uscita scelta (come nelle Impostazioni audio di Windows).
+func dockScegliUscita(id string) string {
+	if !idUscita.MatchString(id) {
+		return "no"
+	}
+	r, err := audioChiedi("USCITA "+id, 6*time.Second)
+	if err != nil {
+		scriviAvvio("Tasso Dock, uscita audio: " + err.Error())
+		return "Windows non ha cambiato l'uscita audio."
+	}
+	if !strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "USCOK ")), "True") {
+		return "Windows non ha cambiato l'uscita audio."
+	}
+	return "ok"
 }

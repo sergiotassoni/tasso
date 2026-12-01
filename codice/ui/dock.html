@@ -59,7 +59,7 @@ body.p-su #isola{margin-top:-2px}
 /* ---------- l'isola ---------- */
 #isola{position:relative;flex:none;overflow:hidden;width:220px;height:40px;border-radius:20px;
   background:var(--vetro);border:1px solid var(--bordo);color:var(--text);
-  box-shadow:0 6px 14px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.07);
+  box-shadow:0 6px 14px rgba(0,0,0,.38),inset 0 0 0 1px var(--bordo),inset 0 1px 0 rgba(255,255,255,.07);
   transition:width .4s var(--molla),height .4s var(--molla),border-radius .4s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
 #isola:has(#grande.su .vista){background:var(--vetroPieno,var(--vetro))}
 body.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
@@ -69,9 +69,9 @@ body.chiaro #isola{box-shadow:0 6px 14px rgba(30,40,80,.18),inset 0 1px 0 rgba(2
 body.colorata #isola{border-color:var(--cav);box-shadow:0 0 0 1px var(--cav),0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}
 body.colorata.pulsa #isola{animation:pulsa 2.2s ease-in-out 8} /* circa 18 s, poi resta il contorno fisso */
 @keyframes pulsa{0%,100%{box-shadow:0 0 0 1px var(--cav),0 0 18px color-mix(in srgb,var(--cav) 55%,transparent),0 6px 14px rgba(0,0,0,.38)}50%{box-shadow:0 0 0 1px var(--cav),0 0 6px color-mix(in srgb,var(--cav) 25%,transparent),0 6px 14px rgba(0,0,0,.38)}}
-/* bordo dei temi Oro, Argento, Neon RGB */
+/* bordo dei temi Oro, Argento, Neon RGB: dentro il bordo vero (inset 0), così overflow:hidden non lo taglia nelle curve (Sergio: "bordi rovinati"); 2 px */
 body.bordoTema:not(.colorata) #isola,body.rgb:not(.colorata) #isola{border-color:transparent}
-body.bordoTema:not(.colorata) #isola::after,body.rgb:not(.colorata) #isola::after{content:"";position:absolute;inset:-1px;border-radius:inherit;padding:1.5px;pointer-events:none;z-index:3;
+body.bordoTema:not(.colorata) #isola::after,body.rgb:not(.colorata) #isola::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:2px;pointer-events:none;z-index:3;
   background:var(--tg);-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude}
 body.rgb:not(.colorata) #isola::after{background:linear-gradient(var(--rgbang,180deg),#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)}
 
@@ -284,6 +284,8 @@ body.bordoTema .az.boost,body.rgb .az.boost{background:var(--tg);color:var(--tgi
 .riga{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:10px 12px;display:flex;align-items:center;gap:10px;min-width:0;text-align:left;width:100%}
 button.riga:hover{background:var(--tileb)}
 .riga .tt{flex:1 1 auto;min-width:0}
+.uscite .nota{padding:8px 2px}.riga.usc{margin-top:6px}.riga.usc:first-child{margin-top:0}.riga.usc .t1{flex:1 1 auto;min-width:0}
+.riga.usc.on{box-shadow:inset 0 0 0 1.5px var(--a1);color:var(--a1)}.riga.usc.on .t1{color:var(--text)}
 .riga .t1{font-weight:700;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .riga .t2{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .riga .chev{width:16px;height:16px;stroke:var(--muted);fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
@@ -561,6 +563,8 @@ const TEMI = {
   aurora:{bg:'#0A0F24',panel:'#111934',line:'#26315C',text:'#EEF2FF',muted:'#A2ADD6',a1:'#22D3EE',a2:'#F472B6',a3:'#A78BFA',a4:'#FBBF24',ink:'#03202A',red:'#FF6B81'},
   lava:{bg:'#100D0B',panel:'#1B1613',line:'#3A2E24',text:'#FFF6EE',muted:'#C2AE9C',a1:'#FF6A1A',a2:'#FFC24B',a3:'#FF4D6D',a4:'#F2C18D',ink:'#2A0E00',red:'#FF4D4D'},
   neon:{bg:'#12062B',panel:'#1E0E45',line:'#3B2370',text:'#FBF4FF',muted:'#BBA6E0',a1:'#FF2E97',a2:'#FFE14D',a3:'#00E5FF',a4:'#FFB547',ink:'#2B0018',red:'#FF5C7A'},
+  // Nero: solo per l'isola (Sergio): fondo nero pieno, la trasparenza vale come per gli altri
+  nero:{bg:'#000000',panel:'#0A0A0A',line:'#1F1F22',text:'#F5F5F7',muted:'#A1A1AA',a1:'#FFFFFF',a2:'#D4D4D8',a3:'#38BDF8',a4:'#F59E0B',ink:'#000000',red:'#FF5555'},
   carbonio:{bg:'#0B0B0C',panel:'#17171A',line:'#2C2C31',text:'#F4F4F5',muted:'#A1A1AA',a1:'#E5202E',a2:'#D4D4D8',a3:'#38BDF8',a4:'#F59E0B',ink:'#FFFFFF',red:'#FF5555'},
   belva:{bg:'#09060F',panel:'#160F2B',line:'#2E2152',text:'#F3EEFF',muted:'#9B8DC4',a1:'#A78BFA',a2:'#C084FC',a3:'#22D3EE',a4:'#F0ABFC',ink:'#160826',red:'#FF5C7A'},
   neonrgb:{bg:'#07060D',panel:'#110E1C',line:'#2A2440',text:'#F7F5FF',muted:'#ABA4C8',a1:'#00F0FF',a2:'#FF3BD4',a3:'#7CFF4F',a4:'#FFD23F',ink:'#001A1F',red:'#FF5C7A',g:'linear-gradient(90deg,#FF5A5A,#FFA43B,#FFE94D,#5CFF8A,#3BE8FF,#7A95FF,#C77DFF,#FF6AD5)'},
@@ -631,7 +635,7 @@ function coloreIsola(){
   return '';
 }
 // il fondo dell'isola senza un colore scelto: quasi nero sui temi scuri, il pannello del tema sui chiari
-const fondoTema = () => { const t = TEMI[temaInUso()]; return lum(t.panel) > 0.5 ? t.panel : '#08090C'; };
+const fondoTema = () => { const id = temaInUso(), t = TEMI[id]; return id === 'nero' ? '#000000' : lum(t.panel) > 0.5 ? t.panel : '#08090C'; };
 // l'anteprima del tondo "senza colore": il fondo e il colore del tema, come li usa l'isola
 const tondoTema = () => 'linear-gradient(135deg,' + fondoTema() + ' 50%,' + TEMI[temaInUso()].a1 + ' 50%)';
 function applicaTema(){
@@ -660,7 +664,7 @@ function applicaTema(){
   document.body.classList.toggle('bordoTema', !!t.g && id !== 'neonrgb');
   document.body.classList.toggle('rgb', id === 'neonrgb');
   rgbSeServe(); // isola nascosta o piccola sopra un gioco: nessun timer che sveglia la pagina
-  const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, UFF ? 20 : 35))));
+  const tr = Math.max(0, Math.min(80, Number(b0(barra().trasparenza, 50))));
   // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
   const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
   r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
@@ -1124,11 +1128,14 @@ const STRUMENTI = {
     return '<div class="live"><div class="k"><span class="tag">' + esc(_t('ADESSO')) + '</span>' + esc(conFps ? _t('FPS · ultimi 60 s') : _t('Uso · ultimi 60 s')) + '<span class="m">' + m + '</span></div><svg viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none">' + corpo + '</svg></div>';
   },
   // Clip apre Tasso Studio: il tasto c'è solo se Studio è installato (come la fila delle app)
-  azioni: () => '<div class="azioni" style="grid-template-columns:repeat(' + (haApp('studio') ? 4 : 3) + ',1fr)">' +
+  // il quarto tasto: gli ultimi 30 secondi (Game Bar di Windows) se la funzione Clip è accesa,
+  // se no Clip apre Tasso Studio (se c'è)
+  azioni: () => '<div class="azioni" style="grid-template-columns:repeat(' + (fa('clip') || haApp('studio') ? 4 : 3) + ',1fr)">' +
     '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' +
     '<button class="az' + (D.traduttore ? ' acceso' : '') + '" data-az="traduttore"><span class="beta">BETA</span>' + lin('trad', '') + esc(_t('Traduttore')) + '</button>' +
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
-    (haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>',
+    (fa('clip') ? '<button class="az" data-az="clip30" title="' + esc(_t('Salva gli ultimi 30 secondi di gioco')) + '">' + lin('clip', '') + esc(_t('Ultimi 30 s')) + '</button>'
+      : haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>',
   // Comprimi e Firma PDF solo se Tasso Zip e Tasso PDF ci sono (la stessa regola della fila delle app)
   azioniUfficio: () => '<div class="azioni" style="grid-template-columns:repeat(' + (2 + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
     (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
@@ -1162,7 +1169,7 @@ const STRUMENTI = {
     return '<div class="riga musica">' + copertina(m) + '<div class="tt"><div class="t1">' + esc(titolo) + '</div><div class="t2">' + esc(sub) + '</div>' + barraTempo(m) + '</div>' + comandi(m) + '</div>';
   },
   trasparenza: () => {
-    const v = Number(b0(barra().trasparenza, UFF ? 20 : 35));
+    const v = Number(b0(barra().trasparenza, 50));
     return '<div class="riga cursore">' + lin('occhio', 'ico') + '<b style="font-size:13px">' + esc(_t('Trasparenza')) + '</b><input type="range" min="0" max="80" step="5" value="' + v + '" id="trRange" aria-label="' + esc(_t('Trasparenza')) + '"><span class="p" id="trVal">' + v + PCT + '</span></div>';
   },
   profilo: () => {
@@ -1184,6 +1191,16 @@ const STRUMENTI = {
     else if (!VOLUMI) h += '<div class="nota">…</div>';
     else if (!VOLUMI.length) h += '<div class="nota">' + esc(_t('Nessun programma sta suonando.')) + '</div>';
     else VOLUMI.slice(0, 8).forEach((v, i) => { const p = Math.round(v.vol * 100); h += '<div class="vol" data-voli="' + i + '"><div class="t1">' + esc(v.nome) + (v.gioco ? '<small>' + esc(_t('GIOCO')) + '</small>' : '') + '</div><input type="range" min="0" max="100" step="1" value="' + p + '" data-vol="' + i + '" aria-label="' + esc(_t('Volume') + ' ' + v.nome) + '"><span class="p">' + (v.muto ? esc(_t('muto')) : p + PCT) + '</span></div>'; });
+    return h + '</div>';
+  },
+  // Cuffie o casse: l'uscita audio di Windows con un clic (quella accesa è evidenziata)
+  uscita: () => {
+    if (USCITE === null && !USCERR) caricaUscite();
+    let h = '<div class="sez">' + esc(_t('Cuffie o casse')) + '</div><div class="uscite">';
+    if (USCERR) h += '<div class="nota">' + esc(_t('Windows non ha dato le uscite audio.')) + '</div>';
+    else if (!USCITE) h += '<div class="nota">…</div>';
+    else if (!USCITE.length) h += '<div class="nota">' + esc(_t('Nessuna uscita audio accesa.')) + '</div>';
+    else USCITE.forEach((u, i) => { h += '<button class="riga usc' + (u.pred ? ' on' : '') + '" data-uscita="' + i + '"' + (u.pred ? ' aria-pressed="true"' : '') + '>' + lin(/cuffi|headphone|headset|auricolar|airpods|buds/i.test(u.nome) ? 'cuffie' : 'vol', 'ico') + '<span class="t1">' + esc(u.nome) + '</span>' + (u.pred ? lin('ok', 'ico') : '') + '</button>'; });
     return h + '</div>';
   },
   ore: () => {
@@ -1257,20 +1274,20 @@ const STRUMENTI = {
       : '<div class="nota">' + esc(D.hwinfoAperto ? _t('In HWiNFO accendi "Shared Memory Support" (Impostazioni).') : _t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', uscita:'Cuffie o casse', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 // il nome dice i tasti che ci sono davvero (Clip solo con Tasso Studio, Comprimi e Firma PDF con Zip e PDF)
 function nomeSt(s){
-  if (s === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(haApp('studio') ? ['Clip'] : []).map(_t).join(', ');
+  if (s === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(fa('clip') ? ['Ultimi 30 s'] : haApp('studio') ? ['Clip'] : []).map(_t).join(', ');
   if (s === 'azioniUfficio') return ['Pulisci'].concat(haApp('zip') ? ['Comprimi'] : [], haApp('pdf') ? ['Firma PDF'] : [], ['Foto']).map(_t).join(', ');
   return _t(NOMI_STRUMENTI[s] || s);
 }
-const ST_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
+const ST_GAMING = ['stato','live','azioni','profilo','download','volume','uscita','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
-const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','avvisi','musica','trasparenza'];
+const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','uscita','avvisi','musica','trasparenza'];
 // quelli di base: uguali a dock.StrumentiGaming / dock.StrumentiUfficio in Go
 // ("Testi copiati" non è di base: legge gli appunti, si accende solo se lo scegli tu)
-const DEF_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','avvisi','musica','trasparenza'];
-const DEF_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','batteria','avvisi','musica','trasparenza'];
+const DEF_GAMING = ['stato','live','azioni','profilo','download','volume','uscita','giochi','ore','negozi','avvisi','musica','trasparenza'];
+const DEF_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','batteria','volume','uscita','avvisi','musica','trasparenza'];
 // ['app'] da solo vuol dire "nessuno strumento" (la lista vuota vuol dire "quelli di base"):
 // 'app' e 'amici' delle versioni vecchie non si mostrano più
 const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s.filter(x => STRUMENTI[x] && x !== 'app') : (UFF ? DEF_UFFICIO : DEF_GAMING); };
@@ -1278,6 +1295,16 @@ const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? 
 const FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:false, download:true, agenda:false, micCam:true, riunione:true, batteria:true};
 const fa = (k) => { const f = IMP.funzioni || {}; return k in f ? !!f[k] : !!FUNZ_BASE[k]; };
 function fraQuanto(unix){ const m = Math.round((unix - Date.now() / 1000) / 60); return m < 60 ? _t('tra') + ' ' + Math.max(1, m) + ' min' : oraDi(unix); }
+let USCITE = null, USCERR = '', USCCARICA = false; // le uscite audio (Cuffie o casse)
+async function caricaUscite(){
+  if (USCCARICA) return; USCCARICA = true;
+  try {
+    USCERR = '';
+    const r = await call('goDockUscite');
+    if (r && Array.isArray(r.lista)) USCITE = r.lista; else { USCITE = []; USCERR = (r && r.errore) || 'errore'; }
+  } finally { USCCARICA = false; }
+  disegnaTutto(); misura();
+}
 let VOLCARICA = false; // una sola richiesta dei volumi alla volta
 async function caricaVolumi(){
   if (VOLCARICA) return; VOLCARICA = true;
@@ -1434,7 +1461,7 @@ function vistaAggiungi(){
 }
 
 /* ---------- le funzioni dell'isola (nelle impostazioni) ---------- */
-const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping verso internet','Non è il ping del server del gioco: diventa rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Clip tenendo premuta l\'isola','Salva gli ultimi momenti con la Game Bar di Windows'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis di Epic','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom e simili: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
+const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping verso internet','Non è il ping del server del gioco: diventa rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Ultimi 30 secondi di gioco','Tasto "Ultimi 30 s" o isola tenuta premuta: li salva la Game Bar di Windows nella cartella Acquisizioni'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis di Epic','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom e simili: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
 const FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','micCam','batteria'];
 const FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
 const FORME = {'croce':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>', 'croce-punto':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', 'punto':'<circle cx="12" cy="12" r="2.5" fill="currentColor"/>', 'cerchio':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'};
@@ -1491,7 +1518,7 @@ function schedaDi(st){
     case 'stato': case 'live': case 'profilo': case 'ventole': return 'gioco';
     case 'azioni': case 'download': return 'boost';
     case 'giochi': case 'ore': case 'negozi': return 'giochi';
-    case 'musica': case 'volume': case 'micro': return 'audio';
+    case 'musica': case 'volume': case 'uscita': case 'micro': return 'audio';
     case 'batteria': return UFF ? 'sistema' : 'audio';
     case 'statoUfficio': return UFF ? 'sistema' : 'gioco';
     case 'azioniUfficio': return UFF ? 'strumenti' : 'boost';
@@ -1683,6 +1710,8 @@ $('#isola').addEventListener('click', (e) => {
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
   if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
   if (d.offerta) { azione('offerta', d.offerta); return; }
+  if (d.uscita !== undefined) { const u = (USCITE || [])[+d.uscita]; if (!u || u.pred) return;
+    azione('uscita', u.id).then(r => { if (r === 'ok') { USCITE.forEach(x => { x.pred = x.id === u.id; }); msg(_t('Audio su') + ' ' + u.nome); } USCITE = USCITE; setTimeout(caricaUscite, 400); disegnaTutto(); }); return; }
   if (d.pomo) { azione('pomodoro', d.pomo).then(() => setTimeout(chiediDati, 300)); return; }
   if (d.memo) {
     const tx = ($('#memoTesto') || {}).value || '', o = ($('#memoOra') || {}).value || '';
@@ -1964,7 +1993,7 @@ window.dock = {
     clearTimeout(stringeT); if (giu) stringeT = setTimeout(() => document.body.classList.remove('stringe'), 260);
     document.body.classList.toggle('nascosta', STATO === 'nascosto');
     if (STATO === 'aperto') {
-      if (prima !== 'aperto') { VISTA = FISSO ? 'hub' : ''; VOLUMI = null; VOLERR = ''; MIC = null; chiediDati(); }
+      if (prima !== 'aperto') { VISTA = FISSO ? 'hub' : ''; VOLUMI = null; VOLERR = ''; USCITE = null; USCERR = ''; MIC = null; chiediDati(); }
       else if (FISSO && !VISTA) VISTA = 'hub';
     } else VISTA = '';
     for (const st in STRATI) $(STRATI[st]).classList.toggle('su', st === STATO || (STATO === 'pallino' && st === 'filo'));

@@ -308,10 +308,10 @@ func NomeDaSito(s string) string {
 // Gli strumenti che si possono mettere nel pannello. I primi sono quelli di Gaming, poi quelli
 // di Ufficio: "Pezzi dell'Ufficio anche in Gaming" vuol dire mettere questi nella barra Gaming.
 var (
-	StrumentiGaming = []string{"stato", "live", "azioni", "profilo", "download", "volume", "giochi", "ore", "negozi", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiGaming = []string{"stato", "live", "azioni", "profilo", "download", "volume", "uscita", "giochi", "ore", "negozi", "avvisi", "musica", "trasparenza", "app"}
 	// "appunti" (Testi copiati) non è di base: legge gli appunti, si accende solo se lo scegli
 	// (come Win+V).
-	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "agenda", "pomodoro", "micro", "promemoria", "batteria", "avvisi", "musica", "trasparenza", "app"}
+	StrumentiUfficio = []string{"statoUfficio", "azioniUfficio", "agenda", "pomodoro", "micro", "promemoria", "batteria", "volume", "uscita", "avvisi", "musica", "trasparenza", "app"}
 	// Tutti gli strumenti esistenti (quelli che si possono aggiungere a una barra o all'altra).
 	// "amici" non c'è più finché la funzione non esiste: se è salvato nelle impostazioni di prima,
 	// Normalizza lo toglie senza errori.
@@ -319,7 +319,7 @@ var (
 		"stato": true, "live": true, "azioni": true, "giochi": true, "ventole": true,
 		"statoUfficio": true, "azioniUfficio": true,
 		"avvisi": true, "musica": true, "trasparenza": true, "app": true,
-		"profilo": true, "download": true, "volume": true, "ore": true, "negozi": true,
+		"profilo": true, "download": true, "volume": true, "uscita": true, "ore": true, "negozi": true,
 		"agenda": true, "pomodoro": true, "micro": true, "promemoria": true, "appunti": true, "batteria": true,
 	}
 )
@@ -336,15 +336,15 @@ var temi = map[string]bool{
 }
 
 // TemaValido: "" (come Tasso) o un tema di Tasso.
-func TemaValido(t string) bool { return t == "" || temi[t] }
+func TemaValido(t string) bool { return t == "" || temi[t] || t == "nero" } // "nero": solo per l'isola
 
 // MaxTrasparenza: oltre non si leggono più i numeri.
 const MaxTrasparenza = 80
 
 // Trasparenze di base: Gaming più trasparente (si vede il gioco), Ufficio quasi pieno.
 const (
-	TrasparenzaGaming  = 35
-	TrasparenzaUfficio = 20
+	TrasparenzaGaming  = 50 // Sergio: tutto parte al 50%
+	TrasparenzaUfficio = 50
 )
 
 func normalizzaBarra(b Barra, ufficio bool) Barra {

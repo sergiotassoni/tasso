@@ -5024,12 +5024,13 @@ function paintDock(){
   h += riga('Tasto per aprirla e chiuderla', DOCK.tastoOK === true ? 'Funziona anche dentro i giochi.' : '', '<span class="dkkey">Ctrl+Alt+B</span>');
   if (DOCK.tastoOK === false) h += '<div class="dkerr">' + esc(_t('Ctrl+Alt+B lo usa già un altro programma: l\'isola la apri passandoci sopra col mouse o dal menu dell\'icona vicino all\'orologio.')) + '</div>';
   if (!BOOT.modoFisso) h += '<div class="dkriga" style="border-bottom:0;padding-bottom:4px"><div class="dkt"><b>' + esc(_t('Quale isola')) + '</b><span>' + esc(_t('Si vede quella della modalità in cui sei. Qui puoi sistemare tutte e due.')) + '</span></div>' + seg('tab', uff ? 'ufficio' : 'gaming', [['gaming', 'Isola Gaming'], ['ufficio', 'Isola Ufficio']]) + '</div>';
-  const tr = b.trasparenza == null ? (uff ? 20 : 35) : b.trasparenza;
+  const tr = b.trasparenza == null ? 50 : b.trasparenza;
   h += riga('Trasparenza', uff ? 'Più alta: si vede di più quello che c\'è dietro.' : 'Più alta: si vede di più il gioco dietro l\'isola.', '<input type="range" min="0" max="80" step="5" value="' + tr + '" id="dkTr" aria-label="' + esc(_t('Trasparenza')) + '"><span class="small muted" id="dkTrV" style="width:38px;text-align:right">' + tr + '%</span>');
   const ordine = (uff ? OFFICE_THEMES.concat(GAME_THEMES) : GAME_THEMES.concat(OFFICE_THEMES));
   const temi = ordine.map(id => THEMES.find(t => t.id === id)).filter(Boolean);
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Tema dell\'isola')) + '</b><span>' + esc(_t('"Come Tasso" segue il tema che hai scelto in Aspetto.')) + '</span></div><div class="dkchips">' +
     '<button class="chip dktema' + (!b.tema ? ' on' : '') + '" aria-pressed="' + !b.tema + '" data-dktema=""><i style="background:' + (THEMES.find(t => t.id === curThemeOf(uff)) || THEMES[0]).v.a1 + '"></i>' + esc(_t('Come Tasso')) + '</button>' +
+    '<button class="chip dktema' + (b.tema === 'nero' ? ' on' : '') + '" aria-pressed="' + (b.tema === 'nero') + '" data-dktema="nero"><i style="background:#000"></i>' + esc(_t('Nero')) + '</button>' +
     temi.map(t => '<button class="chip dktema' + (b.tema === t.id ? ' on' : '') + '" aria-pressed="' + (b.tema === t.id) + '" data-dktema="' + t.id + '"><i style="background:' + (t.g || t.v.a1) + '"></i>' + esc(t.name) + '</button>').join('') + '</div></div>';
   // Dove sta l'isola: tutto il bordo dello schermo (lati e angoli). Si può anche trascinare.
   const posto = b.posto || 'su';

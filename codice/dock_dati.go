@@ -42,7 +42,7 @@ import (
 // chiuderebbe Tasso di colpo).
 func init() {
 	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockApri", "goDockChiudi", "goDockTrascina", "goDockDati",
-		"goDockVolumi", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
+		"goDockVolumi", "goDockUscite", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
 		"goDockInfo", "goDockAggiungiCartella", "goDockAggiungiApp", "goDockAggiungiFile",
 		"goOttSalta", "goOttFerma", "goOttInfo"} {
 		webview2.Subito[n] = true
@@ -117,6 +117,13 @@ func dockBind(w webview2.WebView) {
 	_ = w.Bind("goDockAvvisiLetti", func() string { dockAvvisiLetti(); return "ok" })
 	_ = w.Bind("goDockAvvisoTogli", func(id string) string { dockAvvisoTogli(id); return "ok" })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
+	_ = w.Bind("goDockUscite", func() map[string]interface{} {
+		l, err := dockUscite()
+		if err != nil {
+			return map[string]interface{}{"errore": err.Error()}
+		}
+		return map[string]interface{}{"lista": l}
+	})
 	_ = w.Bind("goDockVolumi", func() map[string]interface{} {
 		l, err := dockVolumi()
 		if err != nil {
@@ -764,6 +771,8 @@ func dockAzione(nome, arg string) string {
 		return dockApriOfferta(arg)
 	case "volume":
 		return dockVolume(arg)
+	case "uscita":
+		return dockScegliUscita(arg)
 	case "permessoAvvisi":
 		openURL("ms-settings:privacy-notifications")
 		return "ok"
