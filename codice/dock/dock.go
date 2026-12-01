@@ -343,8 +343,8 @@ const MaxTrasparenza = 80
 
 // Trasparenze di base: Gaming più trasparente (si vede il gioco), Ufficio quasi pieno.
 const (
-	TrasparenzaGaming  = 45 // Sergio: tutto parte al 45%
-	TrasparenzaUfficio = 45
+	TrasparenzaGaming  = 30 // Sergio (1 dic, sera): tutto parte al 30%
+	TrasparenzaUfficio = 30
 )
 
 func normalizzaBarra(b Barra, ufficio bool) Barra {
@@ -628,6 +628,8 @@ var Apps = []App{
 	{ID: "skype", Nome: "Skype", Colori: []string{"#00AFF0"}, Chiamate: true, parole: []string{"skype"}},
 	{ID: "spotify", Nome: "Spotify", Colori: []string{"#1DB954"}, parole: []string{"spotify"}},
 	{ID: "youtube", Nome: "YouTube", Colori: []string{"#FF0000"}, parole: []string{"youtube"}},
+	// Collegamento al telefono (Phone Link): le notifiche e le chiamate del telefono mostrate sul PC
+	{ID: "telefono", Nome: "Collegamento al telefono", Colori: []string{"#0078D4"}, Chiamate: true, parole: []string{"microsoft.yourphone", "yourphone", "phone link", "collegamento al telefono"}},
 	{ID: "gmail", Nome: "Gmail", Colori: []string{"#EA4335"}, parole: []string{"gmail"}},
 }
 
@@ -943,3 +945,30 @@ func (a App) Parole() []string { return append([]string(nil), a.parole...) }
 
 // IsBrowser: il nome o l'identificativo è quello di un browser.
 func IsBrowser(t string) bool { return isBrowser(strings.ToLower(t)) }
+
+// EGruppo: il messaggio arriva da un gruppo (o da un canale di un server), non da una persona sola?
+// Sergio vuole che l'isola chiusa si accenda solo per i messaggi diretti e per le chiamate: i gruppi
+// restano nella lista delle notifiche, ma non allargano l'isola. Si guarda solo come le app scrivono
+// la notifica (nessun accesso alle app):
+//   - WhatsApp, Telegram, Signal, Messenger, Teams, Skype, Instagram: il titolo è il nome del
+//     gruppo e il testo comincia con "Nome: …" (oppure il titolo è "Nome @ Gruppo");
+//   - Discord: i messaggi dei server hanno il canale nel titolo, "Nome (#canale, Server)".
+func EGruppo(app, titolo, testo string) bool {
+	titolo, testo = strings.TrimSpace(titolo), strings.TrimSpace(testo)
+	switch app {
+	case "discord":
+		return strings.Contains(titolo, "(#") || strings.Contains(titolo, ", #")
+	case "whatsapp", "telegram", "signal", "messenger", "teams", "skype", "instagram":
+		if strings.Contains(titolo, " @ ") {
+			return true
+		}
+		i := strings.Index(testo, ": ")
+		if i <= 0 || i > 60 || titolo == "" {
+			return false
+		}
+		chi := strings.TrimSpace(testo[:i])
+		// un nome: al massimo 4 parole, senza a capo, e diverso da chi scrive in privato (il titolo)
+		return chi != "" && !strings.EqualFold(chi, titolo) && !strings.ContainsAny(chi, "\n\r") && len(strings.Fields(chi)) <= 4
+	}
+	return false
+}

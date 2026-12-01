@@ -31,10 +31,11 @@ type dkAvviso struct {
 	NomeApp  string   `json:"nomeApp"` // come la chiama Windows
 	Colori   []string `json:"colori"`  // colori dell'app ([] = quello del tema)
 	Anello   []string `json:"anello,omitempty"`
-	Titolo   string   `json:"titolo"`   // di solito chi scrive
-	Testo    string   `json:"testo"`    // il messaggio
-	Ora      int64    `json:"ora"`      // ora unix
-	Chiamata bool     `json:"chiamata"` // sembra una chiamata in arrivo
+	Titolo   string   `json:"titolo"`           // di solito chi scrive
+	Testo    string   `json:"testo"`            // il messaggio
+	Ora      int64    `json:"ora"`              // ora unix
+	Chiamata bool     `json:"chiamata"`         // sembra una chiamata in arrivo
+	Gruppo   bool     `json:"gruppo,omitempty"` // da un gruppo o da un server: non accende l'isola chiusa
 	Letto    bool     `json:"letto"`
 	Loghi    []string `json:"loghi,omitempty"` // chiavi dell'icona vera dell'app (dock_loghi.go)
 	aumid    string
@@ -301,7 +302,8 @@ func dockAvvisoNuovo(js string) {
 	a := &dkAvviso{
 		ID: r.ID.String(), App: app.ID, NomeApp: nome, Colori: app.Colori, Anello: app.Anello,
 		Titolo: taglia(titolo, 80), Testo: taglia(testo, 240), Ora: r.T, Chiamata: chiamata, aumid: r.Aumid,
-		Loghi: dockChiaviLogo(app.ID, r.Aumid),
+		Gruppo: !chiamata && dock.EGruppo(app.ID, titolo, testo),
+		Loghi:  dockChiaviLogo(app.ID, r.Aumid),
 	}
 	if a.Ora == 0 {
 		a.Ora = time.Now().Unix()
@@ -336,7 +338,7 @@ func dockAvvisoNuovo(js string) {
 		}
 	}
 	dockManda("avviso", copia) // il puntino dell'isola si colora subito
-	if !vecchio {
+	if !vecchio && !a.Gruppo {
 		go dockMostraAvviso(a.Chiamata)
 	}
 }

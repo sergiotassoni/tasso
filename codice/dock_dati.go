@@ -250,6 +250,7 @@ func dockDati(aperto bool) map[string]interface{} {
 			mie = append(mie, a.Percorso)
 		}
 		out["browser"] = dockBrowserPronti(mie)
+		out["negozio"] = dockNegozioPronti(mie)
 	}
 	for _, w := range dockImp().Widget {
 		if w.Tipo == "discord" {
@@ -802,6 +803,12 @@ func dockAzione(nome, arg string) string {
 		}
 		openURL("discord://-/")
 		return "ok"
+	case "aggiungiNegozio":
+		nome, aumid, _ := dockNegozioTrova(arg) // solo le app conosciute: la pagina non manda percorsi
+		if aumid == "" {
+			return "Questa app non è installata."
+		}
+		return dockAggiungiMia(dock.MiaApp{Nome: nome, Percorso: "negozio:" + arg})
 	case "aggiungiBrowser":
 		nome, p := dockBrowserTrova(arg) // solo i browser conosciuti, cercati da Tasso: la pagina non manda percorsi
 		if p == "" {
@@ -1135,6 +1142,11 @@ var (
 func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 	out := []map[string]interface{}{}
 	for i, a := range im.MieApp {
+		if id, ok := strings.CutPrefix(a.Percorso, "negozio:"); ok { // WhatsApp, Collegamento al telefono
+			_, aumid, appID := dockNegozioTrova(id)
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": aumid != "", "tipo": "negozio", "loghi": dockChiaviLogo(appID, aumid)})
+			continue
+		}
 		if dock.ESito(a.Percorso) { // un sito: niente icona dal disco, la pagina disegna la sua
 			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "sito", "sito": dock.NomeDaSito(a.Percorso)})
 			continue
@@ -1171,6 +1183,14 @@ func dockApriMia(arg string) string {
 		return "Programma non trovato."
 	}
 	p := im.MieApp[n].Percorso
+	if id, ok := strings.CutPrefix(p, "negozio:"); ok {
+		_, aumid, _ := dockNegozioTrova(id)
+		if aumid == "" {
+			return "Questa app non è più installata: toglila dall'isola."
+		}
+		openURL(`shell:appsfolder\` + aumid) // come dal menu Start, da utente normale
+		return "ok"
+	}
 	if dock.ESito(p) {
 		u, ok := dock.SitoValido(p)
 		if !ok {

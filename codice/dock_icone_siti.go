@@ -222,3 +222,44 @@ func dockDiscordIcona() string {
 	}
 	return ""
 }
+
+// ------------------------------------------------------------------ app del Microsoft Store (WhatsApp, Collegamento al telefono)
+
+// Le app del Microsoft Store non hanno un .exe da scegliere: queste due si mettono nell'isola con un
+// tocco. Nell'isola si salvano come "negozio:<id>" e si aprono con Windows (shell:appsfolder),
+// come dal menu Start. Le loro notifiche (messaggi e chiamate, anche quelle del telefono che
+// Collegamento al telefono mostra sul PC) le legge già Tasso Island, se le notifiche sono accese.
+var dkNegozio = []struct{ id, nome, famiglia, appID string }{
+	{"whatsapp", "WhatsApp", "5319275A.WhatsAppDesktop_cv1g1gvanyjgm", "whatsapp"},
+	{"telefono", "Collegamento al telefono", "Microsoft.YourPhone_8wekyb3d8bbwe", "telefono"},
+}
+
+// dockNegozioTrova: nome e AUMID dell'app se è installata per questo utente ("" se no).
+func dockNegozioTrova(id string) (nome, aumid, appID string) {
+	base := os.Getenv("LOCALAPPDATA")
+	for _, a := range dkNegozio {
+		if a.id == id && base != "" && dirExists(filepath.Join(base, "Packages", a.famiglia)) {
+			return a.nome, a.famiglia + "!App", a.appID
+		}
+	}
+	return "", "", ""
+}
+
+// dockNegozioPronti: le app del Store installate che non sono ancora nell'isola.
+func dockNegozioPronti(mie []string) []map[string]interface{} {
+	out := []map[string]interface{}{}
+	for _, a := range dkNegozio {
+		nome, aumid, appID := dockNegozioTrova(a.id)
+		if aumid == "" {
+			continue
+		}
+		gia := false
+		for _, m := range mie {
+			gia = gia || strings.EqualFold(m, "negozio:"+a.id)
+		}
+		if !gia {
+			out = append(out, map[string]interface{}{"id": a.id, "nome": nome, "loghi": dockChiaviLogo(appID, aumid)})
+		}
+	}
+	return out
+}
