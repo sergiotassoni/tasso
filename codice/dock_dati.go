@@ -827,6 +827,9 @@ func dockFpsGiro() {
 // Si ferma quando la barra si chiude, quando il gioco cambia e alla chiusura di Tasso (Job Object:
 // se Tasso si chiudesse male, Windows chiude anche PresentMon).
 func dockFpsAvvia() {
+	if dockChiusura.Load() {
+		return // l'isola si sta chiudendo: non riaccendere PresentMon
+	}
 	pid := gamePid.Load()
 	if pid == 0 || officeMode() {
 		dockFpsFerma() // gioco chiuso: PresentMon non serve più

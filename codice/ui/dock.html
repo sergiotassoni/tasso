@@ -119,6 +119,7 @@ body.vert #piccola .t .nn{text-align:center}
 #grande .testa .ico .d{position:absolute;top:5px;right:6px;width:9px;height:9px;border-radius:50%;background:#FF4D5E;box-shadow:0 0 0 2px var(--panel)}
 #grande .corpo{max-height:var(--maxcorpo,560px)}
 #grande .corpo.vista-scheda{max-height:var(--maxhub,560px)}
+#grande .corpo.lunga{max-height:var(--maxlunga,300px)} /* liste lunghe (strumenti, impostazioni, aggiungi): più spazio sui grandi schermi, l'isola resta entro il 60% dell'altezza */
 
 /* le app: quella sotto il mouse si ingrandisce, le vicine un po' meno */
 .apps{display:flex;align-items:flex-end;justify-content:center;gap:4px;flex-wrap:wrap;row-gap:8px;padding:20px 8px 8px;border-radius:22px;background:var(--tile);min-height:92px}
@@ -1380,7 +1381,7 @@ const NOMI_WIDGET = {calcolatrice:'Calcolatrice', meteo:'Meteo', orologio:'Orolo
 const ICO_WIDGET = {calcolatrice:'calc', meteo:'meteo', orologio:'orologio', note:'note'};
 function vistaAggiungi(){
   const w = widget().map(x => x.tipo);
-  let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo aggiungi">';
+  let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo aggiungi lunga">';
   h += '<div class="sez">' + esc(_t('Strumenti in più')) + '</div><div class="blocco">';
   ['calcolatrice','meteo','orologio','note'].forEach(t => { const on = w.indexOf(t) >= 0; h += '<div class="opz"><span class="ic">' + lin(ICO_WIDGET[t], '') + '</span><div class="tt"><div class="t1">' + esc(_t(NOMI_WIDGET[t])) + '</div></div><button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-wid="' + t + '" aria-label="' + esc(_t(NOMI_WIDGET[t])) + '"></button></div>'; });
   h += '</div><div class="sez">' + esc(_t('Icone dell\'isola')) + '</div><div class="blocco">';
@@ -1567,7 +1568,7 @@ function vistaStrumenti(){
   // con le notifiche delle app spente lo strumento Notifiche non si offre (gli indici di Su/Giù restano quelli veri)
   const via = (s) => s === 'avvisi' && avvisiTolti();
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
-  let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
+  let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo lunga"><div class="blocco lista-st">';
   sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
@@ -1575,7 +1576,7 @@ function vistaStrumenti(){
 
 function vistaImpostazioni(){
   const b = barra(), posto = b.posto || 'su', col = b.colore || '';
-  let h = testa(_t('Impostazioni'), 'Tasso Island · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo">';
+  let h = testa(_t('Impostazioni'), 'Tasso Island · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo lunga">';
   h += STRUMENTI.trasparenza();
   // dove sta: un piccolo schermo con i posti sul bordo (lati e angoli)
   const g = ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'];
@@ -1850,13 +1851,15 @@ function misura(){
     const kz = ZOOM_MEDIA / ZOOM_AP;
     const ah = (screen.availHeight || 900);
     // aperta piccola come un mini pannello: il resto si scorre dentro l'isola
-    document.documentElement.style.setProperty('--maxcorpo', Math.round(Math.max(200, Math.min(300, (ah - 300) * kz))) + 'px');
+    const maxCorpo = Math.round(Math.max(200, Math.min(300, (ah - 300) * kz)));
+    document.documentElement.style.setProperty('--maxcorpo', maxCorpo + 'px');
     // il corpo non supera mai lo spazio che resta sullo schermo tolti testa, fila delle app e schede
     // (contano anche loro, e crescono con la grandezza): così l'isola Grande sta anche su un portatile
     const g0 = $('#grande'), c0 = g0 && g0.querySelector('.corpo');
     const resto = (g0 && c0 && g0.offsetHeight) ? g0.offsetHeight - c0.offsetHeight : (vert() ? 215 : 290);
     const lim = Math.floor((ah - 22 - 8) / ZOOM_AP - resto);
     document.documentElement.style.setProperty('--maxhub', Math.max(160, Math.min(Math.round(Math.max(240, (ah - 300) * kz)), lim)) + 'px');
+    document.documentElement.style.setProperty('--maxlunga', Math.max(maxCorpo, Math.min(Math.floor(ah * 0.6 / ZOOM_AP - resto), lim)) + 'px');
     document.documentElement.style.setProperty('--maxcorpoV', Math.max(160, Math.min(470, Math.round(Math.max(240, (ah - 160) * kz)), lim)) + 'px');
     // un numero intero di icone (45 px l'una): nessuna resta tagliata a metà; 45 px sono del "+"
     const ahz = ah * kz;

@@ -3450,9 +3450,9 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "La grabación en segundo plano de Windows se queda activada: la necesita el clip de la isla de Tasso. Si no lo usas, desactiva el clip en la isla y repite este paso."
  },
  "ui": {
-  "Spento: tocca per accenderlo": "Apagado: toca para encenderlo",
-  "Leggi con calma gli avvisi qui sopra: Tasso si chiude quando premi Chiudi adesso (o da solo tra 10 minuti). Per il suo file vale quello che è scritto qui sopra.": "Lee con calma los avisos de arriba: Tasso se cierra cuando pulsas Cerrar ahora (o solo en 10 minutos). Para su archivo vale lo que está escrito arriba.",
-  "Tasso si chiude tra pochi secondi. Per il suo file vale quello che è scritto qui sopra. Se un giorno lo rivuoi, lo riscarichi gratis da sergiotassoni.github.io/tasso.": "Tasso se cierra en unos segundos. Para su archivo vale lo que está escrito arriba. Si algún día lo quieres de nuevo, descárgalo gratis de sergiotassoni.github.io/tasso.",
+  "Spento: tocca per accenderlo": "Desactivada: toca para activarla",
+  "Leggi con calma gli avvisi qui sopra: Tasso si chiude quando premi Chiudi adesso (o da solo tra 10 minuti). Che fine fa il suo file è scritto qui sopra.": "Lee con calma los avisos de arriba: Tasso se cierra cuando pulsas Cerrar ahora (o por sí solo en 10 minutos). Qué pasa con su archivo está explicado arriba.",
+  "Tasso si chiude tra pochi secondi. Che fine fa il suo file è scritto qui sopra. Se un giorno lo rivuoi, lo riscarichi gratis da sergiotassoni.github.io/tasso.": "Tasso se cierra en unos segundos. Qué pasa con su archivo está explicado arriba. Si algún día lo quieres de nuevo, descárgalo gratis de sergiotassoni.github.io/tasso.",
   "Tasso Zip resta sul PC.": "Tasso Zip se queda en el PC.",
   "Tasso PDF resta sul PC.": "Tasso PDF se queda en el PC.",
   "Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.": "Limpieza interrumpida por un error: mira el registro de abajo o la carpeta de registros.",
@@ -5669,7 +5669,6 @@
   "Togli Tasso dal PC": "Quitar Tasso de este PC",
   "Tasso non è stato tolto del tutto": "Tasso no se ha quitado del todo",
   "Tasso è stato tolto": "Tasso se ha quitado",
-  "Tasso si chiude tra pochi secondi e il suo file si cancella subito dopo. Se un giorno lo rivuoi, lo riscarichi gratis da sergiotassoni.github.io/tasso.": "Tasso se cierra en unos segundos y su archivo se borra justo después. Si algún día lo quieres de vuelta, descárgalo gratis desde sergiotassoni.github.io/tasso.",
   "Tolgo Tasso dal PC…": "Quitando Tasso de este PC…",
   "Non spegnere il PC: ci vuole meno di un minuto.": "No apagues el PC: tarda menos de un minuto.",
   "Chiudi adesso": "Cerrar ahora",
@@ -5837,7 +5836,6 @@
   "Tasso è aperto con l'account di un altro amministratore.": "Tasso está abierto con la cuenta de otro administrador.",
   "Le impostazioni personali che cambi qui (notifiche, mouse, modalità del PC, programmi all'avvio) valgono per quell'account, non per il tuo.": "Los ajustes personales que cambies aquí (notificaciones, ratón, modo del PC, programas de inicio) valen para esa cuenta, no para la tuya.",
   "Leggi con calma gli avvisi qui sopra: Tasso si chiude quando premi Chiudi adesso (o da solo tra 10 minuti), poi si apre il disinstallatore di Tasso: premi Disinstalla per togliere il programma.": "Lee con calma los avisos de arriba: Tasso se cierra cuando pulsas Cerrar ahora (o solo dentro de 10 minutos) y luego se abre el desinstalador de Tasso: pulsa Desinstalar para quitar el programa.",
-  "Leggi con calma gli avvisi qui sopra: Tasso si chiude quando premi Chiudi adesso (o da solo tra 10 minuti) e il suo file si cancella subito dopo.": "Lee con calma los avisos de arriba: Tasso se cierra cuando pulsas Cerrar ahora (o solo dentro de 10 minutos) y su archivo se borra justo después.",
   "Anche le copie dei giochi tradotti vanno lì.": "Las copias de los juegos traducidos también van ahí.",
   "Le modifiche di Ottimizza tutto tornano sempre com'erano, anche senza la spunta qui sopra.": "Los cambios de Optimizar todo siempre vuelven a como estaban, aunque no marques la casilla de arriba.",
   "Tasso Zip e Tasso PDF restano sul PC.": "Tasso Zip y Tasso PDF se quedan en el PC.",
