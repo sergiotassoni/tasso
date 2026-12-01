@@ -7,6 +7,15 @@ import (
 
 func TestNormalizzaNuove(t *testing.T) {
 	im := Normalizza(Impostazioni{}, true)
+	// regole del proprietario: le funzioni "sospette" sono spente di base (un tocco le accende)
+	for _, k := range []string{"sconti", "agenda", "mirino"} {
+		if im.Fa(k) {
+			t.Errorf("%s deve essere spenta di base", k)
+		}
+	}
+	if im.AvvisiSi {
+		t.Error("notifiche di Windows accese di base")
+	}
 	if im.Stile != "filo" || im.Gaming.Lato != "dx" || im.Ufficio.Lato != "dx" {
 		t.Fatalf("valori di base sbagliati: %+v", im)
 	}

@@ -156,9 +156,16 @@ func dockBarra(im dock.Impostazioni) (dock.Barra, bool) {
 }
 
 // startDock: fa partire Tasso Dock poco dopo la finestra di Tasso (non rallenta l'apertura).
+// dockAvviato: l'isola parte una volta sola (all'avvio, o quando una pulizia programmata diventa
+// un Tasso normale perché l'hai aperto tu).
+var dockAvviato atomic.Bool
+
 func startDock() {
 	if scheduledRun.Load() {
 		return // pulizia programmata: niente barra
+	}
+	if !dockAvviato.CompareAndSwap(false, true) {
+		return
 	}
 	go func() {
 		defer guard("dock:avvio")

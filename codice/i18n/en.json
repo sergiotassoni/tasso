@@ -1,5 +1,6 @@
 {
  "go": {
+  "percorso strano: ": "unusual path: ",
   "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "The Tasso window did not open, even though Microsoft Edge WebView2 is installed.\n\nRestart the PC and open Tasso again. If it happens again, the details are in the avvio.txt file (Tasso's logs folder).",
   "non trovo il file di Tasso (": "I can't find Tasso's file (",
   "la copia che cancella si chiuderebbe insieme a Tasso (": "the copy that deletes would close together with Tasso (",
@@ -1653,7 +1654,7 @@
   "Il programma non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "The program is no longer in that folder: remove it and add it again.",
   "Programma non trovato.": "Program not found.",
   "Programmi e collegamenti": "Programs and shortcuts",
-  "Scegli il programma da mettere nella barra": "Choose the program to put in the island",
+  "Scegli il programma da mettere nell'isola": "Choose the program to put in the island",
   "C'è un gioco aperto: la pulizia la fai a gioco chiuso.": "A game is open: run the cleanup once the game is closed.",
   "Ci sono già 20 promemoria: togline uno.": "There are already 20 reminders: remove one.",
   "La cartella delle clip non c'è ancora.": "The clips folder doesn't exist yet.",
@@ -3435,6 +3436,8 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Windows background recording stays on: the Tasso island's clip needs it. If you don't use it, turn off the clip in the island and run this step again."
  },
  "ui": {
+  ": una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app. Si apre passandoci sopra con il mouse o con Ctrl+Alt+B, e si cambia nella pagina Tasso Island. Se non la vuoi, la nascondi dal menu dell'icona vicino all'orologio.": ": a small island on the edge of the screen with FPS, temperatures, music, notifications and your apps. It opens when you move the mouse over it or with Ctrl+Alt+B, and you change it on the Tasso Island page. If you don't want it, hide it from the menu of the icon next to the clock.",
+  "<b>Tasso Island</b>: una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app; si cambia nella pagina Tasso Island e si nasconde dal menu dell'icona vicino all'orologio": "<b>Tasso Island</b>: a small island on the edge of the screen with FPS, temperatures, music, notifications and your apps; you change it on the Tasso Island page and hide it from the menu of the icon next to the clock",
   "Spente": "Off",
   "Non c'è posto nella fila: togli un Tasso o un'altra app": "No room in the row: remove a Tasso or another app",
   "Media (grandezza)": "Medium",
@@ -6665,7 +6668,7 @@
   "Serve la lista desideri pubblica": "Needs a public wishlist",
   "Si torna al lavoro": "Back to work",
   "Tasto Pulisci": "Clean up button",
-  "Teams, Zoom…: mostra il tempo e niente notifiche": "Teams, Zoom…: shows the time and no notifications",
+  "Teams, Zoom e simili: mostra il tempo e niente notifiche": "Teams, Zoom and similar: shows the time and no notifications",
   "Temporale": "Thunderstorm",
   "Testi copiati": "Copied text",
   "Ti avvisa quando c'è un gioco gratis": "Lets you know when there's a free game",
@@ -6800,7 +6803,7 @@
   "La clip è nella cartella Acquisizioni": "The clip is in the Captures folder",
   "Il livello che parte premendo Pulisci nell'isola, senza aprire Tasso (Profonda ed Eccezionale chiedono un secondo tocco, perché durano a lungo). Accanto al tasto vedi quanto libera almeno quel livello; durante la pulizia l'isola mostra la percentuale e alla fine quanto ha liberato davvero.": "The level that starts when you press Clean up in the island, without opening Tasso (Deep and Extreme ask for a second tap, because they take a long time). Next to the button you see at least how much that level frees; during the cleanup the island shows the percentage and at the end how much it really freed.",
   "Ping verso internet": "Internet ping",
-  "Non è il ping del server del gioco. Rosso quando la connessione è lenta": "Not the game server's ping. Red when the connection is slow",
+  "Non è il ping del server del gioco: diventa rosso quando la connessione è lenta": "Not the game server's ping: it turns red when the connection is slow",
   "Quanto risponde internet (non il server del gioco), in millisecondi: giallo da 60, rosso da 100.": "How fast the internet responds (not the game server), in milliseconds: yellow from 60, red from 100.",
   "Con la batteria Windows non registra": "Windows doesn't record on battery",
   "Foto non copiata": "Photo not copied",

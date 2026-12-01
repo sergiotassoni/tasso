@@ -201,7 +201,7 @@ func togliTasso(rimetti bool, passo func(int, string)) string {
 	}
 	switch {
 	case piano.disinst != "":
-		disinstAllaChiusura.Store(piano.disinst) // ecosistema.go: si apre quando la finestra si chiude
+		disinstDallaCopia.Store(true) // lo apre la copia che cancella, finito il suo lavoro (togliDopoLaChiusura)
 		passo(3, "Le cartelle di Tasso si cancellano appena Tasso si chiude. Poi si apre il disinstallatore di Tasso: lì togli il programma (Tasso Zip e Tasso PDF restano se non li spunti)")
 	case esito != fileNiente && piano.eco:
 		passo(3, testoTogli("Le cartelle di Tasso si cancellano appena Tasso si chiude (Tasso Zip e Tasso PDF restano)",
@@ -288,6 +288,11 @@ func togliControlliPrima() string {
 		return "Tasso sta installando una traduzione in un gioco: aspetta che finisca e riprova. Tasso non è stato tolto."
 	case len(aperti) > 0:
 		return "Chiudi " + strings.Join(aperti, ", ") + " e riprova: con il gioco aperto non posso togliere la traduzione. Tasso non è stato tolto."
+	}
+	// le cartelle da cancellare alla fine: se una non va bene lo dico adesso, prima di cambiare
+	// qualsiasi cosa (non una mezza disinstallazione)
+	if _, err := controllaPiano(pianoTogliTasso(), nil); err != nil {
+		return trGo(err.Error()) + ". Tasso non è stato tolto."
 	}
 	return ""
 }
@@ -422,6 +427,7 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 		avviso(2, msgCopieAltrove(altrove))
 	}
 	piano := pianoTogliTasso()
+	togliRimettiAlProssimoAccesso() // main.go: la voce RunOnce del Boost non deve restare dopo Tasso
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`)
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelProfilo`)
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\PuntoRipristino`)
@@ -829,7 +835,9 @@ func init() {
 // rete, niente \\?\, niente flussi nascosti), più lungo di "C:\" e senza caratteri strani.
 func percorsoStrano(p string) bool {
 	q, ok := percorsoLocale(p)
-	return !ok || q != p || len(p) <= 3 || strings.ContainsAny(p, "\"%&|<>^\r\n")
+	// & % ^ sono caratteri buoni nei nomi (es. "C:\Users\Mario & Anna"): la copia riceve i percorsi
+	// come argomenti (exec.Command), nessun cmd li legge. " | < > li rifiuta già percorsoLocale.
+	return !ok || q != p || len(p) <= 3 || strings.ContainsAny(p, "\"\r\n")
 }
 
 // controllaPiano: le regole di sempre per ogni percorso del piano. Cartelle intere solo con un nome
@@ -875,6 +883,9 @@ func controllaPiano(piano pianoTogli, tieni []string) (pianoTogli, error) {
 // argomentiTogli: gli argomenti della copia che cancella (piano già controllato).
 func argomentiTogli(v pianoTogli, pid int, lingua string) []string {
 	a := []string{argTogliDopo, strconv.Itoa(pid), "lingua=" + lingua}
+	if v.disinst != "" {
+		a = append(a, "disinst=1") // alla fine la copia apre il disinstallatore dell'ecosistema
+	}
 	for _, d := range v.intere {
 		a = append(a, "intera="+d)
 	}
@@ -1008,6 +1019,7 @@ func togliDopoLaChiusura(args []string) (codice int) {
 	}
 	var piano pianoTogli
 	lingua := "it"
+	disinst := false
 	for _, a := range args[1:] {
 		k, val, ok := strings.Cut(a, "=")
 		if !ok {
@@ -1022,6 +1034,8 @@ func togliDopoLaChiusura(args []string) (codice int) {
 			piano.seVuote = append(piano.seVuote, val)
 		case "lingua":
 			lingua = val
+		case "disinst":
+			disinst = val == "1"
 		default:
 			return 2
 		}
@@ -1043,9 +1057,18 @@ func togliDopoLaChiusura(args []string) (codice int) {
 	rimasti, alRiavvio := eseguiPianoTogli(v)
 	if len(rimasti)+len(alRiavvio) > 0 {
 		avvisaRimasti(lingua, rimasti, alRiavvio)
-		return 4
+		codice = 4
 	}
-	return 0
+	// il disinstallatore lo apre questa copia, alla fine: quando compare nessun Tasso.exe della
+	// cartella è ancora acceso (prima lo apriva il Tasso che si chiudeva, e trovava questa copia
+	// ancora al lavoro). Il percorso lo cerco di nuovo, mai preso dalla riga di comando.
+	if disinst {
+		if exe, _ := disinstallatoreEcosistema(); exe != "" && dentroProgrammi(exe) {
+			disinstAllaChiusura.Store(exe)
+			apriDisinstallatoreSeServe()
+		}
+	}
+	return codice
 }
 
 // apriPadre: la maniglia del Tasso che si sta chiudendo, solo se è proprio il processo che ha avviato

@@ -82,6 +82,14 @@ func Esegui(m Modifica, a *Ambiente, st *Stato, salva Salvatore) Esito {
 	if m.Boost && a.PC.BoostFinestra {
 		return fine(VoceSaltata, MsgBoostAcceso, Precedente{})
 	}
+	// Già messa da Tasso in un giro di prima e ancora così: è a posto, anche se adesso la voce non
+	// si farebbe più (es. la clip dell'isola vuole la registrazione accesa): dire "resta accesa"
+	// sarebbe falso, perché è spenta da prima.
+	if old := st.Voce(m.ID); old != nil && old.Attiva() && !m.NonRimette && m.G.Verifica(a, old.Prima) {
+		old.Stato = VoceFatta
+		_ = salva(st)
+		return Esito{ID: m.ID, Stato: VoceAPosto, Motivo: MsgGiaFatta}
+	}
 	if ok, motivo := m.G.Disponibile(a); !ok {
 		if motivo == "" {
 			motivo = MsgNonC

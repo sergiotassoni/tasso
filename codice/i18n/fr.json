@@ -1,5 +1,6 @@
 {
  "go": {
+  "percorso strano: ": "chemin inhabituel : ",
   "La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).": "La fenêtre de Tasso ne s’est pas ouverte, alors que Microsoft Edge WebView2 est installé.\n\nRedémarrez le PC et rouvrez Tasso. Si cela se reproduit, le détail se trouve dans le fichier avvio.txt (dossier logs de Tasso).",
   "non trovo il file di Tasso (": "Je ne trouve pas le fichier de Tasso (",
   "la copia che cancella si chiuderebbe insieme a Tasso (": "la copie qui supprime se fermerait avec Tasso (",
@@ -1653,7 +1654,7 @@
   "Il programma non c'è più in quella cartella: toglilo e aggiungilo di nuovo.": "Le programme n'est plus dans ce dossier : retirez-le et ajoutez-le à nouveau.",
   "Programma non trovato.": "Programme introuvable.",
   "Programmi e collegamenti": "Programmes et raccourcis",
-  "Scegli il programma da mettere nella barra": "Choisissez le programme à mettre dans l'île",
+  "Scegli il programma da mettere nell'isola": "Choisissez le programme à mettre dans l'île",
   "C'è un gioco aperto: la pulizia la fai a gioco chiuso.": "Un jeu est ouvert : lancez le nettoyage une fois le jeu fermé.",
   "Ci sono già 20 promemoria: togline uno.": "Il y a déjà 20 rappels : retirez-en un.",
   "La cartella delle clip non c'è ancora.": "Le dossier des clips n'existe pas encore.",
@@ -3435,6 +3436,8 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "L'enregistrement en arrière-plan de Windows reste activé : le clip de l'île de Tasso en a besoin. Si vous ne l'utilisez pas, désactivez le clip dans l'île et refaites cette étape."
  },
  "ui": {
+  ": una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app. Si apre passandoci sopra con il mouse o con Ctrl+Alt+B, e si cambia nella pagina Tasso Island. Se non la vuoi, la nascondi dal menu dell'icona vicino all'orologio.": " : une petite île au bord de l'écran avec les FPS, les températures, la musique, les notifications et vos applis. Elle s'ouvre en passant la souris dessus ou avec Ctrl+Alt+B, et se modifie dans la page Tasso Island. Si vous n'en voulez pas, masquez-la depuis le menu de l'icône près de l'horloge.",
+  "<b>Tasso Island</b>: una piccola isola sul bordo dello schermo con FPS, temperature, musica, notifiche e le tue app; si cambia nella pagina Tasso Island e si nasconde dal menu dell'icona vicino all'orologio": "<b>Tasso Island</b> : une petite île au bord de l'écran avec les FPS, les températures, la musique, les notifications et vos applis ; elle se modifie dans la page Tasso Island et se masque depuis le menu de l'icône près de l'horloge",
   "Spente": "Désactivées",
   "Non c'è posto nella fila: togli un Tasso o un'altra app": "Plus de place dans la rangée : retirez un Tasso ou une autre app",
   "Media (grandezza)": "Moyenne",
@@ -6665,7 +6668,7 @@
   "Serve la lista desideri pubblica": "Il faut une liste de souhaits publique",
   "Si torna al lavoro": "On reprend le travail",
   "Tasto Pulisci": "Bouton Nettoyer",
-  "Teams, Zoom…: mostra il tempo e niente notifiche": "Teams, Zoom… : affiche la durée et pas de notifications",
+  "Teams, Zoom e simili: mostra il tempo e niente notifiche": "Teams, Zoom et autres : affiche la durée et pas de notifications",
   "Temporale": "Orage",
   "Testi copiati": "Textes copiés",
   "Ti avvisa quando c'è un gioco gratis": "Vous prévient quand il y a un jeu gratuit",
@@ -6800,7 +6803,7 @@
   "La clip è nella cartella Acquisizioni": "Le clip est dans le dossier Captures",
   "Il livello che parte premendo Pulisci nell'isola, senza aprire Tasso (Profonda ed Eccezionale chiedono un secondo tocco, perché durano a lungo). Accanto al tasto vedi quanto libera almeno quel livello; durante la pulizia l'isola mostra la percentuale e alla fine quanto ha liberato davvero.": "Le niveau qui démarre quand vous appuyez sur Nettoyer dans l'île, sans ouvrir Tasso (Profond et Extrême demandent une deuxième pression, car ils durent longtemps). À côté du bouton, vous voyez combien ce niveau libère au minimum ; pendant le nettoyage l'île affiche le pourcentage et à la fin combien elle a vraiment libéré.",
   "Ping verso internet": "Ping vers internet",
-  "Non è il ping del server del gioco. Rosso quando la connessione è lenta": "Ce n'est pas le ping du serveur du jeu. Rouge quand la connexion est lente",
+  "Non è il ping del server del gioco: diventa rosso quando la connessione è lenta": "Ce n'est pas le ping du serveur du jeu : il devient rouge quand la connexion est lente",
   "Quanto risponde internet (non il server del gioco), in millisecondi: giallo da 60, rosso da 100.": "La réactivité d'internet (pas le serveur du jeu), en millisecondes : jaune dès 60, rouge dès 100.",
   "Con la batteria Windows non registra": "Sur batterie, Windows n'enregistre pas",
   "Foto non copiata": "Photo non copiée",

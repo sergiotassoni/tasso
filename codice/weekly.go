@@ -230,6 +230,7 @@ func diventaNormale() {
 			defer guard("traduce")
 			traduce.Avvia()
 		}()
+		startDock() // anche l'isola, che all'avvio programmato era stata saltata
 	}
 }
 

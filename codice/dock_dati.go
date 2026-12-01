@@ -65,8 +65,15 @@ func dockBind(w webview2.WebView) {
 			dk.mu.Lock()
 			motivo, st := dk.motivo, dk.stato
 			dk.mu.Unlock()
-			if motivo == "" && st == dkNascosto {
-				dockVai(dockStatoChiuso(dockImp()))
+			// pagina nuova (lingua cambiata, processo della pagina ripartito): riceve sempre lo stato
+			// in cui è l'isola, se no resterebbe invisibile anche quando dovrebbe vedersi
+			if motivo == "" {
+				if st == dkNascosto {
+					st = dockStatoChiuso(dockImp())
+				}
+				dockVai(st)
+			} else if st != dkNascosto {
+				dockVai(dkNascosto)
 			}
 			if im := dockImp(); im.AvvisiSi && !im.Nascosta {
 				dockAvvisiAvvia()
@@ -1181,7 +1188,7 @@ func dockAggiungiApp() string {
 		return "L'isola è piena: togli un'app (anche Tasso Zip, PDF o Cattura) per fare posto."
 	}
 	dockChiudi() // la barra sta sempre sopra: la chiudo, se no copre la finestra per scegliere
-	p := pickFile(trGo("Scegli il programma da mettere nella barra"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
+	p := pickFile(trGo("Scegli il programma da mettere nell'isola"), trGo("Programmi e collegamenti")+"\x00*.exe;*.lnk;*.url\x00\x00")
 	if p == "" {
 		return ""
 	}

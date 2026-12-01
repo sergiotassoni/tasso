@@ -11,7 +11,7 @@ import (
 func TestTemiUgualiATasso(t *testing.T) {
 	idx, err := os.ReadFile("../ui/index.html")
 	if err != nil {
-		t.Skip("index.html non trovato")
+		t.Fatal("index.html non trovato: ", err)
 	}
 	dk, err := os.ReadFile("../ui/dock.html")
 	if err != nil {

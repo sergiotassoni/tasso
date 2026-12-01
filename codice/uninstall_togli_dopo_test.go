@@ -12,14 +12,15 @@ import (
 // PDF / Studio mai, copie di sicurezza non salvate).
 
 func TestPercorsoStrano(t *testing.T) {
-	buoni := []string{`C:\Program Files\Tasso`, `C:\Users\Nicolò\AppData\Local\Tasso`, `D:\Giochi\Tasso\lavoro`}
+	buoni := []string{`C:\Program Files\Tasso`, `C:\Users\Nicolò\AppData\Local\Tasso`, `D:\Giochi\Tasso\lavoro`,
+		`C:\Users\Mario & Anna\AppData\Local\Tasso`, `C:\Ta%PATH%`, `D:\Giochi & App\Tasso`}
 	for _, p := range buoni {
 		if percorsoStrano(p) {
 			t.Errorf("%q non è strano", p)
 		}
 	}
 	strani := []string{``, `C:\`, `Tasso`, `\\server\c$\Tasso`, `\\?\C:\Tasso`, `C:\Tasso\..\Windows`,
-		`C:\Tasso & del`, `C:\Tasso"x`, `C:\Ta%PATH%`, `C:\Tasso:flusso`, "C:\\Tasso\r\nx", `C:\Tasso\`}
+		`C:\Tasso"x`, `C:\Tasso:flusso`, "C:\\Tasso\r\nx", `C:\Tasso\`}
 	for _, p := range strani {
 		if !percorsoStrano(p) {
 			t.Errorf("%q doveva essere strano", p)

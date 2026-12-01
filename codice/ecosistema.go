@@ -287,6 +287,7 @@ func dentroProgrammi(p string) bool {
 // (dopo "Togli Tasso dal PC", vedi uninstall.go). Si apre una volta sola.
 var (
 	disinstAllaChiusura atomic.Value // string
+	disinstDallaCopia   atomic.Bool  // "Togli Tasso": il disinstallatore lo apre la copia che cancella
 	disinstAperto       sync.Once
 )
 

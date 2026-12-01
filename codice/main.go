@@ -797,8 +797,7 @@ func bindAll(w webview2.WebView) {
 				avvisi = avvisi || av
 				emit("onTogliTasso", map[string]interface{}{"step": i, "text": strings.TrimPrefix(t, avvisoTogli), "avviso": av})
 			})
-			eco, _ := disinstAllaChiusura.Load().(string)
-			emit("onTogliTasso", map[string]interface{}{"done": err == "", "error": err, "eco": err == "" && eco != "", "avvisi": avvisi})
+			emit("onTogliTasso", map[string]interface{}{"done": err == "", "error": err, "eco": err == "" && disinstDallaCopia.Load(), "avvisi": avvisi})
 			if err == "" {
 				attesa := 10 * time.Second
 				if avvisi {
