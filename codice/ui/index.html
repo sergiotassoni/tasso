@@ -99,7 +99,7 @@ body.office .go small{opacity:1} /* temi chiari di Ufficio: "CONSIGLIATA" leggib
 .lvl .f2{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font-size:12px;flex-wrap:wrap;gap:4px 8px}
 .lvl .f2 .mono{color:var(--muted)}
 .lvl .f2 b{color:var(--c);letter-spacing:.4px}
-.lvl.best{border:2px solid var(--c);padding:19px}
+
 .sensor{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:18px}
 .sensor .v{font-family:var(--mono);font-size:20px;font-weight:700}
 .sensor .n{font-size:12px;color:var(--muted)}
@@ -698,7 +698,7 @@ dl.sum{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
 .gmore{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:10px;cursor:pointer}
 .gmore:hover{background:var(--hover)}
 .fixcard .big{font-size:26px;line-height:1}
-.g5 .lvl.best{padding:17px 15px}
+
 .lvl .f2{flex-direction:column;align-items:flex-start;gap:2px}
 .theme .badge{white-space:nowrap;flex:none}
 /* Ufficio: "IN USO" sopra la miniatura, in alto a destra: la scheda in uso resta alta come le altre */
@@ -2132,7 +2132,8 @@ const levelSteps = (n) => wuLast(STEPS.filter(s => s.level > 0 && s.level <= n &
 const levelMinutes = (n) => levelSteps(n).reduce((a, s) => a + s.minutes, 0);
 const RECOMMENDED = 3;
 function levelCard(L){
-  const b = el('button', {class:'lvl' + (L.n === RECOMMENDED ? ' best' : ''), style:'--c:' + L.c});
+  // la consigliata si riconosce dalla scritta CONSIGLIATA, non da un bordo verde (sembrava già scelta: Sergio)
+  const b = el('button', {class:'lvl', style:'--c:' + L.c});
   b.innerHTML = '<span class="halo"></span><span class="bars">' + [1,2,3,4,5].map(i => '<i class="' + (i <= L.n ? 'f' : '') + '"></i>').join('') + '</span>' +
     '<span class="t">' + L.name + '</span><span class="d">' + ((isOffice() && L.dOf) || L.d) + '</span>' +
     '<span class="f2"><span class="mono">~' + fmtMin(levelMinutes(L.n)) + '</span><b>' + L.badge + '</b></span>';
