@@ -716,6 +716,7 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goPuliziaDetta", func() string { updateSettings(func(s *Settings) { s.PuliziaDaDire = false }); return "ok" })
 	_ = w.Bind("goGetSettings", func() map[string]interface{} { return getSettings() })
 	_ = w.Bind("goSetProfile", func(id, p string) string { return bgCall("sched", id, func() string { return setProfile(p) }) })
+	_ = w.Bind("goBarra", func(fondo, testo string) string { barraColori(uintptr(w.Window()), fondo, testo); return "ok" })
 	_ = w.Bind("goSetLook", func(p string) string {
 		r := setLook(p)
 		if r == "ok" {

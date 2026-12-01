@@ -1994,6 +1994,8 @@ function applyTheme(id){
   const t = THEMES.find(x => x.id === id) || THEMES[0];
   const r = document.documentElement.style;
   Object.keys(t.v).forEach(k => r.setProperty('--' + k, t.v[k]));
+  // la barra in alto della finestra con i colori del tema: un pezzo unico con Tasso (barra_finestra.go)
+  try { call('goBarra', String(t.v.bg || ''), String(t.v.text || '')); } catch (e) {}
   // Gradiente dei temi Neon RGB, Oro e Argento (BOOST, linea del titolo); la scritta sopra è il colore ink del tema.
   r.setProperty('--tg', t.g || t.v.a1); r.setProperty('--tgink', t.g ? (t.id === 'neonrgb' ? '#0A0912' : t.v.ink) : t.v.ink);
   // Scritta sui pulsanti rossi: bianca sui rossi scuri, quasi nera sui rossi chiari (si legge meglio).
