@@ -137,6 +137,7 @@ func main() {
 	appDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso")
 	_ = creaCartellaApp(filepath.Join(appDir, "logs"))
 	startCrashLog()
+	go func() { defer guard("wifi-vecchi"); togliWifiVecchi() }() // le password in chiaro lasciate dalle versioni vecchie
 	if cartelleVere.TempTassoNota != "" {
 		scriviAvvio(cartelleVere.TempTassoNota) // ambiente.go: temporanei non in Programmi\Tasso\lavoro\tmp
 	}

@@ -222,6 +222,17 @@ func fotoCartellaSicura(d string) error {
 			return errors.New("cartella delle foto di sistema")
 		}
 	}
+	if len(d) <= 3 {
+		return errors.New("cartella delle foto: la radice del disco") // mai le foto in C:\
+	}
+	// il profilo di un altro utente no: solo il proprio
+	if pr := cartelleVere.Profilo; pr != "" {
+		prl := strings.ToLower(filepath.Clean(pr)) + `\`
+		utenti := strings.ToLower(filepath.Dir(filepath.Clean(pr))) + `\`
+		if strings.HasPrefix(low, utenti) && !strings.HasPrefix(low, prl) {
+			return errors.New("cartella delle foto di un altro utente")
+		}
+	}
 	vol := filepath.VolumeName(d)
 	cur := vol + `\`
 	for _, pz := range strings.Split(strings.TrimPrefix(d[len(vol):], `\`), `\`) {
