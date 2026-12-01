@@ -2502,7 +2502,7 @@ window.tasso = {
     if (p.settings) S = p.settings;
     const box = $('#lastResult'); box.style.display = 'block';
     const lvl0 = !(RUN && RUN.level); const prob = Number(p.problemi) || 0;
-    const title = p.cancelled ? _t('Interrotto') : prob === 1 ? _t('Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.') : prob > 0 ? _t('Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.').replace('{0}', prob) : lvl0 ? _t('Finito: qui sotto cosa ho trovato e cosa ho fatto') : _t('Fatto! Il tuo PC è più in forma');
+    const title = p.errore ? _t('Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.') : p.cancelled ? _t('Interrotto') : prob === 1 ? _t('Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.') : prob > 0 ? _t('Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.').replace('{0}', prob) : lvl0 ? _t('Finito: qui sotto cosa ho trovato e cosa ho fatto') : _t('Fatto! Il tuo PC è più in forma');
     box.innerHTML = '<div class="row wrap" style="justify-content:space-between;gap:16px"><div><h2 style="font-size:22px;color:' + (prob && !p.cancelled ? 'var(--a4)' : 'var(--a1t)') + '">' + title + _t('</h2><p class="sub">Passaggi completati: ') + Math.max(0, (Number(p.done) || 0) - prob) + _t(' di ') + (Number(p.total) || 0) + _t(' · durata ') + fmtMin(p.seconds / 60) + '</p></div>' +
       '<div class="row" style="gap:10px">' + ((lvl0 && !(p.freed > 0)) ? '' : _t('<div class="stat" style="text-align:right"><div class="k">Spazio liberato</div><div class="v" style="color:var(--a1t)">') + fmtBytes(p.freed) + '</div></div>') + ((LIVE && LIVE.diskFree) ? _t('<div class="stat" style="text-align:right"><div class="k">Spazio libero ora</div><div class="v">') + fmtBytes(LIVE.diskFree) + '</div></div>' : '') + '</div></div>' +
       '<div class="log" id="doneLog" style="margin-top:14px;height:180px"></div>' +
@@ -2524,7 +2524,7 @@ window.tasso = {
     const nf = !p.cancelled && !prob && nomeOra() ? (lvl0 ? _t('Finito, {0}: qui sotto cosa ho trovato.') : _t('Fatto, {0}: il tuo PC è pronto.')).replace('{0}', nomeOra()) : ''; // 3.2 "Il tuo nome": "pronto" solo dopo una pulizia
     const ultima = $('#doneLog').textContent.trim().split('\n').pop();
     if (meetHome) { show('home'); toast(ultima || _t('Finito.'), 'var(--a3)'); }
-    else toast(p.cancelled ? _t('Interrotto.') : prob ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
+    else toast(p.errore ? title : p.cancelled ? _t('Interrotto.') : prob ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
     // dopo una pulizia vera il numero di prima non vale più: "—" in Da liberare finché arriva l'analisi nuova
     if ((!lvl0 || p.freed > 0) && AN) { AN = Object.assign({}, AN, {junk: null, cat: null, vecchia: true}); paintHero(); }
     paintLast(); call('goAnalyze'); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
@@ -2921,6 +2921,7 @@ function boostPaint(){
   const t = $('#boostTitle'); if (!t) return;
   const cur = MODES.find(m => m.id === (S.mode || 'normale'));
   t.textContent = cur ? (LANG === 'en' ? 'The PC is in ' + cur.name + ' mode' : _t('Il PC è in modalità ') + cur.name) : _t('Il PC ha le impostazioni originali di Windows');
+  t.dataset.base = t.textContent; // il titolo giusto di adesso: col Boost spento torna questo
   if (typeof boostPaintState === 'function' && $('#btnBoost')) boostPaintState();
 }
 var BST = {};
@@ -2941,7 +2942,6 @@ function boostPaintState(){
   // Boost acceso: titolo e testo dicono che il PC è potenziato (scelta voluta); spento tornano quelli di prima
   const bt = $('#boostTitle'), bs = $('#boostSub');
   if (bs && bs.dataset.base === undefined) bs.dataset.base = bs.textContent;
-  if (bt && bt.dataset.base === undefined) bt.dataset.base = bt.textContent;
   if (on) {
     if (bt) bt.textContent = BST.game ? _t('Il PC è potenziato per ') + BST.game : _t('Il PC è potenziato');
     if (bs) bs.textContent = _t('Il PC è pronto per giocare. Ora scegli il gioco qui sotto e premi GIOCA. Si spegne da solo dopo ') + boostOffMin() + _t(' minuti senza giochi aperti.');
@@ -4954,6 +4954,13 @@ function repaintLook(){ renderLevels(); paintModes(); paintTools(); paintIndex()
 function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffice() ? _t('Scrivi il problema: stampante, Word, PDF, zip, Wi-Fi, lento…') : _t('Scrivi il problema: Wi-Fi, audio, lento, mouse…'); }
 /* ---------- 3.3 Tasso Dock: la sezione delle Impostazioni (dock_finestra.go, dock/dock.go) ---------- */
 let DOCK = null, DOCK_TAB = null;
+// il nome dice i tasti che ci sono davvero, come nell'isola (Clip con Studio, Comprimi e Firma PDF con Zip e PDF)
+function nomeDkSt(id){
+  const inst = (typeof DOCK !== 'undefined' && DOCK && DOCK.tassoInstallati) || {};
+  if (id === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(inst.studio ? ['Clip'] : []).map(_t).join(', ');
+  if (id === 'azioniUfficio') return ['Pulisci'].concat(inst.zip ? ['Comprimi'] : [], inst.pdf ? ['Firma PDF'] : [], ['Foto']).map(_t).join(', ');
+  return _t(DOCK_STRUMENTI[id] || id);
+}
 const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
 // #34: gli strumenti che si vedono solo con la loro funzione accesa (Funzioni dell'isola)
 const DOCK_ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis','sconti']};
@@ -5032,7 +5039,7 @@ function paintDock(){
   const chip = (id) => {
     // acceso, ma la sua funzione è spenta: nell'isola non si vedrebbe mai
     const on = accesi.indexOf(id) >= 0, avvSp = id === 'avvisi' && !im.avvisiSi, spento = on && (avvSp || (DOCK_ST_FUNZ[id] && !DOCK_ST_FUNZ[id].some(fa)));
-    return '<button class="chip' + (on && !spento ? ' on' : '') + (spento ? ' dkspento' : '') + '" aria-pressed="' + (on && !spento) + '" data-dkst="' + id + '"' + (spento ? ' title="' + esc(avvSp ? _t('Spento in Notifiche delle app qui sotto') : _t('Spento in Funzioni dell\'isola qui sotto')) + '"' : '') + '>' + esc(_t(DOCK_STRUMENTI[id] || id)) + '</button>';
+    return '<button class="chip' + (on && !spento ? ' on' : '') + (spento ? ' dkspento' : '') + '" aria-pressed="' + (on && !spento) + '" data-dkst="' + id + '"' + (spento ? ' title="' + esc(avvSp ? _t('Spento in Notifiche delle app qui sotto') : _t('Spento in Funzioni dell\'isola qui sotto')) + '"' : '') + '>' + esc(nomeDkSt(id)) + '</button>';
   };
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Cosa c\'è nell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. L\'ordine lo cambi dall\'isola stessa (Aggiungi o togli strumenti).')) + '</span></div><div class="dkchips">' + tutti.filter(id => DOCK_STRUMENTI[id]).map(chip).join('') +
     (uff ? '' : '<span class="dkgruppo">' + esc(_t('Pezzi di Tasso Ufficio anche nell\'isola Gaming:')) + '</span>' + DOCK_UFF_IN_GAMING.map(chip).join('')) +
@@ -5733,7 +5740,7 @@ function ecoRighe(cc){
     (c.id !== 'tasso' ? ' <button class="btn ghost" data-eco-apri="' + esc(c.id) + '" style="padding:2px 10px;font-size:12px;margin-left:6px">' + esc(_t('Apri')) + '</button>' : '') + '</p>').join('');
   if (ecoStudio(cc)) {
     $('#autoUpdTit').textContent = _t('Aggiorna da solo {0}').replace('{0}', ecoElenco(ecoNomi(cc)));
-    $('#autoUpdSub').innerHTML = '<span class="gm">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Studio aperti.')) + '</span><span class="om">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Studio aperti.')) + '</span>';
+    $('#autoUpdSub').innerHTML = '<span class="gm">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip o Tasso PDF aperti o mentre Tasso Studio registra.')) + '</span><span class="om">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip o Tasso PDF aperti o mentre Tasso Studio registra.')) + '</span>';
   } else if (cc.length > 1) {
     $('#autoUpdTit').textContent = _t('Aggiorna da solo Tasso, Tasso Zip e Tasso PDF');
     $('#autoUpdSub').innerHTML = '<span class="gm">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip o Tasso PDF aperti.')) + '</span><span class="om">' + esc(_t('Quando esce una versione nuova Tasso scarica l\'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire "Non ora", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip o Tasso PDF aperti.')) + '</span>';

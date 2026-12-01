@@ -255,7 +255,7 @@ func dockFzCaldoLettura(im dock.Impostazioni, gt, ct float64) {
 	switch {
 	case gt >= fzCaldoGPU:
 		cosa, gradi = "gpu", gt
-	case ct >= fzCaldoCPU:
+	case ct > fzCaldoCPU:
 		cosa, gradi = "cpu", ct
 	}
 	fz.mu.Lock()

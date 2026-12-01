@@ -3447,6 +3447,7 @@
   "La registrazione in sottofondo di Windows resta accesa: serve alla clip dell'isola di Tasso. Se non la usi, spegni la clip nell'isola e rifai questo passaggio.": "Windows background recording stays on: the Tasso island's clip needs it. If you don't use it, turn off the clip in the island and run this step again."
  },
  "ui": {
+  "Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.": "Cleanup stopped by an error: see the log below or the logs folder.",
   "Segna lette": "Mark as read",
   "Windows al momento non dà le notifiche: riprovo da solo.": "Windows isn't giving the notifications right now: I'll try again by myself.",
   "Boost, Traduttore, Foto": "Boost, Translator, Photo",
@@ -5832,8 +5833,8 @@
   "Anche le copie dei giochi tradotti vanno lì.": "The copies of the translated games go there too.",
   "Le modifiche di Ottimizza tutto tornano sempre com'erano, anche senza la spunta qui sopra.": "The changes made by Optimize everything always go back to how they were, even without the tick above.",
   "Tasso Zip e Tasso PDF restano sul PC.": "Tasso Zip and Tasso PDF stay on the PC.",
-  "Quando esce una versione nuova Tasso scarica l'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire \"Non ora\". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Studio aperti.": "When a new version comes out, Tasso downloads the installer, checks that it is signed by us, updates the installed programs and reopens. It tells you first and you can say \"Not now\". It never does it while you play, during a clean-up or with Tasso Zip, Tasso PDF or Tasso Studio open.",
-  "Quando esce una versione nuova Tasso scarica l'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire \"Non ora\", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip, Tasso PDF o Tasso Studio aperti.": "When a new version comes out Tasso downloads the installer, checks that it's signed by us, updates the installed programs and reopens. It warns you first and you can say \"Not now\", so it doesn't interrupt you while you work. It doesn't do it during a cleanup or with Tasso Zip, Tasso PDF or Tasso Studio open.",
+  "Quando esce una versione nuova Tasso scarica l'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire \"Non ora\". Non lo fa mentre giochi, durante una pulizia o con Tasso Zip o Tasso PDF aperti o mentre Tasso Studio registra.": "When a new version comes out, Tasso downloads the installer, checks that it is signed by us, updates the installed programs and reopens. It tells you first and you can say \"Not now\". It never does it while you play, during a clean-up or with Tasso Zip or Tasso PDF open, or while Tasso Studio is recording.",
+  "Quando esce una versione nuova Tasso scarica l'installatore, controlla che sia firmato da noi, aggiorna i programmi installati e si riapre. Prima ti avvisa e puoi dire \"Non ora\", così non ti interrompe mentre lavori. Non lo fa durante una pulizia o con Tasso Zip o Tasso PDF aperti o mentre Tasso Studio registra.": "When a new version comes out Tasso downloads the installer, checks that it's signed by us, updates the installed programs and reopens. It warns you first and you can say \"Not now\", so it doesn't interrupt you while you work. It doesn't do it during a cleanup or with Tasso Zip or Tasso PDF open, or while Tasso Studio is recording.",
   "{0} e {1}": "{0} and {1}",
   "Aggiornamenti di {0}": "Updates for {0}",
   "Aggiorna da solo {0}": "Update {0} automatically",

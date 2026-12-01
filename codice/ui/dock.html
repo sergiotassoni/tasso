@@ -1036,8 +1036,8 @@ function delta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.len
 function pDelta(arr){ const a = arr.filter(x => typeof x === 'number'); if (a.length < 20) return ''; const v = a[a.length - 1], m = a.slice(0, -1).reduce((s, x) => s + x, 0) / (a.length - 1); if (!m) return ''; const d = Math.round((v - m) / m * 100); return d === 0 ? '' : (d > 0 ? '+' : '') + d + '%'; }
 
 function statoGenerale(){
-  if (D.cpuTemp >= CALDO_CPU || D.gpuTemp >= CALDO_GPU) return ['rosso', _t('Molto caldo')];
-  if (D.cpuTemp >= 80 || D.gpuTemp >= AVVISO_GPU || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
+  if (D.cpuTemp > CALDO_CPU || D.gpuTemp >= CALDO_GPU) return ['rosso', _t('Molto caldo')];
+  if (D.cpuTemp > 80 || D.gpuTemp >= AVVISO_GPU || D.ram >= 92) return ['giallo', _t('Da tenere d\'occhio')];
   // "Tutto ok" solo se Tasso ha letto davvero qualcosa: senza numeri non lo dice
   // In Gaming conta il calore: senza nessuna temperatura letta non dice "Tutto ok" (la RAM si legge sempre)
   if (!(D.cpuTemp > 0) && !(D.gpuTemp > 0) && (!UFF || typeof D.ram !== 'number')) {
@@ -1223,6 +1223,12 @@ const STRUMENTI = {
   }
 };
 const NOMI_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
+// il nome dice i tasti che ci sono davvero (Clip solo con Tasso Studio, Comprimi e Firma PDF con Zip e PDF)
+function nomeSt(s){
+  if (s === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(haApp('studio') ? ['Clip'] : []).map(_t).join(', ');
+  if (s === 'azioniUfficio') return ['Pulisci'].concat(haApp('zip') ? ['Comprimi'] : [], haApp('pdf') ? ['Firma PDF'] : [], ['Foto']).map(_t).join(', ');
+  return _t(NOMI_STRUMENTI[s] || s);
+}
 const ST_GAMING = ['stato','live','azioni','profilo','download','volume','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
 const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
 const ST_UFFICIO = ['statoUfficio','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','avvisi','musica','trasparenza'];
@@ -1552,8 +1558,8 @@ function vistaStrumenti(){
   const via = (s) => s === 'avvisi' && avvisiTolti();
   const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
   let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo"><div class="blocco lista-st">';
-  sel.forEach((s, i) => { if (via(s)) return; h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '" aria-label="' + esc(_t(NOMI_STRUMENTI[s] || s)) + '"></button></div>'; });
-  tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(_t(NOMI_STRUMENTI[s] || s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(_t(NOMI_STRUMENTI[s] || s)) + '"></button></div>'; });
+  sel.forEach((s, i) => { if (via(s)) return; h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="muovi"><button data-su="' + i + '" aria-label="' + esc(_t('Su')) + '">▲</button><button data-giu="' + i + '" aria-label="' + esc(_t('Giù')) + '">▼</button></span><button class="sw on" role="switch" aria-checked="true" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
+  tutti.filter(s => sel.indexOf(s) < 0).forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
   return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
 }
 

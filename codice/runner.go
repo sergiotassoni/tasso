@@ -602,6 +602,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 	cancelReq.Store(false)
 	newRunCtx()
 
+	inizio := time.Now()
+	var fatti atomic.Int32 // i passaggi finiti, per dirli veri anche se la pulizia cade
 	go func() {
 		// Se un passaggio va in errore grave, Tasso non si chiude: lo scrive in crash.txt
 		// e mostra la pulizia come interrotta, così l'interfaccia non resta bloccata.
@@ -612,8 +614,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				letturaAnalisi.vecchia()
 				go analyze(false)
 				emit("onRunDone", map[string]interface{}{
-					"freed": 0, "seconds": 0, "reboot": false, "cancelled": true,
-					"done": 0, "total": len(sel), "log": "", "shutdown": false, "restart": false,
+					"freed": 0, "seconds": int(time.Since(inizio).Seconds()), "reboot": false, "cancelled": true,
+					"done": int(fatti.Load()), "total": len(sel), "log": "", "shutdown": false, "restart": false,
 					"errore": true,
 				})
 			}
@@ -696,6 +698,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				logLine("   Saltato: non sono riuscito a salvare com'era Windows, quindi per sicurezza non cambio niente.")
 				passi = append(passi, passoFatto{Nome: s.Name, Saltato: true})
 				done++
+				fatti.Store(int32(done))
 				problemi++
 				emit("onStepDone", map[string]interface{}{"index": i, "freed": 0, "stato": "saltato"})
 				continue
@@ -727,6 +730,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				wuCacheSaltata = true // Windows stava aggiornando: il riepilogo lo ricorda (Tasso 3.1.1)
 			}
 			done++
+			fatti.Store(int32(done))
 			doneNames = append(doneNames, s.Name)
 			// Stato onesto del passaggio: la spunta verde solo se è andato davvero.
 			stato := "ok"
