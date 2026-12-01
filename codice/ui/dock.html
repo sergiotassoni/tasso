@@ -61,6 +61,7 @@ body.p-su #isola{margin-top:-2px}
   background:var(--vetro);border:1px solid var(--bordo);color:var(--text);
   box-shadow:0 6px 14px rgba(0,0,0,.38),inset 0 1px 0 rgba(255,255,255,.07);
   transition:width .4s var(--molla),height .4s var(--molla),border-radius .4s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
+#isola:has(#grande.su .vista){background:var(--vetroPieno,var(--vetro))}
 body.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
 body.nascosta #isola{opacity:0}
 body.chiaro #isola{box-shadow:0 6px 14px rgba(30,40,80,.18),inset 0 1px 0 rgba(255,255,255,.7)}
@@ -663,6 +664,9 @@ function applicaTema(){
   // Trasparenza 0% = isola piena (1); 80% = molto trasparente (0.25).
   const a = 1 - tr / 80 * 0.75; // 0% = piena davvero (niente si vede dietro), 80% = 0.25
   r.setProperty('--vetro', 'rgba(' + hexRgb(fondo).join(',') + ',' + a.toFixed(3) + ')');
+  // con un pannello aperto (Aggiungi, Impostazioni, Notifiche…) si legge: quasi pieno anche con
+  // la trasparenza alta, se no le scritte della finestra dietro si mescolano (foto di Sergio)
+  r.setProperty('--vetroPieno', 'rgba(' + hexRgb(fondo).join(',') + ',' + Math.max(a, 0.96).toFixed(3) + ')');
   // isola molto trasparente: dietro può esserci di tutto (una pagina bianca), il testo grigio
   // diventa più deciso così resta leggibile
   if (a < 1) r.setProperty('--muted', chiaro ? 'rgba(20,22,28,.8)' : 'rgba(244,245,247,.78)');
