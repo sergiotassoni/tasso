@@ -528,6 +528,11 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 			if !w.fuori && !w.barra && atomic.LoadInt32(&w.chiusuraVera) == 0 && ChiusuraHook != nil && ChiusuraHook() {
 				break
 			}
+			// Modifica di Tasso: Alt+F4 mentre si scrive nell'isola non la distrugge (si chiude con Esc);
+			// la barra si chiude davvero solo con Destroy (chiusura di Tasso)
+			if w.barra && atomic.LoadInt32(&w.chiusuraVera) == 0 {
+				break
+			}
 			_, _, _ = w32.User32DestroyWindow.Call(hwnd)
 		case w32.WMApp:
 			// Modifica di Tasso: le risposte per la pagina arrivano anche come messaggio alla finestra,

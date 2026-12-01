@@ -242,6 +242,16 @@ func dockFinestraLoop() {
 		w.SetHtml(dockPagina())
 		inizio := time.Now()
 		w.Run()
+		// la finestra è morta: la tastiera non è più sua, torna alla finestra di prima
+		if dkTastieraSi {
+			dkTastieraSi = false
+			if p := dkTastieraPrima; p != 0 {
+				if ok, _, _ := dkIsWindow.Call(p); ok != 0 {
+					dkSetFg.Call(p)
+				}
+			}
+		}
+		dkTastieraPrima = 0
 		if time.Since(inizio) > 5*time.Minute {
 			tentativi = -1 // è rimasta viva a lungo: una caduta ogni tanto non la spegne per sempre
 		}
@@ -282,7 +292,11 @@ func stopDock() {
 		dkPostThreadMsg.Call(uintptr(t), 0x0012, 0, 0) // WM_QUIT al filo del tasto
 	}
 	dockSalvaOreAdesso()
-	dockFpsFerma()
+	// alla chiusura di Tasso il processo esce subito: la sessione degli FPS (ETW) la chiudo qui,
+	// aspettando al massimo 5 s, se no resterebbe accesa in Windows
+	if pid := dockFpsFerma(); pid != 0 {
+		chiudiSessioneDockEntro(pid, 5*time.Second)
+	}
 	dockMusicaFerma()
 	dockAvvisiFerma()
 }

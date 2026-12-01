@@ -886,14 +886,19 @@ func dockFpsAvvia() {
 }
 
 // dockFpsFerma ferma PresentMon (se gira).
-func dockFpsFerma() {
+// dockFpsFerma: ferma il lettore degli FPS; dice il gioco che stava leggendo (0 = nessuno).
+func dockFpsFerma() uint32 {
 	dkFpsMu.Lock()
+	pid := dkFpsPid
 	if dkFpsStop != nil {
 		dkFpsStop()
 		dkFpsStop, dkFpsPid = nil, 0
+	} else {
+		pid = 0
 	}
 	dkFpsVal, dkFpsAt = 0, time.Time{}
 	dkFpsMu.Unlock()
+	return pid
 }
 
 func dockFpsLeggi(ctx context.Context, pid uint32, gen uint64) {
@@ -1022,12 +1027,14 @@ func dockFpsLeggi(ctx context.Context, pid uint32, gen uint64) {
 func sessioneDock(pid uint32) string { return "TassoDock" }
 
 // chiudiSessioneDock ferma la sessione ETW lasciata aperta da un PresentMon fermato.
-func chiudiSessioneDock(pid uint32) {
+func chiudiSessioneDock(pid uint32) { chiudiSessioneDockEntro(pid, 15*time.Second) }
+
+func chiudiSessioneDockEntro(pid uint32, entro time.Duration) {
 	pm, lock, err := lockedPresentMon()
 	if err != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), entro)
 	defer cancel()
 	c := exec.CommandContext(ctx, pm, "--terminate_existing_session", "--session_name", sessioneDock(pid))
 	c.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}

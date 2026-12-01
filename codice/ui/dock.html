@@ -961,9 +961,9 @@ function disegnaGrande(){
   const r = $('#trRange');
   if (r) r.oninput = () => { $('#trVal').textContent = r.value + '%'; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
   const cc = $('#coloreMio');
-  if (cc) cc.oninput = () => { clearTimeout(trT); trT = setTimeout(() => salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = cc.value.toLowerCase(); }), 120); };
+  if (cc) cc.oninput = () => { clearTimeout(coT); coT = setTimeout(() => salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = cc.value.toLowerCase(); }), 120); };
 }
-let trT = 0;
+let trT = 0, coT = 0;
 
 /* ---------- ingrandimento delle app sotto il mouse ---------- */
 let magX = null, magY = null, magRaf = 0;
