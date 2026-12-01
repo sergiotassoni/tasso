@@ -459,6 +459,16 @@ button.riga:hover{background:var(--tileb)}
 .gratisC:hover{box-shadow:0 0 0 2px var(--a1) inset}
 .negozio{position:relative;overflow:hidden;border-radius:16px;background:linear-gradient(160deg,var(--nc1,#2a3550),var(--nc2,#141a28));border:1px solid rgba(255,255,255,.08);padding:14px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;color:#fff}
 .negozio.nSteam{--nc1:#2a475e;--nc2:#101822}.negozio.nEpic{--nc1:#3a3a3a;--nc2:#121212}.negozio.nRiot{--nc1:#d13639;--nc2:#3a0d10}
+.cartaT{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:18px;border:1px solid rgba(255,255,255,.1);background:linear-gradient(135deg,var(--c1),var(--c2));color:#fff;text-align:left;cursor:pointer;font:inherit;transition:transform .18s cubic-bezier(.2,.8,.2,1)}
+.cartaT:hover{transform:translateY(-2px)}.cartaT:active{transform:scale(.98)}
+.cartaT .sfN{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+.cartaT .sfN img{position:absolute;right:-10%;top:50%;width:62%;height:auto;aspect-ratio:1;transform:translateY(-50%);filter:blur(18px) saturate(1.4);opacity:.55}
+.cartaT > *:not(.sfN){position:relative;z-index:1}
+.cartaT .tf{width:54px;height:54px;flex:none}
+.cartaT .tt{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.cartaT .tt b{font-family:var(--display);font-size:18px;font-weight:800}
+.cartaT .tt small{font-size:12px;opacity:.88;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cartaT .vai{flex:none;background:#fff;color:#111;border-radius:12px;padding:8px 14px;font-weight:800;font-size:14px}
 .negozio .sfN{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .negozio .sfN img{position:absolute;left:50%;top:40%;width:170%;height:auto;aspect-ratio:1;transform:translate(-50%,-50%);filter:blur(22px) saturate(1.5) brightness(.75);opacity:.9}
 .negozio::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.55));pointer-events:none}
@@ -1508,11 +1518,11 @@ const STRUMENTI = {
       : haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>'; },
   // Comprimi e Firma PDF solo se Tasso Zip e Tasso PDF ci sono (la stessa regola della fila delle app)
   // nel pannello con la Pulizia grande il tasto Pulisci non si ripete
-  azioniUfficio: () => { const pu = PEZZI_ORA.indexOf('puliziaGrande') < 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((pu ? 2 : 1) + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
+  azioniUfficio: () => { const pu = PEZZI_ORA.indexOf('puliziaGrande') < 0, grandi = PEZZI_ORA.indexOf('appZip') >= 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((pu ? 2 : 1) + (grandi ? 0 : ['zip', 'pdf'].filter(haApp).length)) + ',1fr)">' +
     (!pu ? '' : PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
       : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia {0}').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + (D.daLiberareMin ? '≥ ' : '') + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
-    (haApp('zip') ? '<button class="az" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' : '') +
-    (haApp('pdf') ? '<button class="az" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' : '') +
+    (haApp('zip') && !grandi ? '<button class="az" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' : '') +
+    (haApp('pdf') && !grandi ? '<button class="az" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' : '') +
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button></div>'; },
   giochi: () => {
     const g = D.recenti || [];
@@ -1900,11 +1910,11 @@ const PANNELLI = {
   riunioni: ['Riunioni', 'cam', ['eroeRiunione', 'uscita', 'volume', 'w:cronometro'], 'w:cronometro'],
   agenda: ['Calendario', 'cal', ['eroeCalendario', 'promemoria'], 'eroeCalendario'],
   appunti: ['Appunti', 'appunti', ['eroeAppunti', 'appunti', 'w:note'], 'w:note'],
-  cattura: ['Cattura', 'foto', ['catturaGrande', 'risorse'], 'catturaGrande'],
+  cattura: ['Cattura', 'foto', ['catturaGrande', 'appCattura', 'risorse'], 'catturaGrande'],
   diretta: ['Diretta e OBS', 'schermo', ['eroeDiretta', 'live', 'micro', 'uscita'], 'live'],
   widget: ['Altro', 'calc', ['widgets'], 'widgets'],
   sistema: ['Sistema', 'cpu', ['eroeSistema', 'statoUfficio', 'live'], 'live'],
-  azioni: ['Azioni', 'pulisci', ['azioniUfficio', 'puliziaGrande'], 'puliziaGrande']
+  azioni: ['Azioni', 'pulisci', ['azioniUfficio', 'appZip', 'appPdf', 'puliziaGrande'], 'puliziaGrande']
 };
 // i 9 di partenza (quelli che vedi la prima volta) e quelli da accendere nelle impostazioni
 const PANN_GAMING = ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'steam', 'energia'];
@@ -2017,6 +2027,12 @@ async function cambiaEnergia(voce, rete, min){
 setTimeout(() => { if (pannelli().indexOf('energia') >= 0) caricaEnergia(); if (MIC === null && pannelli().some(k => k === 'riunioni' || k === 'discord')) caricaMic(); }, 300);
 setInterval(() => { if (pannelli().indexOf('energia') >= 0 || PEZZI_ORA.indexOf('energia') >= 0 || PEZZI_ORA.indexOf('tempi') >= 0) caricaEnergia(); }, 10000);
 
+function cartaTasso(id, nome, sotto, tasto, c){
+  if (!haApp(id)) return '';
+  const ic = icona(id);
+  return '<button class="cartaT" data-app="' + id + '" style="--c1:' + c[0] + ';--c2:' + c[1] + '"><span class="sfN"><img alt="" src="' + ic + '"></span><span class="tf"><img alt="" src="' + ic + '"></span>' +
+    '<span class="tt"><b>' + esc(nome) + '</b><small>' + esc(_t(sotto)) + '</small></span><span class="vai">' + esc(_t(tasto)) + '</span></button>';
+}
 // il riquadro grande in alto dei pannelli (lo stile di Giochi): colore dell'app o copertina, logo vero,
 // il numero che conta in grande e il tasto che serve
 function eroe(o){
@@ -2148,6 +2164,11 @@ const PEZZI = {
         '<span class="giu"><b>' + esc(o.titolo) + '</b><small>' + esc(o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : _t('Gratis adesso')) + '</small></span></button>';
     }).join('') + '</div>';
   },
+  // Tasso Zip, Tasso PDF e Tasso Cattura nell'isola, nello stile dei pannelli: icona vera di Tasso nella
+  // cornice verde, colore dell'app; un tocco apre il programma (che resta nel suo stile classico)
+  appZip: () => cartaTasso('zip', 'Tasso Zip', 'Comprimi, apri ed estrai gli archivi', 'Apri', ['#f59e0b', '#7c2d12']),
+  appPdf: () => cartaTasso('pdf', 'Tasso PDF', 'Firma, unisci e modifica i PDF', 'Apri', ['#ef4444', '#5b0b14']),
+  appCattura: () => cartaTasso('studio', 'Tasso Cattura', 'Foto, video e clip dello schermo', 'Apri', ['#8b5cf6', '#2e1065']),
   // Steam, Epic Games e Riot uno accanto all'altro, con il logo vero: quanti giochi, quanto pesano, e un tocco li apre
   libreria: () => {
     const lb = D.libreria; if (!lb) return '';
