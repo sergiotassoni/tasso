@@ -6,6 +6,7 @@ package dock
 import (
 	"math"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"unicode"
@@ -29,11 +30,137 @@ type Barra struct {
 	Schermo int `json:"schermo,omitempty"`
 	// Strumenti: i pezzi del pannello, nell'ordine in cui si vedono (vuoto = quelli di base).
 	Strumenti []string `json:"strumenti,omitempty"`
+	// Pannelli: i quadrati in basso nell'isola aperta (al massimo 9), nell'ordine in cui si vedono.
+	// Vuoto = quelli di base. "mio:<id>" è un pannello creato da te (MieiPannelli).
+	Pannelli []string `json:"pannelli,omitempty"`
+	// MieiPannelli: i pannelli creati da te, con nome e pezzi scelti (microfono, FPS…).
+	MieiPannelli []PannelloMio `json:"mieiPannelli,omitempty"`
 	// SoloTasto (solo Gaming): sopra i giochi niente filo sul bordo, la barra si apre solo col tasto.
 	SoloTasto bool `json:"soloTasto,omitempty"`
 	// Grandezza dell'isola aperta: "piccola", "media" ("" = media), "grande". Si somma
 	// all'ingrandimento di Windows (DPI).
 	Grandezza string `json:"grandezza,omitempty"`
+}
+
+// PannelloMio: un pannello creato da te.
+type PannelloMio struct {
+	ID    string   `json:"id"`
+	Nome  string   `json:"nome"`
+	Pezzi []string `json:"pezzi"`
+}
+
+// I pannelli pronti dell'isola (i quadrati in basso). I primi 9 di Gaming e gli 8 di Ufficio sono
+// quelli di base; gli altri si accendono dalle impostazioni.
+var (
+	PannelliGaming  = []string{"partita", "boost", "pulizia", "ottimizza", "discord", "whatsapp", "audio", "libreria", "widget"}
+	PannelliUfficio = []string{"sistema", "azioni", "agenda", "riunioni", "whatsapp", "audio", "discord", "widget"}
+	altriPannelli   = []string{"essenziale", "steam", "diretta", "cloud", "portatile", "appunti", "concentrazione"}
+	// i pezzi che si possono mettere in un pannello tuo (uguali a PEZZI_MIEI in dock.html)
+	pezziMiei = map[string]bool{
+		"cattura": true, "stato": true, "live": true, "risorse": true, "micro": true, "uscita": true, "volume": true, "musica": true,
+		"boostGrande": true, "puliziaGrande": true, "ottimizzaGrande": true, "azioni": true, "giochi": true, "ore": true,
+		"negozi": true, "download": true, "notifiche": true, "statoUfficio": true, "azioniUfficio": true, "agenda": true,
+		"pomodoro": true, "promemoria": true, "batteria": true, "ventole": true, "appunti": true,
+		"w:discord": true, "w:orologio": true, "w:cronometro": true, "w:timer": true, "w:calcolatrice": true, "w:note": true, "w:meteo": true,
+	}
+)
+
+// MaxPannelli: quanti quadrati ci sono in basso (3 righe da 3).
+const MaxPannelli = 9
+
+// MaxMieiPannelli e MaxPezzi: quanti pannelli tuoi e quanti pezzi in ognuno.
+const (
+	MaxMieiPannelli = 6
+	MaxPezzi        = 8
+)
+
+// PannelloValido: un pannello pronto (di Gaming o di Ufficio).
+func PannelloValido(k string) bool {
+	for _, l := range [][]string{PannelliGaming, PannelliUfficio, altriPannelli} {
+		for _, x := range l {
+			if x == k {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// PezzoValido: un pezzo che si può mettere in un pannello tuo.
+func PezzoValido(k string) bool { return pezziMiei[k] }
+
+// PannelliDi: i pannelli da mostrare (quelli scelti, o quelli di base).
+func PannelliDi(b Barra, ufficio bool) []string {
+	if len(b.Pannelli) > 0 {
+		return b.Pannelli
+	}
+	if ufficio {
+		return append([]string(nil), PannelliUfficio...)
+	}
+	return append([]string(nil), PannelliGaming...)
+}
+
+// PezziDi: tutti i pezzi dei pannelli tuoi che si vedono nei quadrati.
+func PezziDi(b Barra, ufficio bool) map[string]bool {
+	out := map[string]bool{}
+	for _, k := range PannelliDi(b, ufficio) {
+		if k == "appunti" {
+			out["appunti"] = true
+		}
+		if !strings.HasPrefix(k, "mio:") {
+			continue
+		}
+		for _, m := range b.MieiPannelli {
+			if "mio:"+m.ID == k {
+				for _, p := range m.Pezzi {
+					out[p] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+var idMio = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
+
+func normalizzaPannelli(b Barra) Barra {
+	var miei []PannelloMio
+	ids := map[string]bool{}
+	for _, m := range b.MieiPannelli {
+		if !idMio.MatchString(m.ID) || ids[m.ID] || len(miei) >= MaxMieiPannelli {
+			continue
+		}
+		m.Nome = strings.TrimSpace(m.Nome)
+		if r := []rune(m.Nome); len(r) > 24 {
+			m.Nome = string(r[:24])
+		}
+		if m.Nome == "" {
+			m.Nome = "Il mio pannello"
+		}
+		visti := map[string]bool{}
+		var pz []string
+		for _, p := range m.Pezzi {
+			if PezzoValido(p) && !visti[p] && len(pz) < MaxPezzi {
+				visti[p] = true
+				pz = append(pz, p)
+			}
+		}
+		m.Pezzi = pz
+		ids[m.ID] = true
+		miei = append(miei, m)
+	}
+	b.MieiPannelli = miei
+	visti := map[string]bool{}
+	var pn []string
+	for _, k := range b.Pannelli {
+		ok := PannelloValido(k) || (strings.HasPrefix(k, "mio:") && ids[strings.TrimPrefix(k, "mio:")])
+		if ok && !visti[k] && len(pn) < MaxPannelli {
+			visti[k] = true
+			pn = append(pn, k)
+		}
+	}
+	b.Pannelli = pn
+	return b
 }
 
 // Grandezze: le grandezze dell'isola aperta che si possono scegliere ("" = media).
@@ -380,6 +507,7 @@ func normalizzaBarra(b Barra, ufficio bool) Barra {
 		}
 	}
 	b.Strumenti = st
+	b = normalizzaPannelli(b)
 	switch b.Grandezza {
 	case "", "piccola", "media", "grande":
 	default:

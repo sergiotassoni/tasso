@@ -61,7 +61,8 @@ body.p-su #isola{margin-top:-2px}
   background:var(--vetro);border:2px solid var(--bordo);color:var(--text);background-clip:padding-box;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.07); /* niente ombra nera fuori: il bordo è sempre l'ultima cosa che si vede (Sergio, tutti i temi) */
   transition:width .4s var(--molla),height .4s var(--molla),border-radius .4s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
-#isola:has(#grande.su .vista){background:var(--vetroPieno,var(--vetro))}
+/* aperta: quasi piena, le scritte delle finestre dietro non si leggono (foto di Sergio, 1 dic) */
+#isola:has(#grande.su){background:var(--vetroPieno,var(--vetro))}
 body.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
 body.nascosta #isola{opacity:0}
 body.chiaro #isola{box-shadow:inset 0 1px 0 rgba(255,255,255,.7)}
@@ -307,15 +308,56 @@ body.chiaro .live{background:rgba(255,255,255,.55)}
 .live .m{margin-left:auto;white-space:nowrap;font-family:var(--mono);font-size:10.5px;color:var(--muted);font-weight:500}
 .live .m b{color:var(--text)}
 .live svg{width:100%;height:64px;margin-top:6px}
-.velo{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.vbt{position:relative;border-radius:18px;background:var(--tile);border:1px solid rgba(255,255,255,.07);min-height:96px;padding:12px 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;transition:transform .18s cubic-bezier(.34,1.56,.64,1),background .2s,border-color .2s}
-.vbt:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--a1) 55%,transparent)}
-.vbt:active{transform:scale(.96)}
-.vbt svg{width:26px;height:26px;stroke:var(--a1);fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.vbt b{font-size:13.5px;font-weight:800;text-align:center;line-height:1.15}
-.vbt small{font-family:var(--mono);font-size:11px;color:var(--muted)}
-.vbt.on{background:color-mix(in srgb,var(--a1) 18%,var(--tile));border-color:var(--a1)}
-.vbt.on small{color:var(--a1)}
+/* i pannelli: il pezzo grande cresce e riempie lo spazio, niente vuoti (Sergio, 1 dic) */
+#grande .corpo.vista-scheda{min-height:0}
+body:not(.vert) #grande .corpo.vista-scheda{height:var(--maxhub,360px)}
+body.vert #grande .corpo.vista-scheda{flex:1 1 0;max-height:none}
+.vista-scheda > .cresce{flex:1 1 auto;display:flex;flex-direction:column;gap:8px;min-height:min-content}
+.cresce > :last-child{flex:1 1 auto}
+.cresce > .live{display:flex;flex-direction:column}
+.cresce > .live svg{flex:1 1 auto;height:auto;min-height:64px}
+.cresce > .live svg path{vector-effect:non-scaling-stroke}
+.cresce > .griglia{grid-auto-rows:1fr}
+.cresce > .griglia .tess{display:flex;flex-direction:column}
+.cresce > .griglia .tess .val{flex:1 1 auto;flex-wrap:wrap;align-content:stretch;row-gap:6px}
+.cresce > .griglia .tess .spark{order:-1;flex:1 1 100%;height:auto;min-height:26px;margin-top:4px}
+.cresce > .griglia .tess .spark path{vector-effect:non-scaling-stroke}
+.cresce > .ore{align-items:stretch}
+.cresce > .blocco.wid{display:flex;flex-direction:column;justify-content:center}
+.griglia.tre{grid-template-columns:repeat(3,1fr)}
+#grande .griglia.tre,body.vert #grande .griglia.tre{grid-template-columns:repeat(3,1fr)}
+#grande .griglia.tre .tess .u{font-size:10.5px;white-space:normal;line-height:1.05}
+.griglia.tre .tess{padding:9px 9px}
+.griglia.tre .tess .n{font-size:21px}
+.griglia.tre .tess .spark{display:none}
+/* il pezzo grande: un numero vero in grande e il tasto che serve */
+.eroe{border-radius:18px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:16px 14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;min-height:150px}
+.eroe .tondo{width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--a1) 16%,transparent);color:var(--a1);flex:none}
+.eroe .tondo svg{width:28px;height:28px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.eroe.acceso .tondo{background:var(--a1);color:var(--ink);box-shadow:0 0 22px color-mix(in srgb,var(--a1) 55%,transparent)}
+.eroe b{font-family:var(--display);font-weight:800;font-size:17px;line-height:1.15}
+.eroe b.gr{font-size:30px;letter-spacing:-.01em}
+.eroe small{color:var(--muted);font-size:12px;font-weight:600;margin-bottom:-6px}
+.eroe p{color:var(--muted);font-size:12.5px;line-height:1.35;max-width:30ch}
+.eroe .btn{min-width:150px;justify-content:center}
+.eroe .barraP{width:100%}
+.eroe .forme.livelli{justify-content:center}
+.listaN .opz{width:100%;text-align:left}
+.listaN .opz .av{width:34px;height:34px;flex:none}
+.listaN .opz.nuova .t1{color:var(--a1)}
+.listaN .q{font-family:var(--mono);font-size:10.5px;color:var(--muted);flex:none;align-self:stretch;margin-top:2px;display:flex;flex-direction:column;align-items:flex-end;justify-content:space-between;gap:4px}
+.listaN .q .nn{font-style:normal;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--a1);color:var(--ink);font-weight:700;display:grid;place-items:center;font-size:10.5px}
+.schede .k img.logoP{width:13px;height:13px;border-radius:3px;flex:none}
+.pezzi{display:flex;flex-wrap:wrap;gap:6px}
+.pezzi .chipP i{font-style:normal;font-family:var(--mono);font-size:10.5px;display:inline-grid;place-items:center;width:17px;height:17px;border-radius:50%;background:var(--a1);color:var(--ink);margin-right:6px}
+.btnpieno{width:100%;border-radius:14px;padding:12px;background:var(--a1);color:var(--ink);font-weight:800;font-size:14px}
+.btnpieno:disabled{opacity:.45;cursor:default}
+/* spostare un quadrato: tieni premuto, poi trascina (gli altri si fanno da parte) */
+.schede button.preso{position:relative;z-index:5;box-shadow:0 12px 26px rgba(0,0,0,.5),inset 0 0 0 1.5px var(--a1);transition:none;cursor:grabbing;background:var(--tileb)}
+.schede button.qui{box-shadow:inset 0 0 0 1.5px var(--a1);background:var(--tileb)}
+.schede button.trema{animation:trema .35s ease-in-out infinite alternate}
+@keyframes trema{from{rotate:-1.2deg}to{rotate:1.2deg}}
+@media (prefers-reduced-motion:reduce){.schede button.trema{animation:none}}
 .azioni{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .az{position:relative;border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);height:72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;font-size:12px;font-weight:600}
 .az svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
@@ -420,7 +462,7 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 .profili{display:flex;flex-wrap:wrap;gap:6px}
 .chipP{border-radius:999px;padding:7px 12px;background:var(--tile);border:1px solid rgba(127,127,127,.25);font-size:12.5px;font-weight:600}
 .chipP:hover{background:var(--tileb)}
-.chipP.on{background:var(--a1);color:var(--ink);border-color:transparent}
+.chipP.on{background:color-mix(in srgb,var(--a1) 22%,var(--tile));color:var(--text);border-color:var(--a1)} /* sempre leggibile, con ogni stile (Sergio: "Riot e LoL" bianco su bianco) */
 .lista-st.mostrati{box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--a1) 55%,transparent)}
 .lista-st.nascosti{opacity:.72}
 .lista-st.nascosti:hover{opacity:1}
@@ -697,7 +739,7 @@ let CRONO = {da: 0, tot: 0};       // cronometro: da = quando è ripartito (0 = 
 let TIMER = {fine: 0, dur: 0, finito: false}; // conto alla rovescia
 let ICO_SITI = {};         // le icone vere dei siti (Go le chiede al sito stesso una volta sola)
 let STATO = 'nascosto', POSTO = 'su', FISSO = false, COSA = 'avviso';
-let VISTA = '';          // '' = solo le app (passaggio del mouse); 'hub', 'avvisi', 'impostazioni', 'prestazioni', 'strumenti', 'aggiungi'
+let VISTA = '';          // '' = solo le app (passaggio del mouse); 'hub', 'avvisi', 'impostazioni', 'prestazioni', 'pannelli', 'mio', 'aggiungi'
 let T_DATI = 0;           // quando sono arrivati i primi numeri (per "Sto leggendo i sensori…")
 let D = {};              // ultimi numeri da Go (da aperta)
 let P = {};              // numeri per l'isola piccola
@@ -804,6 +846,8 @@ const L = {
   clip:'<rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/>',
   pulisci:'<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   chev:'<path d="M9 6l6 6-6 6"/>',
+  stella:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
+  matita:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   presa:'<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>',
   pannello:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16M13 9h4M13 13h4"/>',
   ind:'<path d="M15 6l-6 6 6 6"/>',
@@ -827,6 +871,7 @@ const L = {
   appunti:'<rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6M9 18h3"/>',
   batt:'<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/>',
   cuffie:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/>',
+  cuffieno:'<path d="M4 15v-3a8 8 0 0 1 16 0v3"/><rect x="3" y="14" width="4" height="7" rx="1.5"/><rect x="17" y="14" width="4" height="7" rx="1.5"/><path d="M3 3l18 18"/>',
   vol:'<path d="M11 5L6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
   giu:'<path d="M12 4v12M6 11l6 6 6-6M5 21h14"/>',
   regalo:'<rect x="3" y="8" width="18" height="13" rx="1"/><path d="M12 8v13M3 12h18M12 8c-1.5-3-5-4-5-1.5S10 8 12 8zM12 8c1.5-3 5-4 5-1.5S14 8 12 8z"/>',
@@ -1178,11 +1223,11 @@ function testaIsola(){
     '<button class="ico' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Island')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button></div>';
 }
 function vistaIn(){
-  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'strumenti' ? vistaStrumenti() : VISTA === 'aggiungi' ? vistaAggiungi() : vistaHub();
+  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'pannelli' ? vistaPannelli() : VISTA === 'mio' ? vistaMio() : VISTA === 'aggiungi' ? vistaAggiungi() : vistaHub();
   return '<div class="vista" data-k="v' + VISTA + '">' + v + '</div>';
 }
 function disegnaGrande(){
-  if (TRASC) return; // mentre sposti uno strumento la lista non si ridisegna sotto il dito
+  if (TRASC || (QUADRO && QUADRO.on)) return; // mentre sposti un pannello la lista non si ridisegna sotto il dito
   requestAnimationFrame(sfumaCorpo); // dopo il disegno: sfuma in fondo se c'è altro sotto
   const g = $('#grande');
   const c0 = g.querySelector('.corpo'), sc = c0 ? c0.scrollTop : 0, v0 = g.querySelector('.vista'), k0 = v0 ? v0.dataset.k : '';
@@ -1282,15 +1327,7 @@ function testa(titolo, sub, destra, indietro){
 function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s[0] + '"><i></i>' + esc(s[1]) + '</span>'; }
 
 const STRUMENTI = {
-  // PC pronto (Gaming, scheda Boost): quanto c'è da liberare, memoria e Boost, coi numeri veri
-  // la schermata Boost: i tre modi per far andare meglio il PC, ognuno col suo numero vero
-  velocizza: () => {
-    const lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
-    return '<div class="velo">' +
-      '<button class="vbt boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + '<b>Boost</b><small>' + esc(D.boost ? _t('Acceso') : _t('Spento')) + '</small></button>' +
-      '<button class="vbt' + (PUL ? ' on' : '') + '" data-az="' + (PUL ? 'paginaPulizia' : 'pulisci') + '">' + lin('pulisci', '') + '<b>' + esc(_t('Pulisci')) + '</b><small>' + (PUL ? Math.round(PUL.perc) + PCT : esc(lib)) + '</small></button>' +
-      '<button class="vbt" data-az="ottimizza">' + lin('elica', '') + '<b>' + esc(_t('Ottimizza tutto')) + '</b><small>' + esc(_t('Apre Tasso')) + '</small></button></div>';
-  },
+  // Il PC in forma (Ufficio, pannello Sistema): quanto c'è da liberare, memoria e disco, coi numeri veri
   pronto: () => {
     const lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
     return '<div class="sez">' + esc(_t(UFF ? 'Il PC in forma' : 'PC pronto per giocare')) + '</div><div class="blocco">' +
@@ -1331,39 +1368,26 @@ const STRUMENTI = {
   // Clip apre Tasso Studio: il tasto c'è solo se Studio è installato (come la fila delle app)
   // il quarto tasto: gli ultimi 30 secondi (Game Bar di Windows) se la funzione Clip è accesa,
   // se no Clip apre Tasso Studio (se c'è)
-  // con la schermata Boost (velocizza) nell'isola il tasto Boost non si ripete qui
-  azioni: () => { const vb = strumenti().indexOf('velocizza') < 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((fa('clip') || haApp('studio') ? 4 : 3) - (vb ? 0 : 1)) + ',1fr)">' +
+  // nel pannello Boost (il pezzo grande del Boost) il tasto Boost non si ripete qui
+  azioni: () => { const vb = PEZZI_ORA.indexOf('boostGrande') < 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((fa('clip') || haApp('studio') ? 4 : 3) - (vb ? 0 : 1)) + ',1fr)">' +
     (vb ? '<button class="az boost' + (D.boost ? ' on' : '') + '" data-az="boost">' + lin('boost', '') + (D.boost ? esc(_t('ACCESO')) : 'BOOST') + '</button>' : '') +
     '<button class="az' + (D.traduttore ? ' acceso' : '') + '" data-az="traduttore"><span class="beta">BETA</span>' + lin('trad', '') + esc(_t('Traduttore')) + '</button>' +
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button>' +
     (fa('clip') ? '<button class="az" data-az="clip30" title="' + esc(_t('Salva gli ultimi 30 secondi di gioco')) + '">' + lin('clip', '') + esc(_t('Ultimi 30 s')) + '</button>'
       : haApp('studio') ? '<button class="az" data-az="clip">' + lin('clip', '') + esc(_t('Clip')) + '</button>' : '') + '</div>'; },
   // Comprimi e Firma PDF solo se Tasso Zip e Tasso PDF ci sono (la stessa regola della fila delle app)
-  azioniUfficio: () => '<div class="azioni" style="grid-template-columns:repeat(' + (2 + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
-    (PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
+  // nel pannello con la Pulizia grande il tasto Pulisci non si ripete
+  azioniUfficio: () => { const pu = PEZZI_ORA.indexOf('puliziaGrande') < 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((pu ? 2 : 1) + ['zip', 'pdf'].filter(haApp).length) + ',1fr)">' +
+    (!pu ? '' : PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
       : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia {0}').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + (D.daLiberareMin ? '≥ ' : '') + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
     (haApp('zip') ? '<button class="az" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' : '') +
     (haApp('pdf') ? '<button class="az" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' : '') +
-    '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button></div>',
+    '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button></div>'; },
   giochi: () => {
     const g = D.recenti || [];
     return '<div class="sez">' + esc(_t('Giochi recenti')) + '<button data-az="giochi">' + esc(_t('Tutti i giochi')) + ' ›</button></div>' +
       (g.length ? '<div class="riga giochi">' + g.map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + (COPG[x.id] ? '<img alt="" src="' + esc(COPG[x.id]) + '">' : esc(iniziali(x.nome))) + '</span><span>' + esc(x.nome) + '</span></button>').join('') + '</div>'
         : '<div class="riga"><div class="tt"><div class="t2">' + esc(_t('Apri un gioco dalla libreria di Tasso: comparirà qui.')) + '</div></div></div>');
-  },
-  avvisi: () => {
-    if (avvisiTolti()) return ''; // notifiche delle app spente nelle Impostazioni: niente riga
-    const n = avvisiNuovi();
-    let t1 = _t('Notifiche'), t2 = '';
-    if (AV.stato === 'negato') t2 = _t('Serve il permesso di Windows: tocca qui');
-    else if (AV.stato === 'errore') t2 = _t('Su questo PC Windows non le fa leggere');
-    else if (AV.stato === 'spento') t2 = _t('Non riesco a leggere le notifiche adesso');
-    else if (AV.stato === 'avvio') t2 = '…';
-    else if (!n.length) t2 = _t('Nessuna notifica nuova');
-    else { t1 = n.length === 1 ? _t('1 notifica nuova') : n.length + ' ' + _t('notifiche nuove'); t2 = n.slice(0, 2).map(a => a.titolo || a.nomeApp).join(' · '); }
-    const a = n[0];
-    return '<button class="riga" data-vista="avvisi">' + (a ? tondoApp(a) : lin('campana', 'ico')) +
-      '<div class="tt"><div class="t1">' + esc(t1) + '</div><div class="t2">' + esc(t2) + '</div></div>' + lin('chev', 'chev') + '</button>';
   },
   musica: () => {
     const m = D.musica || {};
@@ -1397,7 +1421,8 @@ const STRUMENTI = {
   },
   // Cuffie o casse: l'uscita audio di Windows con un clic (quella accesa è evidenziata)
   uscita: () => {
-    if (USCITE === null && !USCERR) caricaUscite();
+    // dopo un errore si riprova da sola ogni 10 secondi (Windows lento all'avvio, cuffie appena attaccate)
+    if ((USCITE === null && !USCERR) || (USCERR && Date.now() - USCT > 10000)) caricaUscite();
     let h = '<div class="sez">' + esc(_t('Cuffie o casse')) + '</div><div class="uscite">';
     if (USCERR) h += '<div class="nota">' + esc(_t('Windows non ha dato le uscite audio.')) + '</div>';
     else if (!USCITE) h += '<div class="nota">…</div>';
@@ -1476,35 +1501,16 @@ const STRUMENTI = {
       : '<div class="nota">' + esc(D.hwinfoAperto ? _t('In HWiNFO accendi "Shared Memory Support" (Impostazioni).') : _t('Per vedere le ventole serve HWiNFO aperto.')) + '</div>') + '</div>';
   }
 };
-const NOMI_STRUMENTI = {velocizza:'Boost, Pulisci e Ottimizza tutto', profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', uscita:'Cuffie o casse', pronto:'PC pronto per giocare', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
-// il nome dice i tasti che ci sono davvero (Clip solo con Tasso Studio, Comprimi e Firma PDF con Zip e PDF)
-function nomeSt(s){
-  if (s === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(fa('clip') ? ['Ultimi 30 s'] : haApp('studio') ? ['Clip'] : []).map(_t).join(', ');
-  if (s === 'azioniUfficio') return ['Pulisci'].concat(haApp('zip') ? ['Comprimi'] : [], haApp('pdf') ? ['Firma PDF'] : [], ['Foto']).map(_t).join(', ');
-  if (s === 'pronto' && UFF) return _t('Il PC in forma');
-  return _t(NOMI_STRUMENTI[s] || s);
-}
-const ST_GAMING = ['stato','live','velocizza','azioni','pronto','profilo','download','volume','uscita','giochi','ore','negozi','ventole','avvisi','musica','batteria','micro','trasparenza'];
-const ST_UFFICIO_IN_GAMING = ['statoUfficio','azioniUfficio'];
-const ST_UFFICIO = ['statoUfficio','pronto','azioniUfficio','agenda','pomodoro','micro','promemoria','appunti','batteria','volume','uscita','avvisi','musica','trasparenza'];
-// quelli di base: uguali a dock.StrumentiGaming / dock.StrumentiUfficio in Go
-// ("Testi copiati" non è di base: legge gli appunti, si accende solo se lo scegli tu)
-const DEF_GAMING = ['stato','live','velocizza','azioni','profilo','download','volume','uscita','giochi','ore','negozi','avvisi','musica','trasparenza'];
-const DEF_UFFICIO = ['statoUfficio','pronto','azioniUfficio','agenda','pomodoro','micro','promemoria','batteria','volume','uscita','avvisi','musica','trasparenza'];
-// ['app'] da solo vuol dire "nessuno strumento" (la lista vuota vuol dire "quelli di base"):
-// 'app' e 'amici' delle versioni vecchie non si mostrano più
-const strumenti = () => { const s = barra().strumenti; return (s && s.length) ? s.filter(x => STRUMENTI[x] && x !== 'app') : (UFF ? DEF_UFFICIO : DEF_GAMING); };
 // le funzioni dell'isola: uguali a dock.FunzioniBase in Go
 const FUNZ_BASE = {caldo:true, ping:true, riepilogo:true, pausa:true, clip:true, mirino:false, gratis:true, sconti:false, download:true, agenda:false, micCam:true, riunione:true, batteria:true};
 const fa = (k) => { const f = IMP.funzioni || {}; return k in f ? !!f[k] : !!FUNZ_BASE[k]; };
 function fraQuanto(unix){ const m = Math.round((unix - Date.now() / 1000) / 60); return m < 60 ? _t('tra') + ' ' + Math.max(1, m) + ' min' : oraDi(unix); }
-let USCITE = null, USCERR = '', USCCARICA = false; // le uscite audio (Cuffie o casse)
+let USCITE = null, USCERR = '', USCCARICA = false, USCT = 0; // le uscite audio (Cuffie o casse)
 async function caricaUscite(){
-  if (USCCARICA) return; USCCARICA = true;
+  if (USCCARICA) return; USCCARICA = true; USCT = Date.now();
   try {
-    USCERR = '';
     const r = await call('goDockUscite');
-    if (r && Array.isArray(r.lista)) USCITE = r.lista; else { USCITE = []; USCERR = (r && r.errore) || 'errore'; }
+    if (r && Array.isArray(r.lista)) { USCITE = r.lista; USCERR = ''; } else { USCITE = []; USCERR = (r && r.errore) || 'errore'; }
   } finally { USCCARICA = false; }
   disegnaTutto(); misura();
 }
@@ -1602,8 +1608,9 @@ async function caricaMeteo(){
 let noteT = 0;
 // i tasti della calcolatrice per i lettori di schermo
 const NOMI_CALC = {'C':'Cancella tutto', '(':'Apri parentesi', ')':'Chiudi parentesi', '÷':'Diviso', '×':'Moltiplicato per', '−':'Meno', '+':'Più', '⌫':'Cancella l\'ultima cifra', '=':'Uguale', '.':'Virgola', ',':'Virgola'};
-function disegnaWidget(w){
-  const togli = '<button class="togli" data-wtogli="' + w.tipo + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button>';
+function disegnaWidget(w, fisso){
+  // dentro un pannello pronto (Discord, Orologio…) il widget fa parte del pannello: niente X
+  const togli = fisso ? '' : '<button class="togli" data-wtogli="' + w.tipo + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button>';
   if (w.tipo === 'orologio') { const d = new Date(); return '<div class="blocco wid orologio" data-k="wor">' + togli + '<div class="h">' + d.toLocaleTimeString(LOC, {hour:'2-digit', minute:'2-digit', second:'2-digit'}) + '</div><div class="d">' + esc(d.toLocaleDateString(LOC, {weekday:'long', day:'numeric', month:'long'})) + '</div></div>'; }
   if (w.tipo === 'cronometro') {
     const ms = CRONO.tot + (CRONO.da ? Date.now() - CRONO.da : 0), sec = Math.floor(ms / 1000);
@@ -1627,7 +1634,9 @@ function disegnaWidget(w){
     return '<div class="blocco wid discordW col" data-k="wds">' + togli + '<div class="riga1">' + ic + '<div class="tt"><div class="t1">Discord</div><div class="t2">' + esc(_t('Per andare in diretta premi "Condividi schermo" in Discord')) + '</div></div></div>' +
       '<div class="dtasti">' +
       '<button class="dt' + (MIC === true ? ' rosso' : '') + '" data-mic="1"' + (typeof MIC === 'boolean' ? '' : ' disabled') + '>' + lin(MIC === true ? 'micno' : 'mic', '') + '<span>' + esc(MIC === true ? _t('Microfono spento') : _t('Microfono')) + '</span></button>' +
-      '<button class="dt" data-usccicla="1" title="' + esc(uOra ? uOra.nome : '') + '">' + lin(cuffie ? 'cuffie' : 'vol', '') + '<span>' + esc(_t('Cuffie o casse')) + '</span></button>' +
+      // Cuffie: come "silenzia l'audio" di Discord, ma da Windows (il volume di Discord nel mixer):
+      // non senti più nessuno; un altro tocco rimette il volume di prima
+      '<button class="dt' + (discordSordo() ? ' rosso' : '') + '" data-sordo="1" title="' + esc(_t('Silenzia o riaccendi l\'audio di Discord')) + '">' + lin(discordSordo() ? 'cuffieno' : 'cuffie', '') + '<span>' + esc(discordSordo() ? _t('Audio spento') : _t('Cuffie')) + '</span></button>' +
       '<button class="dt acc" data-discord="1">' + lin('schermo', '') + '<span>' + esc(_t('Diretta')) + '</span></button></div></div>';
   }
   if (w.tipo === 'note') return '<div class="blocco wid" data-k="wno" style="padding:10px 12px">' + togli + '<div class="sez" style="margin:0 0 6px;padding:0">' + esc(_t('Note')) + '</div><textarea class="note" id="noteTa" maxlength="2000" placeholder="' + esc(_t('Scrivi qui…')) + '" aria-label="' + esc(_t('Note')) + '">' + esc(IMP.note || '') + '</textarea></div>';
@@ -1684,7 +1693,7 @@ function vistaAggiungi(){
     h += '<div class="opz campo" data-k="sitoCampo"><span class="ic">' + lin('globo', '') + '</span><input type="text" id="sitoUrl" maxlength="300" placeholder="' + esc(_t('Indirizzo di un sito')) + '" aria-label="' + esc(_t('Indirizzo di un sito')) + '"><button class="btn acc" data-sito-mio="1">' + esc(_t('Aggiungi')) + '</button></div>';
   }
   MIE.forEach(m => { h += '<div class="opz">' + iconaMia(m, 'ic') + '<div class="tt"><div class="t1">' + esc(m.nome) + '</div></div><button class="x" data-togli-mia="' + m.n + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
-  h += '</div><button class="riga" data-vista="strumenti">' + lin('ingr', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  h += '</div><button class="riga" data-vista="pannelli">' + lin('pannello', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pannelli')) + '</div></div>' + lin('chev', 'chev') + '</button>';
   return h + '</div>';
 }
 
@@ -1737,55 +1746,141 @@ function tondoApp(a, extra){
 }
 function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' ').trim().split(/\s+/); return ((p[0] || '?')[0] + (p[1] ? p[1][0] : (p[0] || '')[1] || '')).toUpperCase(); }
 
-/* La vista principale è divisa in schede (bottoni in basso): ogni scheda mostra poche cose,
-   così l'isola resta piccola e non serve scorrere. Ogni strumento sta sempre nella sua scheda. */
-// nomi tutti diversi (Sergio: "Gioco" e "Giochi" si confondevano; "Strumenti" era già la lista degli strumenti)
-const SCHEDE_GAMING = [['gioco','Partita','fps'],['boost','Boost','boost'],['giochi','Libreria','coppa'],['audio','Audio','vol'],['widget','Widget','calc'],['altro','Altro','piu']];
-const SCHEDE_UFFICIO = [['sistema','Sistema','cpu'],['strumenti','Azioni','pulisci'],['agenda','Agenda','cal'],['audio','Audio','vol'],['widget','Widget','calc'],['altro','Altro','piu']];
-function schedaDi(st){
-  switch (st) {
-    case 'stato': case 'live': case 'profilo': case 'ventole': return 'gioco';
-    case 'velocizza': case 'azioni': case 'download': return 'boost';
-    case 'pronto': return UFF ? 'sistema' : 'boost';
-    case 'giochi': case 'ore': case 'negozi': return 'giochi';
-    case 'musica': case 'volume': case 'uscita': case 'micro': return 'audio';
-    case 'batteria': return UFF ? 'sistema' : 'audio';
-    case 'statoUfficio': return UFF ? 'sistema' : 'gioco';
-    case 'azioniUfficio': return UFF ? 'strumenti' : 'boost';
-    case 'agenda': case 'pomodoro': case 'promemoria': return 'agenda';
-    case 'widget': return 'widget';
-    default: return 'altro';
-  }
+/* La vista principale: in basso 9 quadrati (3 righe da 3), ognuno è un pannello pronto. Tocchi un
+   quadrato e sopra si apre il suo pannello, ordinato e pieno (Sergio, 1 dic). Gli altri pannelli
+   (Essenziale, Steam…) e quelli creati da te si accendono dalle impostazioni e prendono un posto
+   fra i 9. Tenendo premuto un quadrato lo sposti. */
+const MAX_PANNELLI = 9, MAX_MIEI = 6, MAX_PEZZI = 8;
+// [chiave, nome, icona, pezzi, pezzo che cresce e riempie lo spazio]: uguali a dock.Pannelli* in Go
+const PANNELLI = {
+  partita: ['Partita', 'fps', ['stato', 'live', 'risorse', 'profilo'], 'live'],
+  boost: ['Boost', 'boost', ['boostGrande', 'risorse', 'azioni'], 'boostGrande'],
+  pulizia: ['Pulizia', 'pulisci', ['puliziaGrande', 'risorse'], 'puliziaGrande'],
+  ottimizza: ['Ottimizza', 'elica', ['ottimizzaGrande', 'risorse', 'live'], 'ottimizzaGrande'],
+  discord: ['Discord', 'cuffie', ['w:discord', 'cattura', 'notifiche:discord', 'volume'], 'notifiche:discord'],
+  whatsapp: ['WhatsApp', 'tel', ['notifiche:tel', 'micro', 'uscita'], 'notifiche:tel'],
+  audio: ['Audio', 'vol', ['musica', 'micro', 'uscita', 'volume'], 'volume'],
+  libreria: ['Libreria', 'coppa', ['giochi', 'ore', 'negozi'], 'ore'],
+  widget: ['Widget', 'calc', ['widgets'], 'widgets'],
+  essenziale: ['Essenziale', 'fps', ['stato', 'boostGrande'], 'stato'],
+  steam: ['Steam', 'giu', ['download', 'giochi', 'negozi', 'ore'], 'negozi'],
+  diretta: ['Diretta e OBS', 'schermo', ['live', 'micro', 'uscita', 'azioni'], 'live'],
+  cloud: ['Luna e cloud', 'ping', ['stato', 'live', 'uscita'], 'live'],
+  portatile: ['Portatile', 'batt', ['batteria', 'risorse', 'puliziaGrande'], 'puliziaGrande'],
+  sistema: ['Sistema', 'cpu', ['statoUfficio', 'live'], 'live'],
+  azioni: ['Azioni', 'pulisci', ['azioniUfficio', 'puliziaGrande'], 'puliziaGrande'],
+  agenda: ['Agenda', 'cal', ['agenda', 'pomodoro', 'promemoria'], 'promemoria'],
+  riunioni: ['Riunioni', 'cam', ['agenda', 'micro', 'uscita', 'volume'], 'volume'],
+  appunti: ['Testi copiati', 'appunti', ['appunti'], 'appunti'],
+  concentrazione: ['Concentrazione', 'luna', ['pomodoro', 'musica', 'promemoria'], 'promemoria']
+};
+const PANN_GAMING = ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'libreria', 'widget'];
+const PANN_UFFICIO = ['sistema', 'azioni', 'agenda', 'riunioni', 'whatsapp', 'audio', 'discord', 'widget'];
+const ALTRI_GAMING = ['essenziale', 'steam', 'diretta', 'cloud', 'portatile'];
+const ALTRI_UFFICIO = ['portatile', 'appunti', 'concentrazione'];
+// i pezzi per i pannelli creati da te (uguali a pezziMiei in Go): il nome dice cosa si vede
+const PEZZI_MIEI = [['cattura', 'Foto e Cattura una zona'], ['stato', 'FPS, temperature e ping'], ['live', 'Grafico dal vivo'], ['risorse', 'Processore, memoria e disco'], ['micro', 'Microfono'], ['uscita', 'Cuffie o casse'],
+  ['volume', 'Volume delle app'], ['musica', 'Musica'], ['w:discord', 'Discord'], ['notifiche', 'Notifiche'], ['boostGrande', 'Boost'], ['puliziaGrande', 'Pulizia'], ['ottimizzaGrande', 'Ottimizza tutto'],
+  ['azioni', 'Traduttore, Foto, Clip'], ['giochi', 'Giochi recenti'], ['ore', 'Ore di gioco'], ['negozi', 'Giochi gratis e sconti'], ['download', 'Download di Steam'], ['ventole', 'Ventole'],
+  ['statoUfficio', 'Memoria, Disco, Processore, Internet'], ['azioniUfficio', 'Pulisci, Comprimi, Firma PDF, Foto'], ['agenda', 'Prossimo appuntamento'], ['pomodoro', 'Timer 25 + 5'], ['promemoria', 'Promemoria'],
+  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
+const CRESCE_BENE = ['live', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
+const nomePezzo = (p) => { const x = PEZZI_MIEI.find(y => y[0] === p); return _t(x ? x[1] : p); };
+const mieiPannelli = () => barra().mieiPannelli || [];
+const mioDi = (k) => k.indexOf('mio:') === 0 ? mieiPannelli().find(m => 'mio:' + m.id === k) : null;
+function pannelloEsiste(k){ return !!(PANNELLI[k] || mioDi(k)); }
+function pannelli(){ const s = barra().pannelli; const l = (s && s.length ? s : (UFF ? PANN_UFFICIO : PANN_GAMING)).filter(pannelloEsiste); return l.length ? l.slice(0, MAX_PANNELLI) : (UFF ? PANN_UFFICIO : PANN_GAMING).slice(); }
+function altriPannelli(){ const sel = pannelli(); return (UFF ? PANN_UFFICIO.concat(ALTRI_UFFICIO) : PANN_GAMING.concat(ALTRI_GAMING)).concat(mieiPannelli().map(m => 'mio:' + m.id)).filter(k => sel.indexOf(k) < 0); }
+function infoPannello(k){
+  const m = mioDi(k);
+  // nel pannello tuo cresce il pezzo che si allarga meglio (grafico, volumi, notifiche…)
+  if (m) { const pz = m.pezzi || []; return [m.nome, 'stella', pz, CRESCE_BENE.find(x => pz.some(p => p.indexOf(x) === 0)) || pz[pz.length - 1] || '']; }
+  const p = PANNELLI[k]; return [_t(p[0]), p[1], p[2], p[3]];
 }
+// i pezzi del pannello aperto adesso (servono anche a sapere cosa rileggere ogni 5 secondi)
+let PEZZI_ORA = [];
 const SCHEDA = {g: '', u: ''};
+// un widget dentro un pannello: quello che hai già (con la tua città del meteo), se no uno nuovo
+function widgetFisso(t){ return disegnaWidget(widget().find(x => x.tipo === t) || {tipo: t}, true); }
+function pezzo(p){
+  if (p.indexOf('w:') === 0) return widgetFisso(p.slice(2));
+  if (p.indexOf('notifiche') === 0) return PEZZI.notifiche(p.split(':')[1] || '');
+  if (PEZZI[p]) return PEZZI[p]();
+  return STRUMENTI[p] ? STRUMENTI[p]() : '';
+}
 function vistaHub(){
-  const pezzi = widget().map(w => ['widget', disegnaWidget(w)]).concat(strumenti().filter(x => STRUMENTI[x]).map(x => [x, STRUMENTI[x]()]));
-  const per = {}; pezzi.forEach(([x, h]) => { if (!h) return; const k = schedaDi(x); per[k] = (per[k] || '') + h; });
-  const schede = (UFF ? SCHEDE_UFFICIO : SCHEDE_GAMING).filter(([k]) => per[k] || k === 'altro');
-  const e = UFF ? 'u' : 'g';
-  if (!schede.some(([k]) => k === SCHEDA[e])) SCHEDA[e] = schede[0][0];
-  const ora = SCHEDA[e];
-  return (vert() ? testa('Tasso', sottotitolo(), pillStato()) : '') + '<div class="corpo vista-scheda" data-scheda-ora="' + ora + '">' + rigaPulizia() + (per[ora] || '') +
-    (ora === 'altro' ? '<button class="riga" data-vista="strumenti">' + lin('piu', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Aggiungi o togli strumenti')) + '</div></div>' + lin('chev', 'chev') + '</button>' : '') + '</div>' +
-    '<div class="schede" role="tablist">' + schede.map(([k, n, ic]) => '<button role="tab" aria-selected="' + (k === ora) + '" class="' + (k === ora ? 'on' : '') + '" data-scheda="' + k + '" title="' + esc(_t(n) + ' · ' + datoScheda(k)) + '"><span class="k">' + lin(ic, '') + '<span>' + esc(_t(n)) + '</span></span><b>' + esc(datoScheda(k)) + '</b></button>').join('') + '</div>';
+  const l = pannelli(), e = UFF ? 'u' : 'g';
+  if (l.indexOf(SCHEDA[e]) < 0) SCHEDA[e] = l[0];
+  const ora = SCHEDA[e], [, , pz, cr] = infoPannello(ora);
+  PEZZI_ORA = pz;
+  const pezzi = pz.map(p => [p, pezzo(p)]).filter(x => x[1]);
+  // il pezzo che cresce riempie lo spazio che resta (se oggi è vuoto, cresce l'ultimo): niente buchi
+  let ic = pezzi.findIndex(x => x[0] === cr || (cr && x[0].indexOf(cr) === 0)); if (ic < 0) ic = pezzi.length - 1;
+  let corpo = pezzi.map((x, i) => i === ic ? '<div class="cresce">' + x[1] + '</div>' : x[1]).join('');
+  if (!pezzi.length) corpo = '<div class="cresce"><div class="eroe"><span class="tondo">' + lin('stella', '') + '</span><b>' + esc(infoPannello(ora)[0]) + '</b><p>' + esc(_t('Questo pannello è vuoto: aggiungi i pezzi che vuoi.')) + '</p><button class="btn acc" data-modifica="' + esc(ora) + '">' + esc(_t('Modifica')) + '</button></div></div>';
+  return (vert() ? testa('Tasso', sottotitolo(), pillStato()) : '') + '<div class="corpo vista-scheda" data-scheda-ora="' + esc(ora) + '">' + rigaPulizia() + corpo + '</div>' +
+    '<div class="schede" role="tablist">' + l.map((k, i) => { const [n, icn] = infoPannello(k), dt = datoPannello(k); return '<button role="tab" aria-selected="' + (k === ora) + '" class="' + (k === ora ? 'on' : '') + '" data-scheda="' + esc(k) + '" data-pi="' + i + '" title="' + esc(n + (dt ? ' · ' + dt : '') + ' · ' + _t('Tieni premuto per spostarlo')) + '"><span class="k">' + icoPannello(k, icn) + '<span>' + esc(n) + '</span></span><b>' + esc(dt || ' ') + '</b></button>'; }).join('') + '</div>';
 }
-// il piccolo numero vivo sotto ogni scheda (come nei riquadri FPS e temperature); "—" se non si sa
-function datoScheda(k){
+// l'icona del quadrato: il logo vero di Discord e WhatsApp se Tasso l'ha trovato sul PC
+function icoPannello(k, icn){
+  const img = k === 'discord' && DISCORD && DISCORD.icona ? DISCORD.icona : k === 'whatsapp' ? (LOGHI.whatsapp || '') : '';
+  return img ? '<img class="logoP" alt="" src="' + esc(img) + '">' : lin(icn, '');
+}
+// le notifiche di un gruppo di app (Discord, WhatsApp e telefono): quelle vere arrivate a Windows
+const APP_NOTIFICHE = {discord: ['discord'], tel: ['whatsapp', 'telefono', 'telegram']};
+const notificheDi = (g) => (AV.lista || []).filter(a => !g || (APP_NOTIFICHE[g] || []).indexOf(a.app) >= 0);
+// il numero vivo sotto ogni quadrato; vuoto se non c'è niente da dire (mai un numero inventato)
+function datoPannello(k){
   const n = (x) => x == null || !isFinite(x) ? '—' : String(Math.round(x));
+  const nuove = (g) => { if (avvisiTolti()) return _t('Spente'); const a = notificheDi(g).filter(x => !x.letto).length; return a ? a + ' ' + _t(a === 1 ? 'nuova' : 'nuove') : _t('Nessuna nuova'); };
+  const lib = () => PUL ? Math.round(PUL.perc) + PCT : D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
   switch (k) {
-    // senza gioco aperto: la temperatura della scheda video (vera), non un trattino
-    case 'gioco': return D.fps ? n(D.fps) + ' FPS' : D.gpuTemp ? n(D.gpuTemp) + '° GPU' : D.cpu != null ? n(D.cpu) + PCT + ' CPU' : '—';
+    case 'partita': case 'essenziale': return D.fps ? n(D.fps) + ' FPS' : D.gpuTemp ? n(D.gpuTemp) + '° GPU' : D.cpu != null ? n(D.cpu) + PCT + ' CPU' : '—';
     case 'boost': return D.boost ? _t('Acceso') : _t('Spento');
-    case 'giochi': { const o = FZ.ore; return o ? oreMin(o.totOggi != null ? o.totOggi : (o.oggi || []).reduce((a, x) => a + x.sec, 0)) : '—'; }
-    case 'audio': { if (MIC === true) return _t('Microfono spento'); if (MUS && MUS.titolo) return MUS.titolo; const u = (USCITE || []).find(x => x.pred); return u ? u.nome.replace(/\s*\(.*$/, '') : '—'; }
+    case 'pulizia': case 'azioni': case 'portatile': return k === 'portatile' && FZ.batteria ? FZ.batteria.perc + PCT : lib();
+    case 'ottimizza': return D.ram != null ? 'RAM ' + n(D.ram) + PCT : '—';
+    case 'discord': return MIC === true ? _t('Microfono spento') : nuove('discord');
+    case 'whatsapp': return nuove('tel');
+    case 'audio': { if (MIC === true) return _t('Microfono spento'); const m = D.musica || {}; if (m.titolo) return m.titolo; const u = (USCITE || []).find(x => x.pred); return u ? u.nome.replace(/\s*\(.*$/, '') : '—'; }
+    case 'libreria': { const o = FZ.ore; return o ? oreMin(o.totOggi != null ? o.totOggi : (o.oggi || []).reduce((a, x) => a + x.sec, 0)) : '—'; }
     case 'widget': return String(widget().length);
-    case 'altro': { if (avvisiTolti() || strumenti().indexOf('avvisi') < 0) return '—'; const a = avvisiNuovi().length; return a ? a + ' ' + _t(a === 1 ? 'nuova' : 'nuove') : _t('Nessuna nuova'); }
+    case 'steam': return FZ.download ? Math.floor(FZ.download.perc) + PCT : 'Steam';
+    case 'diretta': return D.cpu != null ? n(D.cpu) + PCT + ' CPU' : '—';
+    case 'cloud': return D.ping > 0 ? n(D.ping) + ' ms' : '—';
     case 'sistema': return D.cpu != null ? n(D.cpu) + PCT : '—';
-    case 'strumenti': return D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) + ' ' + _t('da liberare') : '—';
     case 'agenda': { const p = FZ.pomodoro; if (p) return _t('Timer') + ' ' + mmss(p.fine - Date.now() / 1000); const a = FZ.agenda; return a && !a.perche && !a.vuota && a.inizio ? oraDi(a.inizio) : '—'; }
+    case 'riunioni': return MIC === true ? _t('Microfono spento') : MIC === false ? _t('Microfono acceso') : '—';
+    case 'appunti': return String((FZ.appunti || []).length);
+    case 'concentrazione': { const p = FZ.pomodoro; return p ? mmss(p.fine - Date.now() / 1000) : '—'; }
   }
-  return '—';
+  const m = mioDi(k); return m ? (m.pezzi || []).length + ' ' + _t((m.pezzi || []).length === 1 ? 'pezzo' : 'pezzi') : '';
 }
+// i pezzi grandi dei pannelli: un numero vero in grande e il tasto che serve
+const PEZZI = {
+  // cattura dello schermo intero (Foto di Tasso) o di una zona (lo strumento di Windows)
+  cattura: () => '<div class="azioni" style="grid-template-columns:1fr 1fr"><button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button><button class="az" data-az="cattura">' + lin('forbici', '') + esc(_t('Cattura una zona')) + '</button></div>',
+  risorse: () => { const dl = discoLib(); return '<div class="griglia tre">' + tessera('Processore', 'cpu', D.cpu != null ? Math.round(D.cpu) : null, '%', STORIA.cpu) + tessera('Memoria', 'ram', D.ram != null ? Math.round(D.ram) : null, '%', STORIA.ram) + tessera(_t('Disco C:').replace('C:', (D.discoLettera || 'C:').toUpperCase()), 'disco', dl[0], dl[1], []) + '</div>'; },
+  boostGrande: () => '<div class="eroe' + (D.boost ? ' acceso' : '') + '"><span class="tondo">' + lin('boost', '') + '</span><b>Boost · ' + esc(D.boost ? _t('Acceso') : _t('Spento')) + '</b><p>' + esc(_t('Boost mette il PC al massimo solo mentre giochi.')) + '</p><button class="btn acc" data-az="boost">' + esc(D.boost ? _t('Spegni') : _t('Accendi')) + '</button></div>',
+  puliziaGrande: () => {
+    if (PUL) return '<div class="eroe"><span class="tondo">' + lin('pulisci', '') + '</span><b>' + esc(_t('Pulizia')) + ' ' + Math.round(PUL.perc) + PCT + '</b><p>' + esc(PUL.n + '/' + PUL.di + ' · ' + PUL.passo) + '</p><div class="barraP"><i style="width:' + PUL.perc.toFixed(1) + '%"></i></div><span class="mini"><button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button><button class="btn" data-az="fermaPulizia">' + esc(_t('Ferma')) + '</button></span></div>';
+    const l = livello(), lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—', du = durataLivello(l);
+    return '<div class="eroe"><span class="tondo">' + lin('pulisci', '') + '</span><small>' + esc(_t('Da liberare')) + '</small><b class="gr">' + esc(lib) + '</b><div class="forme livelli">' +
+      NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div>' + (du ? '<p>' + esc(_t(NOMI_LIVELLI[l - 1]) + ' ' + du) + '</p>' : '') + '<button class="btn acc" data-az="pulisci">' + esc(_t('Pulisci')) + '</button></div>';
+  },
+  ottimizzaGrande: () => '<div class="eroe"><span class="tondo">' + lin('elica', '') + '</span><b>' + esc(_t('Ottimizza tutto')) + '</b><p>' + esc(_t('Si apre in Tasso: misura il PC, sistema e ti mostra la differenza.')) + '</p><button class="btn acc" data-az="ottimizza">' + esc(_t('Apri in Tasso')) + '</button></div>',
+  widgets: () => { const w = widget(); return w.length ? w.map(x => disegnaWidget(x)).join('') : '<div class="eroe"><span class="tondo">' + lin('calc', '') + '</span><b>' + esc(_t('Nessun widget')) + '</b><button class="btn acc" data-vista="aggiungi">+ ' + esc(_t('Aggiungi')) + '</button></div>'; },
+  notifiche: (g) => {
+    if (avvisiTolti()) return '<div class="eroe"><span class="tondo">' + lin('campana', '') + '</span><b>' + esc(_t('Notifiche delle app nell\'isola')) + '</b><p>' + esc(_t('Spente: accendile per vedere qui i messaggi.')) + '</p><button class="btn acc" data-az2="accendiAvvisi">' + esc(_t('Accendi')) + '</button></div>';
+    // le ultime 5 chat: un messaggio per persona (il più recente) e quanti ne ha mandati di nuovi.
+    // Sono le notifiche che WhatsApp, Discord e le altre app mostrano a Windows mentre Tasso è aperto:
+    // Tasso non legge le chat dentro le app
+    const per = new Map();
+    notificheDi(g).slice().sort((x, y) => y.ora - x.ora).forEach(a => { const k = (a.app || '') + '|' + (a.titolo || a.nomeApp); const c = per.get(k); if (!c) per.set(k, {a, n: a.letto ? 0 : 1}); else if (!a.letto) c.n++; });
+    const l = Array.from(per.values()).slice(0, 5);
+    if (!l.length) return '<div class="eroe"><span class="tondo">' + lin('campana', '') + '</span><b>' + esc(_t('Nessun messaggio')) + '</b><p>' + esc(g === 'discord' ? _t('I messaggi di Discord arrivano qui.') : g === 'tel' ? _t('I messaggi di WhatsApp e del telefono arrivano qui.') : _t('Nessuna notifica')) + '</p></div>';
+    return '<div class="sez">' + esc(_t('Ultime chat')) + '</div><div class="blocco listaN">' + l.map(({a, n}) => '<button class="opz' + (n ? ' nuova' : '') + '" data-apri="' + esc(a.id) + '">' + tondoApp(a) + '<div class="tt"><div class="t1">' + esc(a.titolo || a.nomeApp) + '</div><div class="t2">' + esc(a.testo || '') + '</div></div><span class="q">' + esc(quando(a.ora)) + (n ? '<i class="nn">' + n + '</i>' : '') + '</span></button>').join('') + '</div>';
+  }
+};
 
 /* ---------- colori delle app (dock/dock.go, Apps) ---------- */
 function coloreApp(a){
@@ -1846,61 +1941,75 @@ function vistaPrestazioni(){
   return h + '</div>';
 }
 
-// nella lista, ma la sua funzione è spenta (agenda, sconti...): nell'isola non si vedrebbe mai
-const ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis', 'sconti']};
-const stSpento = (s) => !!(ST_FUNZ[s] && !ST_FUNZ[s].some(fa));
-// 6 profili pronti per isola (Sergio): solo strumenti che esistono, nell'ordine giusto
-function profiliPronti(){
-  // [chiave, nome, strumenti, widget da aggiungere] (i widget che hai già restano, anche la città del meteo)
-  if (UFF) return [['bil', 'Bilanciato', ['statoUfficio','pronto','azioniUfficio','agenda','promemoria','volume','uscita','musica','avvisi'], ['calcolatrice','orologio']],
-    ['comp', 'Completo', DEF_UFFICIO, ['calcolatrice','note','orologio','meteo']],
-    ['riun', 'Teams e Zoom', ['agenda','micro','uscita','volume','promemoria','avvisi'], ['orologio','note']],
-    ['disc', 'Discord', ['micro','uscita','volume','avvisi','statoUfficio'], ['discord']],
-    ['tel', 'WhatsApp e telefono', ['avvisi','micro','uscita','volume','promemoria','statoUfficio'], ['note']],
-    ['web', 'Browser e posta', ['statoUfficio','azioniUfficio','avvisi','promemoria','agenda'], ['calcolatrice','note']],
-    ['conc', 'Concentrazione', ['pomodoro','promemoria','statoUfficio','musica'], ['orologio','note']],
-    ['ess', 'Essenziale', ['statoUfficio','pronto','azioniUfficio'], ['calcolatrice']],
-    ['mus', 'Spotify e musica', ['musica','volume','uscita','statoUfficio'], []],
-    ['port', 'Portatile', ['statoUfficio','batteria','azioniUfficio','volume','uscita'], ['calcolatrice','meteo']]];
-  return [['bil', 'Bilanciato', ['stato','velocizza','azioni','volume','uscita','musica','giochi','ore','avvisi'], []],
-    ['comp', 'Completo', DEF_GAMING.concat(['micro','ventole','batteria']), ['orologio']],
-    ['compet', 'Competitivo', ['stato','live','velocizza','azioni','micro','uscita','volume','ventole'], ['orologio']],
-    ['disc', 'Discord', ['micro','uscita','volume','avvisi','stato'], ['discord']],
-    ['tel', 'WhatsApp e telefono', ['avvisi','micro','uscita','volume','stato'], []],
-    ['stream', 'Streaming e OBS', ['stato','live','micro','uscita','volume','azioni','avvisi'], ['discord','cronometro']],
-    ['cloud', 'Luna e cloud', ['stato','velocizza','uscita','volume','avvisi'], ['cronometro']],
-    ['steam', 'Steam', ['stato','velocizza','download','giochi','ore','negozi','avvisi'], []],
-    ['epic', 'Epic Games', ['stato','velocizza','giochi','ore','negozi','avvisi'], []],
-    ['lol', 'Riot e LoL', ['stato','live','velocizza','micro','uscita','ore'], ['cronometro']],
-    ['ess', 'Essenziale', ['stato','velocizza','giochi'], []],
-    ['mus', 'Spotify e musica', ['musica','volume','uscita','stato','azioni','giochi'], []],
-    ['port', 'Portatile', ['stato','batteria','azioni','volume','uscita','ore'], ['meteo']]];
+// I pannelli nelle impostazioni: quelli nei 9 quadrati (si spostano coi puntini), sotto gli altri
+// da accendere e quelli creati da te. Acceso uno nuovo con i 9 posti pieni, prende il posto dell'ultimo.
+function vistaPannelli(){
+  const sel = pannelli(), alt = altriPannelli();
+  const desc = (k) => { const [, , pz] = infoPannello(k); const l = pz.filter(p => p !== 'profilo').map(p => p.indexOf('notifiche') === 0 ? _t('Notifiche') : p === 'widgets' ? _t('I tuoi widget') : nomePezzo(p)).filter((x, i, a) => a.indexOf(x) === i); return l.slice(0, 3).join(', ') + (l.length > 3 ? '…' : ''); };
+  const mio = (k) => mioDi(k) ? '<button class="x" data-modifica="' + esc(k) + '" aria-label="' + esc(_t('Modifica')) + '" title="' + esc(_t('Modifica')) + '">' + lin('matita', '') + '</button>' : '';
+  let h = testa(_t('Pannelli'), _t('I quadrati in basso') + ' · ' + sel.length + '/' + MAX_PANNELLI, '', true) + '<div class="corpo lunga">' +
+    '<div class="sez">' + esc(_t('Nei quadrati')) + '</div><div class="blocco lista-st mostrati">';
+  sel.forEach((k, i) => { const n = infoPannello(k)[0]; h += '<div class="opz" data-i="' + i + '"><div class="tt"><div class="t1">' + esc(n) + '</div></div>' + mio(k) + '<span class="presa" data-presa="' + i + '" tabindex="0" role="button" title="' + esc(_t('Tieni premuto e trascina per spostarlo')) + '" aria-label="' + esc(_t('Sposta')) + ' ' + esc(n) + '">' + lin('presa', '') + '</span><button class="sw on" role="switch" aria-checked="true" data-pann="' + esc(k) + '" aria-label="' + esc(n) + '"' + (sel.length < 2 ? ' disabled' : '') + '></button></div>'; });
+  h += '</div>';
+  if (alt.length) {
+    h += '<div class="sez">' + esc(_t('Altri pannelli')) + '</div><div class="blocco">';
+    alt.forEach(k => { const n = infoPannello(k)[0]; h += '<div class="opz"><div class="tt"><div class="t1">' + esc(n) + '</div><div class="t2">' + esc(desc(k)) + '</div></div>' + mio(k) + '<button class="sw" role="switch" aria-checked="false" data-pann="' + esc(k) + '" aria-label="' + esc(n) + '"></button></div>'; });
+    h += '</div>';
+  }
+  if (mieiPannelli().length < MAX_MIEI) h += '<button class="riga" data-modifica="nuovo">' + lin('piu', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Crea il tuo pannello')) + '</div><div class="t2">' + esc(_t('Scegli tu il nome e cosa metterci')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  return h + '<button class="riga" data-az2="pannbase"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
 }
-// i pannelli pronti (in cima a Impostazioni e a Strumenti): un tocco e l'isola è sistemata
-function chipProfili(){
-  const sel = strumenti().join();
-  return '<div class="sez">' + esc(_t('Pannelli pronti')) + '</div><div class="profili">' + profiliPronti().map(([k, nome, l]) => '<button class="chipP' + (l.filter(x => STRUMENTI[x]).join() === sel ? ' on' : '') + '" data-profilo="' + k + '">' + esc(_t(nome)) + '</button>').join('') + '</div>';
+// crea o cambia un pannello tuo: nome e pezzi (nell'ordine in cui li tocchi)
+let MIO = null; // {id, nome, pezzi, nuovo}
+function apriMio(k){
+  const m = k === 'nuovo' ? null : mioDi(k);
+  MIO = m ? {id: m.id, nome: m.nome, pezzi: (m.pezzi || []).slice(), nuovo: false} : {id: '', nome: '', pezzi: [], nuovo: true};
+  apriVista('mio');
 }
-function vistaStrumenti(){
-  const sel = strumenti();
-  // con le notifiche delle app spente lo strumento Notifiche non si offre (gli indici di Su/Giù restano quelli veri)
-  const via = (s) => s === 'avvisi' && avvisiTolti();
-  const tutti = (UFF ? ST_UFFICIO : ST_GAMING.concat(ST_UFFICIO_IN_GAMING)).filter(s => !via(s));
-  let h = testa(_t('Strumenti'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo lunga">' +
-    // profili pronti: un tocco e l'isola ha gli strumenti giusti per quello che fai (poi li cambi come vuoi)
-    chipProfili() +
-    // quelli che si vedono nell'isola in un riquadro (si spostano coi puntini), sotto quelli nascosti (Sergio)
-    '<div class="sez">' + esc(_t('Nell\'isola')) + '</div><div class="blocco lista-st mostrati">';
-  sel.forEach((s, i) => { if (via(s)) return; const sp = stSpento(s); h += '<div class="opz" data-i="' + i + '"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (sp ? '<div class="t2">' + esc(_t('Spento: tocca per accenderlo')) + '</div>' : ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><span class="presa" data-presa="' + i + '" tabindex="0" role="button" title="' + esc(_t('Tieni premuto e trascina per spostarlo')) + '" aria-label="' + esc(_t('Sposta')) + ' ' + esc(nomeSt(s)) + '">' + lin('presa', '') + '</span><button class="sw' + (sp ? '' : ' on') + '" role="switch" aria-checked="' + !sp + '" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
-  const nasc = tutti.filter(s => sel.indexOf(s) < 0);
-  h += '</div>' + (nasc.length ? '<div class="sez">' + esc(_t('Nascosti')) + '</div><div class="blocco lista-st nascosti">' : '<div>');
-  nasc.forEach(s => { h += '<div class="opz"><div class="tt"><div class="t1">' + esc(nomeSt(s)) + '</div>' + (ST_UFFICIO_IN_GAMING.indexOf(s) >= 0 && !UFF ? '<div class="t2">' + esc(_t('Pezzo di Tasso Ufficio')) + '</div>' : '') + '</div><button class="sw" role="switch" aria-checked="false" data-st="' + s + '" aria-label="' + esc(nomeSt(s)) + '"></button></div>'; });
-  return h + '</div><button class="riga" data-az2="stdefault"><div class="tt"><div class="t1">' + esc(_t('Rimetti quelli di base')) + '</div></div></button></div>';
+function vistaMio(){
+  const m = MIO || {nome: '', pezzi: []};
+  const ok = (p) => !(UFF && ['stato', 'boostGrande', 'ottimizzaGrande', 'giochi', 'ore', 'negozi', 'download', 'ventole'].indexOf(p) >= 0) && !(!UFF && ['statoUfficio', 'azioniUfficio', 'agenda', 'pomodoro', 'promemoria', 'appunti'].indexOf(p) >= 0);
+  let h = testa(m.nuovo ? _t('Nuovo pannello') : _t('Il tuo pannello'), m.pezzi.length + '/' + MAX_PEZZI + ' ' + _t('pezzi'), '', true) + '<div class="corpo lunga">' +
+    '<div class="blocco"><div class="opz campo"><span class="ic">' + lin('matita', '') + '</span><input type="text" id="mioNome" maxlength="24" value="' + esc(m.nome) + '" placeholder="' + esc(_t('Nome del pannello')) + '" aria-label="' + esc(_t('Nome del pannello')) + '"></div></div>' +
+    '<div class="sez">' + esc(_t('Cosa metterci')) + '</div><div class="pezzi">' +
+    PEZZI_MIEI.filter(x => ok(x[0])).map(([p, n]) => { const i = m.pezzi.indexOf(p); return '<button class="chipP' + (i >= 0 ? ' on' : '') + '" data-pezzo="' + p + '" aria-pressed="' + (i >= 0) + '">' + (i >= 0 ? '<i>' + (i + 1) + '</i>' : '') + esc(_t(n)) + '</button>'; }).join('') + '</div>' +
+    '<button class="btnpieno" data-az2="mioSalva"' + (m.pezzi.length ? '' : ' disabled') + '>' + esc(m.nuovo ? _t('Crea e metti nei quadrati') : _t('Salva')) + '</button>' +
+    (m.nuovo ? '' : '<button class="riga" data-az2="mioTogli"><div class="tt"><div class="t1" style="color:#FF6B6B">' + esc(_t('Elimina questo pannello')) + '</div></div></button>');
+  return h + '</div>';
+}
+// accende o spegne un pannello nei quadrati
+function cambiaPannello(k){
+  const sel = pannelli().slice(), i = sel.indexOf(k);
+  if (i >= 0) { if (sel.length < 2) return; sel.splice(i, 1); salvaImp(im => { (UFF ? im.ufficio : im.gaming).pannelli = sel; }); return; }
+  let via = '';
+  if (sel.length >= MAX_PANNELLI) via = sel.pop();
+  sel.push(k);
+  salvaImp(im => { (UFF ? im.ufficio : im.gaming).pannelli = sel; });
+  if (via) msg(infoPannello(k)[0] + ' ' + _t('ha preso il posto di') + ' ' + infoPannello(via)[0]);
+}
+function spostaPannello(da, a){ const s = pannelli().slice(); if (da < 0 || da >= s.length || a < 0 || a >= s.length || da === a) return; const [x] = s.splice(da, 1); s.splice(a, 0, x); salvaImp(im => { (UFF ? im.ufficio : im.gaming).pannelli = s; }); }
+function salvaMio(){
+  const m = MIO; if (!m || !m.pezzi.length) return;
+  const nome = (($('#mioNome') || {}).value || '').trim().slice(0, 24) || _t('Il mio pannello');
+  let id = m.id;
+  if (!id) { const usati = new Set(mieiPannelli().map(x => x.id)); let n = 1; while (usati.has('p' + n)) n++; id = 'p' + n; }
+  const sel = pannelli().slice(), k = 'mio:' + id;
+  let via = '';
+  if (sel.indexOf(k) < 0) { if (sel.length >= MAX_PANNELLI) via = sel.pop(); sel.push(k); }
+  salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const l = (b.mieiPannelli || []).filter(x => x.id !== id); l.push({id, nome, pezzi: m.pezzi.slice(0, MAX_PEZZI)}); b.mieiPannelli = l; b.pannelli = sel; });
+  SCHEDA[UFF ? 'u' : 'g'] = k; MIO = null; apriVista('hub');
+  msg(via ? nome + ' ' + _t('ha preso il posto di') + ' ' + infoPannello(via)[0] : _t('Pannello salvato'));
+}
+function togliMio(){
+  const m = MIO; if (!m || !m.id) return;
+  const k = 'mio:' + m.id, sel = pannelli().filter(x => x !== k);
+  salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; b.mieiPannelli = (b.mieiPannelli || []).filter(x => x.id !== m.id); b.pannelli = sel.length ? sel : []; });
+  MIO = null; apriVista('pannelli');
 }
 
 function vistaImpostazioni(){
   const b = barra(), posto = b.posto || 'su', col = b.colore || '';
-  let h = testa(_t('Impostazioni'), 'Tasso Island · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo lunga">' + chipProfili();
+  let h = testa(_t('Impostazioni'), 'Tasso Island · ' + (UFF ? _t('isola Ufficio') : _t('isola Gaming')), pillStato(), true) + '<div class="corpo lunga">' + '<button class="riga" data-vista="pannelli">' + lin('pannello', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Pannelli')) + '</div><div class="t2">' + esc(_t('Scegli, sposta o crea i quadrati')) + '</div></div>' + lin('chev', 'chev') + '</button>';
   h += STRUMENTI.trasparenza();
   // dove sta: un piccolo schermo con i posti sul bordo (lati e angoli)
   const g = ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'];
@@ -1950,6 +2059,7 @@ async function salvaImp(f){
   const r = await call('goDockImposta', JSON.stringify(im)); if (r && r !== 'ok') msg(r);
 }
 $('#isola').addEventListener('click', (e) => {
+  if (Date.now() - NOCLIC < 500) return;
   const t = e.target.closest('button,[data-apri]'); if (!t) return;
   const d = t.dataset;
   if (d.scheda) { SCHEDA[UFF ? 'u' : 'g'] = d.scheda; disegnaGrande(); misura(); const c = $('#grande .corpo'); if (c) { c.scrollTop = 0; c.classList.remove('entra'); void c.offsetWidth; c.classList.add('entra'); } return; }
@@ -1981,16 +2091,14 @@ $('#isola').addEventListener('click', (e) => {
   if (d.temaIsola !== undefined) { const t = d.temaIsola; salvaImp(im => { (UFF ? im.ufficio : im.gaming).tema = t; }); return; }
   if (d.colore !== undefined) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).colore = d.colore; }); return; }
   if (d.sw === 'soloTasto') { salvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return; }
-  if (d.st) { salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); const i = s.indexOf(d.st);
-    if (i >= 0 && stSpento(d.st)) { const f = Object.assign({}, im.funzioni || {}); ST_FUNZ[d.st].forEach(k => { f[k] = true; }); im.funzioni = f; return; } // spento: il tocco lo accende
-    if (i < 0 && stSpento(d.st)) { const f = Object.assign({}, im.funzioni || {}); ST_FUNZ[d.st].forEach(k => { f[k] = true; }); im.funzioni = f; } // aggiunto da spento: si accende subito
-    if (i >= 0) s.splice(i, 1); else s.push(d.st); b.strumenti = s.length ? s : ['app']; }); return; }
-  if (d.su || d.giu) { const i = Number(d.su || d.giu); salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); let j = i; do { j += d.su ? -1 : 1; } while (j >= 0 && j < s.length && s[j] === 'avvisi' && avvisiTolti()); /* le righe nascoste (notifiche spente) si saltano */ if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; b.strumenti = s; }); return; }
+  if (d.pann) { cambiaPannello(d.pann); return; }
+  if (d.modifica) { apriMio(d.modifica); return; }
+  if (d.pezzo && MIO) { const nm = $('#mioNome'); if (nm) MIO.nome = nm.value; const i = MIO.pezzi.indexOf(d.pezzo); if (i >= 0) MIO.pezzi.splice(i, 1); else if (MIO.pezzi.length < MAX_PEZZI) MIO.pezzi.push(d.pezzo); else msg(_t('Al massimo 8 pezzi')); disegnaGrande(); misura(); return; }
   if (d.fz) { const k = d.fz, v = !fa(k); salvaImp(im => { im.funzioni = Object.assign({}, im.funzioni || {}); im.funzioni[k] = v; }); return; }
   if (d.livello) { const v = +d.livello; salvaImp(im => { im.livelloPulizia = v; }); return; }
   if (d.offerta) { azione('offerta', d.offerta); return; }
-  if (d.profilo) { const p = profiliPronti().find(x => x[0] === d.profilo); if (p) { salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = p[2].filter(x => STRUMENTI[x]); const w = im.widget || []; im.widget = w.concat(p[3].filter(t => !w.some(x => x.tipo === t)).map(t => ({tipo: t}))); }); msg(_t('Profilo') + ' ' + _t(p[1])); } return; }
   // cuffie o casse dalla colonna: passa all'uscita dopo quella di adesso (giro)
+  if (d.sordo) { sordoDiscord(); return; }
   if (d.usccicla) { (async () => { if (!USCITE) { await caricaUscite(); } const l = USCITE || []; if (l.length < 2) { msg(l.length ? _t('C\'è una sola uscita audio accesa.') : _t('Windows non ha dato le uscite audio.')); return; }
     const i = l.findIndex(u => u.pred), u = l[(i + 1) % l.length];
     const r = await azione('uscita', u.id); if (r === 'ok') { l.forEach(x => { x.pred = x.id === u.id; }); msg(_t('Audio su') + ' ' + u.nome); disegnaTutto(); } setTimeout(caricaUscite, 400); })(); return; }
@@ -2025,7 +2133,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.tassoFila) { const id = d.tassoFila; const rimetti = tassoTolto(id);
     if (rimetti && MIE.length >= postiMie()) { msg('L\'isola è piena: togli un\'app per fare posto.'); return; }
     salvaImp(im => { const l = (im.tassoTolti || []).filter(x => x !== id); if (!rimetti) l.push(id); im.tassoTolti = l; }); return; }
-  if (d.wid) { const t = d.wid; if (!widget().some(w => w.tipo === t)) SCHEDA[UFF ? 'u' : 'g'] = schedaDi('widget'); salvaImp(im => { const l = im.widget || []; im.widget = l.some(w => w.tipo === t) ? l.filter(w => w.tipo !== t) : l.concat([{tipo: t}]); }); return; }
+  if (d.wid) { const t = d.wid; if (!widget().some(w => w.tipo === t)) SCHEDA[UFF ? 'u' : 'g'] = 'widget'; salvaImp(im => { const l = im.widget || []; im.widget = l.some(w => w.tipo === t) ? l.filter(w => w.tipo !== t) : l.concat([{tipo: t}]); }); return; }
   if (d.wtogli) { const t = d.wtogli; salvaImp(im => { im.widget = (im.widget || []).filter(w => w.tipo !== t); }); return; }
   if (d.profcol !== undefined) { const g = chiaveGioco(); if (!g) return; const c = d.profcol; salvaImp(im => { im.profili = Object.assign({}, im.profili || {}); if (c) im.profili[g] = {colore: c}; else delete im.profili[g]; }); return; }
   if (d.mirforma) { salvaImp(im => { im.mirino = Object.assign({}, im.mirino || {}, {forma: d.mirforma}); }); return; }
@@ -2038,10 +2146,24 @@ $('#isola').addEventListener('click', (e) => {
     case 'accendiAvvisi': salvaImp(im => { im.avvisiSi = true; }); break;
     case 'spegniAvvisi': salvaImp(im => { im.avvisiSi = false; }); break;
     case 'nascondi': azione('nascondi'); break;
-    case 'stdefault': salvaImp(im => { (UFF ? im.ufficio : im.gaming).strumenti = []; }); break;
+    case 'pannbase': salvaImp(im => { (UFF ? im.ufficio : im.gaming).pannelli = []; }); break;
+    case 'mioSalva': salvaMio(); break;
+    case 'mioTogli': togliMio(); break;
   }
 });
 // volume delle app (anche con la rotella), grandezza del mirino, note, invio nei campi
+// l'audio di Discord nel mixer di Windows (Discord deve essere aperto e avere l'audio acceso)
+let SORDO_PRIMA = 0.8;
+const vDiscord = () => (VOLUMI || []).findIndex(v => /discord/i.test(v.nome));
+function discordSordo(){ const i = vDiscord(); return i >= 0 && (VOLUMI[i].vol === 0 || VOLUMI[i].muto); }
+async function sordoDiscord(){
+  if (!VOLUMI || vDiscord() < 0) await caricaVolumi();
+  const i = vDiscord(); if (i < 0) { msg(_t('Apri Discord: poi questo tasto silenzia o riaccende quello che senti.')); return; }
+  const v = VOLUMI[i];
+  if (discordSordo()) mettiVolume(i, Math.round((SORDO_PRIMA > 0 ? SORDO_PRIMA : 0.8) * 100));
+  else { SORDO_PRIMA = v.vol; mettiVolume(i, 0); }
+  disegnaTutto();
+}
 function mettiVolume(i, p){
   const v = (VOLUMI || [])[i]; if (!v) return;
   v.vol = Math.max(0, Math.min(100, p)) / 100;
@@ -2103,7 +2225,6 @@ const staScrivendo = () => STATO === 'aperto' && Date.now() - ultimoTasto < 3000
 
 // Strumenti: l'ordine si cambia tenendo la maniglia e trascinando su o giù; gli altri si spostano
 // morbidi per fargli posto. Con la tastiera: frecce su e giù sulla maniglia.
-function spostaStrumento(da, a){ salvaImp(im => { const b = UFF ? im.ufficio : im.gaming; const s = strumenti().slice(); if (da < 0 || da >= s.length || a < 0 || a >= s.length || da === a) return; const [x] = s.splice(da, 1); s.splice(a, 0, x); b.strumenti = s; }); }
 $('#isola').addEventListener('pointerdown', (e) => {
   const h = e.target.closest('.presa'); if (!h || e.button !== 0) return;
   const riga = h.closest('.opz'), lista = riga && riga.parentElement; if (!lista) return;
@@ -2126,7 +2247,7 @@ function lasciaStrumento(e){
   TRASC = null;
   const da = +t.righe[t.da].dataset.i, a = +t.righe[t.a].dataset.i;
   t.righe.forEach(r => { r.style.transform = ''; r.classList.remove('preso', 'sposta'); });
-  if (t.a !== t.da) spostaStrumento(da, a); else disegnaGrande();
+  if (t.a !== t.da) spostaPannello(da, a); else disegnaGrande();
 }
 $('#isola').addEventListener('pointerup', lasciaStrumento);
 $('#isola').addEventListener('pointercancel', lasciaStrumento);
@@ -2135,8 +2256,43 @@ $('#isola').addEventListener('keydown', (e) => {
   e.preventDefault();
   const righe = Array.from(h.closest('.lista-st').querySelectorAll('.opz[data-i]')), k = righe.indexOf(h.closest('.opz')), j = k + (e.key === 'ArrowUp' ? -1 : 1);
   if (j < 0 || j >= righe.length) return;
-  spostaStrumento(+righe[k].dataset.i, +righe[j].dataset.i);
+  spostaPannello(+righe[k].dataset.i, +righe[j].dataset.i);
 });
+
+// I quadrati in basso: tieni premuto (circa mezzo secondo) e trascina dove vuoi; un tocco veloce
+// apre il pannello come sempre
+let QUADRO = null, NOCLIC = 0;
+$('#isola').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.schede button[data-pi]'); if (!b || e.button !== 0) return;
+  const q = QUADRO = {b, x0: e.clientX, y0: e.clientY, id: e.pointerId, on: false, a: +b.dataset.pi};
+  q.t = setTimeout(() => {
+    if (QUADRO !== q) return;
+    q.on = true; q.tutti = Array.from(b.parentElement.querySelectorAll('button[data-pi]'));
+    q.rc = q.tutti.map(x => x.getBoundingClientRect());
+    try { b.setPointerCapture(q.id); } catch (x) {}
+    b.classList.add('preso'); q.tutti.forEach(x => { if (x !== b) x.classList.add('trema'); });
+    if (navigator.vibrate) try { navigator.vibrate(10); } catch (x) {}
+  }, 420);
+});
+$('#isola').addEventListener('pointermove', (e) => {
+  const q = QUADRO; if (!q || e.pointerId !== q.id) return;
+  if (!q.on) { if (Math.abs(e.clientX - q.x0) + Math.abs(e.clientY - q.y0) > 8) { clearTimeout(q.t); QUADRO = null; } return; }
+  const z = ZOOM_AP || 1;
+  q.b.style.transform = 'translate(' + (e.clientX - q.x0) / z + 'px,' + (e.clientY - q.y0) / z + 'px)';
+  // il posto più vicino al dito: lì andrà il quadrato
+  let mi = 1e9; q.tutti.forEach((x, i) => { const r = q.rc[i], d = Math.hypot(r.left + r.width / 2 - e.clientX, r.top + r.height / 2 - e.clientY); if (d < mi) { mi = d; q.a = i; } });
+  q.tutti.forEach((x, i) => x.classList.toggle('qui', i === q.a && x !== q.b));
+});
+function lasciaQuadro(e){
+  const q = QUADRO; if (!q || (e && e.pointerId !== q.id)) return;
+  clearTimeout(q.t); QUADRO = null;
+  if (!q.on) return;
+  NOCLIC = Date.now(); // il clic che segue il rilascio non apre il pannello
+  const da = +q.b.dataset.pi;
+  if (q.a !== da) spostaPannello(da, q.a); else disegnaGrande();
+}
+$('#isola').addEventListener('pointerup', lasciaQuadro);
+$('#isola').addEventListener('pointercancel', lasciaQuadro);
 
 // trascinare: dall'isola piccola o dalla testa dell'isola aperta (un clic senza muovere la apre)
 $('#isola').addEventListener('pointerdown', (e) => {
@@ -2400,7 +2556,7 @@ setInterval(() => {
 let MICCARICA = false;
 setInterval(() => {
   if (STATO !== 'aperto' || VISTA !== 'hub' || staScrivendo()) return;
-  const s = strumenti(), ae = document.activeElement;
+  const s = PEZZI_ORA.concat(PEZZI_ORA.indexOf('w:discord') >= 0 ? ['micro', 'volume'] : []), ae = document.activeElement;
   // non mentre sposti un cursore del volume
   if (s.indexOf('volume') >= 0 && !VOLCARICA && Date.now() - ultimoTasto > 2000 && !(ae && ae.matches && ae.matches('input[data-vol]:active'))) caricaVolumi();
   // si rilegge ogni 5 s; dopo un errore (cuffie staccate, Windows lento) si riprova, così il microfono torna da solo

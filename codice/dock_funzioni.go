@@ -818,18 +818,14 @@ func dockFzAppunti(im dock.Impostazioni) {
 }
 
 // dockAppuntiServono: gli ultimi testi copiati si tengono solo in Tasso Ufficio, con lo strumento
-// "Appunti" nell'isola.
+// "Testi copiati" fra i quadrati dell'isola.
 func dockAppuntiServono(im dock.Impostazioni) bool {
 	b, uff := dockBarra(im)
 	if !uff || im.Nascosta {
 		return false
 	}
-	for _, st := range dock.StrumentiDi(b, true) {
-		if st == "appunti" {
-			return true
-		}
-	}
-	return false
+	// il pannello Testi copiati, o un pannello tuo con dentro gli appunti
+	return dock.PezziDi(b, true)["appunti"]
 }
 
 // dockAppuntiRimetti: rimette negli appunti uno dei testi copiati prima.

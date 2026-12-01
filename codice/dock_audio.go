@@ -304,11 +304,10 @@ func audioChiedi(cmd string, timeout time.Duration) (string, error) {
 	dka.chiedi.Lock()
 	defer dka.chiedi.Unlock()
 	pref := strings.Fields(cmd)[0]
-	if pref == "LISTA" {
-		pref = "VOL"
-	} else if pref == "MICMUTO" {
-		pref = "MIC"
-	}
+	// ogni comando ha la sua parola di risposta (vedi psAudio): se non combaciano, la risposta
+	// giusta verrebbe scartata come "vecchia" e dopo l'attesa PowerShell si chiuderebbe
+	// (foto di Sergio, 1 dic: "Windows non ha dato le uscite audio")
+	pref = audioRisposta(pref)
 	dka.mu.Lock()
 	in, risp, proc := dka.in, dka.risp, dka.proc
 	dka.usato = time.Now()
@@ -359,6 +358,21 @@ func audioChiedi(cmd string, timeout time.Duration) (string, error) {
 			return "", fmt.Errorf("Windows non risponde")
 		}
 	}
+}
+
+// audioRisposta: la parola con cui PowerShell risponde a ogni comando.
+func audioRisposta(cmd string) string {
+	switch cmd {
+	case "LISTA":
+		return "VOL"
+	case "MICMUTO":
+		return "MIC"
+	case "USCITE":
+		return "USC"
+	case "USCITA":
+		return "USCOK"
+	}
+	return cmd
 }
 
 var dkAudioAvvioMu sync.Mutex

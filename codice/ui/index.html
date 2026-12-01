@@ -4976,17 +4976,13 @@ function repaintLook(){ renderLevels(); paintModes(); paintTools(); paintIndex()
 function paintFixPh(){ const i = $('#fixSearch'); if (i) i.placeholder = isOffice() ? _t('Scrivi il problema: stampante, Word, PDF, zip, Wi-Fi, lento…') : _t('Scrivi il problema: Wi-Fi, audio, lento, mouse…'); }
 /* ---------- 3.3 Tasso Dock: la sezione delle Impostazioni (dock_finestra.go, dock/dock.go) ---------- */
 let DOCK = null, DOCK_TAB = null;
-// il nome dice i tasti che ci sono davvero, come nell'isola (Clip con Studio, Comprimi e Firma PDF con Zip e PDF)
-function nomeDkSt(id){
-  const inst = (typeof DOCK !== 'undefined' && DOCK && DOCK.tassoInstallati) || {};
-  if (id === 'azioni') return ['Boost', 'Traduttore', 'Foto'].concat(inst.studio ? ['Clip'] : []).map(_t).join(', ');
-  if (id === 'azioniUfficio') return ['Pulisci'].concat(inst.zip ? ['Comprimi'] : [], inst.pdf ? ['Firma PDF'] : [], ['Foto']).map(_t).join(', ');
-  return _t(DOCK_STRUMENTI[id] || id);
-}
-const DOCK_STRUMENTI = {profilo:'Colore per gioco', download:'Download di Steam', volume:'Volume delle app', ore:'Ore di gioco', negozi:'Giochi gratis e sconti', agenda:'Prossimo appuntamento', pomodoro:'Timer 25 + 5', micro:'Microfono', promemoria:'Promemoria', appunti:'Testi copiati', batteria:'Batteria e cuffie', stato:'Numeri del gioco', live:'Grafico dal vivo', azioni:'Boost, Traduttore, Foto', giochi:'Giochi recenti', ventole:'Ventole', statoUfficio:'Memoria, Disco, Processore, Internet', azioniUfficio:'Pulisci, Comprimi, Firma PDF, Foto', avvisi:'Notifiche', musica:'Musica', trasparenza:'Trasparenza'};
-// #34: gli strumenti che si vedono solo con la loro funzione accesa (Funzioni dell'isola)
-const DOCK_ST_FUNZ = {download:['download'], batteria:['batteria'], agenda:['agenda'], negozi:['gratis','sconti']};
-const DOCK_UFF_IN_GAMING = ['statoUfficio', 'azioniUfficio'];
+// I pannelli dell'isola (i quadrati in basso, al massimo 9): uguali a PANNELLI in dock.html e a
+// dock.Pannelli* in Go. Si accendono qui o nell'isola; l'ordine si cambia nell'isola.
+const DOCK_PANNELLI = {partita:'Partita', boost:'Boost', pulizia:'Pulizia', ottimizza:'Ottimizza', discord:'Discord', whatsapp:'WhatsApp', audio:'Audio', libreria:'Libreria', widget:'Widget',
+  essenziale:'Essenziale', steam:'Steam', diretta:'Diretta e OBS', cloud:'Luna e cloud', portatile:'Portatile', sistema:'Sistema', azioni:'Azioni', agenda:'Agenda', riunioni:'Riunioni', appunti:'Testi copiati', concentrazione:'Concentrazione'};
+const DOCK_PANN_BASE = {g: ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'libreria', 'widget'], u: ['sistema', 'azioni', 'agenda', 'riunioni', 'whatsapp', 'audio', 'discord', 'widget']};
+const DOCK_PANN_ALTRI = {g: ['essenziale', 'steam', 'diretta', 'cloud', 'portatile'], u: ['portatile', 'appunti', 'concentrazione']};
+function dockPannelli(b, uff){ const miei = (b.mieiPannelli || []).map(m => 'mio:' + m.id); const ok = (k) => DOCK_PANNELLI[k] || miei.indexOf(k) >= 0; const l = (b.pannelli && b.pannelli.length ? b.pannelli : DOCK_PANN_BASE[uff ? 'u' : 'g']).filter(ok); return l.length ? l.slice(0, 9) : DOCK_PANN_BASE[uff ? 'u' : 'g'].slice(); }
 // goDockInfo arriva senza traduzione (TX_RAW): le impostazioni dell'isola hanno testi scritti
 // dall'utente (promemoria, note, città, nomi dei programmi) che non vanno tradotti e poi risalvati
 // cambiati. Si traduce tutto il resto, come prima.
@@ -5053,19 +5049,12 @@ function paintDock(){
   if (sc.length > 1) h += riga('Schermo', 'Su quale schermo sta l\'isola.', seg('schermo', (b.schermo > 0 && b.schermo < sc.length) ? b.schermo : 0, sc.map((x, i) => [i, _t('Schermo') + ' ' + (i + 1) + (x.principale ? ' · ' + _t('principale') : '')])));
   // senza Ctrl+Alt+B l'isola nei giochi sarebbe irraggiungibile: l'interruttore non c'è
   if (!uff && DOCK.tastoOK !== false) h += sw('soloTasto', b.soloTasto, 'Nei giochi solo il tasto', 'Sopra i giochi l\'isola non c\'è: si apre solo con Ctrl+Alt+B.');
-  // Strumenti: quelli accesi nell'ordine della barra, poi gli altri. In Gaming anche i pezzi di Tasso Ufficio.
-  const base = uff ? (DOCK.strumentiUfficio || []) : (DOCK.strumentiGaming || []);
-  // gli stessi strumenti che l'isola offre (ST_UFFICIO e ST_GAMING in dock.html): "Testi copiati" non è di base ma c'è
-  const tutti = base.concat((uff ? ['appunti', 'volume'] : ['ventole', 'batteria', 'micro']).filter(x => base.indexOf(x) < 0));
-  const accesi = (b.strumenti && b.strumenti.length) ? b.strumenti : base;
   const fz = im.funzioni || {}, fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
-  const chip = (id) => {
-    // acceso, ma la sua funzione è spenta: nell'isola non si vedrebbe mai
-    const on = accesi.indexOf(id) >= 0, avvSp = id === 'avvisi' && !im.avvisiSi, spento = on && (avvSp || (DOCK_ST_FUNZ[id] && !DOCK_ST_FUNZ[id].some(fa)));
-    return '<button class="chip' + (on && !spento ? ' on' : '') + (spento ? ' dkspento' : '') + '" aria-pressed="' + (on && !spento) + '" data-dkst="' + id + '"' + (spento ? ' title="' + esc(avvSp ? _t('Spento in Notifiche delle app qui sotto') : _t('Spento in Funzioni dell\'isola qui sotto')) + '"' : '') + '>' + esc(nomeDkSt(id)) + '</button>';
-  };
-  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Cosa c\'è nell\'isola')) + '</b><span>' + esc(_t('Tocca per accendere o spegnere. L\'ordine lo cambi dall\'isola stessa (Aggiungi o togli strumenti).')) + '</span></div><div class="dkchips">' + tutti.filter(id => DOCK_STRUMENTI[id]).map(chip).join('') +
-    (uff ? '' : '<span class="dkgruppo">' + esc(_t('Pezzi di Tasso Ufficio anche nell\'isola Gaming:')) + '</span>' + DOCK_UFF_IN_GAMING.map(chip).join('')) +
+  // Pannelli: i 9 quadrati in basso nell'isola. Acceso uno nuovo con i 9 posti pieni, prende il posto dell'ultimo.
+  const pann = dockPannelli(b, uff), tuttiP = DOCK_PANN_BASE[uff ? 'u' : 'g'].concat(DOCK_PANN_ALTRI[uff ? 'u' : 'g']).concat((b.mieiPannelli || []).map(m => 'mio:' + m.id));
+  const nomeP = (k) => { if (k.indexOf('mio:') === 0) { const m = (b.mieiPannelli || []).find(x => 'mio:' + x.id === k); return m ? m.nome : k; } return _t(DOCK_PANNELLI[k] || k); };
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Pannelli dell\'isola')) + ' · ' + pann.length + '/9</b><span>' + esc(_t('I quadrati in basso nell\'isola: tocca per accenderli o spegnerli. Per spostarli tieni premuto un quadrato nell\'isola e trascinalo; i pannelli tuoi li crei dalle impostazioni dell\'isola.')) + '</span></div><div class="dkchips">' +
+    tuttiP.map(k => { const on = pann.indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-dkpann="' + esc(k) + '">' + esc(nomeP(k)) + '</button>'; }).join('') +
     '<span style="flex-basis:100%;height:4px"></span><button class="btn ghost" data-dkbtn="stbase">' + esc(_t('Rimetti quelli di base')) + '</button></div></div>';
   // #18: "Testi copiati" legge gli appunti: qui si dice cosa ne fa Tasso
   if (uff) h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Testi copiati')) + '</b><span>' + esc(_t('Se lo accendi, Tasso tiene gli ultimi 5 testi che copi solo in memoria, mai sul disco, e salta quelli che i programmi segnano come segreti (di solito le password). Se lo spegni o chiudi Tasso, si cancellano.')) + '</span></div></div>';
@@ -5173,12 +5162,9 @@ document.addEventListener('click', (e) => {
   if (d.dkseg === 'grandezza') { dockSalvaImp(im => { bar(im).grandezza = d.v; }); return; }
   if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
   if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
-  if (d.dkst) { dockSalvaImp(im => { const b = bar(im); const base = uff ? DOCK.strumentiUfficio : DOCK.strumentiGaming; const s = (b.strumenti && b.strumenti.length ? b.strumenti : base).slice(); const i = s.indexOf(d.dkst);
-    // il chip grigio tratteggiato (nell'isola, ma la sua funzione è spenta): il tocco la accende
-    const fz = Object.assign({}, im.funzioni || {}), fa = (k) => k in fz ? !!fz[k] : !!DOCK_FUNZ_BASE[k];
-    if (i >= 0 && d.dkst === 'avvisi' && !im.avvisiSi) { im.avvisiSi = true; return; }
-    if (i >= 0 && DOCK_ST_FUNZ[d.dkst] && !DOCK_ST_FUNZ[d.dkst].some(fa)) { DOCK_ST_FUNZ[d.dkst].forEach(k => { fz[k] = true; }); im.funzioni = fz; return; }
-    if (i >= 0) s.splice(i, 1); else s.push(d.dkst); b.strumenti = s.length ? s : ['app']; }); return; }
+  if (d.dkpann) { dockSalvaImp(im => { const b = bar(im); const l = dockPannelli(b, uff).slice(), i = l.indexOf(d.dkpann);
+    if (i >= 0) { if (l.length > 1) l.splice(i, 1); } else { if (l.length >= 9) l.pop(); l.push(d.dkpann); }
+    b.pannelli = l; }); return; }
   if (d.dkapp) { dockSalvaImp(im => { const s = (im.appSpente || []).slice(); const i = s.indexOf(d.dkapp); if (i >= 0) s.splice(i, 1); else s.push(d.dkapp); im.appSpente = s; }); return; }
   switch (d.dk) {
     case 'soloTasto': dockSalvaImp(im => { im.gaming.soloTasto = !im.gaming.soloTasto; }); return;
@@ -5188,7 +5174,7 @@ document.addEventListener('click', (e) => {
   switch (d.dkbtn) {
     case 'mostra': call('goDockMostra'); DOCK.imp.nascosta = false; paintDock(); return;
     case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(DOCK.tastoOK === false ? _t('L\'isola è nascosta. La riapri dal menu dell\'icona vicino all\'orologio o da qui.') : _t('L\'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
-    case 'stbase': dockSalvaImp(im => { bar(im).strumenti = []; }); return;
+    case 'stbase': dockSalvaImp(im => { bar(im).pannelli = []; }); return;
     case 'traduttore': // lo stesso scaricamento del traduttore veloce di Giochi → Impostazioni giochi
       if (TT && (TT.scaricando || TT.scaricando_chat)) { toast(_t('Un attimo: sto già scaricando un\'altra cosa.'), 'var(--a4)'); return; }
       if (TT && (TT.mozilla_ok || TT.mozilla_file)) { ttc('ttScaricaChat'); TT.scaricando_chat = true; } else { ttc('ttScaricaMozilla'); if (TT) TT.scaricando = true; } toast(_t('Inizio a scaricare…'), 'var(--a1)'); paintDock(); return;
