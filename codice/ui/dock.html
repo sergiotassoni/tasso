@@ -417,6 +417,29 @@ button.riga:hover{background:var(--tileb)}
 .ultimo .su span{font-size:12px;opacity:.85}
 .ultimo .gioca{position:relative;z-index:1;flex:none;font-size:15px;padding:10px 18px;border-radius:14px}
 .cresce > .ultimo{flex:1 1 auto;min-height:170px}
+.libG{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.libC{position:relative;height:96px;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:var(--tileb);display:flex;align-items:flex-end;padding:8px 10px;text-align:left;color:#fff;transition:transform .18s cubic-bezier(.34,1.56,.64,1)}
+.libC:hover{transform:translateY(-2px);border-color:var(--a1)}
+.libC .cop{position:absolute;inset:0;display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:28px;color:rgba(255,255,255,.22);background:linear-gradient(135deg,var(--a1),var(--a2,#3b5b8a))}
+.libC .cop > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.libC .cop .icoP .bl{filter:blur(14px) saturate(1.6) brightness(.8)}
+.libC .cop .icoP .ic{position:absolute;left:50%;top:42%;width:46px;height:46px;transform:translate(-50%,-50%);border-width:1.5px}
+.libC::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,0) 40%,rgba(0,0,0,.8))}
+.libC b{position:relative;z-index:1;font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.libVuota{padding:28px 6px;text-align:center;color:var(--muted)}
+.libTutti{margin-top:10px}
+.ultimo.grandeG{min-height:180px;margin-bottom:10px}
+.libTasti{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.libV{font-family:var(--display);font-size:14px}
+.libBG{width:100%;font-size:16px;padding:13px;border-radius:14px;margin-bottom:8px}
+.passiBG{margin-bottom:10px}
+.passiBG .passo{animation:passoDentro .38s cubic-bezier(.34,1.56,.64,1) both}
+@keyframes passoDentro{from{opacity:0;transform:translateY(10px) scale(.97)}to{opacity:1;transform:none}}
+.spunta{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:13px;flex:none}
+.spunta.ok{background:var(--a1);color:#04140D}.spunta.no{background:#ff8a3d;color:#1a0a00}
+.giro{width:22px;height:22px;border-radius:50%;border:3px solid rgba(255,255,255,.15);border-top-color:var(--a1);animation:giro .8s linear infinite;flex:none}
+@keyframes giro{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.passiBG .passo{animation:none}.giro{animation-duration:2s}}
 .cresce > .ultimo ~ *{flex:0 0 auto}
 .ultimo.app{background:linear-gradient(135deg,var(--c1),var(--c2));align-items:flex-end}
 .ultimo.app::after{background:linear-gradient(180deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.38))}
@@ -871,17 +894,21 @@ let AV = {stato:'spento', lista:[]};
 let MUS = {};            // la musica che suona
 const NOME_NEGOZIO = {Steam: 'Steam', Epic: 'Epic Games', Riot: 'Riot Client'};
 let COPG = {};         // copertine dei giochi recenti (id -> immagine), arrivano a parte
+let COPL = {};         // copertine della libreria di un negozio (id -> immagine), chieste quando la apri
+let LIBN = '', LIB = null, LIBG = null, BG = null; // BG: "Boost e gioca" in corso (passi veri da Go) // libreria aperta nell'isola: negozio, giochi letti, gioco scelto
 // la copertina di un gioco: quella vera, oppure (Riot, Xbox...) fatta con l'icona vera del gioco,
 // grande e sfocata dietro e nitida davanti; senza niente, le iniziali
 function copSfondo(id, nome){
-  if (COPG[id]) return '<img class="sf" alt="" src="' + esc(COPG[id]) + '">';
-  const ic = COPG['ico:' + id];
+  const c = COPG[id] || COPL[id];
+  if (c) return '<img class="sf" alt="" src="' + esc(c) + '">';
+  const ic = COPG['ico:' + id] || COPL['ico:' + id];
   if (ic) return '<span class="sf icoG"><img class="bl" alt="" src="' + esc(ic) + '"><span class="tf ic"><img alt="" src="' + esc(ic) + '"></span></span>';
   return '<span class="sf ini">' + esc(iniziali(nome)) + '</span>';
 }
 function copPiccola(id, nome){
-  if (COPG[id]) return '<img alt="" src="' + esc(COPG[id]) + '">';
-  const ic = COPG['ico:' + id];
+  const c = COPG[id] || COPL[id];
+  if (c) return '<img alt="" src="' + esc(c) + '">';
+  const ic = COPG['ico:' + id] || COPL['ico:' + id];
   if (ic) return '<span class="icoP"><img class="bl" alt="" src="' + esc(ic) + '"><span class="tf ic"><img alt="" src="' + esc(ic) + '"></span></span>';
   return esc(iniziali(nome));
 }
@@ -1364,7 +1391,7 @@ function testaIsola(){
     '<button class="ico' + (VISTA === 'impostazioni' ? ' on' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Island')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button></div>';
 }
 function vistaIn(){
-  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'pannelli' ? vistaPannelli() : VISTA === 'mio' ? vistaMio() : VISTA === 'aggiungi' ? vistaAggiungi() : vistaHub();
+  const v = VISTA === 'avvisi' ? vistaAvvisi() : VISTA === 'impostazioni' ? vistaImpostazioni() : VISTA === 'prestazioni' ? vistaPrestazioni() : VISTA === 'pannelli' ? vistaPannelli() : VISTA === 'mio' ? vistaMio() : VISTA === 'aggiungi' ? vistaAggiungi() : VISTA === 'lib' ? vistaLib() : VISTA === 'libgioco' ? vistaLibGioco() : vistaHub();
   return '<div class="vista" data-k="v' + VISTA + '">' + v + '</div>';
 }
 function disegnaGrande(){
@@ -1815,6 +1842,49 @@ function disegnaWidget(w, fisso){
 /* ---------- aggiungi all'isola: programmi e widget ---------- */
 const NOMI_WIDGET = {calcolatrice:'Calcolatrice', meteo:'Meteo', orologio:'Orologio', note:'Note', cronometro:'Cronometro', timer:'Timer', discord:'Discord'};
 const ICO_WIDGET = {calcolatrice:'calc', meteo:'meteo', orologio:'orologio', note:'note', cronometro:'timer', timer:'clessidra', discord:'schermo'};
+// La piccola libreria di Steam, Epic Games o Riot dentro l'isola: un tocco su un gioco apre la sua
+// schermata grande (copertina, Gioca, Boost, Ottimizza). "Apri Steam" apre il programma vero.
+async function apriLib(k){
+  LIBN = k; LIB = null; LIBG = null; apriVista('lib');
+  const leggi = async () => { const r = await call('goDockLibreria', k); if (LIBN !== k || !r || !Array.isArray(r.lista)) return r; Object.assign(COPL, r.cop || {}); LIB = r; if (VISTA === 'lib' || VISTA === 'libgioco') { disegnaGrande(); misura(); } return r; };
+  const r = await leggi();
+  // le copertine che mancano si preparano in Go: le richiedo due volte, poi resta quello che c'è
+  if (r && r.mancano > 0) setTimeout(async () => { const r2 = await leggi(); if (r2 && r2.mancano > 0) setTimeout(leggi, 6000); }, 2500);
+}
+function vistaLib(){
+  const k = LIBN, nome = NOME_NEGOZIO[k] || k, app = D.libreria && D.libreria.app && D.libreria.app[k];
+  const sub = LIB ? LIB.tot + ' ' + _t(LIB.tot === 1 ? 'gioco' : 'giochi') : '—';
+  let h = testa(nome, sub, app ? '<button class="btn" data-negozioapp="' + esc(k) + '">' + esc(_t('Apri')) + '</button>' : '', true) + '<div class="corpo lunga">';
+  if (!LIB) return h + '<div class="libVuota">—</div></div>';
+  if (!LIB.lista.length) return h + '<div class="libVuota">' + esc(_t('Nessun gioco di {0} su questo PC.').replace('{0}', nome)) + '</div></div>';
+  h += '<div class="libG">' + LIB.lista.map(g => '<button class="libC" data-libgioco="' + esc(g.id) + '" title="' + esc(g.nome) + '"><span class="cop">' + copPiccola(g.id, g.nome) + '</span><b>' + esc(g.nome) + '</b></button>').join('') + '</div>';
+  if (LIB.tot > LIB.lista.length) h += '<button class="riga libTutti" data-az="giochi"><div class="tt"><div class="t1">' + esc(_t('Tutti i giochi')) + '</div><div class="t2">' + esc(_t('In Tasso, pagina Giochi')) + '</div></div>' + lin('chev', 'chev') + '</button>';
+  return h + '</div>';
+}
+// I passi di "Boost e gioca": compaiono uno alla volta, solo quando Go dice che sono fatti davvero
+function passiBG(g){
+  const testo = p => p.k === 'gia' ? _t('Boost acceso') : p.k === 'parte' ? _t(p.t) : p.k === 'pronto' ? _t('Il PC era già pronto') : p.k === 'gioco' ? _t('Avvio di {0}').replace('{0}', g.nome) : (p.t || '');
+  let h = '<div class="blocco passiBG">' + BG.passi.map((p, i) => '<div class="opz passo" style="--i:' + i + '"><span class="spunta ' + (p.ok ? 'ok' : 'no') + '">' + (p.ok ? '✓' : '!') + '</span><div class="tt"><div class="t1">' + esc(testo(p)) + '</div></div></div>').join('');
+  if (!BG.fine) h += '<div class="opz passo"><span class="giro"></span><div class="tt"><div class="t1">' + esc(BG.passi.length ? _t('Avvio di {0}').replace('{0}', g.nome) : _t('Preparo il PC…')) + '</div></div></div>';
+  else if (BG.errore) h += '<div class="opz passo"><span class="spunta no">!</span><div class="tt"><div class="t1">' + esc(BG.errore) + '</div></div></div>';
+  return h + '</div>';
+}
+function vistaLibGioco(){
+  const g = LIB && LIB.lista.find(x => x.id === LIBG);
+  if (!g) return vistaLib();
+  const k = LIBN, sett = (((FZ.ore || {}).settimana) || []).find(x => x.nome === g.nome);
+  const righe = [];
+  if (g.giocato) righe.push([_t('Ultima partita'), quando(g.giocato)]);
+  if (sett && sett.sec > 0) righe.push([_t('Questa settimana'), oreMin(sett.sec)]);
+  if (g.byte > 0) righe.push([_t('Spazio su disco'), fmtByte(g.byte)]);
+  let h = testa(g.nome, NOME_NEGOZIO[k] || k, '', true).replace('data-vista="hub"', 'data-vista="lib"') + '<div class="corpo lunga">' +
+    '<div class="ultimo grandeG">' + copSfondo(g.id, g.nome) + '<div class="su"><small>' + esc(NOME_NEGOZIO[k] || k) + '</small><b>' + esc(g.nome) + '</b></div>' +
+    '<button class="btn acc gioca" data-gioco="' + esc(g.id) + '">▶ ' + esc(_t('Gioca')) + '</button></div>' +
+    (BG && BG.id === g.id ? passiBG(g) : '<button class="btn acc libBG" data-boostgioca="' + esc(g.id) + '">⚡ ' + esc(_t('Boost e gioca')) + '</button>' +
+    '<div class="tasti2 libTasti">' + tastoE('data-az="boost"', D.boost ? _t('Boost acceso') : _t('Boost'), D.boost ? 'acc' : 'bianco') + tastoE('data-az="ottimizza"', _t('Ottimizza'), 'bianco') + '</div>');
+  if (righe.length) h += '<div class="blocco">' + righe.map(r => '<div class="opz"><div class="tt"><div class="t1">' + esc(r[0]) + '</div></div><b class="libV">' + esc(r[1]) + '</b></div>').join('') + '</div>';
+  return h + '</div>';
+}
 function vistaAggiungi(){
   const w = widget().map(x => x.tipo);
   let h = testa(_t('Aggiungi all\'isola'), UFF ? _t('Isola Ufficio') : _t('Isola Gaming'), '', true) + '<div class="corpo aggiungi lunga">';
@@ -2179,7 +2249,7 @@ const PEZZI = {
       const x = n[k] || {n: 0, byte: 0}, logo = LOGHI['negozio:' + k];
       // lo stile della copertina di League: il logo vero del programma (preso dal suo exe, mai ridisegnato)
       // grande e sfocato dietro, nitido davanti; senza logo, il colore del negozio
-      return '<button class="negozio n' + k + '"' + (app[k] ? ' data-negozio="' + k + '"' : ' disabled') + ' title="' + esc(app[k] ? _t('Apri') + ' ' + NOME_NEGOZIO[k] : NOME_NEGOZIO[k]) + '">' +
+      return '<button class="negozio n' + k + '"' + (app[k] || (n[k] && n[k].n > 0) ? ' data-libneg="' + k + '"' : ' disabled') + ' title="' + esc(app[k] ? _t('Apri') + ' ' + NOME_NEGOZIO[k] : NOME_NEGOZIO[k]) + '">' +
         (logo ? '<span class="sfN"><img alt="" src="' + esc(logo) + '"></span><span class="tf lgN"><img alt="" src="' + esc(logo) + '"></span>' : '<span class="tf lgN lg">' + esc(NOME_NEGOZIO[k][0]) + '</span>') + '<b>' + esc(NOME_NEGOZIO[k]) + '</b><small>' + x.n + ' ' + esc(_t(x.n === 1 ? 'gioco' : 'giochi')) + (x.byte > 0 ? ' · ' + esc(fmtByte(x.byte)) : '') + '</small></button>';
     }).join('') + '</div>';
   },
@@ -2420,7 +2490,11 @@ $('#isola').addEventListener('click', (e) => {
     return;
   }
   if (d.az === 'pulisci') pulConferma = 0;
-  if (d.negozio) { azione('negozio', d.negozio); return; }
+  if (d.libneg) { apriLib(d.libneg); return; } // la piccola libreria del negozio (prima il tocco finiva per sbaglio in "Aggiungi all'isola")
+  if (d.negozioapp) { azione('negozio', d.negozioapp); return; }
+  if (d.libgioco) { LIBG = d.libgioco; apriVista('libgioco'); return; }
+  if (d.boostgioca) { if (BG && !BG.fine) return; BG = {id: d.boostgioca, passi: [], fine: false}; disegnaGrande(); misura();
+    call('goDockAzione', 'boostGioca', d.boostgioca).then(r => { if (r && r !== 'ok') { BG = null; disegnaGrande(); misura(); if (r !== 'busy') msg(r); } }); return; }
   if (d.apriapp) { azione('apriApp', d.apriapp); return; }
   if (d.ene !== undefined) { const [v, r, m] = d.ene.split('|'); if (m !== '') cambiaEnergia(v, r === '1', Number(m)); return; }
   if (d.az) { azione(d.az).then(r => { if (d.az === 'pulisci' && r === 'ok') msg(_t('Pulizia {0} avviata').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))); setTimeout(chiediDati, 600); }); return; }
@@ -2870,6 +2944,8 @@ window.dock = {
   },
   messaggio(t){ if (t) msg(String(t)); },
   // Boost acceso dall'isola: cosa ha cambiato davvero (le parti arrivano da Go)
+  boostGioca(d){ if (!BG || !d) return; BG.passi = Array.isArray(d.passi) ? d.passi : []; BG.fine = !!d.fine; BG.errore = d.errore || ''; disegnaGrande(); misura();
+    if (BG.fine && !BG.errore) setTimeout(() => { if (BG && BG.fine) { BG = null; disegnaGrande(); misura(); } }, 2600); },
   boostFatto(p){ p = Array.isArray(p) ? p : []; if (p.length) msg(_t('Boost acceso: ') + p.map(_t).join(', ') + '.'); },
   copertineGiochi(c){ COPG = (c && typeof c === 'object') ? c : {}; disegnaTutto(); },
   copertina(c){ if (c && c.id) { for (const k in COP) delete COP[k]; COP[c.id] = c.img; disegnaTutto(); } },

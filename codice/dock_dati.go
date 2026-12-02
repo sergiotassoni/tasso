@@ -42,7 +42,7 @@ import (
 // chiuderebbe Tasso di colpo).
 func init() {
 	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockApri", "goDockChiudi", "goDockTrascina", "goDockDati",
-		"goDockVolumi", "goDockUscite", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
+		"goDockVolumi", "goDockUscite", "goDockLibreria", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
 		"goDockInfo", "goDockAggiungiCartella", "goDockAggiungiApp", "goDockAggiungiFile",
 		"goOttSalta", "goOttFerma", "goOttInfo"} {
 		webview2.Subito[n] = true
@@ -117,6 +117,7 @@ func dockBind(w webview2.WebView) {
 	_ = w.Bind("goDockAvvisiLetti", func() string { dockAvvisiLetti(); return "ok" })
 	_ = w.Bind("goDockAvvisoTogli", func(id string) string { dockAvvisoTogli(id); return "ok" })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
+	_ = w.Bind("goDockLibreria", func(negozio string) map[string]interface{} { return dockLibreriaNegozio(negozio) })
 	_ = w.Bind("goDockUscite", func() map[string]interface{} {
 		l, err := dockUscite()
 		if err != nil {
@@ -495,6 +496,50 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 	return out, cop
 }
 
+// dockLibreriaNegozio: i giochi di un negozio (Steam, Epic, Riot) per la piccola libreria
+// dell'isola: prima quelli giocati di recente, poi gli altri in ordine di nome. Le copertine pronte
+// arrivano subito; quelle che mancano si preparano in un filo a parte e l'isola le richiede dopo
+// qualche secondo (cop parziale = "ancora in arrivo").
+func dockLibreriaNegozio(negozio string) map[string]interface{} {
+	if negozio != "Steam" && negozio != "Epic" && negozio != "Riot" {
+		return map[string]interface{}{"lista": []interface{}{}}
+	}
+	libMu.Lock()
+	var list []gameEntry
+	for _, g := range library {
+		if !g.Hidden && g.Store == negozio {
+			list = append(list, g)
+		}
+	}
+	libMu.Unlock()
+	sort.SliceStable(list, func(i, j int) bool {
+		if list[i].Played != list[j].Played {
+			return list[i].Played > list[j].Played
+		}
+		return strings.ToLower(list[i].Name) < strings.ToLower(list[j].Name)
+	})
+	tot := len(list)
+	if len(list) > 30 { // la libreria piccola: gli altri sono in Tasso, pagina Giochi
+		list = list[:30]
+	}
+	out := make([]map[string]interface{}, 0, len(list))
+	cop := map[string]string{}
+	mancano := 0
+	for _, g := range list {
+		if èSoloIcona(g) {
+			if ic := dockIconaGioco(g); ic != "" {
+				cop["ico:"+g.ID] = ic
+			}
+		} else if c := dockCopertinaGioco(g); c != "" {
+			cop[g.ID] = c
+		} else {
+			mancano++
+		}
+		out = append(out, map[string]interface{}{"id": g.ID, "nome": g.Name, "giocato": g.Played, "byte": g.Size})
+	}
+	return map[string]interface{}{"lista": out, "tot": tot, "cop": cop, "mancano": mancano}
+}
+
 // èSoloIcona: l'immagine del gioco è un'icona o un logo quadrato, non una copertina (stirata
 // verrebbe sgranata): Riot dà il suo .ico, Xbox il logo del pacchetto.
 func èSoloIcona(g gameEntry) bool {
@@ -843,6 +888,42 @@ func dockAzione(nome, arg string) string {
 			return ecoApri("studio")
 		}
 		return "Le clip arrivano con Tasso Studio: installalo con l'installatore di Tasso."
+	case "boostGioca":
+		// "Boost e gioca" dalla libreria dell'isola: prima il Boost (se non è già acceso), poi il gioco.
+		// L'isola mostra i passi veri man mano che finiscono: niente attesa finta.
+		if officeMode() {
+			return "In modalità Ufficio il Boost è spento."
+		}
+		id := arg
+		return async("boostgioca", func() {
+			passi := []map[string]interface{}{}
+			manda := func(fine bool, errore string) {
+				dockManda("boostGioca", map[string]interface{}{"passi": passi, "fine": fine, "errore": errore})
+			}
+			if on, _ := boostInfo()["on"].(bool); on {
+				passi = append(passi, map[string]interface{}{"k": "gia", "ok": true})
+			} else {
+				msgs, ok := boostOnOK()
+				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+				switch {
+				case ok && len(boostParti(msgs)) > 0:
+					for _, p := range boostParti(msgs) {
+						passi = append(passi, map[string]interface{}{"k": "parte", "t": p, "ok": p != "modalità Gaming non riuscita"})
+					}
+				case ok:
+					passi = append(passi, map[string]interface{}{"k": "pronto", "ok": true})
+				case len(msgs) > 0:
+					passi = append(passi, map[string]interface{}{"k": "no", "t": trGo(msgs[0]), "ok": false})
+				}
+			}
+			manda(false, "")
+			if r := launchGame(id); r != "ok" {
+				manda(true, trGo(r))
+				return
+			}
+			passi = append(passi, map[string]interface{}{"k": "gioco", "ok": true})
+			manda(true, "")
+		})
 	case "gioco":
 		// "Non riesco ad avviare Gioco A." ha dentro il nome: l'isola non la sa tradurre intera, Go sì (a pezzi)
 		if r := launchGame(arg); r != "ok" {
