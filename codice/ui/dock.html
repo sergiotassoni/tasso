@@ -515,7 +515,20 @@ button.riga:hover{background:var(--tileb)}
 .gratisC .giu b{font-family:var(--display);font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gratisC .giu small{font-size:11px;opacity:.85}
 .gratisC:hover{box-shadow:0 0 0 2px var(--a1) inset}
-.offC{flex-basis:62%;height:92px}
+.offC{height:92px}
+/* giostra: freccina per andare avanti, puntini, e con 3 o più giochi scorre da sola piano (Sergio 2/12) */
+.giostra{position:relative;flex:none;min-width:0}
+.giroFr{position:absolute;z-index:3;right:6px;top:50%;margin-top:-23px;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.94);border:0;color:#0b0f17;box-shadow:0 4px 14px rgba(0,0,0,.5);transition:transform .18s cubic-bezier(.34,1.56,.64,1),background .15s}
+.giroFr svg{stroke:currentColor;stroke-width:2.6;fill:none}
+.giroFr:hover{transform:scale(1.1);background:#fff}
+.giroFr:active{transform:scale(.94)}
+.giroFr svg{width:16px;height:16px}
+.punti{display:flex;justify-content:center;gap:1px;margin-top:2px}
+.punti button{padding:5px 2px;display:grid;place-items:center}
+.punti i{width:6px;height:6px;border-radius:3px;background:rgba(127,127,127,.4);transition:width .25s cubic-bezier(.22,1,.36,1),background .25s}
+.punti button.on i{width:16px;background:var(--a1)}
+.punti button:hover i{background:rgba(127,127,127,.75)}
+.punti button.on:hover i{background:var(--a1)}
 .offC .giu small{opacity:1}
 .offC .prezzo{font-family:var(--display);font-weight:800;font-size:13px;color:#FBBF24}
 .offC s{opacity:.65;margin-left:2px}
@@ -783,6 +796,7 @@ body.chiaro .calc .schermo,body.chiaro .appunto .tr{background:#fff;border:1px s
 .forme.livelli{flex-wrap:wrap}
 .corpo.aggiungi > .sez:first-child{margin-top:10px}
 .forme.livelli button{width:auto;height:30px;padding:0 10px;font-size:12px;font-weight:600}
+.forme.livelli button[style*="--lv"].on{box-shadow:inset 0 0 0 1.5px var(--lv);color:var(--lv)}
 .aggiungi .siti{flex-wrap:wrap;gap:6px}
 .aggiungi .opz .mia{font-weight:800;color:#fff}
 .aggiungi .sito{display:flex;align-items:center;gap:6px;padding:5px 10px 5px 5px;border-radius:999px;background:var(--tileb);font-size:12.5px;color:var(--text)}
@@ -1441,7 +1455,7 @@ function disegnaGrande(){
   morph(g, vert() ? colonna() + (VISTA ? '<div class="pannelloV" data-k="pv">' + vistaIn() + '</div>' : '') : testaIsola() + filaApp() + (VISTA ? vistaIn() : ''));
   // morph rimette i nomi interi: li riadatto subito (stesso frame, nessuno sfarfallio)
   adattaNomi(); adattaTitoli();
-  sfumaApps();
+  sfumaApps(); giroPuntini();
   // lo scorrimento resta solo se la vista è la stessa: una vista nuova parte dall'alto
   const c = g.querySelector('.corpo'), v1 = g.querySelector('.vista');
   if (c) c.scrollTop = (v1 ? v1.dataset.k : '') === k0 ? sc : 0;
@@ -1959,6 +1973,7 @@ const NOMI_FORME = {'croce':'Croce', 'croce-punto':'Croce con punto', 'punto':'P
 const NOMI_COL_MIRINO = {'#39ff88':'verde', '#ff3b3b':'rosso', '#ffffff':'bianco', '#ffd23b':'giallo', '#3bd5ff':'azzurro', '#ff4fd8':'rosa'};
 const COLORI_MIRINO = ['#39ff88','#ff3b3b','#ffffff','#ffd23b','#3bd5ff','#ff4fd8'];
 const NOMI_LIVELLI = ['Classica', 'Normale', 'Media', 'Profonda', 'Eccezionale'];
+const COL_LIV = ['#E8ECF2', '#2FF3A6', '#4DA8FF', '#FFB547', '#A77BFF']; // gli stessi colori dei livelli in Tasso
 let pulConferma = 0;
 const livello = () => (IMP.livelloPulizia >= 1 && IMP.livelloPulizia <= 5) ? IMP.livelloPulizia : 3;
 function rigaPulizia(){
@@ -2156,8 +2171,33 @@ function eroe(o){
 // il traduttore dei giochi (Beta): funziona davvero (lo accende e lo spegne), con l'etichetta dorata
 const tastoTrad = () => '<button class="btn gioca trB ' + (D.traduttore ? 'acc' : 'bianco') + '" data-az="traduttore"><span class="betaD">BETA</span>' + esc(_t('Traduttore')) + '</button>';
 const tastoE = (attr, testo, cls) => '<button class="btn gioca ' + (cls || 'bianco') + '" ' + attr + '>' + esc(testo) + '</button>';
+// giostra dei giochi gratis e in offerta: freccina e puntini (con un solo gioco niente: la carta è larga tutta)
+const giroComandi = (n) => n < 2 ? '' : '<button class="giroFr" data-giroav="1" aria-label="' + esc(_t('Avanti')) + '" title="' + esc(_t('Avanti')) + '">' + lin('chev', '') + '</button><div class="punti">' + Array.from({length: n}, (_, k) => '<button data-giropt="' + k + '" aria-label="' + (k + 1) + '"><i></i></button>').join('') + '</div>';
+function giroPasso(r){ const c = r.children; return c.length > 1 ? c[1].offsetLeft - c[0].offsetLeft : r.clientWidth; }
+function giroIndice(r){ const max = r.scrollWidth - r.clientWidth; if (max > 0 && r.scrollLeft >= max - 2) return r.children.length - 1; return Math.round(r.scrollLeft / Math.max(1, giroPasso(r))); }
+function giroAvanti(r){
+  const max = r.scrollWidth - r.clientWidth; if (max <= 0) return;
+  // in fondo riparte dal primo
+  r.scrollTo({left: r.scrollLeft >= max - 2 ? 0 : Math.min(max, (giroIndice(r) + 1) * giroPasso(r)), behavior: 'smooth'});
+}
+// i puntini seguono la giostra (dopo ogni disegno e mentre scorre)
+function giroPuntini(){
+  document.querySelectorAll('#grande .giostra').forEach(w => {
+    const r = w.querySelector('.gratisG'), p = w.querySelector('.punti'); if (!r || !p) return;
+    if (!r.onscroll) r.onscroll = () => requestAnimationFrame(giroPuntini);
+    const i = giroIndice(r); Array.from(p.children).forEach((d, k) => d.classList.toggle('on', k === i));
+  });
+}
+let giroUltimo = 0;
+// con 3 o più giochi la giostra va avanti da sola ogni 5,5 s, piano (Sergio: ogni 5-6 s, è un menu rapido); si ferma col mouse sopra o appena la tocchi
+setInterval(() => {
+  if (STATO !== 'aperto' || Date.now() - giroUltimo < 9000 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  document.querySelectorAll('#grande .giostra').forEach(w => { const r = w.querySelector('.gratisG'); if (r && r.children.length >= 3 && !w.matches(':hover') && r.offsetParent) giroAvanti(r); });
+}, 5500);
 const COL_E = {discord: ['#5865F2', '#2b2f8f'], tel: ['#25D366', '#075E54'], musica: ['#ff4f8b', '#4a1d7a'], riunione: ['#5b5fc7', '#232566'], cal: ['#0a84ff', '#06366b'],
   energia: ['#22c55e', '#0f4f2e'], spina: ['#f59e0b', '#7c3a06'], partita: ['#7c3aed', '#1e1250'], boostOn: ['#ff7a18', '#af002d'], boostOff: ['#475569', '#151a22'], pulizia: ['#10b981', '#064e3b'],
+  // i colori dei 5 livelli di pulizia, come in Tasso: Classica bianca, Normale verde, Media blu, Profonda arancione, Eccezionale viola
+  livelli: [['#aab4c3', '#252c38'], ['#10b981', '#064e3b'], ['#3b82f6', '#0b2a5e'], ['#f59e0b', '#7c2d12'], ['#a855f7', '#2e1065']],
   ottimizza: ['#6366f1', '#2e1065'], sistema: ['#0ea5e9', '#0c3b5e'], appunti: ['#a855f7', '#3b0d6b'], cattura: ['#f43f5e', '#6b1020'], diretta: ['#ef4444', '#3f0a0a']};
 
 // i pezzi grandi dei pannelli: un numero vero in grande e il tasto che serve
@@ -2273,15 +2313,15 @@ const PEZZI = {
     const cop = (o) => { const c = COPG['gratis:' + o.id]; return c ? '<img alt="" src="' + esc(c) + '">' : '<span class="ini">' + esc(iniziali(o.titolo)) + '</span>'; };
     const neg = (n) => '<span class="neg n' + esc(n) + '">' + esc(NOME_NEGOZIO[n] || n) + '</span>';
     let h = '';
-    if (l.length) h += '<div class="sez">' + esc(_t('Giochi gratis')) + '</div><div class="gratisG">' + l.slice(0, 6).map(o =>
+    if (l.length) h += '<div class="sez">' + esc(_t('Giochi gratis')) + '</div><div class="giostra" data-k="giroG"><div class="gratisG">' + l.slice(0, 6).map(o =>
       '<button class="gratisC" data-offerta="' + esc(o.url) + '" title="' + esc(o.titolo) + '">' + cop(o) +
         '<span class="top">' + neg(o.negozio || 'Epic') + '<span class="badge gratis">' + esc(_t('GRATIS')) + '</span></span>' +
-        '<span class="giu"><b>' + esc(o.titolo) + '</b><small>' + esc(o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : _t('Gratis adesso')) + '</small></span></button>').join('') + '</div>';
+        '<span class="giu"><b>' + esc(o.titolo) + '</b><small>' + esc(o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : _t('Gratis adesso')) + '</small></span></button>').join('') + '</div>' + giroComandi(Math.min(6, l.length)) + '</div>';
     // le offerte dei negozi ufficiali (Steam e GOG): le più scontate, un tocco apre la pagina del gioco
-    if (of.length) h += '<div class="sez">' + esc(_t('In offerta')) + '</div><div class="gratisG offG">' + of.slice(0, 6).map(o =>
+    if (of.length) h += '<div class="sez">' + esc(_t('In offerta')) + '</div><div class="giostra" data-k="giroO"><div class="gratisG offG">' + of.slice(0, 6).map(o =>
       '<button class="gratisC offC" data-offerta="' + esc(o.url) + '" title="' + esc(o.titolo) + '">' + cop(o) +
         '<span class="top">' + neg(o.negozio || 'Steam') + '<span class="badge sconto">-' + (+o.sconto || 0) + PCT + '</span></span>' +
-        '<span class="giu"><b>' + esc(o.titolo) + '</b><small><span class="prezzo">' + esc(o.prezzo || '') + '</span>' + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + (o.fine ? ' · ' + esc(_t('fino a') + ' ' + giornoDi(o.fine)) : '') + '</small></span></button>').join('') + '</div>';
+        '<span class="giu"><b>' + esc(o.titolo) + '</b><small><span class="prezzo">' + esc(o.prezzo || '') + '</span>' + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + (o.fine ? ' · ' + esc(_t('fino a') + ' ' + giornoDi(o.fine)) : '') + '</small></span></button>').join('') + '</div>' + giroComandi(Math.min(6, of.length)) + '</div>';
     return h;
   },
   // Tasso Zip, Tasso PDF e Tasso Studio nell'isola, nello stile dei pannelli: icona vera di Tasso nella
@@ -2321,8 +2361,8 @@ const PEZZI = {
     if (PUL) return eroe({c: COL_E.pulizia, ico: 'pulisci', num: Math.round(PUL.perc) + PCT, sopra: _t('Pulizia'), titolo: PUL.passo || '', sotto: PUL.n + '/' + PUL.di, barra: PUL.perc,
       tasto: '<div class="tasti2">' + tastoE('data-az="paginaPulizia"', _t('Apri')) + tastoE('data-az="fermaPulizia"', _t('Ferma'), 'rosso') + '</div>'});
     const l = livello(), lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—', du = durataLivello(l);
-    return eroe({c: COL_E.pulizia, ico: 'pulisci', num: esc(lib), numK: _t('Da liberare'), sopra: _t('Pulizia'), titolo: _t(NOMI_LIVELLI[l - 1]), sotto: du, tasto: tastoE('data-az="pulisci"', _t('Pulisci'))}) +
-      '<div class="forme livelli">' + NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div>';
+    return eroe({c: COL_E.livelli[l - 1] || COL_E.pulizia, ico: 'pulisci', num: esc(lib), numK: _t('Da liberare'), sopra: _t('Pulizia'), titolo: _t(NOMI_LIVELLI[l - 1]), sotto: du, tasto: tastoE('data-az="pulisci"', _t('Pulisci'))}) +
+      '<div class="forme livelli">' + NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" style="--lv:' + COL_LIV[i] + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div>';
   },
 
   ottimizzaGrande: () => eroe({c: COL_E.ottimizza, ico: 'elica', num: D.ram != null ? Math.round(D.ram) + '%' : null, numK: 'RAM', titolo: _t('Ottimizza tutto'), sotto: _t('Si apre in Tasso: misura il PC, sistema e ti mostra la differenza.'),
@@ -2522,6 +2562,8 @@ $('#isola').addEventListener('click', (e) => {
   const t = e.target.closest('button,[data-apri]'); if (!t) return;
   const d = t.dataset;
   if (d.scheda) { SCHEDA[UFF ? 'u' : 'g'] = d.scheda; disegnaGrande(); misura(); const c = $('#grande .corpo'); if (c) { c.scrollTop = 0; c.classList.remove('entra'); void c.offsetWidth; c.classList.add('entra'); } return; }
+  if (d.giropt !== undefined) { const w = t.closest('.giostra'), r = w && w.querySelector('.gratisG'); if (r) { giroUltimo = Date.now(); const max = r.scrollWidth - r.clientWidth; r.scrollTo({left: Math.min(max, (+d.giropt) * giroPasso(r)), behavior: 'smooth'}); } return; }
+  if (d.giroav) { const r = t.parentElement && t.parentElement.querySelector('.gratisG'); if (r) { giroUltimo = Date.now(); giroAvanti(r); } return; }
   if (d.vista) { apriVista(VISTA === d.vista && d.vista !== 'hub' ? 'hub' : d.vista); return; }
   if (d.app) { azione('app', d.app); return; }
   if (d.mia !== undefined) { azione('mia', d.mia); return; }
