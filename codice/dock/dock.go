@@ -37,7 +37,8 @@ type Barra struct {
 	MieiPannelli []PannelloMio `json:"mieiPannelli,omitempty"`
 	// SoloTasto (solo Gaming): sopra i giochi niente filo sul bordo, la barra si apre solo col tasto.
 	SoloTasto bool `json:"soloTasto,omitempty"`
-	// Grandezza dell'isola aperta: "piccola", "media" ("" = media), "grande". Si somma
+	// Grandezza dell'isola aperta: "" o "auto" (si adatta allo schermo), "piccola", "media", "grande",
+	// "moltoGrande". Si somma
 	// all'ingrandimento di Windows (DPI).
 	Grandezza string `json:"grandezza,omitempty"`
 }
@@ -518,7 +519,7 @@ func normalizzaBarra(b Barra, ufficio bool) Barra {
 	b.Strumenti = st
 	b = normalizzaPannelli(b)
 	switch b.Grandezza {
-	case "", "piccola", "media", "grande":
+	case "", "auto", "piccola", "media", "grande", "moltoGrande":
 	default:
 		b.Grandezza = ""
 	}

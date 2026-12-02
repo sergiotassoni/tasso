@@ -849,6 +849,9 @@ func dockVai(stato string) {
 	}
 	dk.mu.Unlock()
 	var r dock.Rett
+	dk.mu.Lock()
+	stessoPosto := dk.monitor == s.h && dk.monScala == s.scala && dk.monLavoro == s.lavoro && dk.monTutto == s.tutto
+	dk.mu.Unlock()
 	if stato != dkNascosto {
 		r = dock.PosizionaIsola(area, b.Posto, m[0], m[1], s.scala)
 		dk.mu.Lock()
@@ -878,19 +881,37 @@ func dockVai(stato string) {
 		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), true) // se la finestra non si è mossa
 	}
 	piu := r.Larg() >= vecchio.Larg() && r.Alt() >= vecchio.Alt()
-	if stato == dkNascosto || piu || prima == dkNascosto || prima == stato {
+	// la finestra si stringe solo a fine animazione: prima l'isola si rimpicciolisce (0,2 s
+	// chiudendo, 0,4 s cambiando pannello), così il bordo in basso non viene mai tagliato a metà.
+	// Solo sullo stesso schermo e nello stesso punto: cambiando schermo, scala o lato va subito.
+	attesa := 200 * time.Millisecond
+	if prima == stato {
+		attesa = 420 * time.Millisecond
+		fermaV := vecchio.T == r.T || vecchio.B == r.B
+		fermaO := vecchio.L == r.L || vecchio.R == r.R || absI32((vecchio.L+vecchio.R)-(r.L+r.R)) <= 2
+		if !stessoPosto || !fermaV || !fermaO {
+			attesa = 0
+		}
+	}
+	if stato == dkNascosto || piu || prima == dkNascosto || attesa == 0 {
 		w.Dispatch(func() {
 			metti()
 			w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");")
 		})
 	} else {
 		w.Dispatch(func() { w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");") })
-		time.AfterFunc(200*time.Millisecond, func() {
+		ancora := func() bool {
 			dk.mu.Lock()
-			uguale := dk.stato == stato && dk.rett == r
-			dk.mu.Unlock()
-			if uguale {
-				w.Dispatch(metti)
+			defer dk.mu.Unlock()
+			return dk.stato == stato && dk.rett == r
+		}
+		time.AfterFunc(attesa, func() {
+			if ancora() {
+				w.Dispatch(func() {
+					if ancora() { // nel frattempo può essere arrivata un'altra misura: vale l'ultima
+						metti()
+					}
+				})
 			}
 		})
 	}
@@ -1370,4 +1391,11 @@ func dockTastieraSulFilo(w webview2.WebView, h uintptr, on bool) {
 			dkSetFg.Call(prima) // la tastiera torna al gioco o al programma di prima
 		}
 	}
+}
+
+func absI32(x int32) int32 {
+	if x < 0 {
+		return -x
+	}
+	return x
 }

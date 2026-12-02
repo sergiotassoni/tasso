@@ -382,7 +382,7 @@ body.bordoTema .az.boost,body.rgb .az.boost{background:var(--tg);color:var(--tgi
 .az .lib{font-family:var(--mono);font-size:10px;font-weight:600;opacity:.8;margin-top:-3px;letter-spacing:0}
 .az.primo{background:var(--a1);color:var(--ink);font-family:var(--display);font-weight:800;letter-spacing:.04em}
 .az.acceso{box-shadow:inset 0 0 0 1.5px var(--a1)}
-.az .beta{position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:var(--a4);color:#241500;font-family:var(--mono);font-size:9.5px;font-weight:500;letter-spacing:.06em;border-radius:6px;padding:1px 6px}
+.az .beta{position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:linear-gradient(180deg,#FFD36A,#FFB020);color:#241500;font-family:var(--mono);font-size:9.5px;font-weight:700;letter-spacing:.06em;border-radius:6px;padding:1px 6px}
 .az.spento{opacity:.55}
 .az img{width:26px;height:26px;border-radius:7px}
 .sez{display:flex;align-items:center;justify-content:space-between;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;color:var(--muted);text-transform:uppercase;padding:2px 2px 0}
@@ -417,6 +417,14 @@ button.riga:hover{background:var(--tileb)}
 .ultimo .su span{font-size:12px;opacity:.85}
 .ultimo .gioca{position:relative;z-index:1;flex:none;font-size:15px;padding:10px 18px;border-radius:14px}
 .cresce > .ultimo{flex:1 1 auto;min-height:170px}
+.vista[data-k="vlib"],.vista[data-k="vlibgioco"]{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.vista[data-k="vlib"] > .corpo,.vista[data-k="vlibgioco"] > .corpo{flex:1 1 auto;display:flex;flex-direction:column}
+#grande .vista[data-k="vlib"] > .corpo.lunga,#grande .vista[data-k="vlibgioco"] > .corpo.lunga{flex:1 1 0;min-height:0;max-height:none}
+.vista[data-k="vlibgioco"] .ultimo.grandeG{flex:1 1 auto;min-height:130px}
+.vista[data-k="vlibgioco"] .grandeG > img.sfBl{position:absolute;inset:-12%;width:124%;height:124%;object-fit:cover;filter:blur(26px) saturate(1.3) brightness(.5)}
+/* copertina intera, non tagliata né stirata: in alto con le sue proporzioni, sotto sfuma nel fondo */
+.vista[data-k="vlibgioco"] .grandeG > img.sf{height:auto;bottom:auto;aspect-ratio:460/215;-webkit-mask-image:linear-gradient(#000 62%,transparent);mask-image:linear-gradient(#000 62%,transparent)}
+.vista[data-k="vlibgioco"] > .corpo > :not(.grandeG){flex:none} /* la copertina si stringe: le righe sotto si vedono sempre */
 .libG{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 .libC{position:relative;height:96px;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.08);background:var(--tileb);display:flex;align-items:flex-end;padding:8px 10px;text-align:left;color:#fff;transition:transform .18s cubic-bezier(.34,1.56,.64,1)}
 .libC:hover{transform:translateY(-2px);border-color:var(--a1)}
@@ -429,7 +437,15 @@ button.riga:hover{background:var(--tileb)}
 .libVuota{padding:28px 6px;text-align:center;color:var(--muted)}
 .libTutti{margin-top:10px}
 .ultimo.grandeG{min-height:180px;margin-bottom:10px}
-.libTasti{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.libTasti{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:10px}
+/* etichetta BETA dorata del traduttore (isola) */
+.betaD{display:inline-block;background:linear-gradient(180deg,#FFD36A,#FFB020);color:#241500;font-family:var(--mono);font-size:9px;font-weight:700;letter-spacing:.06em;border-radius:6px;padding:1px 5px;line-height:1.4;vertical-align:middle;box-shadow:0 0 0 1px rgba(0,0,0,.15)}
+.trB{position:relative}
+.trB .betaD{position:absolute;top:-8px;left:50%;transform:translateX(-50%)}
+.trChip{position:absolute;z-index:2;top:10px;left:10px;display:inline-flex;align-items:center;gap:6px;padding:6px 9px;border-radius:12px;background:rgba(0,0,0,.45);color:#fff;font-size:12px;font-weight:600;border:1px solid rgba(255,255,255,.18);transition:background-color .2s,transform .18s cubic-bezier(.34,1.56,.64,1)}
+.trChip svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.trChip:hover{background:rgba(0,0,0,.6);transform:translateY(-1px)}
+.trChip.on{background:var(--a1);color:var(--ink);border-color:transparent}
 .libV{font-family:var(--display);font-size:14px}
 .libBG{width:100%;font-size:16px;padding:13px;border-radius:14px;margin-bottom:8px}
 .passiBG{margin-bottom:10px}
@@ -1878,10 +1894,10 @@ function vistaLibGioco(){
   if (sett && sett.sec > 0) righe.push([_t('Questa settimana'), oreMin(sett.sec)]);
   if (g.byte > 0) righe.push([_t('Spazio su disco'), fmtByte(g.byte)]);
   let h = testa(g.nome, NOME_NEGOZIO[k] || k, '', true).replace('data-vista="hub"', 'data-vista="lib"') + '<div class="corpo lunga">' +
-    '<div class="ultimo grandeG">' + copSfondo(g.id, g.nome) + '<div class="su"><small>' + esc(NOME_NEGOZIO[k] || k) + '</small><b>' + esc(g.nome) + '</b></div>' +
+    '<div class="ultimo grandeG">' + ((COPG[g.id] || COPL[g.id]) ? '<img class="sfBl" alt="" src="' + esc(COPG[g.id] || COPL[g.id]) + '">' : '') + copSfondo(g.id, g.nome) + '<div class="su"><small>' + esc(NOME_NEGOZIO[k] || k) + '</small><b>' + esc(g.nome) + '</b></div>' +
     '<button class="btn acc gioca" data-gioco="' + esc(g.id) + '">▶ ' + esc(_t('Gioca')) + '</button></div>' +
     (BG && BG.id === g.id ? passiBG(g) : '<button class="btn acc libBG" data-boostgioca="' + esc(g.id) + '">⚡ ' + esc(_t('Boost e gioca')) + '</button>' +
-    '<div class="tasti2 libTasti">' + tastoE('data-az="boost"', D.boost ? _t('Boost acceso') : _t('Boost'), D.boost ? 'acc' : 'bianco') + tastoE('data-az="ottimizza"', _t('Ottimizza'), 'bianco') + '</div>');
+    '<div class="tasti2 libTasti">' + tastoE('data-az="boost"', D.boost ? _t('Boost acceso') : _t('Boost'), D.boost ? 'acc' : 'bianco') + tastoE('data-az="ottimizza"', _t('Ottimizza'), 'bianco') + tastoTrad() + '</div>');
   if (righe.length) h += '<div class="blocco">' + righe.map(r => '<div class="opz"><div class="tt"><div class="t1">' + esc(r[0]) + '</div></div><b class="libV">' + esc(r[1]) + '</b></div>').join('') + '</div>';
   return h + '</div>';
 }
@@ -2114,6 +2130,8 @@ function eroe(o){
     '<div class="su">' + (o.sopra ? '<small>' + esc(o.sopra) + '</small>' : '') + '<b>' + esc(o.titolo) + '</b>' + (o.sotto ? '<span>' + esc(o.sotto) + '</span>' : '') + '</div>' +
     (o.tasto || '') + (o.barra != null ? '<div class="barraE"><i style="width:' + Math.max(0, Math.min(100, o.barra)).toFixed(1) + '%"></i></div>' : '') + '</div>';
 }
+// il traduttore dei giochi (Beta): funziona davvero (lo accende e lo spegne), con l'etichetta dorata
+const tastoTrad = () => '<button class="btn gioca trB ' + (D.traduttore ? 'acc' : 'bianco') + '" data-az="traduttore"><span class="betaD">BETA</span>' + esc(_t('Traduttore')) + '</button>';
 const tastoE = (attr, testo, cls) => '<button class="btn gioca ' + (cls || 'bianco') + '" ' + attr + '>' + esc(testo) + '</button>';
 const COL_E = {discord: ['#5865F2', '#2b2f8f'], tel: ['#25D366', '#075E54'], musica: ['#ff4f8b', '#4a1d7a'], riunione: ['#5b5fc7', '#232566'], cal: ['#0a84ff', '#06366b'],
   energia: ['#22c55e', '#0f4f2e'], spina: ['#f59e0b', '#7c3a06'], partita: ['#7c3aed', '#1e1250'], boostOn: ['#ff7a18', '#af002d'], boostOff: ['#475569', '#151a22'], pulizia: ['#10b981', '#064e3b'],
@@ -2220,7 +2238,8 @@ const PEZZI = {
     const info = [NOME_NEGOZIO[u.negozio] || u.negozio, oggi > 0 ? _t('Oggi') + ' ' + oreMin(oggi) : u.giocato ? quando(u.giocato) : ''].filter(Boolean).join(' · ');
     return '<div class="ultimo">' + copSfondo(u.id, u.nome) +
       '<div class="su"><small>' + esc(_t('Ultimo gioco')) + '</small><b>' + esc(u.nome) + '</b><span>' + esc(info) + '</span></div>' +
-      '<button class="btn acc gioca" data-gioco="' + esc(u.id) + '">▶ ' + esc(_t('Gioca')) + '</button></div>' +
+      '<button class="btn acc gioca" data-gioco="' + esc(u.id) + '">▶ ' + esc(_t('Gioca')) + '</button>' +
+      '<button class="trChip' + (D.traduttore ? ' on' : '') + '" data-az="traduttore" aria-pressed="' + !!D.traduttore + '">' + lin('trad', '') + esc(_t('Traduttore')) + '<span class="betaD">BETA</span></button></div>' +
       (g.length > 1 ? '<div class="riga giochi">' + g.slice(1, 6).map(x => '<button class="gioco" data-gioco="' + esc(x.id) + '" title="' + esc(x.nome) + '"><span class="cop">' + copPiccola(x.id, x.nome) + '</span><span>' + esc(x.nome) + '</span></button>').join('') +
         '<button class="gioco" data-az="giochi" title="' + esc(_t('Tutti i giochi')) + '"><span class="cop">' + lin('chev', '') + '</span><span>' + esc(_t('Tutti')) + '</span></button></div>' : '');
   },
@@ -2745,9 +2764,17 @@ document.addEventListener('focusin', (e) => { if (eCampo(e.target)) chiediTastie
 document.addEventListener('focusout', (e) => { if (eCampo(e.target) && !(UFF && !(P && P.gioco))) setTimeout(() => { if (!eCampo(document.activeElement)) chiediTastiera(false); }, 0); }); // in Ufficio l'isola aperta tiene la tastiera finché si chiude
 window.addEventListener('blur', () => chiediTastiera(false)); // un clic fuori dall'isola: torna come prima
 // grandezza dell'isola aperta (pagina Tasso Island): "" = Media. Si somma all'ingrandimento di Windows (DPI).
-const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:1, media:1.15, grande:1.3};
-function zoomAp(){ return ZOOMI[(barra() || {}).grandezza] || ZOOMI.media; }
+const ZOOM_MEDIA = 0.85, ZOOMI = {piccola:1.05, media:1.21, grande:1.36, moltoGrande:1.5}; // 2/12: un poco più grande per leggere meglio (12"–32")
+// Automatica (predefinita): la grandezza segue lo spazio vero dello schermo (pixel CSS, già con
+// l'ingrandimento di Windows). Portatile 12-15" → più piccola, 20-24" → media, 27-32" → più grande.
+function zoomAuto(){
+  const ah = screen.availHeight || 900;
+  return ah < 760 ? 1.0 : ah < 900 ? 1.1 : ah < 1150 ? 1.21 : ah < 1500 ? 1.32 : 1.42;
+}
+// su uno schermo basso anche "Molto grande" resta dentro lo schermo (mai sotto la barra di Windows)
+function zoomAp(){ const g = (barra() || {}).grandezza; return Math.min(ZOOMI[g] || zoomAuto(), (screen.availHeight || 900) / 560); }
 let ZOOM_AP = ZOOM_MEDIA;
+let ALTEZZA_HUB = 0; // quanto è alta l'isola aperta sui pannelli (la libreria resta uguale)
 // nomi sotto le icone dell'isola aperta (in alto): mai tagliati. Se il nome non ci sta si prova la
 // forma corta ("Microsoft Edge" → "Edge", "Download" invece di "Downloads - Copia"), poi la scritta
 // si rimpicciolisce un poco (fino a 8 px). Il nome intero resta nel suggerimento (title).
@@ -2805,8 +2832,10 @@ function misura(){
   cancelAnimationFrame(misT);
   misT = requestAnimationFrame(() => {
     adattaNomi(); adattaTitoli();
-    ZOOM_AP = zoomAp();
+    const zPrima = ZOOM_AP; ZOOM_AP = zoomAp(); if (ZOOM_AP !== zPrima) ALTEZZA_HUB = 0; // altra grandezza: l'altezza dei pannelli si rimisura
     const gr = $('#grande'); if (gr && gr.style.zoom !== String(ZOOM_AP)) gr.style.zoom = ZOOM_AP;
+    // libreria del negozio e schermata del gioco alte come i pannelli: niente stacco aprendole
+    if (gr) { const lib = STATO === 'aperto' && (VISTA === 'lib' || VISTA === 'libgioco'); if (!lib) { gr.style.minHeight = gr.style.height = ''; if (STATO === 'aperto' && (!VISTA || VISTA === 'hub') && gr.offsetHeight > 200) ALTEZZA_HUB = gr.offsetHeight; } else if (ALTEZZA_HUB) { const hh = Math.min(ALTEZZA_HUB, Math.floor(((screen.availHeight || 900) - 30) / ZOOM_AP)); gr.style.minHeight = gr.style.height = hh + 'px'; } }
     // più grande è l'isola, più bassi i limiti in pixel CSS: sullo schermo resta sempre nello spazio che c'è
     const kz = ZOOM_MEDIA / ZOOM_AP;
     const ah = (screen.availHeight || 900);

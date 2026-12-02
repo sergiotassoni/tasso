@@ -232,8 +232,10 @@ func Avvia() {
 	go cicloChatAltri()
 	go cicloTuttoAutomatico()
 	go preparaMotori()
-	caricaLingueOCRInSottofondo() // PowerShell in sottofondo: la finestra non aspetta
-	go func() {                   // le traduzioni nuove su disco ogni 2 minuti (se Windows si spegne di colpo)
+	if traduttoreScelto() { // chi non usa il traduttore: nessun PowerShell all'avvio (antivirus, 2/12)
+		caricaLingueOCRInSottofondo() // PowerShell in sottofondo: la finestra non aspetta
+	}
+	go func() { // le traduzioni nuove su disco ogni 2 minuti (se Windows si spegne di colpo)
 		defer guard("salva-memoria")
 		for range time.Tick(2 * time.Minute) {
 			traduttore.SalvaMemoria()
@@ -715,6 +717,7 @@ func collega(w webview2.WebView) {
 			} else {
 				ricaricaMozilla()
 			}
+			tastoSeScelto() // le lingue scaricate: F7 nel gioco accende la traduzione
 			emetti("lingue", elencoLingue())
 			emetti("scaricato", map[string]string{"cosa": "lingue"})
 		}()
@@ -839,6 +842,7 @@ func collega(w webview2.WebView) {
 		imp.TuttoAuto = on
 		muImp.Unlock()
 		salvaImp()
+		tastoSeScelto()
 		if !on && paginaAttiva.Load() {
 			paginaAttiva.Store(false)
 			paginaGiro.Add(1)
@@ -1078,6 +1082,7 @@ func scaricaMozilla() {
 		return
 	}
 	assicuraMotore() // il traduttore è arrivato: apro il motore
+	tastoSeScelto()  // scelto adesso: da qui F7 nel gioco lo accende
 	emetti("scaricato", map[string]string{"cosa": "mozilla"})
 }
 
@@ -1871,10 +1876,27 @@ func spegniPerUfficio() {
 	emetti("aggiorna", stato())
 }
 
+// traduttoreScelto: l'utente ha già scelto il traduttore (Beta), scaricandolo o usandolo. Finché
+// non lo fa, Tasso non registra il tasto che lo accende dal gioco: niente gancio della tastiera
+// dall'avvio su un PC dove il traduttore non si usa (meno sospetti per gli antivirus, 2/12).
+// Il pulsante del traduttore (Tasso e isola) funziona sempre: accenderlo registra i tasti.
+func traduttoreScelto() bool {
+	i := leggiImp()
+	return i.MozillaSi || i.IASi || i.TuttoAuto || len(i.GiochiTradotti) > 0 || mozillaPresente()
+}
+
+// tastoSeScelto: appena l'utente sceglie il traduttore (scarica, traduzione da sola, gioco
+// tradotto) il tasto che lo accende dal gioco funziona subito, senza riavviare Tasso.
+func tastoSeScelto() {
+	if avviato.Load() && !acceso.Load() {
+		go cambiaTasti(soloTastoAccendi())
+	}
+}
+
 // soloTastoAccendi: a traduzione spenta resta solo il tasto della schermata (F7): premuto nel
 // gioco la accende, anche se il gioco non è stato aperto da Tasso. In Ufficio nessun tasto.
 func soloTastoAccendi() map[string]uint32 {
-	if InUfficio.Load() {
+	if InUfficio.Load() || !traduttoreScelto() {
 		return map[string]uint32{}
 	}
 	return map[string]uint32{"pagina": tastiCompleti(leggiImp().Tasti)["pagina"]}

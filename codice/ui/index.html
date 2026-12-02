@@ -5094,7 +5094,7 @@ function paintDock(){
   h += riga('Dove sta l\'isola', 'Tocca un posto sul bordo. Puoi anche trascinare l\'isola: si attacca al bordo più vicino.', '<span class="dkposti">' +
     ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'].map(p => p ? '<button data-dkposto="' + p + '" class="' + (p === posto ? 'on' : '') + '" aria-pressed="' + (p === posto) + '" title="' + esc(_t(DOCK_POSTI[p])) + '" aria-label="' + esc(_t(DOCK_POSTI[p])) + '"></button>' : '<span></span>').join('') + '</span>');
   // Grandezza dell'isola aperta (si somma all'ingrandimento di Windows)
-  h += riga('Grandezza', 'Quanto è grande l\'isola aperta.', seg('grandezza', b.grandezza || 'media', [['piccola', 'Piccola'], ['media', _tc('Media (grandezza)', 'Media')], ['grande', 'Grande']]));
+  h += riga('Grandezza', 'Automatica: si adatta da sola al tuo schermo.', seg('grandezza', b.grandezza || 'auto', [['auto', 'Automatica'], ['piccola', 'Piccola'], ['media', _tc('Media (grandezza)', 'Media')], ['grande', 'Grande'], ['moltoGrande', 'Molto grande']]));
   // Colore dell'isola
   const col = b.colore || '', mio = /^#[0-9a-f]{6}$/i.test(col);
   // l'anteprima di "Come il tema" come la disegna l'isola: il fondo quasi nero sui temi scuri, il pannello del tema
@@ -6325,7 +6325,7 @@ function gameTools(g){
   const st = TT || {}, v = st.voci || {}, i = GPI || {};
   const on = (b) => b ? _t('ACCESO') : _t('SPENTO');
   return [
-    {k:'tr', id:'trs', ic:'🔤', t:_t('Traduzione dello schermo'), d:_t('Menu e dialoghi tradotti al loro posto. Tasto ') + keyName('pagina', 'F7') + '.', s: st.acceso ? _t('ACCESA') : _t('SPENTA'), ok: !!st.acceso},
+    {k:'tr', id:'trs', ic:'🔤', t:_t('Traduzione dello schermo'), d:_t('Menu e dialoghi tradotti al loro posto. Tasto ') + keyName('pagina', 'F7') + '.', s: st.acceso ? _t('ACCESA') : !(st.mozilla_ok || st.mozilla_file) ? _t('DA SCARICARE') : _t('SPENTA'), ok: !!st.acceso},
     {k:'tr', id:'voci', ic:'🎙️', t:_t('Voci tradotte'), d:_t('Sottotitoli di quello che i personaggi dicono in inglese. Tasto ') + keyName('voci', 'Ctrl+Alt+V') + '.', s: v.file ? (v.accese ? _t('ACCESE') : _t('SPENTE')) : _t('DA SCARICARE'), ok: !!v.accese},
     {k:'tr', id:'chat', ic:'💬', t:_t('Chat tradotta'), d:_t('Scrivi in italiano, Tasso lo copia in inglese. Tasto ') + keyName('chat', 'Ctrl+Alt+T') + '.', s: st.chat_file ? _t('QUANDO VUOI') : _t('DA SCARICARE')},
     {k:'tr', id:'chata', ic:'🗨️', t:_t('Chat degli altri'), d:_t('I messaggi degli altri giocatori tradotti, accanto alla chat.'), s: !chatQui(i) ? _t('DA SCEGLIERE') : !st.chat_altri ? _t('SPENTA') : st.acceso ? _t('ACCESA') : _t('SPENTA (accendi la traduzione)'), ok: !!(st.chat_altri && st.acceso) && chatQui(i)},
@@ -6403,7 +6403,7 @@ function gpTrCard(g){
   const a = st.lingua_a ? langName(st.lingua_a) : _t('Italiano'), lg = esc(LOWNAMES ? a.toLowerCase() : a);
   const can = !!(i && !i.errore);
   return '<div class="card gptr"><h3>🌐 ' + esc(_t('Traduzione')) + ' <span class="badge betatag" title="' + esc(_t('Stiamo migliorando qualità e velocità: qualche frase può uscire strana o restare nella lingua originale del gioco.')) + '">' + esc(_t('Beta')) + '</span></h3>' +
-    '<div class="gp-line"><span><b>' + esc(_t('Traduci questo gioco')) + '</b><small>' + esc(_t('Nel gioco premi ')) + k + esc(_t(' e le scritte diventano in ')) + lg + '. ' + esc(_t('Se il traduttore è spento, si accende da solo.')) + '</small></span>' +
+    '<div class="gp-line"><span><b>' + esc(_t('Traduci questo gioco')) + '</b><small>' + ((TT && !TT.mozilla_ok && !TT.mozilla_file) ? esc(_t('Prima scarica il traduttore veloce in Impostazioni giochi: poi nel gioco premi ')) + k + esc(_t(' e le scritte diventano in ')) + lg + '.' : esc(_t('Nel gioco premi ')) + k + esc(_t(' e le scritte diventano in ')) + lg + '. ' + esc(_t('Se il traduttore è spento, si accende da solo.'))) + '</small></span>' +
       (can ? '<button class="sw' + (on ? ' on' : '') + '" role="switch" aria-checked="' + on + '" data-act="trsw" aria-label="' + esc(_t('Traduci questo gioco')) + '" title="' + esc(_t('Accende il traduttore di Tasso: lo prepara in sottofondo, senza toccare il gioco.')) + '"><i></i></button>' : '') + '</div>' +
     '<div class="gp-line" style="border-bottom:0"><span><b>' + esc(_t('Come lo traduco')) + '</b><small id="gpTrTxt">' + esc(gpTrText()) + '</small><a href="#" class="trhint" data-act="keys">' + esc(_t('Tasti rapidi: si cambiano in Impostazioni giochi')) + '</a></span>' +
       (can ? '<button class="btn ghost" data-act="wiz">' + esc(i.tradotto ? _t('Lingue e passaggi') : _t('Traduci')) + '</button>' : '') +
