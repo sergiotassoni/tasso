@@ -709,6 +709,7 @@ dl.sum{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
 .gspecs>.gspec{padding-left:12px;padding-right:12px}
 @media (max-width:1000px){.gspecs>.gspec:nth-child(3){padding-left:12px}}
 .gsh{font-size:11px!important;font-weight:700;letter-spacing:.08em;color:var(--a1t)!important;margin-top:4px!important;text-transform:uppercase}
+#gJunkSh{white-space:normal;overflow-wrap:anywhere;line-height:1.35}
 .ovpos{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px}
 .ovpos .btn{min-height:34px;padding:6px 10px;font-size:12px}
 .ovpos .btn{display:inline-flex;align-items:center;justify-content:flex-start;gap:8px}.ovpos .ovic{flex:none;opacity:.85}
@@ -1056,7 +1057,7 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
     </div>
     <dl class="gspecs">
       <div class="gspec" role="button" tabindex="0" data-go2="scan" id="gScoreBox"><dt>Salute del PC</dt><dd id="gScore">…</dd><dd class="gsh">Vedi →</dd></div>
-      <div class="gspec" role="button" tabindex="0" data-go2="clean"><dt>Da liberare</dt><dd id="gJunk">…</dd><dd class="gsh">Pulisci →</dd></div>
+      <div class="gspec" role="button" tabindex="0" data-go2="clean"><dt>Da liberare</dt><dd id="gJunk">…</dd><dd class="gsh" id="gJunkSh">Pulisci →</dd></div>
       <div class="gspec" role="button" tabindex="0" data-go2="disk"><dt>Spazio libero</dt><dd id="gFree">…</dd><dd class="gsh">Cosa occupa →</dd></div>
       <div class="gspec" role="button" tabindex="0" data-go2="speed"><dt>Programmi all'avvio</dt><dd id="gStart">…</dd><dd class="gsh">Scegli →</dd></div>
     </dl>
@@ -2668,6 +2669,15 @@ function paintLast(){
 // regole dei passaggi (AN.cat). Senza la cache dei browser aperti (la pulizia li salta). Prima era solo AN.junk,
 // che lascia fuori miniature, cache delle app, dei launcher e file di sistema: dopo una pulizia restava a
 // 1 KB anche quando la pulizia dopo liberava centinaia di MB. null = analisi non arrivata o non riuscita.
+// Sotto 1 MB la pulizia non ha più niente di vero da togliere: "Tutto pulito", non "1 KB" (Sergio 2/12).
+function fmtLib(b){ return b < 1048576 ? _t('Tutto pulito') : fmtBytes(b); }
+// I programmi aperti che la pulizia salta (la loro cache resta): "Chiudi Chrome, Discord: +390 MB". Sotto 10 MB niente.
+function saltatiTxt(){
+  if (!AN) return '';
+  const b = (Number(AN.browserOpen) || 0) + (Number(AN.appOpen) || 0), n = Array.isArray(AN.aperti) ? AN.aperti : [];
+  const nomi = n.length > 1 ? n.slice(0, -1).join(', ') + ' ' + _t('e') + ' ' + n[n.length - 1] : n.join('');
+  return b >= 10485760 && n.length ? _t('Chiudi {0}: +{1}').replace('{0}', nomi).replace('{1}', fmtBytes(b)) : '';
+}
 function daLiberare(){
   if (!AN || typeof AN.junk !== 'number') return null;
   const cat = (AN.cat && typeof AN.cat === 'object') ? AN.cat : null;
@@ -2717,13 +2727,13 @@ function paintHero(){
   if (score === null) $('#heroTitle').innerHTML = _t('Salute del PC: ') + (HEALTH_FAIL ? '—.<br>' + _t('Controllo non riuscito: riprova tra poco.') : '…');
   else $('#heroTitle').innerHTML = _t('Salute del PC: ') + '<span style="color:' + col + '">' + score + '/100</span>.<br>' + (score >= 95 ? _t('In forma perfetta.') : _t('Portiamolo al 100.'));
   const lib = daLiberare();
-  const bits = lib !== null ? [fmtBytes(lib) + _t(' di file inutili')] : [];
+  const bits = lib !== null && lib >= 1048576 ? [fmtBytes(lib) + _t(' di file inutili')] : [];
   if (st > 6) bits.push(st + _t(' programmi che rallentano l\'avvio')); // stessa soglia della Salute del PC
   if (AN.badDevices > 0) bits.push(AN.badDevices + (AN.badDevices === 1 ? _t(' periferica con problemi') : _t(' periferiche con problemi')));
   if (AN.diskWarnings > 0) bits.push(_t('un disco da tenere d\'occhio'));
   if (ds > 30) bits.push(ds >= 999 ? _t('nessuna pulizia fatta finora') : _t('ultima pulizia {0} giorni fa').replace('{0}', ds));
   $('#heroSub').textContent = bits.length ? bits.join(', ') + '.' : '';
-  $('#fJunk').textContent = lib !== null ? fmtBytes(lib) : '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? st : '—';
+  $('#fJunk').textContent = lib !== null ? fmtLib(lib) : '—'; $('#fStart').textContent = typeof AN.startup === 'number' ? st : '—';
   paintGHome(score);
 }
 // Home Gaming (3.1): voto, numeri e stato. Colori fissi buono/medio/cattivo (non quelli del tema:
@@ -2746,7 +2756,7 @@ function paintGHome(score){
   if (score === null) {
     // Analisi arrivata ma voto della Salute non ancora (o non riuscito): niente voto inventato.
     g('gScore').textContent = HEALTH_FAIL ? '—' : '…'; g('gScore').style.color = '';
-    g('gJunk').textContent = okJunk && daLiberare() !== null ? fmtBytes(daLiberare()) : '—';
+    g('gJunk').textContent = okJunk && daLiberare() !== null ? fmtLib(daLiberare()) : '—'; g('gJunkSh').textContent = saltatiTxt() || _t('Pulisci →');
     g('gStart').textContent = AN && typeof AN.startup === 'number' ? AN.startup : '—';
     g('gDot').style.background = 'var(--muted)'; g('gDot').style.boxShadow = 'none';
     g('gState').textContent = HEALTH_FAIL ? _t('Controllo non riuscito') + ' · ' + _t('Controlla di nuovo') : _t('Controllo il PC…');
@@ -2756,7 +2766,7 @@ function paintGHome(score){
   const light = document.documentElement.style.colorScheme === 'light';
   const col = score >= 80 ? (light ? '#0E8F62' : '#2FF3A6') : score >= 60 ? (light ? '#A86400' : '#FFB020') : (light ? '#C8243F' : '#FF4D6D');
   g('gScore').textContent = score + '/100'; g('gScore').style.color = col;
-  g('gJunk').textContent = okJunk && daLiberare() !== null ? fmtBytes(daLiberare()) : '—';
+  g('gJunk').textContent = okJunk && daLiberare() !== null ? fmtLib(daLiberare()) : '—'; g('gJunkSh').textContent = saltatiTxt() || _t('Pulisci →');
   g('gStart').textContent = AN && typeof AN.startup === 'number' ? AN.startup : '—';
   g('gDot').style.background = col; g('gDot').style.boxShadow = '0 0 12px ' + col;
   g('gState').textContent = score >= 80 ? _t('PC in forma') : score >= 60 ? _t('PC da sistemare un po\'') : _t('Il PC ha bisogno di una mano');

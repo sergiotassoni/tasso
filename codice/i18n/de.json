@@ -7068,6 +7068,8 @@
   "Temperatura processore": "Prozessortemperatur",
   "Uso del processore": "Prozessorauslastung",
   "Uso della scheda video": "Grafikkartenauslastung",
-  "Spazio libero sul disco": "Freier Speicherplatz"
+  "Spazio libero sul disco": "Freier Speicherplatz",
+  "Tutto pulito": "Alles sauber",
+  "Chiudi {0}: +{1}": "{0} schließen: +{1}"
  }
 }

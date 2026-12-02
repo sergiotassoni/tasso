@@ -7068,6 +7068,8 @@
   "Temperatura processore": "Temperatura del procesador",
   "Uso del processore": "Uso del procesador",
   "Uso della scheda video": "Uso de la tarjeta gráfica",
-  "Spazio libero sul disco": "Espacio libre en el disco"
+  "Spazio libero sul disco": "Espacio libre en el disco",
+  "Tutto pulito": "Todo limpio",
+  "Chiudi {0}: +{1}": "Cierra {0}: +{1}"
  }
 }

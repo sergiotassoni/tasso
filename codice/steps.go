@@ -1498,6 +1498,8 @@ if ((Get-Process -Name TiWorker, MoUsoCoreWorker, TrustedInstaller -ErrorAction 
 # Le cache della scheda video (shader) non si contano: nessun livello di pulizia le toglie (solo il passaggio a mano gpu_cache).
 # Cache dei browser: un browser con una finestra aperta viene saltato dal passaggio "browser" (stesso test): a parte (browserOpen).
 $browserOpen = [long]0
+# I programmi aperti che la pulizia salta (browser e app con la loro cache): la Home dice quali chiudere e quanto si libera.
+$apertiNomi = @(); $appOpen = [long]0
 foreach ($b in $BrowserRoots) {
   if (-not (Test-Path -LiteralPath $b.Root)) { continue }
   $aperto = @(Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0
@@ -1505,7 +1507,7 @@ foreach ($b in $BrowserRoots) {
   Get-ChildItem -LiteralPath $b.Root -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
     foreach ($sub in @('Cache', 'Code Cache', 'GPUCache', 'cache2')) { $bs += Get-FolderSize (Join-Path $_.FullName $sub) }
   }
-  if ($aperto) { $browserOpen += $bs } else { $junk += $bs; $cat.browser += $bs }
+  if ($aperto) { $browserOpen += $bs; if ($bs -gt 0 -and $apertiNomi -notcontains $b.Label) { $apertiNomi += $b.Label } } else { $junk += $bs; $cat.browser += $bs }
 }
 # Cestino: recycle resta il totale; nei file da togliere solo quello buttato più di 7 giorni fa (come il passaggio "recycle").
 $rb = [long]0; $rbOld = [long]0; $rbNew = 0
@@ -1533,12 +1535,16 @@ foreach ($p in @((Join-Path $TassoWin 'ServiceProfiles\LocalService\AppData\Loca
 # Cache delle app: un'app aperta la pulizia la salta, quindi non la conto.
 $cat.app_cache = [long]0
 foreach ($a in @(
-  @{ Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
-  @{ Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
-  @{ Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
-  @{ Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
+  @{ Nome = 'Discord'; Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
+  @{ Nome = 'Steam'; Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
+  @{ Nome = 'Teams'; Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
+  @{ Nome = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
 )) {
-  if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { continue }
+  if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) {
+    $as = [long]0; foreach ($p in $a.Paths) { $as += Get-FolderSize $p }
+    if ($as -gt 0) { $appOpen += $as; if ($apertiNomi -notcontains $a.Nome) { $apertiNomi += $a.Nome } }
+    continue
+  }
   foreach ($p in $a.Paths) { $cat.app_cache += Get-FolderSize $p }
 }
 # Cache di launcher e app (game_cache): stesse cartelle e stesse età del passaggio.
@@ -1582,7 +1588,7 @@ foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Micros
 $startup = @(Get-TassoStartup | Where-Object { $_.enabled }).Count
 $badDev = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) }).Count
 $diskWarn = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { [string]$_.HealthStatus -in @('Warning', 'Unhealthy') }).Count
-$o = [ordered]@{ junk = $junk; recycle = $rb; recycleRecent = $rbNew; wuBusy = $wuBusy; browserOpen = $browserOpen; cat = $cat; startup = $startup; badDevices = $badDev; diskWarnings = $diskWarn }
+$o = [ordered]@{ junk = $junk; recycle = $rb; recycleRecent = $rbNew; wuBusy = $wuBusy; browserOpen = $browserOpen; appOpen = $appOpen; aperti = @($apertiNomi); cat = $cat; startup = $startup; badDevices = $badDev; diskWarnings = $diskWarn }
 [Console]::Out.WriteLine('JSON ' + ($o | ConvertTo-Json -Compress))
 `
 

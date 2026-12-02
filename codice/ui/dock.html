@@ -1544,6 +1544,8 @@ function tessera(k, ico, n, u, storia, cls, delta){
 // come fmtBytes di Tasso: 3,4 GB · 512 MB · 30 KB
 // come Tasso (fmtBytes): stesse unità (Ko/Mo/Go/To in francese) e stessi arrotondamenti
 const BYTE_U = LANG === 'fr' ? ['Ko', 'Mo', 'Go', 'To'] : ['KB', 'MB', 'GB', 'TB'];
+// "Da liberare": sotto 1 MB "Tutto pulito" invece di "1 KB" (come in Tasso)
+const fmtLibD = (b) => b < 1048576 ? _t('Tutto pulito') : (D.daLiberareMin ? '≥ ' : '') + fmtByte(b);
 const fmtByte = (b) => { b = Number(b) || 0; const v = (x) => x.toFixed(1).replace('.', LANG === 'en' ? '.' : ',');
   // l'unità si sceglie sul numero già arrotondato: mai "1024 MB" o "1024,0 GB"; sotto 1 KB "< 1 KB", non "0 KB"
   if (b > 0 && b < 1024) return '< 1 ' + BYTE_U[0];
@@ -1585,7 +1587,7 @@ function pillStato(){ const s = statoGenerale(); return '<span class="pill ' + s
 const STRUMENTI = {
   // Il PC in forma (Ufficio, pannello Sistema): quanto c'è da liberare, memoria e disco, coi numeri veri
   pronto: () => {
-    const lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
+    const lib = D.daLiberare >= 0 ? fmtLibD(D.daLiberare) : '—';
     return '<div class="sez">' + esc(_t(UFF ? 'Il PC in forma' : 'PC pronto per giocare')) + '</div><div class="blocco">' +
       '<div class="opz">' + lin('pulisci', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Da liberare')) + '</div><div class="t2">' + esc(lib) + ' · ' + esc(_t(NOMI_LIVELLI[livello() - 1])) + '</div></div>' + (PUL ? '' : '<button class="btn" data-az="pulisci">' + esc(_t('Pulisci')) + '</button>') + '</div>' +
       '<div class="opz">' + lin('ram', 'ico') + '<div class="tt"><div class="t1">' + esc(_t('Memoria')) + '</div><div class="t2">' + (D.ram != null ? Math.round(D.ram) + PCT + ' ' + esc(_t('in uso')) : '—') + '</div></div></div>' +
@@ -1635,7 +1637,7 @@ const STRUMENTI = {
   // nel pannello con la Pulizia grande il tasto Pulisci non si ripete
   azioniUfficio: () => { const pu = PEZZI_ORA.indexOf('puliziaGrande') < 0, grandi = PEZZI_ORA.indexOf('appZip') >= 0; return '<div class="azioni" style="grid-template-columns:repeat(' + ((pu ? 2 : 1) + (grandi ? 0 : ['zip', 'pdf'].filter(haApp).length)) + ',1fr)">' +
     (!pu ? '' : PUL ? '<button class="az primo" data-az="paginaPulizia">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '<span class="lib">' + esc(_t('in corso')) + '</span></button>'
-      : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia {0}').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + (D.daLiberareMin ? '≥ ' : '') + esc(fmtByte(D.daLiberare)) + '</span>' : '') + '</button>') +
+      : '<button class="az primo" data-az="pulisci" title="' + esc(_t('Pulizia {0}').replace('{0}', _t(NOMI_LIVELLI[livello() - 1]))) + '">' + lin('pulisci', '') + esc(_t('Pulisci')) + (D.daLiberare >= 0 ? '<span class="lib">' + esc(fmtLibD(D.daLiberare)) + '</span>' : '') + '</button>') +
     (haApp('zip') && !grandi ? '<button class="az" data-app="zip"><img alt="" src="' + icona('zip') + '">' + esc(_t('Comprimi')) + '</button>' : '') +
     (haApp('pdf') && !grandi ? '<button class="az" data-app="pdf"><img alt="" src="' + icona('pdf') + '">' + esc(_t('Firma PDF')) + '</button>' : '') +
     '<button class="az" data-az="foto">' + lin('foto', '') + esc(_t('Foto')) + '</button></div>'; },
@@ -2137,7 +2139,7 @@ const notificheDi = (g) => (AV.lista || []).filter(a => !g || (APP_NOTIFICHE[g] 
 function datoPannello(k){
   const n = (x) => x == null || !isFinite(x) ? '—' : String(Math.round(x));
   const nuove = (g) => { if (avvisiTolti()) return _t('Spente'); const a = notificheDi(g).filter(x => !x.letto).length; return a ? a + ' ' + _t(a === 1 ? 'nuova' : 'nuove') : _t('Nessuna nuova'); };
-  const lib = () => PUL ? Math.round(PUL.perc) + PCT : D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—';
+  const lib = () => PUL ? Math.round(PUL.perc) + PCT : D.daLiberare >= 0 ? fmtLibD(D.daLiberare) : '—';
   switch (k) {
     case 'partita': return D.fps ? n(D.fps) + ' FPS' : D.gpuTemp ? n(D.gpuTemp) + '° GPU' : D.cpu != null ? n(D.cpu) + PCT + ' CPU' : '—';
     case 'boost': return D.boost ? _t('Acceso') : _t('Spento');
@@ -2403,7 +2405,7 @@ const PEZZI = {
   puliziaGrande: () => {
     if (PUL) return eroe({c: COL_E.pulizia, ico: 'pulisci', num: Math.round(PUL.perc) + PCT, sopra: _t('Pulizia'), titolo: PUL.passo || '', sotto: PUL.n + '/' + PUL.di, barra: PUL.perc,
       tasto: '<div class="tasti2">' + tastoE('data-az="paginaPulizia"', _t('Apri')) + tastoE('data-az="fermaPulizia"', _t('Ferma'), 'rosso') + '</div>'});
-    const l = livello(), lib = D.daLiberare >= 0 ? (D.daLiberareMin ? '≥ ' : '') + fmtByte(D.daLiberare) : '—', du = durataLivello(l);
+    const l = livello(), lib = D.daLiberare >= 0 ? fmtLibD(D.daLiberare) : '—', du = durataLivello(l);
     return eroe({c: COL_E.livelli[l - 1] || COL_E.pulizia, ico: 'pulisci', num: esc(lib), numK: _t('Da liberare'), sopra: _t('Pulizia'), titolo: _t(NOMI_LIVELLI[l - 1]), sotto: du, tasto: tastoE('data-az="pulisci"', _t('Pulisci'))}) +
       '<div class="forme livelli">' + NOMI_LIVELLI.map((n, i) => '<button class="' + (i + 1 === l ? 'on' : '') + '" data-livello="' + (i + 1) + '" style="--lv:' + COL_LIV[i] + '" title="' + esc(_t(n)) + '">' + esc(_t(n)) + '</button>').join('') + '</div>';
   },
