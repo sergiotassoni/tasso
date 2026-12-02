@@ -217,6 +217,12 @@ var (
 	dkCpuAt   time.Time
 )
 
+// dockChiusaScelti: i valori dell'isola chiusa nella modalità di adesso.
+func dockChiusaScelti() []string {
+	b, uff := dockBarra(dockImp())
+	return b.ValoriChiusi(uff)
+}
+
 // dockDati: i numeri per la pagina. Da chiusa solo gli avvisi (costa niente).
 func dockDati(aperto bool) map[string]interface{} {
 	out := map[string]interface{}{"avvisi": dockAvvisiElenco(), "musica": dockMusica(), "fz": dockFunzioniDati(dockImp(), aperto), "pulizia": dockPuliziaOra()}
@@ -229,6 +235,23 @@ func dockDati(aperto bool) map[string]interface{} {
 		p := map[string]interface{}{"cpu": ls["cpu"]}
 		if g, ok := ls["gpu"].(map[string]interface{}); ok && g != nil {
 			p["gpuTemp"] = g["temp"]
+			p["gpu"] = g["util"]
+		}
+		// i valori scelti per l'isola chiusa (Tasso Island): costano solo se scelti
+		for _, v := range dockChiusaScelti() {
+			switch v {
+			case "ram":
+				if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
+					used, _ := ls["ramUsed"].(uint64)
+					p["ram"] = float64(used) * 100 / float64(tot)
+				}
+			case "disco":
+				p["discoLibero"] = ls["diskFree"]
+			case "cpuTemp":
+				if ct, _ := dockTempCPU(); ct > 0 {
+					p["cpuTemp"] = ct
+				}
+			}
 		}
 		if f := dockFpsOra(); f > 0 {
 			p["fps"] = f
@@ -281,6 +304,17 @@ func dockDati(aperto bool) map[string]interface{} {
 		out["cpuTemp"] = ct
 	} else if !tempCPUScelta() {
 		out["cpuTempTocca"] = true // senza HWiNFO si legge dopo un tocco su "Temp. CPU"
+	} else {
+		// scelta ma ancora niente: o la prima lettura è in corso, o su questo PC Windows non dà
+		// un sensore vero (solo la zona termica, che è una stima): allora l'isola lo dice
+		ovMu.Lock()
+		none, src, t := cpuTempProvato, hwCPUTempSrc, hwCPUTemp
+		ovMu.Unlock()
+		if none || (t > 0 && src == tempcpu.FonteZona) {
+			out["cpuTempServe"] = true
+		} else {
+			out["cpuTempLegge"] = true
+		}
 	}
 	if len(ven) > 0 {
 		out["ventole"] = ven

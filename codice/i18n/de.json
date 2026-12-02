@@ -7055,6 +7055,19 @@
   "Salute": "Zustand",
   "Tocca per vedere": "Zum Anzeigen tippen",
   "Tocca per vedere la temperatura del processore": "Tippen, um die Prozessortemperatur anzuzeigen",
-  "Temperatura CPU": "CPU-Temperatur"
+  "Temperatura CPU": "CPU-Temperatur",
+  "Serve HWiNFO aperto": "HWiNFO muss offen sein",
+  "Sto leggendo…": "Wird gelesen…",
+  "Valori nell'isola chiusa": "Werte auf der geschlossenen Insel",
+  "Tocca per scegliere cosa vedi quando l'isola è chiusa: al massimo 3. Se un valore adesso non c'è (per esempio gli FPS senza un gioco), non si vede.": "Tippe, um zu wählen, was du bei geschlossener Insel siehst: höchstens 3. Ist ein Wert gerade nicht verfügbar (zum Beispiel FPS ohne Spiel), wird er nicht angezeigt.",
+  "Lascia almeno un valore.": "Lass mindestens einen Wert.",
+  "Al massimo 3: prima togline uno.": "Höchstens 3: entferne zuerst einen.",
+  "Ora e giorno": "Uhrzeit und Tag",
+  "BAT": "AKKU",
+  "Temperatura scheda video": "Grafikkartentemperatur",
+  "Temperatura processore": "Prozessortemperatur",
+  "Uso del processore": "Prozessorauslastung",
+  "Uso della scheda video": "Grafikkartenauslastung",
+  "Spazio libero sul disco": "Freier Speicherplatz"
  }
 }

@@ -953,13 +953,23 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 	}
 	if im.Fa("ping") {
 		gioco, _ := dkGiocoNome.Load().(string)
-		if gioco != "" || aperto {
+		if gioco != "" || aperto || chiusaHa("ping") {
 			if p := dockPing(); p >= 0 {
 				out["ping"] = p
 			}
 		}
 	}
 	return out
+}
+
+// chiusaHa: v è tra i valori scelti per l'isola chiusa.
+func chiusaHa(v string) bool {
+	for _, x := range dockChiusaScelti() {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 // ------------------------------------------------------------------ appunti di Windows (testo)

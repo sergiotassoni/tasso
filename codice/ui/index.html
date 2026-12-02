@@ -5045,6 +5045,10 @@ const DOCK_PANNELLI = {partita:'Partita', boost:'Boost', pulizia:'Pulizia', otti
   musica:'Musica', riunioni:'Riunioni', agenda:'Calendario', appunti:'Appunti', cattura:'Cattura', diretta:'Diretta e OBS', widget:'Altro', sistema:'Sistema', azioni:'Azioni'};
 const DOCK_PANN_BASE = {g: ['partita', 'boost', 'pulizia', 'ottimizza', 'discord', 'whatsapp', 'audio', 'steam', 'energia'], u: ['sistema', 'azioni', 'ottimizza', 'riunioni', 'agenda', 'appunti', 'whatsapp', 'audio', 'energia']};
 const DOCK_PANN_ALTRI = {g: ['musica', 'riunioni', 'agenda', 'appunti', 'cattura', 'diretta', 'widget'], u: ['musica', 'cattura', 'discord', 'widget']};
+// i valori dell'isola chiusa (uguali a ValoriChiusa in dock/dock.go e CHIUSA_BASE in dock.html)
+const DOCK_CHIUSA = {fps:'FPS', ping:'Ping', gpuTemp:'Temp. GPU', cpuTemp:'Temp. CPU', cpu:'Processore', gpu:'Scheda video', ram:'Memoria', disco:'Spazio libero', ora:'Ora e giorno', batteria:'Batteria'};
+const DOCK_CHIUSA_BASE = {g: ['ping', 'gpuTemp'], u: ['ora', 'cpu']};
+function dockChiusa(b, uff){ const l = (b.chiusa || []).filter((k, i, a) => DOCK_CHIUSA[k] && a.indexOf(k) === i).slice(0, 3); return l.length ? l : DOCK_CHIUSA_BASE[uff ? 'u' : 'g'].slice(); }
 function dockPannelli(b, uff){ const miei = (b.mieiPannelli || []).map(m => 'mio:' + m.id); const ok = (k) => DOCK_PANNELLI[k] || miei.indexOf(k) >= 0; const l = (b.pannelli && b.pannelli.length ? b.pannelli : DOCK_PANN_BASE[uff ? 'u' : 'g']).map(k => k === 'libreria' ? 'steam' : k === 'portatile' ? 'energia' : k).filter((k, i, a) => ok(k) && a.indexOf(k) === i); return l.length ? l.slice(0, 9) : DOCK_PANN_BASE[uff ? 'u' : 'g'].slice(); }
 // goDockInfo arriva senza traduzione (TX_RAW): le impostazioni dell'isola hanno testi scritti
 // dall'utente (promemoria, note, città, nomi dei programmi) che non vanno tradotti e poi risalvati
@@ -5097,6 +5101,11 @@ function paintDock(){
     ['su-sx','su','su-dx','sx','','dx','giu-sx','giu','giu-dx'].map(p => p ? '<button data-dkposto="' + p + '" class="' + (p === posto ? 'on' : '') + '" aria-pressed="' + (p === posto) + '" title="' + esc(_t(DOCK_POSTI[p])) + '" aria-label="' + esc(_t(DOCK_POSTI[p])) + '"></button>' : '<span></span>').join('') + '</span>');
   // Grandezza dell'isola aperta (si somma all'ingrandimento di Windows)
   h += riga('Grandezza', 'Automatica: si adatta da sola al tuo schermo.', seg('grandezza', b.grandezza || 'auto', [['auto', 'Automatica'], ['piccola', 'Piccola'], ['media', _tc('Media (grandezza)', 'Media')], ['grande', 'Grande'], ['moltoGrande', 'Molto grande']]));
+  // I valori dell'isola chiusa: di base 2, al massimo 3 (Sergio, 2 dic)
+  const ch = dockChiusa(b, uff);
+  h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Valori nell\'isola chiusa')) + ' · ' + ch.length + '/3</b><span>' + esc(_t('Tocca per scegliere cosa vedi quando l\'isola è chiusa: al massimo 3. Se un valore adesso non c\'è (per esempio gli FPS senza un gioco), non si vede.')) + '</span></div><div class="dkchips">' +
+    Object.keys(DOCK_CHIUSA).map(k => { const on = ch.indexOf(k) >= 0; return '<button class="chip' + (on ? ' on' : '') + '" aria-pressed="' + on + '" data-dkchiusa="' + k + '">' + esc(_t(DOCK_CHIUSA[k])) + '</button>'; }).join('') +
+    (b.chiusa && b.chiusa.length ? '<span style="flex-basis:100%;height:4px"></span><button class="btn ghost" data-dkbtn="chiusaBase">' + esc(_t('Rimetti quelli di base')) + '</button>' : '') + '</div></div>';
   // Colore dell'isola
   const col = b.colore || '', mio = /^#[0-9a-f]{6}$/i.test(col);
   // l'anteprima di "Come il tema" come la disegna l'isola: il fondo quasi nero sui temi scuri, il pannello del tema
@@ -5225,6 +5234,10 @@ document.addEventListener('click', (e) => {
   if (d.dkseg === 'grandezza') { dockSalvaImp(im => { bar(im).grandezza = d.v; }); return; }
   if (d.dkseg === 'schermo') { dockSalvaImp(im => { bar(im).schermo = Number(d.v); }); return; }
   if (d.dktema !== undefined) { dockSalvaImp(im => { bar(im).tema = d.dktema; }); return; }
+  if (d.dkchiusa) { const l = dockChiusa(bar(DOCK.imp), uff), i = l.indexOf(d.dkchiusa);
+    if (i >= 0) { if (l.length === 1) { toast(_t('Lascia almeno un valore.'), 'var(--red)'); return; } l.splice(i, 1); }
+    else { if (l.length >= 3) { toast(_t('Al massimo 3: prima togline uno.'), 'var(--red)'); return; } l.push(d.dkchiusa); }
+    dockSalvaImp(im => { bar(im).chiusa = l; }); return; }
   if (d.dkpann) { dockSalvaImp(im => { const b = bar(im); const l = dockPannelli(b, uff).slice(), i = l.indexOf(d.dkpann);
     if (i >= 0) { if (l.length > 1) l.splice(i, 1); } else { if (l.length >= 9) l.pop(); l.push(d.dkpann); }
     b.pannelli = l; }); return; }
@@ -5238,6 +5251,7 @@ document.addEventListener('click', (e) => {
     case 'mostra': call('goDockMostra'); DOCK.imp.nascosta = false; paintDock(); return;
     case 'nascondi': dockSalvaImp(im => { im.nascosta = true; }); toast(DOCK.tastoOK === false ? _t('L\'isola è nascosta. La riapri dal menu dell\'icona vicino all\'orologio o da qui.') : _t('L\'isola è nascosta. La riapri con Ctrl+Alt+B, dal menu dell\'icona vicino all\'orologio o da qui.'), 'var(--a1)'); return;
     case 'stbase': dockSalvaImp(im => { bar(im).pannelli = []; }); return;
+    case 'chiusaBase': dockSalvaImp(im => { bar(im).chiusa = []; }); return;
     case 'traduttore': // lo stesso scaricamento del traduttore veloce di Giochi → Impostazioni giochi
       if (TT && (TT.scaricando || TT.scaricando_chat)) { toast(_t('Un attimo: sto già scaricando un\'altra cosa.'), 'var(--a4)'); return; }
       if (TT && (TT.mozilla_ok || TT.mozilla_file)) { ttc('ttScaricaChat'); TT.scaricando_chat = true; } else { ttc('ttScaricaMozilla'); if (TT) TT.scaricando = true; } toast(_t('Inizio a scaricare…'), 'var(--a1)'); paintDock(); return;

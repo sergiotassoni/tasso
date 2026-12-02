@@ -41,6 +41,41 @@ type Barra struct {
 	// "moltoGrande". Si somma
 	// all'ingrandimento di Windows (DPI).
 	Grandezza string `json:"grandezza,omitempty"`
+	// Chiusa: i valori che si vedono nell'isola chiusa, nell'ordine scelto (al massimo MaxChiusa).
+	// Vuoto = quelli di base (ChiusaGaming / ChiusaUfficio). Vedi ValoriChiusa.
+	Chiusa []string `json:"chiusa,omitempty"`
+}
+
+// I valori che si possono mettere nell'isola chiusa (Sergio, 2 dic: di base 2, al massimo 3).
+// Uguali a CHIUSA in dock.html e DOCK_CHIUSA in index.html.
+var (
+	ValoriChiusa  = []string{"fps", "ping", "gpuTemp", "cpuTemp", "cpu", "gpu", "ram", "disco", "ora", "batteria"}
+	ChiusaGaming  = []string{"ping", "gpuTemp"}
+	ChiusaUfficio = []string{"ora", "cpu"}
+)
+
+// MaxChiusa: quanti valori al massimo nell'isola chiusa.
+const MaxChiusa = 3
+
+// ValoreChiusaValido: v è uno dei valori dell'isola chiusa.
+func ValoreChiusaValido(v string) bool {
+	for _, x := range ValoriChiusa {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+// ValoriChiusi: i valori da mostrare nell'isola chiusa (quelli scelti, o quelli di base).
+func (b Barra) ValoriChiusi(ufficio bool) []string {
+	if len(b.Chiusa) > 0 {
+		return b.Chiusa
+	}
+	if ufficio {
+		return ChiusaUfficio
+	}
+	return ChiusaGaming
 }
 
 // PannelloMio: un pannello creato da te.
@@ -518,6 +553,19 @@ func normalizzaBarra(b Barra, ufficio bool) Barra {
 	}
 	b.Strumenti = st
 	b = normalizzaPannelli(b)
+	var ch []string
+	for _, v := range b.Chiusa {
+		if ValoreChiusaValido(v) && len(ch) < MaxChiusa {
+			dup := false
+			for _, x := range ch {
+				dup = dup || x == v
+			}
+			if !dup {
+				ch = append(ch, v)
+			}
+		}
+	}
+	b.Chiusa = ch
 	switch b.Grandezza {
 	case "", "auto", "piccola", "media", "grande", "moltoGrande":
 	default:

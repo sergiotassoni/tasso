@@ -7055,6 +7055,19 @@
   "Salute": "Salud",
   "Tocca per vedere": "Toca para ver",
   "Tocca per vedere la temperatura del processore": "Toca para ver la temperatura del procesador",
-  "Temperatura CPU": "Temperatura de la CPU"
+  "Temperatura CPU": "Temperatura de la CPU",
+  "Serve HWiNFO aperto": "Hace falta HWiNFO abierto",
+  "Sto leggendo…": "Leyendo…",
+  "Valori nell'isola chiusa": "Valores en la isla cerrada",
+  "Tocca per scegliere cosa vedi quando l'isola è chiusa: al massimo 3. Se un valore adesso non c'è (per esempio gli FPS senza un gioco), non si vede.": "Toca para elegir qué ves cuando la isla está cerrada: como máximo 3. Si un valor no está disponible ahora (por ejemplo los FPS sin un juego), no se muestra.",
+  "Lascia almeno un valore.": "Deja al menos un valor.",
+  "Al massimo 3: prima togline uno.": "Como máximo 3: quita uno primero.",
+  "Ora e giorno": "Hora y día",
+  "BAT": "BAT",
+  "Temperatura scheda video": "Temperatura de la tarjeta gráfica",
+  "Temperatura processore": "Temperatura del procesador",
+  "Uso del processore": "Uso del procesador",
+  "Uso della scheda video": "Uso de la tarjeta gráfica",
+  "Spazio libero sul disco": "Espacio libre en el disco"
  }
 }

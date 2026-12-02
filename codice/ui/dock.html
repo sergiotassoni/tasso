@@ -310,6 +310,7 @@ body.vert #grande .corpo > .griglia:only-child .tess .spark path{vector-effect:n
 button.tess.tocca{text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--a1) 55%,transparent);transition:background .15s,transform .15s}
 button.tess.tocca:active{transform:scale(.97)}
 button.tess.tocca:hover{background:var(--tileb)}
+.tess .tocT.nota2{color:var(--muted);font-weight:600}
 .tess .tocT{font-weight:700;font-size:12.5px;color:var(--a1);line-height:1.2;white-space:normal;overflow-wrap:anywhere}
 button.tess.tocca .val{flex-wrap:wrap}
 body.chiaro .tess,body.chiaro .riga,body.chiaro .az:not(.primo):not(.boost){background:rgba(255,255,255,.6);border-color:rgba(20,30,60,.08)}
@@ -1201,21 +1202,39 @@ function appNuove(){
   n.slice().sort((a, b) => (b.ora || 0) - (a.ora || 0)).forEach(a => { if (!visti[a.app + a.nomeApp]) { visti[a.app + a.nomeApp] = 1; app.push(a); } });
   return app;
 }
+// i valori dell'isola chiusa (uguali a ValoriChiusa in dock/dock.go): quelli scelti in Tasso Island, o quelli di base
+const CHIUSA_BASE = {g: ['ping', 'gpuTemp'], u: ['ora', 'cpu']};
+function valoriChiusi(){ const c = barra().chiusa; return c && c.length ? c.slice(0, 3) : CHIUSA_BASE[UFF ? 'u' : 'g']; }
+function pezzoChiuso(k, x){
+  const n = (v, u, cl, tit) => '<span class="t' + (cl ? ' ' + cl : '') + '" data-k="c' + k + '"' + (tit ? ' title="' + esc(tit) + '"' : '') + '><b class="nn">' + v + '</b><small>' + esc(u) + '</small></span>';
+  const caldo = (t, g, r) => t >= r ? 'rosso' : t >= g ? 'giallo' : '';
+  switch (k) {
+    case 'fps': return x.fps ? n(Math.round(x.fps), 'FPS', 'acc') : '';
+    case 'ping': return FZ.ping > 0 ? '<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '" data-k="cping" title="' + esc(_t('Ping verso internet')) + '">' + lin('ping', '') + '<b class="nn">' + Math.round(FZ.ping) + '</b><small>ms</small></span>' : '';
+    case 'gpuTemp': return x.gpuTemp > 0 ? n(Math.round(x.gpuTemp) + '°', 'GPU', caldo(x.gpuTemp, 80, 88), _t('Temperatura scheda video')) : '';
+    case 'cpuTemp': return x.cpuTemp > 0 ? n(Math.round(x.cpuTemp) + '°', 'CPU', caldo(x.cpuTemp, 85, 95), _t('Temperatura processore')) : '';
+    case 'cpu': return x.cpu != null ? n(Math.round(x.cpu) + PCT, 'CPU', '', _t('Uso del processore')) : '';
+    case 'gpu': return x.gpu != null ? n(Math.round(x.gpu) + PCT, 'GPU', '', _t('Uso della scheda video')) : '';
+    case 'ram': return x.ram != null ? n(Math.round(x.ram) + PCT, 'RAM', x.ram >= 90 ? 'giallo' : '', _t('Memoria')) : '';
+    case 'disco': { const b = Number(x.discoLibero); if (!(b > 0)) return ''; const g = b / 1073741824; return n(g < 10 ? g.toFixed(1).replace('.', DEC) : Math.round(g), _t('GB liberi'), g < 10 ? 'giallo' : '', _t('Spazio libero sul disco')); }
+    case 'ora': return '<span class="t" data-k="ora">' + ora() + '</span><span class="giorno" data-k="gio">' + esc(new Date().toLocaleDateString(LOC, {weekday:'short', day:'numeric'})) + '</span>';
+    case 'batteria': { const bt = FZ.batteria; return bt ? n(bt.perc + PCT, bt.carica ? '⚡' : _t('BAT'), !bt.rete && bt.perc <= 20 ? 'rosso' : '', _t('Batteria')) : ''; }
+  }
+  return '';
+}
 function disegnaPiccola(){
   const x = P, m = MUS;
   let h = '<img class="logo" alt="" src="' + icona(UFF ? 'ufficio' : 'gaming') + '">';
   const pezzi = [];
   if (FZ.riunione) pezzi.push('<span class="t" data-k="riun"><i class="rec"></i><span class="lbl">' + esc(_t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione')) + ' </span><small>' + esc(_t('da {0}').replace('{0}', oreMin(Date.now() / 1000 - FZ.riunione.da))) + '</small></span>');
   if (FZ.pomodoro) pezzi.push('<span class="t" data-k="pomo">' + lin('timer', '') + esc(mmss(FZ.pomodoro.fine - Date.now() / 1000)) + '<small>' + esc(FZ.pomodoro.fase === 'pausa' ? _t('PAUSA') : _t('LAVORO')) + '</small></span>');
-  if (!UFF && x.fps) pezzi.push('<span class="t acc"><b class="nn">' + Math.round(x.fps) + '</b><small>FPS</small></span>');
-  if (!UFF && FZ.ping > 0 && (x.fps || x.gioco)) pezzi.push('<span class="t' + (FZ.ping >= 100 ? ' rosso' : FZ.ping >= 60 ? ' giallo' : '') + '" title="' + esc(_t('Ping verso internet')) + '">' + lin('ping', '') + '<b class="nn">' + Math.round(FZ.ping) + '</b><small>ms</small></span>');
-  if (!UFF && x.gioco && x.gpuTemp) pezzi.push('<span class="t"><b class="nn">' + Math.round(x.gpuTemp) + '°</b><small>GPU</small></span>');
+  // i valori scelti in Tasso Island (di base 2, al massimo 3): uno senza un numero vero adesso non si vede
+  valoriChiusi().forEach(k => { const v = pezzoChiuso(k, x); if (v) pezzi.push(v); });
   if (PUL) pezzi.push('<span class="t acc" data-k="pul">' + lin('pulisci', '') + Math.round(PUL.perc) + PCT + '</span>');
-  if (!pezzi.length) pezzi.push('<span class="t" data-k="ora">' + ora() + '</span><span class="giorno" data-k="gio">' + esc(new Date().toLocaleDateString(LOC, {weekday:'short', day:'numeric'})) + '</span>');
-  if (UFF && x.cpu != null && !FZ.riunione && !FZ.pomodoro) pezzi.push('<span class="t">' + Math.round(x.cpu) + PCT + '<small>CPU</small></span>');
+  if (!pezzi.length) pezzi.push(pezzoChiuso('ora', x));
   if (FZ.download) pezzi.push('<span class="t" title="' + esc(FZ.download.nome) + '">' + lin('giu', '') + Math.floor(FZ.download.perc) + PCT + '</span>');
   const bt = FZ.batteria;
-  if (bt && !bt.rete && bt.perc <= 20) pezzi.push('<span class="t rosso">' + bt.perc + PCT + '<small>' + esc(_t('Batteria')) + '</small></span>');
+  if (bt && !bt.rete && bt.perc <= 20 && valoriChiusi().indexOf('batteria') < 0) pezzi.push('<span class="t rosso">' + bt.perc + PCT + '<small>' + esc(_t('Batteria')) + '</small></span>');
   // in partita le onde stanno ferme: niente animazione che si ridisegna sopra il gioco
   if (m.titolo) pezzi.push(onde(x.gioco ? Object.assign({}, m, {suona: false}) : m) + (x.gioco ? '' : '<span class="brano">' + esc(m.titolo) + '</span>'));
   h += pezzi.join('<span class="sep"></span>');
@@ -1506,6 +1525,8 @@ function discoLib(){
   return [Math.max(1, Math.round(b / 1048576)), _t('MB liberi')];
 }
 // senza HWiNFO la temperatura del processore si legge solo dopo un tocco (niente PowerShell nascosto all'avvio)
+// Temp. CPU scelta ma non ancora letta (lettura in corso) o non leggibile senza HWiNFO: lo dico, niente trattino muto
+const notaCPU = () => '<div class="tess"><div class="k">' + lin('cpu', '') + '<span class="kt">' + esc(_t('Temp. CPU')) + '</span></div><div class="val"><span class="tocT nota2">' + esc(D.cpuTempServe ? _t('Serve HWiNFO aperto') : _t('Sto leggendo…')) + '</span></div></div>';
 const toccaCPU = () => '<button class="tess tocca" data-az="tempCpu" title="' + esc(_t('Tocca per vedere la temperatura del processore')) + '"><div class="k">' + lin('cpu', '') + '<span class="kt">' + esc(_t('Temp. CPU')) + '</span></div><div class="val"><span class="tocT">' + esc(_t('Tocca per vedere')) + '</span></div></button>';
 function tessera(k, ico, n, u, storia, cls, delta){
   const p = sparkPath(storia || [], 70, 26);
@@ -1566,7 +1587,7 @@ const STRUMENTI = {
   },
   stato: () => '<div class="griglia">' +
     tessera('FPS', 'fps', D.fps ? Math.round(D.fps) : null, '', STORIA.fps, '', pDelta(STORIA.fps)) +
-    (!D.cpuTemp && D.cpuTempTocca ? toccaCPU() : tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, (D.cpuTemp > CALDO_CPU ? 'rovente' : D.cpuTemp > 80 ? 'caldo' : ''))) +
+    (!D.cpuTemp && D.cpuTempTocca ? toccaCPU() : !D.cpuTemp && (D.cpuTempServe || D.cpuTempLegge) ? notaCPU() : tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, (D.cpuTemp > CALDO_CPU ? 'rovente' : D.cpuTemp > 80 ? 'caldo' : ''))) +
     tessera('Temp. GPU', 'term', D.gpuTemp ? Math.round(D.gpuTemp) : null, '°C', STORIA.gpuTemp, caldo(D.gpuTemp, AVVISO_GPU, CALDO_GPU), delta(STORIA.gpuTemp) ? delta(STORIA.gpuTemp) + '°' : '') +
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
@@ -3046,7 +3067,7 @@ window.dock = {
     if ('pulizia' in d) PUL = d.pulizia || null;
     if (d.fz) { FZ = d.fz; if (FZ.appunti) for (const k in TRAD) if (FZ.appunti.indexOf(k) < 0) delete TRAD[k]; if (FZ.uso && MIC !== null && STATO !== 'aperto') MIC = null; }
     if (d.cpu !== undefined) {
-      D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco}; rgbSeServe();
+      D = d; P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco, gpu: d.gpu, ram: d.ram, discoLibero: d.discoLibero, cpuTemp: d.cpuTemp}; rgbSeServe();
       spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
       spingi('cpu', d.cpu); spingi('gpu', d.gpu); spingi('ram', d.ram);
     }

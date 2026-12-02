@@ -7055,6 +7055,19 @@
   "Salute": "Health",
   "Tocca per vedere": "Tap to view",
   "Tocca per vedere la temperatura del processore": "Tap to view the processor temperature",
-  "Temperatura CPU": "CPU temperature"
+  "Temperatura CPU": "CPU temperature",
+  "Serve HWiNFO aperto": "Needs HWiNFO open",
+  "Sto leggendo…": "Reading…",
+  "Valori nell'isola chiusa": "Values on the closed island",
+  "Tocca per scegliere cosa vedi quando l'isola è chiusa: al massimo 3. Se un valore adesso non c'è (per esempio gli FPS senza un gioco), non si vede.": "Tap to choose what you see when the island is closed: up to 3. If a value isn't available right now (for example FPS without a game), it isn't shown.",
+  "Lascia almeno un valore.": "Keep at least one value.",
+  "Al massimo 3: prima togline uno.": "Up to 3: remove one first.",
+  "Ora e giorno": "Time and day",
+  "BAT": "BAT",
+  "Temperatura scheda video": "Graphics card temperature",
+  "Temperatura processore": "Processor temperature",
+  "Uso del processore": "Processor usage",
+  "Uso della scheda video": "Graphics card usage",
+  "Spazio libero sul disco": "Free disk space"
  }
 }
