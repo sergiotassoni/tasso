@@ -2265,11 +2265,11 @@ const PEZZI = {
         '<span class="giu"><b>' + esc(o.titolo) + '</b><small><span class="prezzo">' + esc(o.prezzo || '') + '</span>' + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + (o.fine ? ' · ' + esc(_t('fino a') + ' ' + giornoDi(o.fine)) : '') + '</small></span></button>').join('') + '</div>';
     return h;
   },
-  // Tasso Zip, Tasso PDF e Tasso Cattura nell'isola, nello stile dei pannelli: icona vera di Tasso nella
+  // Tasso Zip, Tasso PDF e Tasso Studio nell'isola, nello stile dei pannelli: icona vera di Tasso nella
   // cornice verde, colore dell'app; un tocco apre il programma (che resta nel suo stile classico)
   appZip: () => cartaTasso('zip', 'Tasso Zip', 'Comprimi, apri ed estrai gli archivi', 'Apri', ['#f59e0b', '#7c2d12']),
   appPdf: () => cartaTasso('pdf', 'Tasso PDF', 'Firma, unisci e modifica i PDF', 'Apri', ['#ef4444', '#5b0b14']),
-  appCattura: () => cartaTasso('studio', 'Tasso Cattura', 'Foto, video e clip dello schermo', 'Apri', ['#8b5cf6', '#2e1065']),
+  appCattura: () => cartaTasso('studio', 'Tasso Studio', 'Foto, video e clip dello schermo', 'Apri', ['#8b5cf6', '#2e1065']),
   // Steam, Epic Games e Riot uno accanto all'altro, con il logo vero: quanti giochi, quanto pesano, e un tocco li apre
   libreria: () => {
     const lb = D.libreria; if (!lb) return '';

@@ -5146,7 +5146,7 @@ function paintDock(){
     : m.tipo === 'cartella' ? '<span class="ini" style="background:#C98A1B"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span>'
     : m.tipo === 'sito' ? '<span class="ini" style="background:' + (DOCK_SITI_COL[m.sito] || 'var(--a1)') + ';color:#fff">' + esc((m.nome || '?')[0]) + '</span>'
     : m.icona ? '<img alt="" src="' + esc(m.icona) + '">' : '<span class="ini">' + esc((m.nome || '?')[0]) + '</span>';
-  // La fila dell'isola: Gaming e Ufficio sempre, poi 6 posti per Zip, PDF, Cattura e le tue app.
+  // La fila dell'isola: Gaming e Ufficio sempre, poi 6 posti per Zip, PDF, Studio e le tue app.
   const tolti = im.tassoTolti || [], inst = DOCK.tassoInstallati || {}, posti = DOCK.postiMie ?? 6;
   const togl = [['zip','Zip'],['pdf','PDF'],['studio','Studio']].filter(([id]) => inst[id]);
   h += '<div class="dkriga"><div class="dkt"><b>' + esc(_t('Icone dell\'isola')) + '</b><span>' + esc(_t('Tasso Gaming e Tasso Ufficio ci sono sempre. Ci sono poi 6 posti: togli un Tasso che non usi e il suo posto va a un\'app, a un file o a un sito tuo.')) + '</span></div><div class="dkchips">' +

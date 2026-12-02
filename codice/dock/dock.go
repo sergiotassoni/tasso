@@ -326,7 +326,7 @@ func normalizzaFoto(f Foto) Foto {
 }
 
 // PostiIsola: nella fila dell'isola, oltre a Tasso Gaming e Tasso Ufficio (sempre presenti),
-// ci sono 6 posti: Tasso Zip, Tasso PDF e Tasso Cattura (se installati e non tolti) e le tue app.
+// ci sono 6 posti: Tasso Zip, Tasso PDF e Tasso Studio (se installati e non tolti) e le tue app.
 // Togliendo un Tasso dall'isola il suo posto si libera per un'altra app.
 const PostiIsola = 6
 
