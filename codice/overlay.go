@@ -566,7 +566,11 @@ func cpuTempLoop() {
 			time.Sleep(2 * time.Second)
 			continue
 		}
-		// 2) e 3) con PowerShell
+		// 2) e 3) con PowerShell: solo se l'utente ha scelto di vederla (un tocco su "Temp. CPU")
+		if !tempCPUScelta() {
+			time.Sleep(2 * time.Second)
+			continue
+		}
 		if stopped || src == tempcpu.FonteZona {
 			// niente letture inutili: controllo solo (ogni 10 secondi) se è comparso un programma di monitoraggio
 			if time.Since(procCheck) >= 10*time.Second {
@@ -630,6 +634,25 @@ func cpuTempLoop() {
 	}
 }
 
+// tempCPUScelta: l'utente ha scelto di vedere la temperatura del processore anche senza HWiNFO
+// (PowerShell). Spenta di base: su un PC nuovo all'avvio non parte niente di nascosto.
+func tempCPUScelta() bool {
+	setMu.Lock()
+	defer setMu.Unlock()
+	return settings.TempCPUSi
+}
+
+// accendiTempCPU: il tocco su "Temp. CPU" (isola o finestra). Da qui in poi Tasso la legge da solo.
+func accendiTempCPU() string {
+	updateSettings(func(s *Settings) { s.TempCPUSi = true })
+	ovMu.Lock()
+	cpuTempProvato = false
+	hwWatchAt = time.Now() // la prima lettura parte subito, anche se nessuna pagina è aperta
+	ovMu.Unlock()
+	ovTempStart.Do(func() { go cpuTempLoop() })
+	return "ok"
+}
+
 // cpuTempDaScript legge la riga di cpuTempScript: una lettera della fonte e i gradi ("L63.5").
 // -1 se manca o non è plausibile.
 func cpuTempDaScript(out string) (float64, string) {
@@ -683,6 +706,8 @@ func hwWatch(view string) map[string]interface{} {
 	if t > 0 && src != "" {
 		out["cpuTemp"] = t
 		out["src"] = src
+	} else if !tempCPUScelta() {
+		out["cpuTempTocca"] = true // senza HWiNFO si legge dopo un tocco: la pagina mostra il tasto
 	} else if none {
 		out["cpuTempNone"] = true
 	}

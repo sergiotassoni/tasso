@@ -7051,6 +7051,10 @@
   "Molto grande": "Sehr groß",
   "Automatica: si adatta da sola al tuo schermo.": "Automatisch: passt sich selbst an deinen Bildschirm an.",
   "In offerta": "Im Angebot",
-  "Giochi gratis e offerte": "Gratis-Spiele und Angebote"
+  "Giochi gratis e offerte": "Gratis-Spiele und Angebote",
+  "Salute": "Zustand",
+  "Tocca per vedere": "Zum Anzeigen tippen",
+  "Tocca per vedere la temperatura del processore": "Tippen, um die Prozessortemperatur anzuzeigen",
+  "Temperatura CPU": "CPU-Temperatur"
  }
 }

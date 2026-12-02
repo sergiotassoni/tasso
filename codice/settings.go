@@ -99,6 +99,9 @@ type Settings struct {
 	OverlayPos string `json:"overlayPos,omitempty"`
 	// 3.1: cosa mostra il pannellino (vuoto = tutto). Valori: cpu, cputemp, gpu, gputemp, ram, ora.
 	OverlayItems []string `json:"overlayItems,omitempty"`
+	// Temperatura del processore senza HWiNFO: Tasso la chiede a Windows con PowerShell solo dopo che
+	// l'utente ha toccato "Temp. CPU" una volta (Sergio 2/12: su un PC nuovo niente di nascosto all'avvio).
+	TempCPUSi bool `json:"tempCpuSi,omitempty"`
 	// Snapshot: le impostazioni di Windows com'erano prima che Tasso le cambiasse la prima volta.
 	Snapshot    json.RawMessage `json:"snapshot,omitempty"`
 	SnapshotAt  string          `json:"snapshotAt,omitempty"`

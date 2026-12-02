@@ -746,6 +746,7 @@ func bindAll(w webview2.WebView) {
 		return liveStats()
 	})
 	_ = w.Bind("goHwWatch", func(view string) map[string]interface{} { return hwWatch(view) })
+	_ = w.Bind("goTempCpuSi", func() string { return accendiTempCPU() })
 	// fine: "acceso" / "riavvia" / "spegni" (Quando ha finito; dalla 3.1 arrivava un vero/falso =
 	// spegni sì/no, e va ancora bene). wu (facoltativo, di base sì): "Aggiorna anche Windows".
 	_ = w.Bind("goStartLevel", func(level int, fine interface{}, wu ...bool) string {

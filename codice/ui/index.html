@@ -2013,6 +2013,8 @@ const GAME_THEMES = ['tasso', 'aurora', 'lava', 'neon', 'neonrgb', 'oro', 'argen
 const isOffice = () => S.profile === 'ufficio';
 // 3.1: "Mostra tutte le funzioni" (solo Gaming): preferenza di questo PC.
 function paintShowAll(){ const on = !!(typeof S !== 'undefined' && S && S.showAll); document.body.classList.toggle('showall', on); const t = document.getElementById('tgShowAll'); if (t) t.classList.toggle('on', on); }
+// temperatura del processore senza HWiNFO: si legge dopo questo tocco (niente PowerShell nascosto prima)
+document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('#tempCpuSi'); if (!t) return; t.disabled = true; t.textContent = _t('Sto leggendo i sensori…'); call('goTempCpuSi'); });
 document.addEventListener('click', (e) => { const t = e.target.closest && e.target.closest('#tgShowAll'); if (!t) return; const on = !document.body.classList.contains('showall'); S.showAll = on; paintShowAll(); if (window.goSetShowAll) Promise.resolve(window.goSetShowAll(on)).catch(() => {}); });
 setTimeout(paintShowAll, 0);
 // Copertine da internet (spento di base): con il sì, i nomi dei giochi non di Steam si cercano su Steam.
@@ -2841,7 +2843,7 @@ function paintLive(){
   const cpuName = HW && HW.cpu && HW.cpu.name ? String(HW.cpu.name).replace(/\s+/g, ' ').trim() : '';
   const gpuName = (g && g.name) ? String(g.name) : (HW && HW.gpus && HW.gpus.length === 1 && HW.gpus[0].name ? HW.gpus[0].name : '');
   // cpuTemp: da HWiNFO, LibreHardwareMonitor, OpenHardwareMonitor o (stima) la zona termica di Windows; la fonte si vede in piccolo.
-  let hw = sensorTile(_t('Processore') + (cpuName ? ' · ' + esc(cpuName) : ''), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', LIVE.cpuTemp ? cpuSrcNote() : LIVE.cpuTempNone ? esc(CPU_TEMP_HINT()) : '') +
+  let hw = sensorTile(_t('Processore') + (cpuName ? ' · ' + esc(cpuName) : ''), Math.round(LIVE.cpu || 0) + '%' + (LIVE.cpuTemp ? ' · ' + Math.round(LIVE.cpuTemp) + '°C' : ''), LIVE.cpu, LIVE.cpuTemp ? cpuTempColor(LIVE.cpuTemp) : 'var(--a1)', LIVE.cpuTemp ? cpuSrcNote() : LIVE.cpuTempTocca ? '<button class="btn ghost" id="tempCpuSi" style="padding:4px 10px;font-size:12px;margin-top:4px">' + esc(_t('Tocca per vedere')) + '</button>' : LIVE.cpuTempNone ? esc(CPU_TEMP_HINT()) : '') +
     (g && (g.temp != null || g.util != null) ? sensorTile(_t('Scheda video') + (gpuName ? ' · ' + esc(gpuName) : ''), (g.util != null ? Math.round(g.util) + '%' : '') + (g.temp != null ? (g.util != null ? ' · ' : '') + Math.round(g.temp) + '°C' : ''), g.util != null ? g.util : g.temp, g.temp != null ? tempColor(g.temp) : 'var(--a3)') : sensorTile(_t('Scheda video') + (gpuName ? ' · ' + esc(gpuName) : ''), HW ? _t('non leggibile') : '…', 0, 'var(--a3)')) +
     sensorTile(_t('RAM in uso'), fmtBytes(LIVE.ramUsed) + ' / ' + fmtBytes(LIVE.ramTotal), ramPct, 'var(--a2)') +
     sensorTile(_t('Disco di sistema pieno al'), Math.round(diskPct) + '%', diskPct, diskPct > 90 ? 'var(--red)' : 'var(--a3)');
@@ -2873,7 +2875,7 @@ function alertSmart(text, action, sempre){
   call('goAvvisoTray', text); // F14-7: con Tasso nascosto vicino all'orologio o a icona arriva anche come avviso di Windows
   return true;
 }
-async function pollLive(){ try { const l = await call('goLive'); if (l) { if ((CURVIEW === 'hw' || CURVIEW === 'home' || CURVIEW === 'games') && !document.hidden) { const w = await call('goHwWatch', CURVIEW); if (w) { l.cpuTemp = w.cpuTemp; l.cpuSrc = w.src; l.cpuTempNone = !!w.cpuTempNone; } } LIVE = l; paintLive(); } } catch (e) {} }
+async function pollLive(){ try { const l = await call('goLive'); if (l) { if ((CURVIEW === 'hw' || CURVIEW === 'home' || CURVIEW === 'games') && !document.hidden) { const w = await call('goHwWatch', CURVIEW); if (w) { l.cpuTemp = w.cpuTemp; l.cpuSrc = w.src; l.cpuTempNone = !!w.cpuTempNone; l.cpuTempTocca = !!w.cpuTempTocca; } } LIVE = l; paintLive(); } } catch (e) {} }
 
 /* ---------- hardware ---------- */
 const HW_FILLER = /to be filled|system product name|system manufacturer|default string/i;

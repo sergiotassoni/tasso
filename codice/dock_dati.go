@@ -279,6 +279,8 @@ func dockDati(aperto bool) map[string]interface{} {
 	ct, ven := dockTempCPU()
 	if ct > 0 {
 		out["cpuTemp"] = ct
+	} else if !tempCPUScelta() {
+		out["cpuTempTocca"] = true // senza HWiNFO si legge dopo un tocco su "Temp. CPU"
 	}
 	if len(ven) > 0 {
 		out["ventole"] = ven
@@ -846,6 +848,8 @@ func dockAzione(nome, arg string) string {
 		return "ok"
 	case "aggiungiSito":
 		return dockAggiungiSito(arg)
+	case "tempCpu":
+		return accendiTempCPU()
 	case "boost":
 		if officeMode() {
 			return "In modalità Ufficio il Boost è spento."

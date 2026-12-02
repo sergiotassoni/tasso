@@ -307,6 +307,11 @@ body.vert #grande .corpo > .griglia:only-child .tess .spark path{vector-effect:n
 .pill.spento i{background:rgba(255,255,255,.35);box-shadow:none}
 .griglia{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .tess{border-radius:16px;background:var(--tile);border:1px solid rgba(255,255,255,.06);padding:10px 11px;min-width:0;position:relative}
+button.tess.tocca{text-align:left;width:100%;cursor:pointer;font:inherit;color:inherit;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--a1) 55%,transparent);transition:background .15s,transform .15s}
+button.tess.tocca:active{transform:scale(.97)}
+button.tess.tocca:hover{background:var(--tileb)}
+.tess .tocT{font-weight:700;font-size:12.5px;color:var(--a1);line-height:1.2;white-space:normal;overflow-wrap:anywhere}
+button.tess.tocca .val{flex-wrap:wrap}
 body.chiaro .tess,body.chiaro .riga,body.chiaro .az:not(.primo):not(.boost){background:rgba(255,255,255,.6);border-color:rgba(20,30,60,.08)}
 .tess .k{display:flex;align-items:center;gap:6px;color:var(--muted);font-size:11.5px;font-weight:600}
 .tess .k svg{width:13px;height:13px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -1395,7 +1400,7 @@ function colonna(){
   } else {
     h += num(D.fps ? Math.round(D.fps) : '—', 'FPS', ' acc', 'FPS');
     h += num(D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—', 'GPU', liv(D.gpuTemp, 80, 88), _t('Scheda video'));
-    h += num(D.cpuTemp ? Math.round(D.cpuTemp) + '°' : '—', 'CPU', liv(D.cpuTemp, 85, 95), _t('Processore'));
+    h += !D.cpuTemp && D.cpuTempTocca ? '<button class="num" data-az="tempCpu" title="' + esc(_t('Tocca per vedere la temperatura del processore')) + '">' + lin('term', '') + '<small>CPU</small></button>' : num(D.cpuTemp ? Math.round(D.cpuTemp) + '°' : '—', 'CPU', liv(D.cpuTemp, 85, 95), _t('Processore'));
     h += num(D.ram != null ? Math.round(D.ram) + PCT : '—', 'RAM', liv(D.ram, 85, 95), _t('Memoria'));
   }
   // musica: copertina e i due tasti che servono (play/pausa, avanti)
@@ -1500,6 +1505,8 @@ function discoLib(){
   if (g >= 0.995) return [g.toFixed(1).replace('.', LANG === 'en' ? '.' : ','), _t('GB liberi')];
   return [Math.max(1, Math.round(b / 1048576)), _t('MB liberi')];
 }
+// senza HWiNFO la temperatura del processore si legge solo dopo un tocco (niente PowerShell nascosto all'avvio)
+const toccaCPU = () => '<button class="tess tocca" data-az="tempCpu" title="' + esc(_t('Tocca per vedere la temperatura del processore')) + '"><div class="k">' + lin('cpu', '') + '<span class="kt">' + esc(_t('Temp. CPU')) + '</span></div><div class="val"><span class="tocT">' + esc(_t('Tocca per vedere')) + '</span></div></button>';
 function tessera(k, ico, n, u, storia, cls, delta){
   const p = sparkPath(storia || [], 70, 26);
   return '<div class="tess ' + (cls || '') + '"><div class="k">' + lin(ico, '') + '<span class="kt">' + esc(k === 'Memoria' && LANG === 'de' ? 'Speicher' : _t(k)) + '</span>' + (delta ? '<span class="d' + (delta.indexOf('+') === 0 && ico === 'term' ? ' su' : '') + '">' + esc(delta) + '</span>' : '') + '</div>' +
@@ -1559,7 +1566,7 @@ const STRUMENTI = {
   },
   stato: () => '<div class="griglia">' +
     tessera('FPS', 'fps', D.fps ? Math.round(D.fps) : null, '', STORIA.fps, '', pDelta(STORIA.fps)) +
-    tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, (D.cpuTemp > CALDO_CPU ? 'rovente' : D.cpuTemp > 80 ? 'caldo' : '')) +
+    (!D.cpuTemp && D.cpuTempTocca ? toccaCPU() : tessera('Temp. CPU', 'cpu', D.cpuTemp ? Math.round(D.cpuTemp) : null, '°C', STORIA.cpuTemp, (D.cpuTemp > CALDO_CPU ? 'rovente' : D.cpuTemp > 80 ? 'caldo' : ''))) +
     tessera('Temp. GPU', 'term', D.gpuTemp ? Math.round(D.gpuTemp) : null, '°C', STORIA.gpuTemp, caldo(D.gpuTemp, AVVISO_GPU, CALDO_GPU), delta(STORIA.gpuTemp) ? delta(STORIA.gpuTemp) + '°' : '') +
     tessera('Ping', 'ping', D.ping > 0 ? Math.round(D.ping) : null, 'ms', STORIA.ping) + '</div>',
   statoUfficio: () => '<div class="griglia">' +
@@ -2021,7 +2028,8 @@ function iniziali(s){ const p = String(s || '?').replace(/[^\p{L}\p{N} ]/gu, ' '
 const MAX_PANNELLI = 9, MAX_MIEI = 6, MAX_PEZZI = 8;
 // [chiave, nome, icona, pezzi, pezzo che cresce e riempie lo spazio]: uguali a dock.Pannelli* in Go
 const PANNELLI = {
-  partita: ['Partita', 'fps', ['eroePartita', 'stato', 'live'], 'live'],
+  // Salute del PC (Sergio 2/12): stato generale, temperature, FPS, uso, ventole e grafico, tutto in un pannello
+  partita: ['Salute', 'term', ['eroeSalute', 'stato', 'risorse', 'ventole', 'live'], 'live'],
   boost: ['Boost', 'boost', ['boostGrande', 'risorse', 'azioni'], 'boostGrande'],
   pulizia: ['Pulizia', 'pulisci', ['puliziaGrande', 'appZip', 'appPdf', 'appCattura'], 'puliziaGrande'],
   ottimizza: ['Ottimizza', 'elica', ['ottimizzaGrande', 'risorse', 'live'], 'ottimizzaGrande'],
@@ -2202,6 +2210,13 @@ const COL_E = {discord: ['#5865F2', '#2b2f8f'], tel: ['#25D366', '#075E54'], mus
 
 // i pezzi grandi dei pannelli: un numero vero in grande e il tasto che serve
 const PEZZI = {
+  eroeSalute: () => {
+    const [st, txt] = statoGenerale(), c = st === 'rosso' ? ['#ef4444', '#5b0b14'] : st === 'giallo' ? ['#f59e0b', '#7c2d12'] : st === 'spento' ? ['#475569', '#151a22'] : ['#10b981', '#064e3b'];
+    const t = D.cpuTemp > 0 ? [Math.round(D.cpuTemp) + '°', 'CPU'] : D.gpuTemp > 0 ? [Math.round(D.gpuTemp) + '°', 'GPU'] : null;
+    const sotto = [D.gpuTemp > 0 && D.cpuTemp > 0 ? 'GPU ' + Math.round(D.gpuTemp) + '°' : '', D.fps ? Math.round(D.fps) + ' FPS' : '', D.ram != null ? 'RAM ' + Math.round(D.ram) + PCT : ''].filter(Boolean).join(' · ');
+    return eroe({c, ico: 'term', sopra: _t('Salute del PC'), titolo: txt, sotto, num: t ? t[0] : null, numK: t ? t[1] : '',
+      tasto: !D.cpuTemp && D.cpuTempTocca ? tastoE('data-az="tempCpu"', _t('Temperatura CPU')) : ''});
+  },
   eroePartita: () => {
     const g = D.gioco || (FZ.partita && FZ.partita.nome), r = (D.recenti || [])[0];
     if (!g && r) return eroe({c: COL_E.partita, gioco: r, ico: 'fps', sopra: _t('Nessun gioco aperto'), titolo: r.nome, sotto: _t('Ultimo gioco'), tasto: tastoE('data-gioco="' + esc(r.id) + '"', '▶ ' + _t('Gioca'), 'acc')});

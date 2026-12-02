@@ -365,6 +365,8 @@ func buildReport(note string) map[string]interface{} {
 	cpuT, cpuSrc := -1.0, ""
 	if l, ok := leggiHWiNFO(); ok && tempcpu.Plausibile(tempcpu.FonteHWiNFO, l.Gradi) {
 		cpuT, cpuSrc = l.Gradi, tempcpu.FonteHWiNFO
+	} else if !tempCPUScelta() {
+		// senza HWiNFO la temperatura si legge solo se l'utente l'ha scelta (niente PowerShell nascosto)
 	} else if r := runPS(cpuTempScript, 30*time.Second, nil); r.JSON != "" {
 		cpuT, cpuSrc = cpuTempDaScript(r.JSON)
 	}
