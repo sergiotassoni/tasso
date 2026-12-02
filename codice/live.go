@@ -315,6 +315,9 @@ func sampleGPUPdh() {
 			byLuid[pdhLuid(windows.UTF16PtrToString(it.name))] += it.value
 		}
 	}
+	if len(byLuid) == 0 {
+		return // nessun dato valido: niente "0%" inventato, dopo poco l'isola mostra "—"
+	}
 	sum := 0.0
 	for _, v := range byLuid {
 		if v > sum {

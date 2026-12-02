@@ -874,7 +874,7 @@ func dockFzBatteria() {
 	r, _, _ := pGetPowerStatus.Call(uintptr(unsafe.Pointer(&s)))
 	var b map[string]interface{}
 	// 128 = nessuna batteria, 255 = sconosciuto
-	if r != 0 && s.Flag != 128 && s.Flag != 255 && s.Percent <= 100 {
+	if r != 0 && s.Flag&128 == 0 && s.Flag != 255 && s.Percent <= 100 { // 128 è un bit: può arrivare insieme ad altri
 		b = map[string]interface{}{"perc": int(s.Percent), "carica": s.ACLine == 1 && s.Flag&8 != 0, "rete": s.ACLine == 1} // 8 = in carica davvero (con la batteria piena non lo è)
 		if s.ACLine != 1 && s.LifeTime != 0xFFFFFFFF {
 			b["minuti"] = int(s.LifeTime / 60)

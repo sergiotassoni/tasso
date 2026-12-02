@@ -466,9 +466,11 @@ func epicGratis() ([]fzOfferta, error) {
 						Title       string `json:"title"`
 						ProductSlug string `json:"productSlug"`
 						URLSlug     string `json:"urlSlug"`
-						Mappings    []struct {
-							PageSlug string `json:"pageSlug"`
-						} `json:"catalogNs.mappings"`
+						CatalogNs   struct {
+							Mappings []struct {
+								PageSlug string `json:"pageSlug"`
+							} `json:"mappings"`
+						} `json:"catalogNs"`
 						OfferMappings []struct {
 							PageSlug string `json:"pageSlug"`
 						} `json:"offerMappings"`
@@ -498,8 +500,7 @@ func epicGratis() ([]fzOfferta, error) {
 			} `json:"Catalog"`
 		} `json:"data"`
 	}
-	// "catalogNs.mappings" non è un nome di campo valido per encoding/json con il punto dentro un
-	// tag? Lo è: il tag è il nome esatto della chiave.
+	// catalogNs è un oggetto con dentro l'elenco "mappings" (la pagina del gioco su Epic)
 	if err := json.Unmarshal(b, &r); err != nil {
 		return nil, err
 	}
@@ -531,7 +532,7 @@ func epicGratis() ([]fzOfferta, error) {
 			}
 		}
 		if slug == "" {
-			for _, m := range e.Mappings {
+			for _, m := range e.CatalogNs.Mappings {
 				if m.PageSlug != "" {
 					slug = m.PageSlug
 					break

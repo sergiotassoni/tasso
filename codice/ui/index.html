@@ -5189,7 +5189,7 @@ const DOCK_FUNZ = {
   pausa:['Ricorda una pausa', 'Dopo 2 ore di gioco di fila l\'isola ti ricorda di fare una pausa.'],
   clip:['Clip tenendo premuta l\'isola', 'In un gioco tieni premuta l\'isola per un attimo: la Game Bar di Windows salva gli ultimi momenti di gioco (quanti, lo scegli nelle impostazioni di Windows). Serve la registrazione in sottofondo di Windows accesa.'],
   mirino:['Mirino', 'Un mirino al centro del gioco, in finestra o a schermo intero senza bordi. Non entra nel gioco, ma alcuni giochi online non permettono i mirini esterni: usalo solo dove è permesso.'],
-  gratis:['Giochi gratis di Epic', 'Ti avvisa una volta quando Epic regala un gioco.'],
+  gratis:['Giochi gratis', 'Ti avvisa una volta quando Epic, Steam o GOG regalano un gioco.'],
   sconti:['Sconti della lista desideri Steam', 'Ti avvisa quando un gioco della tua lista desideri è in sconto. Serve la lista desideri pubblica su Steam: per leggerla Tasso manda a Steam il numero del tuo account.'],
   download:['Download di Steam', 'La percentuale dei giochi che Steam sta scaricando.'],
   agenda:['Prossimo appuntamento di Outlook', 'Mostra nell\'isola il prossimo appuntamento e ti avvisa 10 minuti prima. Legge il calendario di Outlook classico mentre è aperto. Spenta, l\'agenda non c\'è nell\'isola.'],
@@ -6033,7 +6033,7 @@ function paintGG(t){
     return '<button class="ggCard" data-gg="' + esc(g.url) + '" title="' + esc((app ? _t('Apri in') + ' ' : _t('Apri la pagina su') + ' ') + neg) + '">' + (g.img ? '<img alt="" loading="lazy" src="' + esc(g.img) + '" onerror="this.remove()">' : '<span class="ini">' + esc(g.titolo.slice(0, 2).toUpperCase()) + '</span>') +
       '<div class="ggTop"><span class="ggNeg ' + esc(g.negozio) + '">' + esc(neg) + '</span>' + badge + '</div>' +
       '<b>' + esc(g.titolo) + '</b><div class="ggRiga"><small>' + (t === 'gra' ? esc(sotto) : sotto) + '</small><span class="ggVai">' + esc(t === 'gra' ? _t('Prendilo') : _t('Vedi')) + '</span></div></button>';
-  }).join('') : '<p class="muted ggVuoto">' + esc(t === 'gra' ? _t('Adesso nessun negozio regala giochi. Tasso ricontrolla da solo ogni ora.') : _t('Nessuna offerta letta adesso.')) + '</p>';
+  }).join('') : '<p class="muted ggVuoto">' + esc((r.errori || []).length && !l.length ? _t('I negozi adesso non rispondono: controlla internet e riprova.') : t === 'gra' ? _t('Adesso nessun negozio regala giochi.') : _t('Nessuna offerta letta adesso.')) + '</p>';
   box.querySelectorAll('[data-gg]').forEach(b => { b.onclick = async () => { const x = await call('goApriGiocoNegozio', b.dataset.gg); if (x !== 'ok') toast(_t('Non riesco ad aprire questa pagina.'), 'var(--a4)'); }; });
   const err = (r.errori || []).map(n => n === 'Epic' ? 'Epic Games' : n);
   nota.textContent = (err.length ? _t('Non hanno risposto:') + ' ' + err.join(', ') + '. ' : '') + (r.letta ? _t('Controllato alle') + ' ' + new Date(r.letta * 1000).toLocaleTimeString(LANG, {hour: '2-digit', minute: '2-digit'}) + '.' : '');

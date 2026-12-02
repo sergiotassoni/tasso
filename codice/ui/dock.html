@@ -1842,7 +1842,7 @@ function vistaAggiungi(){
 }
 
 /* ---------- le funzioni dell'isola (nelle impostazioni) ---------- */
-const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping verso internet','Non è il ping del server del gioco: diventa rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Ultimi 30 secondi di gioco','Tasto "Ultimi 30 s" o isola tenuta premuta: li salva la Game Bar di Windows nella cartella Acquisizioni'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis di Epic','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom e simili: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
+const NOMI_FUNZ = {caldo:['Avviso di surriscaldamento','Bordo arancione se scheda video o processore scaldano troppo'], ping:['Ping verso internet','Non è il ping del server del gioco: diventa rosso quando la connessione è lenta'], riepilogo:['Riepilogo a fine partita','Durata, FPS medi e temperature massime'], pausa:['Ricorda una pausa','Dopo 2 ore di gioco di fila'], clip:['Ultimi 30 secondi di gioco','Tasto "Ultimi 30 s" o isola tenuta premuta: li salva la Game Bar di Windows nella cartella Acquisizioni'], mirino:['Mirino','Un mirino al centro dello schermo nei giochi'], gratis:['Giochi gratis','Ti avvisa quando c\'è un gioco gratis'], sconti:['Sconti della lista desideri Steam','Serve la lista desideri pubblica'], download:['Download di Steam','La percentuale nell\'isola'], agenda:['Prossimo appuntamento di Outlook','Con Outlook classico aperto'], micCam:['Microfono e webcam in uso','Un segno rosso quando un programma li usa'], riunione:['Riunione automatica','Teams, Zoom e simili: mostra il tempo e niente notifiche'], batteria:['Batteria e cuffie','Del portatile e delle cuffie Bluetooth']};
 const FUNZ_GAMING = ['caldo','ping','riepilogo','pausa','clip','mirino','gratis','sconti','download','micCam','batteria'];
 const FUNZ_UFFICIO = ['agenda','micCam','riunione','batteria'];
 const FORME = {'croce':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/>', 'croce-punto':'<path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>', 'punto':'<circle cx="12" cy="12" r="2.5" fill="currentColor"/>', 'cerchio':'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'};
@@ -2090,8 +2090,8 @@ const PEZZI = {
   eroeCalendario: () => {
     const d = new Date(), a = fa('agenda') ? FZ.agenda : null, ok = a && !a.perche && !a.vuota && a.inizio, p = FZ.pomodoro;
     return eroe({c: COL_E.cal, ico: 'cal', num: d.toLocaleTimeString(LOC, {hour: '2-digit', minute: '2-digit'}), sopra: d.toLocaleDateString(LOC, {weekday: 'long', day: 'numeric', month: 'long'}),
-      titolo: ok ? (a.titolo || _t('Appuntamento')) : p ? mmss(p.fine - Date.now() / 1000) + ' · ' + (p.fase === 'pausa' ? _t('Pausa del timer') : _t('Lavoro')) : _t('Nessun altro appuntamento oggi'),
-      sotto: ok ? oraDi(a.inizio) + '–' + oraDi(a.fine) + (a.luogo ? ' · ' + a.luogo : '') : _t('Timer 25 + 5'),
+      titolo: ok ? (a.titolo || _t('Appuntamento')) : p ? mmss(p.fine - Date.now() / 1000) + ' · ' + (p.fase === 'pausa' ? _t('Pausa del timer') : _t('Lavoro')) : a && a.vuota ? _t('Agenda libera') : _t('Timer 25 + 5'),
+      sotto: ok ? oraDi(a.inizio) + '–' + oraDi(a.fine) + (a.luogo ? ' · ' + a.luogo : '') : p ? _t('Timer 25 + 5') : a && a.vuota ? _t('Nessun altro appuntamento oggi') : _t('25 minuti di lavoro, 5 di pausa'),
       tasto: p ? tastoE('data-pomo="stop"', _t('Ferma')) : tastoE('data-pomo="via"', '▶ ' + _t('Timer 25 + 5')),
       barra: p ? 100 - (p.fine - Date.now() / 1000) / p.durata * 100 : null});
   },
@@ -2284,7 +2284,7 @@ function vistaPrestazioni(){
 // da accendere e quelli creati da te. Acceso uno nuovo con i 9 posti pieni, prende il posto dell'ultimo.
 function vistaPannelli(){
   const sel = pannelli(), alt = altriPannelli();
-  const desc = (k) => { const [, , pz] = infoPannello(k); const l = pz.filter(p => p !== 'profilo').map(p => p.indexOf('notifiche') === 0 ? _t('Notifiche') : p === 'widgets' ? _t('I tuoi widget') : nomePezzo(p)).filter((x, i, a) => a.indexOf(x) === i); return l.slice(0, 3).join(', ') + (l.length > 3 ? '…' : ''); };
+  const desc = (k) => { const [, , pz] = infoPannello(k); const l = pz.filter(p => p !== 'profilo').map(p => p.indexOf('notifiche') === 0 ? _t('Notifiche') : p === 'widgets' ? _t('I tuoi widget') : nomePezzo(p)).filter((x, i, a) => x && !/^(eroe|app)[A-Z]/.test(x) && a.indexOf(x) === i); return l.slice(0, 3).join(', ') + (l.length > 3 ? '…' : ''); };
   const mio = (k) => mioDi(k) ? '<button class="x" data-modifica="' + esc(k) + '" aria-label="' + esc(_t('Modifica')) + '" title="' + esc(_t('Modifica')) + '">' + lin('matita', '') + '</button>' : '';
   let h = testa(_t('Pannelli'), _t('I quadrati in basso') + ' · ' + sel.length + '/' + MAX_PANNELLI, '', true) + '<div class="corpo lunga">' +
     '<div class="sez">' + esc(_t('Nei quadrati')) + '</div><div class="blocco lista-st mostrati">';

@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -54,11 +55,13 @@ var (
 // giochiGratis: la lista (letta al massimo ogni ora; fresca=true la rilegge subito).
 func giochiGratis(fresca bool) map[string]interface{} {
 	ggMu.Lock()
-	vecchia := fresca || ggGratAt.IsZero() || time.Since(ggGratAt) > time.Hour || prossimaFine(ggGratis).Before(time.Now())
+	vecchia := fresca || ggGratAt.IsZero() || time.Since(ggGratAt) > time.Hour || prossimaFine(ggGratis).Before(time.Now()) ||
+		(len(ggErrG) > 0 && time.Since(ggGratAt) > 10*time.Minute) // un negozio non ha risposto: riprovo presto
 	ggMu.Unlock()
 	if vecchia {
 		l, errs := leggiNegozi(map[string]func() ([]giocoNegozio, error){"Epic": epicGratisGiochi, "Steam": steamGratis, "GOG": gogGratis})
 		ggMu.Lock()
+		l = tieniNonRisposti(l, ggGratis, errs)
 		ggGratis, ggErrG, ggGratAt = l, errs, time.Now()
 		ggMu.Unlock()
 		go preparaCopertineGratis(l)
@@ -71,17 +74,31 @@ func giochiGratis(fresca bool) map[string]interface{} {
 // giochiInOfferta: le offerte di Steam e GOG (lette al massimo ogni ora).
 func giochiInOfferta(fresca bool) map[string]interface{} {
 	ggMu.Lock()
-	vecchia := fresca || ggOffAt.IsZero() || time.Since(ggOffAt) > time.Hour
+	vecchia := fresca || ggOffAt.IsZero() || time.Since(ggOffAt) > time.Hour || (len(ggErrO) > 0 && time.Since(ggOffAt) > 10*time.Minute)
 	ggMu.Unlock()
 	if vecchia {
 		l, errs := leggiNegozi(map[string]func() ([]giocoNegozio, error){"Steam": steamOfferte, "GOG": gogOfferte})
 		ggMu.Lock()
+		l = tieniNonRisposti(l, ggOfferte, errs)
 		ggOfferte, ggErrO, ggOffAt = l, errs, time.Now()
 		ggMu.Unlock()
 	}
 	ggMu.Lock()
 	defer ggMu.Unlock()
 	return map[string]interface{}{"lista": ancoraAttivi(ggOfferte), "errori": ggErrO, "letta": ggOffAt.Unix(), "app": negoziApp()}
+}
+
+// tieniNonRisposti: se un negozio questa volta non risponde, tengo i suoi giochi letti prima
+// (ancoraAttivi toglie comunque quelli scaduti) invece di farli sparire per un'ora.
+func tieniNonRisposti(nuovi, prima []giocoNegozio, errs []string) []giocoNegozio {
+	for _, n := range errs {
+		for _, g := range prima {
+			if g.Negozio == n {
+				nuovi = append(nuovi, g)
+			}
+		}
+	}
+	return nuovi
 }
 
 // negoziApp: quali app dei negozi ci sono su questo PC (il clic apre l'app invece del sito).
@@ -119,9 +136,13 @@ func leggiNegozi(fonti map[string]func() ([]giocoNegozio, error)) ([]giocoNegozi
 	ch := make(chan ris, len(fonti))
 	for n, f := range fonti {
 		go func(n string, f func() ([]giocoNegozio, error)) {
+			// la risposta parte sempre, anche se il negozio fa andare in errore la lettura:
+			// altrimenti chi aspetta resterebbe fermo per sempre
+			r := ris{n: n, e: errors.New("lettura non riuscita")}
+			defer func() { ch <- r }()
 			defer guard("giochi_gratis.go:" + n)
 			l, e := f()
-			ch <- ris{n, l, e}
+			r = ris{n, l, e}
 		}(n, f)
 	}
 	per := map[string][]giocoNegozio{}
