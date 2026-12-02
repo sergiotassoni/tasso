@@ -203,7 +203,7 @@ body.chiaro .posti{background:rgba(20,30,60,.06)}
 .mie .opz .x svg,.aggiungi .opz .x svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round}
 
 /* ---------- di lato (a destra o a sinistra): l'isola diventa verticale e si apre in colonna ---------- */
-body.vert #piccola{flex-direction:column;height:auto;width:60px;padding:9px 0 12px;gap:10px} /* chiusa un po' più grande (Sergio) */
+body.vert #piccola{flex-direction:column;height:auto;width:58px;min-height:214px;justify-content:center;padding:16px 0 18px;gap:14px} /* chiusa più allungata, come un'isola dell'iPhone in piedi (Sergio 2/12: non tozza) */
 body.vert #piccola .t{font-size:15px}
 body.vert #piccola img.punto.logo{width:26px;height:26px;border-radius:7px}
 body.vert #piccola .sep{width:20px;height:1px}
@@ -496,6 +496,10 @@ button.riga:hover{background:var(--tileb)}
 .gratisC .giu b{font-family:var(--display);font-size:16px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .gratisC .giu small{font-size:11px;opacity:.85}
 .gratisC:hover{box-shadow:0 0 0 2px var(--a1) inset}
+.offC{flex-basis:62%;height:92px}
+.offC .giu small{opacity:1}
+.offC .prezzo{font-family:var(--display);font-weight:800;font-size:13px;color:#FBBF24}
+.offC s{opacity:.65;margin-left:2px}
 .negozio{position:relative;overflow:hidden;border-radius:16px;background:linear-gradient(160deg,var(--nc1,#2a3550),var(--nc2,#141a28));border:1px solid rgba(255,255,255,.08);padding:14px 8px 12px;display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;color:#fff}
 .negozio.nSteam{--nc1:#2a475e;--nc2:#101822}.negozio.nEpic{--nc1:#3a3a3a;--nc2:#121212}.negozio.nRiot{--nc1:#d13639;--nc2:#3a0d10}
 .cartaT{position:relative;overflow:hidden;display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:18px;border:1px solid rgba(255,255,255,.1);background:linear-gradient(135deg,var(--c1),var(--c2));color:#fff;text-align:left;cursor:pointer;font:inherit;transition:transform .18s cubic-bezier(.2,.8,.2,1)}
@@ -1988,7 +1992,7 @@ const PANNELLI = {
   pulizia: ['Pulizia', 'pulisci', ['puliziaGrande', 'appZip', 'appPdf', 'appCattura'], 'puliziaGrande'],
   ottimizza: ['Ottimizza', 'elica', ['ottimizzaGrande', 'risorse', 'live'], 'ottimizzaGrande'],
   discord: ['Discord', 'cuffie', ['eroeDiscord', 'notifiche:discord', 'volume'], 'notifiche:discord'],
-  whatsapp: ['WhatsApp', 'tel', ['eroeTel', 'notifiche:tel', 'micro'], 'notifiche:tel'],
+  whatsapp: ['WhatsApp', 'tel', ['eroeTel', 'notifiche:tel', 'micro'], 'eroeTel'], // la scheda grande riempie: niente vuoto sotto i messaggi
   audio: ['Audio', 'vol', ['eroeMusica', 'micro', 'uscita', 'volume'], 'eroeMusica'],
   steam: ['Giochi', 'coppa', ['giochiGrande', 'libreria', 'gratisGrande', 'download'], 'giochiGrande'],
   energia: ['Energia', 'spina', ['eroeEnergia', 'energia', 'tempi'], 'tempi'],
@@ -2013,8 +2017,8 @@ const PEZZI_MIEI = [['cattura', 'Foto e Cattura una zona'], ['stato', 'FPS, temp
   ['volume', 'Volume delle app'], ['musica', 'Musica'], ['w:discord', 'Discord'], ['notifiche', 'Notifiche'], ['boostGrande', 'Boost'], ['puliziaGrande', 'Pulizia'], ['ottimizzaGrande', 'Ottimizza tutto'],
   ['azioni', 'Traduttore, Foto, Clip'], ['giochi', 'Giochi recenti'], ['ore', 'Ore di gioco'], ['negozi', 'Giochi gratis e sconti'], ['download', 'Download di Steam'], ['ventole', 'Ventole'],
   ['statoUfficio', 'Memoria, Disco, Processore, Internet'], ['azioniUfficio', 'Pulisci, Comprimi, Firma PDF, Foto'], ['agenda', 'Prossimo appuntamento'], ['pomodoro', 'Timer 25 + 5'], ['promemoria', 'Promemoria'],
-  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['gratisGrande', 'Giochi gratis'], ['eroeMusica', 'Musica in grande'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
-const CRESCE_BENE = ['live', 'tempi', 'catturaGrande', 'giochiGrande', 'eroeMusica', 'eroeCalendario', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
+  ['appunti', 'Testi copiati'], ['batteria', 'Batteria e cuffie'], ['energia', 'Batteria e consumo'], ['tempi', 'Schermo e sospensione'], ['giochiGrande', 'Ultimo gioco e Gioca'], ['gratisGrande', 'Giochi gratis e offerte'], ['eroeMusica', 'Musica in grande'], ['libreria', 'Steam, Epic Games, Riot'], ['catturaGrande', 'Foto, zona e clip'], ['w:orologio', 'Orologio'], ['w:cronometro', 'Cronometro'], ['w:timer', 'Timer'], ['w:calcolatrice', 'Calcolatrice'], ['w:note', 'Note'], ['w:meteo', 'Meteo']];
+const CRESCE_BENE = ['eroeTel', 'live', 'tempi', 'catturaGrande', 'giochiGrande', 'eroeMusica', 'eroeCalendario', 'volume', 'notifiche', 'stato', 'statoUfficio', 'ore', 'negozi', 'promemoria', 'puliziaGrande', 'boostGrande', 'ottimizzaGrande', 'risorse', 'giochi', 'w:'];
 const nomePezzo = (p) => { const x = PEZZI_MIEI.find(y => y[0] === p); return _t(x ? x[1] : p); };
 const mieiPannelli = () => barra().mieiPannelli || [];
 const mioDi = (k) => k.indexOf('mio:') === 0 ? mieiPannelli().find(m => 'mio:' + m.id === k) : null;
@@ -2245,13 +2249,21 @@ const PEZZI = {
   },
   // i giochi regalati adesso (Epic, Steam, GOG) con la copertina del negozio: un tocco apre il negozio
   gratisGrande: () => {
-    const l = (FZ.negozi && FZ.negozi.gratis) || []; if (!l.length) return '';
-    return '<div class="sez">' + esc(_t('Giochi gratis')) + '</div><div class="gratisG">' + l.slice(0, 6).map(o => {
-      const c = COPG['gratis:' + o.id], neg = o.negozio || 'Epic';
-      return '<button class="gratisC" data-offerta="' + esc(o.url) + '" title="' + esc(o.titolo) + '">' + (c ? '<img alt="" src="' + esc(c) + '">' : '<span class="ini">' + esc(iniziali(o.titolo)) + '</span>') +
-        '<span class="top"><span class="neg n' + esc(neg) + '">' + esc(NOME_NEGOZIO[neg] || neg) + '</span><span class="badge gratis">' + esc(_t('GRATIS')) + '</span></span>' +
-        '<span class="giu"><b>' + esc(o.titolo) + '</b><small>' + esc(o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : _t('Gratis adesso')) + '</small></span></button>';
-    }).join('') + '</div>';
+    const l = (FZ.negozi && FZ.negozi.gratis) || [], of = Array.isArray(FZ.offerte) ? FZ.offerte : [];
+    if (!l.length && !of.length) return '';
+    const cop = (o) => { const c = COPG['gratis:' + o.id]; return c ? '<img alt="" src="' + esc(c) + '">' : '<span class="ini">' + esc(iniziali(o.titolo)) + '</span>'; };
+    const neg = (n) => '<span class="neg n' + esc(n) + '">' + esc(NOME_NEGOZIO[n] || n) + '</span>';
+    let h = '';
+    if (l.length) h += '<div class="sez">' + esc(_t('Giochi gratis')) + '</div><div class="gratisG">' + l.slice(0, 6).map(o =>
+      '<button class="gratisC" data-offerta="' + esc(o.url) + '" title="' + esc(o.titolo) + '">' + cop(o) +
+        '<span class="top">' + neg(o.negozio || 'Epic') + '<span class="badge gratis">' + esc(_t('GRATIS')) + '</span></span>' +
+        '<span class="giu"><b>' + esc(o.titolo) + '</b><small>' + esc(o.fine ? _t('fino a') + ' ' + giornoDi(o.fine) : _t('Gratis adesso')) + '</small></span></button>').join('') + '</div>';
+    // le offerte dei negozi ufficiali (Steam e GOG): le più scontate, un tocco apre la pagina del gioco
+    if (of.length) h += '<div class="sez">' + esc(_t('In offerta')) + '</div><div class="gratisG offG">' + of.slice(0, 6).map(o =>
+      '<button class="gratisC offC" data-offerta="' + esc(o.url) + '" title="' + esc(o.titolo) + '">' + cop(o) +
+        '<span class="top">' + neg(o.negozio || 'Steam') + '<span class="badge sconto">-' + (+o.sconto || 0) + PCT + '</span></span>' +
+        '<span class="giu"><b>' + esc(o.titolo) + '</b><small><span class="prezzo">' + esc(o.prezzo || '') + '</span>' + (o.prima ? ' <s>' + esc(o.prima) + '</s>' : '') + (o.fine ? ' · ' + esc(_t('fino a') + ' ' + giornoDi(o.fine)) : '') + '</small></span></button>').join('') + '</div>';
+    return h;
   },
   // Tasso Zip, Tasso PDF e Tasso Cattura nell'isola, nello stile dei pannelli: icona vera di Tasso nella
   // cornice verde, colore dell'app; un tocco apre il programma (che resta nel suo stile classico)

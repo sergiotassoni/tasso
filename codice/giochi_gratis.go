@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	webview2 "github.com/jchv/go-webview2"
@@ -82,6 +83,7 @@ func giochiInOfferta(fresca bool) map[string]interface{} {
 		l = tieniNonRisposti(l, ggOfferte, errs)
 		ggOfferte, ggErrO, ggOffAt = l, errs, time.Now()
 		ggMu.Unlock()
+		go preparaCopertineGratis(offertePerIsola(l)) // le copertine delle offerte che l'isola mostra
 	}
 	ggMu.Lock()
 	defer ggMu.Unlock()
@@ -452,4 +454,59 @@ func copertineGratisIsola(l []giocoNegozio) map[string]string {
 		}
 	}
 	return out
+}
+
+// offerteIsolaCorre: le offerte per l'isola si stanno rileggendo (una lettura alla volta).
+var offerteIsolaCorre atomic.Bool
+
+// offertePerIsola: le offerte che l'isola mostra nel pannello Giochi: le più scontate, alternando
+// i negozi (Steam e GOG), al massimo 6.
+func offertePerIsola(l []giocoNegozio) []giocoNegozio {
+	per := map[string][]giocoNegozio{}
+	var ordine []string
+	for _, g := range l {
+		if g.Sconto <= 0 || g.Prezzo == "" {
+			continue
+		}
+		if _, ok := per[g.Negozio]; !ok {
+			ordine = append(ordine, g.Negozio)
+		}
+		per[g.Negozio] = append(per[g.Negozio], g)
+	}
+	sort.Strings(ordine)
+	for _, n := range ordine {
+		x := per[n]
+		sort.SliceStable(x, func(i, j int) bool { return x[i].Sconto > x[j].Sconto })
+	}
+	var out []giocoNegozio
+	for i := 0; len(out) < 6; i++ {
+		preso := false
+		for _, n := range ordine {
+			if i < len(per[n]) && len(out) < 6 {
+				out = append(out, per[n][i])
+				preso = true
+			}
+		}
+		if !preso {
+			break
+		}
+	}
+	return out
+}
+
+// offerteIsola: le offerte già lette (subito, senza aspettare la rete). Se sono vecchie le
+// rilegge in un filo a parte: l'isola le riceve al giro dopo.
+func offerteIsola() []giocoNegozio {
+	ggMu.Lock()
+	l := offertePerIsola(ancoraAttivi(ggOfferte))
+	vecchia := ggOffAt.IsZero() || time.Since(ggOffAt) > time.Hour || (len(ggErrO) > 0 && time.Since(ggOffAt) > 10*time.Minute)
+	ggMu.Unlock()
+	if vecchia && offerteIsolaCorre.CompareAndSwap(false, true) {
+		go func() {
+			defer guard("giochi_gratis.go:offerteIsola")
+			defer offerteIsolaCorre.Store(false)
+			giochiInOfferta(false)
+		}()
+	}
+	return l
 }

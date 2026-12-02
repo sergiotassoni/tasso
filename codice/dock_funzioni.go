@@ -933,6 +933,12 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 		if g, s := dockNegoziOra(im); len(g)+len(s) > 0 {
 			out["negozi"] = map[string]interface{}{"gratis": g, "sconti": s}
 		}
+		// pannello Giochi: le offerte dei negozi ufficiali (Steam e GOG), lette al massimo ogni ora
+		if !officeMode() {
+			if o := offerteIsola(); len(o) > 0 {
+				out["offerte"] = o
+			}
+		}
 		if im.Fa("sconti") {
 			out["scontiPerche"] = scontiPerche() // le Impostazioni dell'isola dicono perché non arrivano
 		}

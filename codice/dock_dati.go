@@ -490,6 +490,9 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 		gl = append(gl, giocoNegozio{ID: o.ID})
 	}
 	fzNegMu.Unlock()
+	if !officeMode() {
+		gl = append(gl, offerteIsola()...) // e quelle delle offerte (stesso pannello)
+	}
 	for k, v := range copertineGratisIsola(gl) {
 		cop[k] = v
 	}
