@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
 	"tasso/ottimizza"
@@ -306,7 +307,62 @@ func officeAltriAccount() (avvisi []string) {
 	if pausaNo {
 		avvisi = append(avvisi, "Non sono riuscito a togliere la pausa degli aggiornamenti di Windows messa dalla Modalità riunione di un altro account: finisce da sola entro un giorno.")
 	}
+	if elevato() && uffAccesoInLavoroUtente(officeDir()) {
+		avvisi = append(avvisi, "Su questo PC un altro account ha la Modalità riunione o il blocco ancora accesi: quell'utente deve controllare le notifiche (Impostazioni > Sistema > Notifiche) e lo screensaver.")
+	}
 	return avvisi
+}
+
+// uffAccesoInLavoroUtente: con un account normale riunione e blocco stanno nella cartella di lavoro
+// di quell'utente (%LOCALAPPDATA%\Tasso\lavoro-utente\lavoro\ufficio), che "Togli Tasso" fatto da
+// un amministratore non guarda (ricontrollo4-11). Qui SOLO si cercano i nomi dei file, per dare un
+// avviso: mai letti, mai eseguiti, mai tolti (li può scrivere quell'utente, quindi non mi fido).
+// I profili vengono da ProfileList (HKLM), solo account veri (S-1-5-21-…).
+func uffAccesoInLavoroUtente(mia string) bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList`, registry.ENUMERATE_SUB_KEYS)
+	if err != nil {
+		return false
+	}
+	sids, _ := k.ReadSubKeyNames(-1)
+	k.Close()
+	io := ""
+	if u, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil && u != nil && u.User.Sid != nil {
+		io = u.User.Sid.String() // i miei file li spegne officeSpegniTutto: non sono di "un altro account"
+	}
+	for _, sid := range sids {
+		if !strings.HasPrefix(sid, "S-1-5-21-") || strings.EqualFold(sid, io) {
+			continue
+		}
+		pk, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\`+sid, registry.QUERY_VALUE)
+		if err != nil {
+			continue
+		}
+		v, _, err := pk.GetStringValue("ProfileImagePath")
+		pk.Close()
+		if err != nil {
+			continue
+		}
+		if e, err := registry.ExpandString(v); err == nil {
+			v = e
+		}
+		q, ok := percorsoLocale(v)
+		if !ok || len(q) <= 3 {
+			continue
+		}
+		dir := filepath.Join(q, "AppData", "Local", "Tasso", "lavoro-utente", "lavoro", "ufficio")
+		if strings.EqualFold(filepath.Clean(dir), filepath.Clean(mia)) {
+			continue
+		}
+		for _, n := range []string{"riunione-*.json", "blocco-*.json"} {
+			trovati, _ := filepath.Glob(filepath.Join(dir, n))
+			for _, f := range trovati {
+				if !strings.Contains(filepath.Base(f), "-illeggibile-") {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // ufficioAncoraAcceso: la Modalità riunione o il blocco del PC di QUESTO account sono ancora accesi

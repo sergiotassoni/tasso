@@ -198,7 +198,6 @@ func vtFilo() {
 	}
 	vtgLayered.Call(h, 0, vtAlpha, 2) // LWA_ALPHA: vetro un po' trasparente
 	svRegistra(inst)
-	vtgAffinity.Call(h, 0x11)                               // fuori dalle catture dello schermo (come il pannellino)
 	vtIcon, _, _ = vtgLoadImage.Call(inst, 2, 1, 64, 64, 0) // icona del tasso (risorsa 2)
 	vtPopMu.Lock()
 	vtPopHwnd = h
@@ -254,6 +253,9 @@ func vtRegistraTasto() bool {
 	r, _, _ := vtgSend.Call(h, wmVtTasto, 0, 0)
 	return r != 0
 }
+
+// vtAffinita: la finestrella è già nascosta alle catture dello schermo (si usa solo sul suo filo).
+var vtAffinita bool
 
 func vtRegistraSulFilo(h uintptr) bool {
 	vtgUnregHot.Call(h, vtHotID)
@@ -860,6 +862,10 @@ func vtWndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 	case 0x0014: // WM_ERASEBKGND
 		return 1
 	case wmVtMostra, wmVtSposta:
+		if !vtAffinita { // fuori dalle catture dello schermo, solo quando la finestrella compare davvero
+			vtgAffinity.Call(hwnd, 0x11)
+			vtAffinita = true
+		}
 		vtPosiziona(hwnd)
 		return 0
 	case wmVtSalva:
@@ -923,7 +929,8 @@ func vtWndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			vtNascondi()
 		case n == -2:
 			vtNascondi()
-			go vtMostraTasso("onVaultPick", map[string]interface{}{"ctx": d.ctx})
+			dati := map[string]interface{}{"ctx": d.ctx} // preso adesso, come prima
+			go func() { defer guard("vault_popup.go:vtMostraTasso"); vtMostraTasso("onVaultPick", dati) }()
 		case n == -4:
 			vtNascondi()
 			vtInvia(vtRichiesta{tipo: vrSalva})
@@ -950,7 +957,10 @@ func vtWndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			vtInvia(vtRichiesta{tipo: vrRiempi, id: id})
 		case n >= 0 && d.modo == vpChiuso:
 			vtNascondi()
-			go vtMostraTasso("onVaultShow", map[string]interface{}{})
+			go func() {
+				defer guard("vault_popup.go:vtMostraTasso")
+				vtMostraTasso("onVaultShow", map[string]interface{}{})
+			}()
 		}
 		return 0
 	case 0x0113: // WM_TIMER: Esc, clic fuori, finestra cambiata

@@ -56,6 +56,7 @@ func scaricaIA() {
 	imp.IASi = true
 	muImp.Unlock()
 	salvaImp()
+	tastoSeScelto()
 	files := []FileDaScaricare{risorseIA.Motore, risorseIA.Modello}
 	if risorseIA.Media.URL != "" && risorseIA.Media.SHA256 != "" {
 		files = append(files, risorseIA.Media) // IA grande compressa: quando il gioco lascia un po' meno memoria

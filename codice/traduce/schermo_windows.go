@@ -137,6 +137,7 @@ const (
 	wmSeleziona   = wmApp + 2 // apri la scelta della zona
 	wmMostra      = wmApp + 3 // mostra/nascondi la finestrella
 	wmTasti       = wmApp + 4 // registra di nuovo i tasti rapidi
+	wmGancioVuole = wmApp + 5 // al filo del gancio: wParam 1 = c'è un gioco davanti (metti il gancio), 0 = toglilo
 
 	smXVirtual  = 76
 	smYVirtual  = 77
@@ -1052,6 +1053,7 @@ func soloTastoNelGioco(t map[string]uint32) bool {
 // traduzione spenta i tasti registrati sono solo quello che la accende: il gancio resta e ingoia
 // solo quello (prima F7 da spento arrivava anche al gioco).
 // Il gancio ha un filo tutto suo che non fa altro: risponde subito e non rallenta la tastiera.
+// Il gancio è messo SOLO mentre davanti c'è un gioco: sul desktop, in Word o nel browser non c'è.
 
 var (
 	pSetHook        = user32.NewProc("SetWindowsHookExW")
@@ -1101,8 +1103,9 @@ type kbdllHook struct {
 	extra                  uintptr
 }
 
-// aggiornaGancio (dal filo della finestrella): accende il gancio se ci sono tasti di Tasso (anche
-// a traduzione spenta: allora c'è solo il tasto che la accende), se no lo spegne.
+// aggiornaGancio (dal filo della finestrella): accende il filo del gancio se ci sono tasti di Tasso
+// (anche a traduzione spenta: allora c'è solo il tasto che la accende), se no lo spegne. Il gancio
+// vero della tastiera lo mette quel filo solo mentre davanti c'è un gioco (vedi avviaGancio).
 func aggiornaGancio(h uintptr, presi map[uint32]uintptr) {
 	if len(presi) == 0 {
 		tastiIngoiati.Store(nil)
@@ -1145,12 +1148,17 @@ func avviaGancio() {
 		g.id = windows.GetCurrentThreadId()
 		mod, _, _ := pGetModuleHandl.Call(0)
 		gancioOra.Store(g) // prima del gancio: il gancio lo legge da subito
-		gancio, _, _ := pSetHook.Call(13 /*WH_KEYBOARD_LL*/, callbackGanc(), mod, 0)
-		if gancio == 0 {
-			gancioOra.CompareAndSwap(g, nil)
-			return // niente gancio: restano i tasti rapidi normali
-		}
-		defer pUnhook.Call(gancio)
+		// Il gancio della tastiera (WH_KEYBOARD_LL) c'è SOLO mentre davanti c'è un gioco (squadra 6):
+		// fuori dai giochi non serve (F7 & co. restano agli altri programmi) e un gancio di tutta la
+		// tastiera acceso tutto il giorno è proprio ciò che gli antivirus guardano nei keylogger.
+		// Questo filo resta acceso solo per sapere quale finestra è davanti (EVENT_SYSTEM_FOREGROUND,
+		// che non legge nessun tasto); seguiGiocoDavanti gli dice quando mettere e togliere il gancio.
+		var gancio uintptr
+		defer func() {
+			if gancio != 0 {
+				pUnhook.Call(gancio)
+			}
+		}()
 		// la finestra in primo piano cambia (Alt+Tab): lo so subito, non al controllo dopo.
 		// 3 = EVENT_SYSTEM_FOREGROUND, 2 = WINEVENT_SKIPOWNPROCESS (fuori dal processo, su questo filo)
 		if ev, _, _ := pSetWinEvent.Call(3, 3, 0, callbackDav(), 0, 0, 2); ev != 0 {
@@ -1163,6 +1171,18 @@ func avviaGancio() {
 			r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)
 			if int32(r) <= 0 { // WM_QUIT da fermaGancio
 				return
+			}
+			if m.hwnd == 0 && m.message == wmGancioVuole {
+				if m.wParam != 0 && gancio == 0 {
+					g.tastoGiu = [256]bool{}
+					if gancio, _, _ = pSetHook.Call(13 /*WH_KEYBOARD_LL*/, callbackGanc(), mod, 0); gancio == 0 {
+						scriviLog("traduzione: Windows non ha messo il gancio della tastiera (i tasti arrivano anche al gioco)")
+					}
+				} else if m.wParam == 0 && gancio != 0 {
+					pUnhook.Call(gancio)
+					gancio = 0
+				}
+				continue
 			}
 			pTranslateMsg.Call(uintptr(unsafe.Pointer(&m)))
 			pDispatchMsg.Call(uintptr(unsafe.Pointer(&m)))
@@ -1214,6 +1234,7 @@ func seguiGiocoDavanti(g *istanzaGancio, ferma <-chan struct{}) {
 	defer g.giocoInPrimo.Store(0)
 	var ultimo uintptr
 	var gioco bool
+	vuole := -1 // l'ultima richiesta al filo del gancio (-1 = nessuna ancora)
 	var quando time.Time
 	t := time.NewTicker(250 * time.Millisecond)
 	defer t.Stop()
@@ -1229,6 +1250,16 @@ func seguiGiocoDavanti(g *istanzaGancio, ferma <-chan struct{}) {
 			g.giocoInPrimo.Store(fg)
 		} else {
 			g.giocoInPrimo.Store(0)
+		}
+		// gancio della tastiera solo con un gioco davanti: si chiede al suo filo di metterlo o toglierlo
+		v := 0
+		if gioco {
+			v = 1
+		}
+		if v != vuole {
+			if r, _, _ := pPostThreadMsg.Call(uintptr(g.id), wmGancioVuole, uintptr(v), 0); r != 0 {
+				vuole = v
+			}
 		}
 		select {
 		case <-ferma:

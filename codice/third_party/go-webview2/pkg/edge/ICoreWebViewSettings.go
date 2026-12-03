@@ -394,3 +394,22 @@ func (i *ICoreWebViewSettings) PutIsSwipeNavigationEnabled(enabled bool) error {
 	}
 	return nil
 }
+
+// SpegniCompilazioneAutomatica (modifica di Tasso): niente compilazione automatica dei campi e niente
+// password salvate da WebView2 (finestra e isola). Senza, nomi utente e note scritti nel Portachiavi
+// potevano finire in chiaro nella cartella di WebView2 ("Web Data"), fuori dal Portachiavi protetto.
+// Usa ICoreWebView2Settings4 solo se il WebView2 del PC lo conosce (QueryInterface), se no non fa niente.
+func (i *ICoreWebViewSettings) SpegniCompilazioneAutomatica() {
+	if i == nil {
+		return
+	}
+	var s4 *ICoreWebViewSettings
+	iid := NewGUID("{cb56846c-4168-4d53-b04f-03b6d6796ff2}") // IID_ICoreWebView2Settings4
+	r, _, _ := i.vtbl.QueryInterface.Call(uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(iid)), uintptr(unsafe.Pointer(&s4)))
+	if r != 0 || s4 == nil {
+		return
+	}
+	_, _, _ = s4.vtbl.PutIsGeneralAutofillEnabled.Call(uintptr(unsafe.Pointer(s4)), 0)
+	_, _, _ = s4.vtbl.PutIsPasswordAutosaveEnabled.Call(uintptr(unsafe.Pointer(s4)), 0)
+	_, _, _ = s4.vtbl.Release.Call(uintptr(unsafe.Pointer(s4)))
+}

@@ -108,6 +108,10 @@ Say 'Riavvio i servizi Xbox di Windows (accesso, rete e Gaming Services)...'
 $xs = 'XblAuthManager','XblGameSave','XboxNetApiSvc','XboxGipSvc','GamingServices','GamingServicesNet','InstallService'
 # Prima di riaccendere i servizi spenti del tutto salvo com'erano: con un doppio clic si rispengono.
 $spenti = @($xs | Where-Object { $v = Get-Service -Name $_ -ErrorAction SilentlyContinue; $v -and [string]$v.StartType -eq 'Disabled' })
+if ($spenti.Count -and (Test-PcGestito)) {
+  foreach ($x in $spenti) { Say ('Il servizio ' + $x + ' è spento: su un PC dell''azienda lo decide l''assistenza (IT), chiedi a loro.') }
+  $spenti = @()
+}
 $u = ''
 if ($spenti.Count) {
   $u = New-UndoCmd @($spenti | ForEach-Object { 'sc.exe config ' + $_ + ' start= disabled' }) 'servizi-xbox' 'Servizi Xbox rimessi come prima.'
@@ -163,7 +167,7 @@ foreach ($a in $list) {
     Set-Service -Name $a[0] -StartupType $want -ErrorAction SilentlyContinue
     $now = [string](Get-Service -Name $a[0] -ErrorAction SilentlyContinue).StartType
     if ($now -eq $want) { Say ($a[1] + ': non partiva come deve (lo fanno alcuni programmi "ottimizzatori"). Sistemato: riavvia il PC.'); Say-UndoCmd $u; [Console]::Out.WriteLine('REBOOT') }
-    else { Remove-Item -LiteralPath $u -Force -ErrorAction SilentlyContinue; Say ($a[1] + ': non riesco a sistemarlo da qui. Reinstallalo dal launcher del gioco.') }
+    else { Remove-Safe $u; Say ($a[1] + ': non riesco a sistemarlo da qui. Reinstallalo dal launcher del gioco.') }
   } else { Say ($a[1] + ': a posto.') }
 }
 if (Get-Service -Name vgc -ErrorAction SilentlyContinue) {
@@ -175,7 +179,7 @@ if (Get-Service -Name vgc -ErrorAction SilentlyContinue) {
       $u = New-UndoCmd @('sc.exe config vgk start= disabled') 'anti-cheat-vgk' 'Vanguard rimesso come prima. Riavvia il PC.'
       if (-not $u) { Say 'Il pezzo di Vanguard che parte con Windows (vgk) è spento, ma non sono riuscito a salvare com''era, quindi non lo cambio. Se Valorant o LoL danno errore VAN, reinstalla Vanguard dal Riot Client.' }
       elseif ((Run-Hidden 'sc.exe' 'config vgk start= system') -eq 0) { Say 'Il pezzo di Vanguard che parte con Windows (vgk) era spento: l''ho riacceso. Riavvia il PC, altrimenti Valorant e LoL danno errore VAN.'; Say-UndoCmd $u; [Console]::Out.WriteLine('REBOOT') }
-      else { Remove-Item -LiteralPath $u -Force -ErrorAction SilentlyContinue; Say 'Il pezzo di Vanguard che parte con Windows (vgk) è spento e Windows non mi lascia riaccenderlo: reinstalla Vanguard dal Riot Client.' }
+      else { Remove-Safe $u; Say 'Il pezzo di Vanguard che parte con Windows (vgk) è spento e Windows non mi lascia riaccenderlo: reinstalla Vanguard dal Riot Client.' }
     } else { Say 'Vanguard parte insieme a Windows: dopo un errore VAN riavvia sempre il PC.' }
   }
 }

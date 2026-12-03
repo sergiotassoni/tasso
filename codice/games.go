@@ -87,8 +87,20 @@ func steamRoot() string {
 	return ""
 }
 
-// Programmi di Steam che non sono giochi.
-var steamNotGames = map[string]bool{"228980": true, "1070560": true, "1391110": true, "1628350": true, "431960": true, "250820": true, "1493710": true}
+// steamExe: steam.exe se Steam è davvero installato ("" se il registro è rimasto da una vecchia installazione).
+func steamExe() string {
+	r := steamRoot()
+	if r == "" {
+		return ""
+	}
+	if p := filepath.Join(r, "steam.exe"); fileExists(p) {
+		return p
+	}
+	return ""
+}
+
+// Programmi di Steam che non sono giochi (1905180 = OBS Studio da Steam).
+var steamNotGames = map[string]bool{"228980": true, "1070560": true, "1391110": true, "1628350": true, "431960": true, "250820": true, "1493710": true, "1905180": true}
 
 // coverBudget: al massimo ~12 MB di copertine dal disco, le altre arrivano da internet.
 var coverBudget int
@@ -185,20 +197,60 @@ func scanEpic() []gameEntry {
 	return out
 }
 
-func scanRiot() []gameEntry {
+// riotClient: il programma Riot Client installato ("" se non c'è).
+func riotClient() string {
 	pd := os.Getenv("ProgramData")
-	var client string
 	if b, err := os.ReadFile(filepath.Join(pd, "Riot Games", "RiotClientInstalls.json")); err == nil {
 		var m map[string]interface{}
 		if json.Unmarshal(b, &m) == nil {
 			for _, k := range []string{"rc_default", "rc_live"} {
 				if s, ok := m[k].(string); ok && fileExists(s) {
-					client = s
-					break
+					return s
 				}
 			}
 		}
 	}
+	return ""
+}
+
+// epicExe: il programma di Epic Games Launcher, dal comando registrato per i suoi indirizzi.
+func epicExe() string {
+	k, err := registry.OpenKey(registry.CLASSES_ROOT, `com.epicgames.launcher\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue("")
+	if err != nil {
+		return ""
+	}
+	v = strings.TrimSpace(v)
+	if strings.HasPrefix(v, `"`) {
+		if i := strings.Index(v[1:], `"`); i > 0 {
+			v = v[1 : i+1]
+		}
+	} else if i := strings.Index(strings.ToLower(v), ".exe"); i > 0 {
+		v = v[:i+4]
+	}
+	if !fileExists(v) {
+		return ""
+	}
+	return v
+}
+
+// epicInstallato: c'è Epic Games Launcher (ha registrato i suoi indirizzi com.epicgames.launcher://).
+func epicInstallato() bool {
+	k, err := registry.OpenKey(registry.CLASSES_ROOT, `com.epicgames.launcher\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	k.Close()
+	return true
+}
+
+func scanRiot() []gameEntry {
+	pd := os.Getenv("ProgramData")
+	client := riotClient()
 	if client == "" {
 		return nil
 	}
@@ -563,6 +615,7 @@ var neverClose = map[string]bool{
 	"obs32.exe": true, "streamlabs obs.exe": true, "streamlabs desktop.exe": true, "xsplit.core.exe": true, "xsplit.broadcaster.exe": true,
 	"twitchstudio.exe": true, "twitch studio.exe": true, "medal.exe": true, "outplayed.exe": true, "overwolf.exe": true,
 	"streamer.bot.exe": true, "elgato 4k capture utility.exe": true, "camera hub.exe": true, "elgatostudio.exe": true,
+	"voicemeeter.exe": true, "voicemeeterpro.exe": true, "voicemeeter8x64.exe": true, "voicemeeter8.exe": true, "nvidia broadcast.exe": true,
 	"amdrssrcext.exe": true, "radeonsoftwarecli.exe": true, "nvsphelper64.exe": true, "nvoawrappercache.exe": true,
 	"vlc.exe": true, "spotify.exe": true, "discordptb.exe": true, "discordcanary.exe": true, "teamspeak.exe": true, "ts3client_win64.exe": true,
 }
@@ -698,7 +751,16 @@ func boostStart(names []string) {
 			prev = "normale"
 		}
 		updateSettings(func(s *Settings) { s.ModeBeforeBoost = prev })
-		setMode("gaming")
+		if !setMode("gaming") {
+			// sorpresa-59: mai "Pronto: modalità Gaming attiva" se la modalità non è partita.
+			updateSettings(func(s *Settings) { s.ModeBeforeBoost = "" })
+			frase := "La modalità Gaming non è partita: riprova."
+			if len(closed) > 0 {
+				frase = "La modalità Gaming non è partita. Premi \"Fine partita\" per riaprire i programmi che ho chiuso."
+			}
+			emit("onBoostDone", map[string]interface{}{"ok": false, "msgs": append([]string{frase}, msgs...), "active": len(closed) > 0})
+			return
+		}
 	}
 	emit("onBoostDone", map[string]interface{}{"ok": true, "msgs": msgs, "active": true})
 }
@@ -713,20 +775,28 @@ func boostEnd() {
 	back := settings.ModeBeforeBoost
 	cur := settings.Mode
 	setMu.Unlock()
+	// sorpresa-59: quello che non è riuscito si dice per primo (la scritta sotto il tasto mostra il primo
+	// messaggio quando ok è false), mai "Fatto: tutto com'era prima." se qualcosa non è tornato.
+	var falliti, msgs []string
 	if back != "" {
 		updateSettings(func(s *Settings) { s.ModeBeforeBoost = "" })
-		if cur == "gaming" {
-			setMode(back)
+		if cur == "gaming" && !setModeBoost(back) {
+			falliti = append(falliti, "Non sono riuscito a rimettere la modalità di prima: sceglila tu in Avvio del PC.")
 		}
 	}
-	var msgs []string
 	for _, p := range closed {
+		if p == "" {
+			continue
+		}
+		nome := strings.TrimSuffix(filepath.Base(p), ".exe")
 		// Riaperto tramite Esplora file, così parte come un programma normale e non da amministratore.
-		if p != "" && fileExists(p) && openPath(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), "\""+p+"\"") {
-			msgs = append(msgs, "Riaperto: "+strings.TrimSuffix(filepath.Base(p), ".exe"))
+		if fileExists(p) && openPath(explorerExe(), "\""+p+"\"") {
+			msgs = append(msgs, "Riaperto: "+nome)
+		} else {
+			falliti = append(falliti, "Non ho riaperto: "+nome)
 		}
 	}
-	emit("onBoostDone", map[string]interface{}{"ok": true, "msgs": msgs, "active": false})
+	emit("onBoostDone", map[string]interface{}{"ok": len(falliti) == 0, "msgs": append(falliti, msgs...), "active": false})
 }
 
 var (

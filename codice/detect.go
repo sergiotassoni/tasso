@@ -1,6 +1,9 @@
 package main
 
-import "time"
+import (
+	"errors"
+	"time"
+)
 
 // detectProblems è "Rileva i problemi": controlla il PC SOLO in lettura (non cambia niente)
 // e restituisce i problemi trovati, ognuno collegato al pulsante Risolvi che lo sistema.
@@ -9,9 +12,14 @@ func detectProblems() {
 	mode, prof := settings.Mode, settings.Profile
 	setMu.Unlock()
 	lingua := curLang()
-	r := runPSArgs(ofHelpers+ofHelpers2+detectScript, map[string]string{"mode": mode, "profile": prof}, 5*time.Minute, func(m string) { emit("onDetectProgress", m) })
+	// clip: la clip dell'isola usa la registrazione in sottofondo di Windows, che allora non è un problema
+	clip := map[bool]string{true: "1", false: "0"}[dockImp().Fa("clip")]
+	r := runPSArgs(ofHelpers+ofHelpers2+detectScript, map[string]string{"mode": mode, "profile": prof, "clip": clip}, 5*time.Minute, func(m string) { emit("onDetectProgress", m) })
 	res := decodeJSON(r.JSON)
-	if res == nil {
+	if errors.Is(r.Err, errScriptBloccati) {
+		// AppLocker / linguaggio limitato: riprovare non serve, dico il motivo vero
+		res = map[string]interface{}{"error": "Su questo PC l'ufficio blocca gli script di Windows: chiedi all'assistenza (IT)."} // è un controllo, non una riparazione
+	} else if res == nil {
 		res = map[string]interface{}{"error": "Il controllo non è riuscito: riprova tra poco."}
 	}
 	// Modalità o lingua cambiate mentre girava: il risultato è della modalità (o nella lingua) di prima.
@@ -109,10 +117,8 @@ try {
 } catch { Salta }
 try {
   $hf = Join-Path $env:SystemRoot 'System32\drivers\etc\hosts'
-  $imp = '(^|\.)(microsoft|windows|windowsupdate|office|office365|live|outlook|msn|bing|skype|sharepoint|onedrive|google|gmail|youtube|apple|icloud|amazon|paypal|zoom|webex|adobe|aruba|poste|intesasanpaolo|unicredit|bper|bancobpm|fineco|inps|agenziaentrate|kaspersky|eset|avast|avg|norton|mcafee|bitdefender|malwarebytes|virustotal)\.(com|it|net|org|eu)$|(^|\.)gov\.it$'
-  $priv = '^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)'
-  $bad = @(Get-Content -LiteralPath $hf -ErrorAction SilentlyContinue | ForEach-Object { ($_ -split '#', 2)[0].Trim() } | Where-Object { $_ } | Where-Object { $p = $_ -split '\s+'; $blk = $p[0] -match '^(0\.0\.0\.0|127\.\d+\.\d+\.\d+|::1?)$'; ($p[0] -notmatch $priv) -and @($p | Select-Object -Skip 1 | Where-Object { $_ -match $imp -and (-not $blk -or ($_ -split '\.').Count -le 2 -or $_ -match '^(www|login|update|accounts|secure)\.') }).Count })
-  if ($bad.Count) { F 'of_hosts' 'p' ('Il file "hosts" blocca o devia ' + $bad.Count + ' siti importanti (può essere un virus o un vecchio programma).') }
+  $bad = @(Get-Content -LiteralPath $hf -ErrorAction SilentlyContinue | Where-Object { Test-HostsSospetta $_ })
+  if ($bad.Count) { F 'of_hosts' 'p' ('Il file "hosts" blocca o devia ' + $bad.Count + ' siti importanti (di solito resta da un vecchio programma).') }
 } catch { Salta }
 
 C 'Controllo l''ora del PC…' 'l''ora del PC' 1 ''
@@ -182,7 +188,9 @@ try {
   if (([int](Get-RegValue 'HKCU\Control Panel\Accessibility\Keyboard Response' 'Flags') -band 1) -or ([int](Get-RegValue 'HKCU\Control Panel\Accessibility\StickyKeys' 'Flags') -band 1)) { F 'of_sticky' 'p' 'Sono accesi "Filtro tasti" o "Tasti permanenti": la tastiera fa bip o scrive lenta.' }
   $sm = Get-RegValue 'HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout' 'Scancode Map'
   $nk = Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer' 'NoWinKeys'
-  if ($nk -eq 1 -or ($sm -and ((($sm | ForEach-Object { '{0:x2}' -f $_ }) -join '') -match '00005be0|00005ce0'))) { F 'of_win_key' 'p' 'Il tasto Windows è stato spento da un programma.' }
+  # NoWinKeys è un criterio: su un PC dell'azienda l'ha messo l'ufficio (Tasso non lo toglie), quindi non lo segnalo.
+  if ($sm -and ((($sm | ForEach-Object { '{0:x2}' -f $_ }) -join '') -match '00005be0|00005ce0')) { F 'of_win_key' 'p' 'Il tasto Windows è stato spento da un programma.' }
+  elseif ($nk -eq 1 -and -not (Test-PcGestito)) { F 'of_win_key' 'p' 'Il tasto Windows è bloccato da un''impostazione.' }
   $ms = [int](Get-RegValue 'HKCU\Control Panel\Mouse' 'MouseSensitivity'); $dc = [int](Get-RegValue 'HKCU\Control Panel\Mouse' 'DoubleClickSpeed')
   if (($ms -and ($ms -lt 3 -or $ms -gt 18)) -or ($dc -and ($dc -lt 200 -or $dc -gt 900))) { F 'of_mouse' 'c' 'Velocità del mouse o del doppio clic molto diverse dal normale.' }
   if ((Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\PrecisionTouchPad\Status' 'Enabled') -eq 0) { F 'of_touchpad' 'p' 'Il touchpad è spento nelle impostazioni.' }
@@ -278,7 +286,7 @@ try {
   # L'accelerazione accesa è l'impostazione di fabbrica di Windows: la segnalo (come consiglio) solo
   # a chi usa Tasso per giocare, mai in Ufficio.
   if ([string]$A.profile -ne 'ufficio' -and [string](Get-RegValue 'HKCU\Control Panel\Mouse' 'MouseSpeed') -eq '1') { F 'fix_game_mouse' 'c' 'L''accelerazione del mouse è accesa: la mira nei giochi è meno precisa.' }
-  if ((Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled') -eq 1) { F 'fix_game_overlays' 'c' 'La registrazione in background di Xbox è accesa: toglie qualche FPS.' }
+  if ([string]$A.clip -ne '1' -and (Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR' 'HistoricalCaptureEnabled') -eq 1) { F 'fix_game_overlays' 'c' 'La registrazione in background di Xbox è accesa: toglie qualche FPS.' }
   $st = [string](Get-RegValue 'HKCU\Software\Valve\Steam' 'SteamPath')
   if ($st) { $cfg = Join-Path ($st -replace '/', '\') 'config\config.vdf'; if ((Get-Content -LiteralPath $cfg -Raw -ErrorAction SilentlyContinue) -match '"DownloadThrottleKbps"\s+"([1-9]\d*)"') { F 'fix_game_download' 'c' 'Steam ha un limite alla velocità dei download.' } }
 } catch { Salta }

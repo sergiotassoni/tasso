@@ -257,7 +257,11 @@ func gamingState() map[string]interface{} {
 	nt, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "NetworkThrottlingIndex")
 	st["nagle"] = nt == 0xffffffff
 	hs, _ := regDword(registry.LOCAL_MACHINE, gfxDrvKey, "HwSchMode")
-	st["hags"] = hs == 2
+	// sorpresa-14: lo stato vero lo dice il driver (come Ottimizza tutto), non solo il registro:
+	// accesa di base dal driver senza HwSchMode, o HwSchMode=2 su una scheda che non la permette.
+	hagsSi, hagsAccesa := hagsDriver()
+	st["hagsNo"] = !hagsSi
+	st["hags"] = hagsAccesa
 	st["winopt"] = dxGlobal()["SwapEffectUpgradeEnable"] == "1"
 	st["win11"] = winBuild() >= 22000
 	// Avviso "serve un riavvio" finché il PC non è stato riavviato dopo il cambio.
@@ -271,10 +275,30 @@ func gamingState() map[string]interface{} {
 			updateSettings(func(s *Settings) { s.HagsReboot = "" })
 		} else {
 			st["rebootHags"] = true
+			st["hags"] = hs == 2 // fino al riavvio vale quello che hai scelto
 		}
 	}
 	return st
 }
+
+// hagsDriver: la pianificazione GPU hardware chiesta al driver di ogni scheda video vera (non quelle
+// software): supportata da almeno una, accesa su almeno una. Come Ottimizza tutto (ottimizza_win.go).
+func hagsDriver() (supportata, accesa bool) {
+	for _, a := range adattatoriOtt() {
+		if a.software {
+			continue
+		}
+		if s, on := hagsOtt(a); s {
+			supportata = true
+			if on {
+				accesa = true
+			}
+		}
+	}
+	return
+}
+
+const msgHagsNo = "La scheda video o il suo driver non permettono la pianificazione GPU hardware."
 
 // comandiRitirati: Tasso non li accende più, li sa solo spegnere (rimettere com'erano).
 var comandiRitirati = map[string]bool{"mmcss": true, "nagle": true}
@@ -284,6 +308,17 @@ const msgComandoRitirato = "Tasso non accende più questo comando: non è docume
 func gamingSet(id string, on bool) string {
 	if on && comandiRitirati[id] {
 		return msgComandoRitirato
+	}
+	// Su una scheda che non la permette non scrivo HwSchMode=2: dopo il riavvio l'interruttore
+	// resterebbe acceso per sempre senza la HAGS. Spegnerla (se l'avevi accesa prima) si può sempre.
+	if on && id == "hags" {
+		if si, _ := hagsDriver(); !si {
+			return msgHagsNo
+		}
+	}
+	// La clip dell'isola usa proprio la registrazione in background: se è accesa, non la spengo.
+	if on && id == "gamedvr" && clipIsolaPerScript() {
+		return ottimizza.MsgClipIsola
 	}
 	var err error
 	msg := ""
@@ -528,18 +563,5 @@ func purgeStandby() string {
 	return "ok:Memoria in standby svuotata. Se un gioco scattava dopo tanto tempo, ora dovrebbe andare più liscio."
 }
 
-var pKeybd = user32.NewProc("keybd_event")
-
-// resetGpuDriver preme Win+Ctrl+Maiusc+B: Windows riavvia il driver video in 2 secondi
-// (lo schermo lampeggia). Utile se lo schermo resta nero o il gioco va a scatti dopo un crash.
-func resetGpuDriver() string {
-	keys := []uintptr{0x5B, 0x11, 0x10, 0x42}
-	for _, k := range keys {
-		pKeybd.Call(k, 0, 0, 0)
-	}
-	time.Sleep(60 * time.Millisecond)
-	for i := len(keys) - 1; i >= 0; i-- {
-		pKeybd.Call(keys[i], 0, 2, 0)
-	}
-	return "ok:Driver video riavviato: lo schermo lampeggia un attimo, è normale."
-}
+// resetGpuDriver/goGpuReset tolti (sorpresa-14): nessun pulsante li usava più, ed erano tasti finti
+// (Win+Ctrl+Maiusc+B con keybd_event) in meno per gli antivirus.

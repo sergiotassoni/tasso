@@ -20,7 +20,7 @@
      rank (from "Slow PC" to "top"), also before and after the cleanup
    - Automatic PC shutdown when the cleanup is finished
 
-2. SPEED
+2. PC STARTUP
    - Modes: Normal, Gaming, Competitive FPS, Movie, Quiet
      (with a warning if the PC isn't suited: laptop, little RAM)
    - Startup apps: an on/off switch for each one
@@ -209,6 +209,12 @@
    - Smart alerts (while you play with the Boost only temperature and disk health)
 
 WHAT'S NEW IN 3.3
+   - Tasso Island: the island on the edge of the screen (Ctrl+Alt+B), with your PC's real
+     numbers, music and your panels; notifications, free games and deals start off
+   - The first time you open Tasso it asks once whether to open without the Windows prompt
+     (change it later in Settings); the installer no longer decides on its own
+   - The Discord bot (!stato) is gone; the webhook report stays
+   - Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer
    - Better game translator, as if the game had been made in your language: text written
      over the original, a glossary for each kind of game, the same items always translated
      the same way, more natural commands, two-line signs whole, more speed
@@ -226,7 +232,7 @@ WHAT'S NEW IN 3.2
    - Office: Meeting mode on the Home page, next to CLEAN UP
    - Desktop backgrounds that match the theme (optional), sharp even in 4K; "Put mine back"
      (with Tasso installed by the installer)
-   - PC score, renewed: graphics card, full RAM, cooling and a business card
+   - PC score, renewed: graphics card, full RAM, cooling (if Tasso can read the temperature) and a business card
    - Get help from a friend: Windows Quick Assist explained step by step, with warnings
      against scams
    - Better balance between Gaming and Office. Gaming: "Everyday problems" in Fix a

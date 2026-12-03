@@ -9,15 +9,17 @@ package main
 // ogni programma che Tasso fa partire, e anche os.Getenv in Tasso legge quelle vere.
 
 import (
-	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"tasso/ottimizza"
 )
 
 // cartelleVere: le cartelle chieste a Windows all'avvio (mai prese dalle variabili d'ambiente).
@@ -119,8 +121,25 @@ func tempOriginale(c *cartelle, t string) string {
 	if t == "" || len(t) <= 3 {
 		return ""
 	}
-	if c.Local != "" && strings.EqualFold(t, filepath.Join(c.Local, "Temp")) {
-		return "" // è quella solita: la pulisce già $TassoTempUtente
+	// Il percorso vero (nomi lunghi, giunzioni seguite): Windows spesso dà TEMP con i nomi corti
+	// (C:\Users\SERGIO~1\AppData\Local\Temp). Confrontando solo il testo, la cartella solita sembrerebbe
+	// un'altra: l'analisi la conterebbe due volte e i controlli qui sotto si potrebbero aggirare.
+	if f := finaleDi(t); f != "" && len(f) > 3 {
+		t = f
+	} else {
+		return ""
+	}
+	solite := []string{}
+	if c.Local != "" {
+		solite = append(solite, filepath.Join(c.Local, "Temp"))
+	}
+	if prof := profiloVero(); prof != "" {
+		solite = append(solite, filepath.Join(prof, "AppData", "Local", "Temp"))
+	}
+	for _, sol := range solite {
+		if strings.EqualFold(t, sol) || strings.EqualFold(t, finaleDi(sol)) {
+			return "" // è quella solita: la pulisce già $TassoTempUtente
+		}
 	}
 	for _, d := range []string{c.Win, c.PF, c.PF86, c.PD, c.Common, c.Common86, tassoTemp} {
 		if d != "" && dentroDi(t, d) {
@@ -376,12 +395,32 @@ func ambientePulito() {
 		c.TempTassoNota = "Programmi non è scrivibile: uso Windows\\Temp per i temporanei"
 		c.TempTasso = filepath.Join(c.Win, "Temp")
 	}
+	if !elevato() && !adminConUAC() {
+		// Tasso senza permessi da amministratore (account normale): i programmi che avvia girano con
+		// i diritti dell'utente, quindi la sua cartella non apre nessun salto di permessi; in
+		// Programmi e nei file creati da un amministratore in Windows\Temp non potrebbe scrivere.
+		if d := filepath.Join(cartellaLavoroUtente(c.Local), "tmp"); os.MkdirAll(d, 0o700) == nil && cartellaScrivibile(d) {
+			c.TempTasso, c.TempTassoNota = d, ""
+		}
+	}
 	set("TEMP", c.TempTasso)
 	set("TMP", c.TempTasso)
 
 	// La cartella di lavoro: System32 e non quella da cui è partito Tasso (es. Download), perché
 	// Windows cerca i programmi chiamati solo per nome anche nella cartella di lavoro.
 	_ = os.Chdir(c.Sys32)
+}
+
+// cartellaLavoroUtente: %LOCALAPPDATA%\Tasso\lavoro-utente, la cartella di lavoro di Tasso quando gira
+// senza permessi da amministratore (script e temporanei, con i soli diritti dell'utente).
+func cartellaLavoroUtente(local string) string {
+	if appDir != "" {
+		return filepath.Join(appDir, "lavoro-utente")
+	}
+	if local == "" {
+		return ""
+	}
+	return filepath.Join(local, "Tasso", "lavoro-utente")
 }
 
 // cartellaScrivibile: prova a creare e togliere un file vuoto.
@@ -421,22 +460,56 @@ func pulisciTempTasso() {
 
 // psQuote: un testo come valore di PowerShell, sicuro per qualunque carattere.
 // PowerShell chiude una stringa tra apici anche con gli apici "tipografici" (‘ ’ ‚ ‛), non solo con ':
-// raddoppiare solo ' non basta (una cartella "D’Amico", o una preparata apposta con ’;comando;’,
-// farebbe uscire dalla stringa un comando che gira da amministratore). I testi fatti solo di caratteri
-// semplici restano leggibili tra apici; tutti gli altri passano in base64, che non ha apici.
+// ognuno di questi va raddoppiato (due apici di fila = un apice dentro la stringa), altrimenti una
+// cartella "D’Amico", o una preparata apposta con ’;comando;’, farebbe uscire un comando che gira da
+// amministratore. Gli accenti restano come sono (lo script è in UTF-8 con BOM). Niente base64: decodificare
+// base64 in ogni script è proprio quello che gli antivirus cercano negli script dei virus, e succedeva
+// solo sui PC con un nome utente accentato (Nicolò, José). I caratteri di controllo (in un percorso
+// vero non ci sono) diventano ([string][char]N) fuori dalla stringa.
 func psQuote(s string) string {
-	semplice := true
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 0x20 || c >= 0x7f || c == '\'' || c == '`' {
-			semplice = false
-			break
+	var b strings.Builder
+	pezzi := 0
+	aperta := false
+	apri := func() {
+		if !aperta {
+			if pezzi > 0 {
+				b.WriteString("+")
+			}
+			b.WriteByte('\'')
+			aperta = true
+			pezzi++
 		}
 	}
-	if semplice {
-		return "'" + s + "'"
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f {
+			if aperta {
+				b.WriteByte('\'')
+				aperta = false
+			}
+			if pezzi > 0 {
+				b.WriteString("+")
+			}
+			b.WriteString("([string][char]" + strconv.Itoa(int(r)) + ")")
+			pezzi++
+			continue
+		}
+		apri()
+		switch r {
+		case '\'', '‘', '’', '‚', '‛':
+			b.WriteRune(r)
+		}
+		b.WriteRune(r)
 	}
-	return "([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('" + base64.StdEncoding.EncodeToString([]byte(s)) + "')))"
+	if pezzi == 0 {
+		return "''"
+	}
+	if aperta {
+		b.WriteByte('\'')
+	}
+	if pezzi == 1 {
+		return b.String()
+	}
+	return "(" + b.String() + ")"
 }
 
 // psCartelle: le cartelle vere passate a ogni script (non prese da $env:, che uno script potrebbe
@@ -461,6 +534,7 @@ func psCartelle() string {
 	if prof := profiloVero(); prof != "" && (c.Local == "" || !dentroDi(c.Local, prof)) {
 		tu = filepath.Join(prof, "AppData", "Local", "Temp")
 	}
+	cartella := cartellaTassoScriptDa(c)
 	return "$TassoWin = " + psQuote(c.Win) +
 		"\n$TassoSys32 = " + psQuote(c.Sys32) +
 		"\n$TassoPF = " + psQuote(c.PF) +
@@ -473,9 +547,28 @@ func psCartelle() string {
 		"\n$TassoTempUtente = " + psQuote(tu) +
 		"\n$TassoTempOriginale = " + psQuote(c.TempOriginale) +
 		"\n$TassoExe = " + psQuote(tassoExe()) +
-		"\n$TassoCartella = " + psQuote(cartellaTasso()) +
+		"\n$TassoCartella = " + psQuote(cartella) +
+		"\n$TassoTmp = " + psQuote(c.TempTasso) + // Programmi\Tasso\lavoro\tmp: scrivono solo gli amministratori
 		"\n$TassoSysDrive = " + psQuote(filepath.VolumeName(c.Win)) +
+		"\n$TassoSteam = " + psQuote(steamVero()) + // la cartella di Steam che la cancellazione ammette (HKLM)
+		"\n$TassoPianoMax = " + psQuote(ottimizza.RegexPianoMassimo()) + // piani "al massimo": codici e nomi in 5 lingue
 		"\n$TassoUfficio = " + map[bool]string{true: "$true", false: "$false"}[ufficioPerScript()]
+}
+
+// cartellaTassoScript: la cartella che gli script vedono come $TassoCartella (psCartelle).
+// La usa anche il lato Go che legge i file degli script (officeDir: riunione, blocco), così
+// Go e script guardano sempre nella stessa cartella. Il Tasso con i permessi usa solo Programmi.
+func cartellaTassoScript() string { return cartellaTassoScriptDa(cartelleVere) }
+
+func cartellaTassoScriptDa(c cartelle) string {
+	if !elevato() {
+		// senza permessi: la cartella di lavoro dell'utente (lì c'è anche tmp, vedi ambientePulito),
+		// così Start-AsUser e le copie temporanee non falliscono in silenzio
+		if d := cartellaLavoroUtente(c.Local); d != "" && c.TempTasso != "" && dentroDi(c.TempTasso, d) {
+			return d
+		}
+	}
+	return cartellaTasso()
 }
 
 // ultimoUfficio: l'ultima modalità letta, per quando setMu è già preso.

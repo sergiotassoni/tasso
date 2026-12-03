@@ -89,6 +89,7 @@ type devMode struct {
 }
 
 type screenInfo struct {
+	Monitor string `json:"monitor"`
 	Dev     string `json:"dev"`
 	Name    string `json:"name"`
 	W       uint32 `json:"w"`
@@ -119,6 +120,12 @@ func screens() []screenInfo {
 		s := screenInfo{Dev: windows.UTF16ToString(dd.DeviceName[:]), Name: windows.UTF16ToString(dd.DeviceString[:]),
 			W: cur.PelsWidth, H: cur.PelsHeight, Hz: int(cur.DisplayFrequency), Primary: dd.StateFlags&0x4 != 0}
 		s.MaxHz = s.Hz
+		// il nome del monitor collegato a questa uscita (es. "Generic PnP Monitor" o il modello)
+		var md displayDevice
+		md.Cb = uint32(unsafe.Sizeof(md))
+		if r, _, _ := pEnumDisplayDevices.Call(uintptr(unsafe.Pointer(&dd.DeviceName[0])), 0, uintptr(unsafe.Pointer(&md)), 0); r != 0 {
+			s.Monitor = windows.UTF16ToString(md.DeviceString[:])
+		}
 		for m := uint32(0); m < 2000; m++ {
 			dm := devMode{}
 			dm.Size = uint16(unsafe.Sizeof(dm))
@@ -315,7 +322,7 @@ func screenHzKeep() {
 // Solo LibreHardwareMonitor: il sensore ACPI di Windows spesso non è il processore.
 const cpuTempLHMScript = `
 try {
-  $s = Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' -and ($_.Name -match 'CPU Package|Core \(Tctl|Tctl|Tdie') } | Select-Object -First 1
+  $all = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' }); $s = $null; foreach ($re in @('CPU Package', 'Tdie', 'Tctl')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
   if ($s) { [Console]::Out.WriteLine('JSON ' + ([math]::Round([double]$s.Value, 1)).ToString([Globalization.CultureInfo]::InvariantCulture)) }
 } catch {}
 `
@@ -521,8 +528,13 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 		}
 		switch {
 		case capped > 0:
+			// Hz non letti (0): niente "lo schermo va a 0 Hz"
+			why := "Gli FPS sono fermi e la scheda video non è al limite: c'è un limite (V-Sync o limite FPS) nel gioco o nel pannello della scheda video."
+			if last.Hz > 1 {
+				why = "Gli FPS sono fermi e la scheda video non è al limite, mentre lo schermo va a " + strconv.Itoa(last.Hz) + " Hz: c'è un limite (V-Sync o limite FPS) nel gioco o nel pannello della scheda video."
+			}
 			add(fpsFinding{ID: "cap", Sev: "big", Title: last.Game + " è bloccato a " + strconv.Itoa(int(capped)) + " FPS",
-				Why:  "Gli FPS sono fermi e la scheda video non è al limite, mentre lo schermo va a " + strconv.Itoa(last.Hz) + " Hz: c'è un limite (V-Sync o limite FPS) nel gioco o nel pannello della scheda video.",
+				Why:  why,
 				Gain: "Finché la scheda video arriva al massimo: spesso +20% e oltre.",
 				Fix:  "Nel gioco V-Sync spento e limite FPS uguale ai Hz dello schermo (con G-Sync/FreeSync: V-Sync acceso nel pannello NVIDIA/AMD).", Action: "tune"})
 		case last.GpuBusy >= 90 && last.Avg < 100:
@@ -744,7 +756,7 @@ func fpsAutoFix(interactive bool) {
 	for _, f := range found {
 		switch {
 		case f.Action == "hz" && interactive:
-			go screenHzMax()
+			go func() { defer guard("fpscheck.go:screenHzMax"); screenHzMax() }()
 			continue
 		}
 		left = append(left, f)

@@ -10,8 +10,8 @@ import (
 )
 
 func TestQuanteModifiche(t *testing.T) {
-	if n := len(Elenco(ModoGioco)); n != 20 {
-		t.Fatalf("Gaming: %d modifiche, ne servono 20", n)
+	if n := len(Elenco(ModoGioco)); n != 19 { // 3.3: "bgapps" ritirata (contrario 18)
+		t.Fatalf("Gaming: %d modifiche, ne servono 19", n)
 	}
 	if n := len(Elenco(ModoUfficio)); n != 14 {
 		t.Fatalf("Ufficio: %d modifiche, ne servono 14 (12 impostazioni e 2 pulizie)", n)
@@ -268,7 +268,8 @@ func TestErroreNonFermaTutto(t *testing.T) {
 	st := &Stato{}
 	n := 0
 	var esiti []Esito
-	for _, m := range Elenco(ModoGioco) {
+	bg, _ := Trova("bgapps") // ritirata dalla 3.3, ma il motore la sa ancora fare e rimettere
+	for _, m := range append(Elenco(ModoGioco), bg) {
 		esiti = append(esiti, Esegui(m, a, st, salvaFinto(&n)))
 	}
 	trovato := false
@@ -538,12 +539,22 @@ func TestStatFotogrammi(t *testing.T) {
 func TestConfronta(t *testing.T) {
 	r := Risultato{Modo: ModoGioco, Prima: Misura{FPSOk: true, FPSMedi: 142.4, FPSBassi: 96, Voto: 67}, Dopo: &Misura{FPSOk: true, FPSMedi: 154.2, FPSBassi: 107, Voto: 72}}
 	righe, piccolo := Confronta(r)
-	if piccolo || len(righe) != 3 || righe[0].Chiave != "fps" || righe[0].Prima != 142 || righe[0].Dopo != 154 || !righe[0].Meglio {
+	if piccolo || len(righe) != 3 || righe[0].Chiave != "fps" || righe[0].Prima != 142.4 || righe[0].Dopo != 154.2 || !righe[0].Meglio {
 		t.Fatalf("%+v %v", righe, piccolo)
 	}
 	r.Dopo = &Misura{FPSOk: true, FPSMedi: 143, FPSBassi: 97, Voto: 68}
 	if _, piccolo := Confronta(r); !piccolo {
 		t.Fatal("+1 FPS e +1 voto: deve dire che era già messo bene")
+	}
+	// PC debole (sorpresa-53): 29,6/18,5 -> 29,4/18,4 è -0,7%: niente 30 -> 29 = -3,3%, un decimale,
+	// e 29,4 -> 29,6 non è "meglio" (+0,7% sotto la soglia del 3%)
+	r = Risultato{Modo: ModoGioco, Prima: Misura{FPSOk: true, FPSMedi: 29.6, FPSBassi: 18.5}, Dopo: &Misura{FPSOk: true, FPSMedi: 29.4, FPSBassi: 18.4}}
+	if righe, piccolo := Confronta(r); len(righe) != 2 || righe[0].Prima != 29.6 || righe[0].Dopo != 29.4 || righe[1].Prima != 18.5 || righe[1].Dopo != 18.4 || righe[0].Meglio || !piccolo {
+		t.Fatalf("PC debole: %+v %v", righe, piccolo)
+	}
+	r = Risultato{Modo: ModoGioco, Prima: Misura{FPSOk: true, FPSMedi: 29.44, FPSBassi: 18.4}, Dopo: &Misura{FPSOk: true, FPSMedi: 29.56, FPSBassi: 18.4}}
+	if righe, piccolo := Confronta(r); righe[0].Meglio || !piccolo {
+		t.Fatalf("+0,4%% non è meglio: %+v %v", righe, piccolo)
 	}
 	// la scena DirectX non è partita: solo il voto
 	r = Risultato{Modo: ModoGioco, Prima: Misura{Voto: 60}, Dopo: &Misura{Voto: 64}}
@@ -556,6 +567,18 @@ func TestConfronta(t *testing.T) {
 	righe, piccolo = Confronta(r)
 	if len(righe) != 3 || righe[0].HaDopo || righe[1].Prima != 1.6 || righe[1].Dopo != 1.1 || !righe[1].Meglio || piccolo {
 		t.Fatalf("Ufficio: %+v %v", righe, piccolo)
+	}
+	// Leggerezza letta prima e non dopo: voto 62 (potenza 70 + leggerezza 50) contro 70 (sola
+	// potenza): non si confronta, niente "meglio" (ricontrollo3-19)
+	r = Risultato{Modo: ModoGioco, Prima: Misura{Voto: 62, Leggerezza: 50}, Dopo: &Misura{Voto: 70}}
+	righe, _ = Confronta(r)
+	if len(righe) != 1 || righe[0].HaDopo || righe[0].Meglio {
+		t.Fatalf("leggerezza solo prima: %+v", righe)
+	}
+	// letta tutte e due le volte: si confronta
+	r.Dopo = &Misura{Voto: 70, Leggerezza: 60}
+	if righe, _ = Confronta(r); len(righe) != 1 || !righe[0].HaDopo || !righe[0].Meglio {
+		t.Fatalf("leggerezza prima e dopo: %+v", righe)
 	}
 }
 

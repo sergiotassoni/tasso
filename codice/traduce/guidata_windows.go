@@ -64,6 +64,9 @@ func impostaGiocoTradotto(cartella string, si bool) {
 	imp.CartelleTradotte = resto
 	muImp.Unlock()
 	salvaImp()
+	if si {
+		tastoSeScelto()
+	}
 }
 
 // ricordaCartellaTradotta: un gioco tradotto con una versione di prima (senza la sua cartella

@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -25,7 +26,8 @@ import (
 // ---------------- Salute del PC ----------------
 
 func healthCheck() {
-	r := runPS(healthScript, 3*time.Minute, nil)
+	saluteAvviata.Store(time.Now().UnixNano())
+	r := runPS(healthScriptPronto(), 3*time.Minute, nil)
 	emit("onHealth", decodeJSON(r.JSON))
 }
 
@@ -40,13 +42,7 @@ func speedTest() {
 	// Proxy: quello delle variabili d'ambiente o, se non c'è, quello di Windows (reti d'ufficio
 	// che escono solo dal proxy). Con il proxy il ping si misura con richieste HTTPS dal proxy.
 	winProxy, pac := proxyDiWindows()
-	proxy := func(r *http.Request) (*url.URL, error) {
-		if u, err := http.ProxyFromEnvironment(r); u != nil || err != nil {
-			return u, err
-		}
-		return winProxy, nil
-	}
-	client := &http.Client{Timeout: 40 * time.Second, Transport: &http.Transport{Proxy: proxy}}
+	client := clientInternet(40 * time.Second)
 	conProxy := winProxy != nil || pac
 	if u, _ := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: "speed.cloudflare.com"}}); u != nil {
 		conProxy = true
@@ -81,22 +77,33 @@ func speedTest() {
 	}
 	res["pingMs"] = best.Milliseconds()
 
-	emit("onSpeedProgress", "Misuro la velocità in download…")
-	down := measureDownload(client, 12*time.Second)
+	emit("onSpeedProgress", "Misuro la velocità in download (al massimo 200 MB di traffico)…")
+	down, risposte := measureDownload(client, 12*time.Second, maxByteTest)
 	res["downMbps"] = down
+
+	if down <= 0 {
+		// Nessun byte in 12 secondi. Se il server ha risposto, la linea c'è ma è lentissima: è
+		// una misura riuscita, non un errore (hotspot con poco segnale, ADSL di campagna, treno).
+		if risposte > 0 {
+			res["error"] = "Internet è lentissimo: in 12 secondi non è arrivato quasi niente."
+		} else if conProxy {
+			res["error"] = "Il test non riesce a passare dal proxy dell'ufficio: la velocità non si può misurare da qui."
+		} else {
+			res["error"] = "Il test di download non è riuscito: riprova tra poco."
+		}
+		return
+	}
 
 	emit("onSpeedProgress", "Misuro la velocità in upload…")
 	up := measureUpload(client)
 	res["upMbps"] = up
-
-	res["ok"] = down > 0
-	if down <= 0 {
-		res["error"] = "Il test di download non è riuscito: riprova tra poco."
-		if conProxy {
-			res["error"] = "Il test non riesce a passare dal proxy dell'ufficio: la velocità non si può misurare da qui."
-		}
-	}
+	res["ok"] = true
 }
+
+// maxByteTest: il test di velocità si ferma a 200 MB scaricati (con la fibra in 12 secondi ne
+// scaricherebbe più di un giga, e sull'hotspot del telefono si consumano i giga). La velocità resta
+// giusta: si divide per il tempo vero.
+const maxByteTest = 200 << 20
 
 // pingHTTPS: il tempo migliore di 4 richieste HTTPS piccole sulla stessa connessione (anche dal
 // proxy), dopo una prima richiesta che apre la connessione. 0 = non risponde.
@@ -130,6 +137,69 @@ func pingHTTPS(client *http.Client) time.Duration {
 		}
 	}
 	return best
+}
+
+// proxyTasso: il proxy di TUTTE le richieste internet di Tasso. Prima quello delle variabili
+// d'ambiente (HTTP_PROXY...), poi quello scelto in Windows (Impostazioni > Rete > Proxy): in Go su
+// Windows il secondo non si usa da solo, e negli uffici che escono solo dal proxy ogni richiesta
+// falliva con "controlla la connessione" mentre il browser andava. Il proxy non può leggere né
+// cambiare le richieste: sono tutte HTTPS con certificato controllato.
+func proxyTasso(r *http.Request) (*url.URL, error) {
+	if u, err := http.ProxyFromEnvironment(r); u != nil || err != nil {
+		return u, err
+	}
+	if r != nil && r.URL != nil {
+		if h := strings.ToLower(r.URL.Hostname()); h == "localhost" || strings.HasPrefix(h, "127.") || h == "::1" {
+			return nil, nil
+		}
+	}
+	u, _ := proxyDiWindows()
+	return u, nil
+}
+
+// trasportoInternet: un solo trasporto (con il proxy di Tasso) per tutti i client, così le
+// connessioni si riusano e non restano fili aperti per ogni richiesta.
+var trasportoInternet = sync.OnceValue(func() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = proxyTasso
+	return t
+})
+
+// clientInternet: un client con il proxy di Tasso e un tempo massimo.
+func clientInternet(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: trasportoInternet()}
+}
+
+// soloProxyAutomatico: Windows usa solo uno script di configurazione automatica del proxy (PAC),
+// che Tasso non sa leggere. Serve per dire il vero quando una richiesta non riesce.
+func soloProxyAutomatico() bool {
+	if u, _ := http.ProxyFromEnvironment(&http.Request{URL: &url.URL{Scheme: "https", Host: "github.com"}}); u != nil {
+		return false
+	}
+	u, pac := proxyDiWindows()
+	return u == nil && pac
+}
+
+// msgSenzaRete: il messaggio quando internet non risponde; con il solo proxy automatico dice quello.
+// Con un proxy che chiede nome e password (407: negli uffici di solito NTLM/Kerberos, che il browser fa
+// da solo) dice quello, non "controlla la connessione".
+func msgSenzaRete(solito string, err error) string {
+	if proxyChiedePassword(err) {
+		return "Il proxy dell'ufficio chiede nome utente e password: Tasso non sa usarlo. Chiedi all'assistenza (IT)."
+	}
+	if soloProxyAutomatico() {
+		return "La rete dell'ufficio usa un proxy automatico che Tasso non sa usare: chiedi all'assistenza (IT) l'indirizzo del proxy."
+	}
+	return solito
+}
+
+// proxyChiedePassword: l'errore di Go per un proxy che risponde 407 (anche "risposta 407" di httpGet).
+func proxyChiedePassword(err error) bool {
+	if err == nil {
+		return false
+	}
+	e := err.Error()
+	return strings.Contains(e, "Proxy Authentication Required") || strings.Contains(e, "risposta 407")
 }
 
 // proxyDiWindows: il proxy scelto in Windows (Impostazioni > Rete > Proxy) per l'utente, letto
@@ -189,11 +259,14 @@ func leggiProxyServer(srv string) *url.URL {
 	return u
 }
 
-// measureDownload scarica a ondate per al massimo maxDur e restituisce i Mbit/s medi.
-func measureDownload(client *http.Client, maxDur time.Duration) float64 {
+// measureDownload scarica a ondate per al massimo maxDur (o fino a maxByte) e restituisce i
+// Mbit/s medi e quante risposte sono arrivate dal server. Anche una linea lentissima dà il suo
+// numero vero: 0 solo se non è arrivato niente.
+func measureDownload(client *http.Client, maxDur time.Duration, maxByte int64) (float64, int) {
 	ctx, cancel := context.WithTimeout(context.Background(), maxDur)
 	defer cancel()
 	var total int64
+	var risposte int
 	start := time.Now()
 	var mu sync.Mutex
 	var wg sync.WaitGroup
@@ -216,12 +289,19 @@ func measureDownload(client *http.Client, maxDur time.Duration) float64 {
 					_ = resp.Body.Close()
 					return
 				}
+				mu.Lock()
+				risposte++
+				mu.Unlock()
 				for {
 					n, err := resp.Body.Read(buf)
 					if n > 0 {
 						mu.Lock()
 						total += int64(n)
+						basta := total >= maxByte
 						mu.Unlock()
+						if basta {
+							cancel()
+						}
 					}
 					if err != nil {
 						break
@@ -233,10 +313,10 @@ func measureDownload(client *http.Client, maxDur time.Duration) float64 {
 	}
 	wg.Wait()
 	sec := time.Since(start).Seconds()
-	if sec <= 0 || total < 1_000_000 {
-		return 0
+	if sec <= 0 || total <= 0 {
+		return 0, risposte
 	}
-	return float64(total) * 8 / sec / 1_000_000
+	return float64(total) * 8 / sec / 1_000_000, risposte
 }
 
 // countingReader conta i byte man mano che partono, così anche una linea lenta dà un risultato.
@@ -283,7 +363,8 @@ func measureUpload(client *http.Client) float64 {
 	mu.Lock()
 	t := total
 	mu.Unlock()
-	if sec <= 0 || t < 100_000 {
+	// Anche pochi byte sono una misura vera (linea lentissima): 0 solo se non è partito niente.
+	if sec <= 0 || t <= 0 {
 		return 0
 	}
 	return float64(t) * 8 / sec / 1_000_000
@@ -295,8 +376,16 @@ func netUsage() {
 }
 
 func wifiList() {
-	r := runPSArgs(wifiScript, map[string]string{"base": scriptDir()}, 2*time.Minute, nil)
-	emitRaw("onWifi", wifiRisultato(decodeJSON(r.JSON))) // nomi delle reti e password: mai tradotti
+	// nomi delle reti e password: mai tradotti
+	if l, ok := retiWifi(); ok {
+		v := make([]interface{}, len(l))
+		for i := range l {
+			v[i] = l[i]
+		}
+		emitRaw("onWifi", v)
+		return
+	}
+	emitRaw("onWifi", wifiRisultato(nil))
 }
 
 // wifiRisultato: l'elenco delle reti, oppure {error} se la lettura non è riuscita (prima un errore
@@ -345,6 +434,7 @@ var notGameExe = map[string]bool{
 	"leagueclient.exe": true, "leagueclientux.exe": true, "leagueclientuxrender.exe": true, "battle.net.exe": true,
 	"agent.exe": true, "eadesktop.exe": true, "upc.exe": true, "unitycrashhandler64.exe": true, "crashreportclient.exe": true,
 	"easyanticheat.exe": true, "vanguard.exe": true, "vgc.exe": true, "socialclubhelper.exe": true, "launcher.exe": true,
+	"obs64.exe": true, "obs32.exe": true, // OBS Studio (anche quello di Steam, in steamapps\common\OBS Studio)
 }
 
 var knownGameExe = map[string]bool{
@@ -368,10 +458,37 @@ var gameResumeDone atomic.Bool
 func startGameWatcher() {
 	// Poco dopo l'avvio cerco i giochi in sottofondo (senza copertine e senza toccare la finestra):
 	// così riconosco i giochi della libreria anche se non apri la pagina Giochi.
+	// Mai in Ufficio (i giochi non si vedono). Con Tasso partito ridotto a icona (Avvio con Windows)
+	// aspetto che la finestra si veda: su un disco meccanico, 20 secondi dopo l'accesso, il disco è già
+	// al 100%. Se però la libreria serve per riconoscere i giochi (modalità gioco automatica o Boost
+	// automatico), la cerco al massimo dopo 3 minuti anche con la finestra chiusa.
 	go func() {
 		defer guard("extras.go:startGameWatcher libreria")
 		time.Sleep(20 * time.Second)
-		scanLibraryQuiet()
+		if officeMode() {
+			return
+		}
+		cerca := func() {
+			go func() {
+				defer guard("extras.go:libreria in sottofondo")
+				if !officeMode() {
+					scanLibraryQuiet()
+				}
+			}()
+		}
+		if !quandoSiVede("libreria-giochi", cerca) {
+			return
+		}
+		time.Sleep(3 * time.Minute)
+		setMu.Lock()
+		serve := settings.AutoGame && settings.Profile != "ufficio"
+		setMu.Unlock()
+		bMu.Lock()
+		serve = serve || loadBoost().Auto
+		bMu.Unlock()
+		if serve {
+			cerca()
+		}
 	}()
 	go func() {
 		defer guard("extras.go:230")
@@ -502,7 +619,7 @@ func endGameMode() {
 		}
 		if modoDaRimettereDopoGioco(cur, t) {
 			restored = back
-			go setMode(back)
+			go func() { defer guard("extras.go:setModeBoost"); setModeBoost(back) }()
 		}
 		gameTarget.Store("")
 	}
@@ -528,7 +645,7 @@ func modoGiocoInCorso(target string) {
 	go func() {
 		defer modoGiocoAvvii.Add(-1)
 		defer guard("extras.go:modoGiocoInCorso")
-		setMode(target)
+		setModeOpt(target, onBattery()) // a batteria il piano energetico non cambia (come il Boost)
 	}()
 }
 
@@ -556,7 +673,7 @@ func modalitaGiocoPerUscita() {
 	if t == "" {
 		t = saved
 	}
-	if modoDaRimettereDopoGioco(cur, t) && !setMode(back) {
+	if modoDaRimettereDopoGioco(cur, t) && !setModeBoost(back) {
 		return
 	}
 	updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = "", "" })
@@ -717,4 +834,31 @@ func pidsWithWindow(minW, minH int32) map[uint32]bool {
 	enumMinW, enumMinH = minW, minH
 	pEnumWindows.Call(enumCallback, 0)
 	return enumPids
+}
+
+// togliWifiVecchi: le cartelle tasso_wifi_* lasciate da un'esportazione interrotta delle versioni
+// vecchie (dentro c'erano le password in chiaro). Si tolgono senza seguire collegamenti.
+func togliWifiVecchi() {
+	dirs := []string{os.Getenv("TEMP"), filepath.Join(cartellaTasso(), "lavoro"), filepath.Join(appDir, "scripts")}
+	if lad := os.Getenv("LOCALAPPDATA"); lad != "" {
+		dirs = append(dirs, filepath.Join(lad, "Temp"))
+	}
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		l, err := os.ReadDir(d)
+		if err != nil {
+			continue
+		}
+		for _, e := range l {
+			if !strings.HasPrefix(strings.ToLower(e.Name()), "tasso_wifi_") {
+				continue
+			}
+			p := filepath.Join(d, e.Name())
+			if fi, err := os.Lstat(p); err == nil && fi.IsDir() && fi.Mode()&os.ModeSymlink == 0 {
+				togliSicuro(p, true)
+			}
+		}
+	}
 }

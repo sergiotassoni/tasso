@@ -29,6 +29,8 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+
+	"tasso/conserva"
 )
 
 const versione = "0.16"
@@ -101,7 +103,16 @@ func caricaImp() {
 	}
 	switch {
 	case err == nil:
-		_ = json.Unmarshal(b, &imp)
+		// conserva.Leggi: anche col BOM (Blocco note, PowerShell) o rovinato in parte: si tiene
+		// tutto quello che si legge; i campi di una versione più nuova restano per salvaImp
+		g, esito := conserva.Leggi(b, &imp)
+		muImp.Lock()
+		impGrezzo = g
+		muImp.Unlock()
+		if esito != conserva.Intero && len(bytes.TrimSpace(b)) > 0 {
+			// la copia com'era, prima che un salvataggio ci scriva sopra
+			_ = scriviDati(fileImp()+".bad", b)
+		}
 	case errors.Is(err, errNonVerificato):
 		// non so se è un collegamento: non lo leggo, ma non lo sovrascrivo nemmeno (glossario, lingue)
 		impSolaLettura.Store(true)
@@ -137,6 +148,10 @@ var muFileImp sync.Mutex
 // sovrascrivo con i valori di base (si perderebbero glossario e scelte).
 var impSolaLettura atomic.Bool
 
+// impGrezzo: i campi di impostazioni.json come erano scritti (per rimettere quelli che questa
+// versione non conosce: conserva.Scrivi). Sotto muImp.
+var impGrezzo conserva.Grezzo
+
 func salvaImp() {
 	if impSolaLettura.Load() {
 		return
@@ -144,7 +159,10 @@ func salvaImp() {
 	muFileImp.Lock()
 	defer muFileImp.Unlock()
 	muImp.Lock()
-	b, _ := json.MarshalIndent(imp, "", "  ")
+	b, err := conserva.Scrivi(imp, impGrezzo) // i campi di una versione più nuova restano nel file
+	if err != nil {
+		b, _ = json.MarshalIndent(imp, "", "  ")
+	}
 	muImp.Unlock()
 	_ = scriviDati(fileImp(), b) // R3-1: niente scritture attraverso collegamenti o giunzioni
 }
@@ -216,24 +234,27 @@ func Avvia() {
 	traduttore.passaDaVecchiaMemoria(filepath.Join(dirApp, "memoria-traduzioni.json"))
 	traduttore.QuandoCorretta(correzioneArrivata)
 	traduttore.Coppia = coppiaAttiva
-	avviaServerModGioco()
-	go func() { // le librerie pronte prima della prima scritta
-		defer guard("librerie")
-		// Qualche secondo dopo: così all'avvio il processore resta libero per aprire la finestra di Tasso.
-		time.Sleep(4 * time.Second)
-		caricaCataloghi()
-		caricaLiberi()
-	}()
+	// Chi non ha mai scelto il traduttore (Beta, spento di base): niente server sulla porta fissa del
+	// gioco (127.0.0.1:47321), niente finestrella trasparente sopra gli altri programmi e niente
+	// librerie di frasi (2 s di processore e 10 MB) a ogni apertura di Tasso. Partono al primo uso:
+	// tastoSeScelto, accendi, scelta della zona.
 	quandoCambiaIA = func() { emetti("aggiorna", stato()) }
-	avviaFinestrella(leggiImp().DimFont, suTasto, suZonaScelta)
+	if traduttoreScelto() {
+		avviaServerModGioco()
+		assicuraFinestrella()
+	}
+	// le librerie di frasi si caricano quando la traduzione si accende (preparaLibrerie), o alla
+	// prima frase: mai all'avvio
 	ov.ImpostaPosizione(leggiImp().Posizione)
 	ov.ImpostaInglese(leggiImp().MostraEN)
 	go cicloAutomatico()
 	go cicloChatAltri()
 	go cicloTuttoAutomatico()
 	go preparaMotori()
-	caricaLingueOCRInSottofondo() // PowerShell in sottofondo: la finestra non aspetta
-	go func() {                   // le traduzioni nuove su disco ogni 2 minuti (se Windows si spegne di colpo)
+	if traduttoreScelto() { // chi non usa il traduttore: nessun PowerShell all'avvio (antivirus, 2/12)
+		caricaLingueOCRInSottofondo() // PowerShell in sottofondo: la finestra non aspetta
+	}
+	go func() { // le traduzioni nuove su disco ogni 2 minuti (se Windows si spegne di colpo)
 		defer guard("salva-memoria")
 		for range time.Tick(2 * time.Minute) {
 			traduttore.SalvaMemoria()
@@ -245,6 +266,36 @@ func Avvia() {
 	// all'avvio la traduzione resta spenta (scelta di Sergio del 7/11: niente legge lo schermo da
 	// solo), ma F7 premuto nel gioco la accende
 	cambiaTasti(soloTastoAccendi())
+}
+
+// finestrellaOnce: la finestrella sopra i giochi (e i suoi tasti) nasce una volta sola, al primo uso.
+var finestrellaOnce sync.Once
+
+// assicuraFinestrella crea la finestrella sopra i giochi se non c'è ancora (solo dopo Avvia).
+func assicuraFinestrella() {
+	if !avviato.Load() {
+		return
+	}
+	finestrellaOnce.Do(func() {
+		avviaFinestrella(leggiImp().DimFont, suTasto, suZonaScelta)
+	})
+}
+
+// librerieOnce: le librerie di frasi si preparano in sottofondo una volta, quando la traduzione si
+// accende (così la prima scritta non aspetta). Mai in Ufficio.
+var librerieOnce sync.Once
+
+func preparaLibrerie() {
+	if InUfficio.Load() {
+		return
+	}
+	librerieOnce.Do(func() {
+		go func() {
+			defer guard("librerie")
+			caricaCataloghi()
+			caricaLiberi()
+		}()
+	})
 }
 
 // InUfficio: Tasso è in modalità Ufficio (niente giochi né traduzione). Lo imposta Tasso
@@ -267,7 +318,7 @@ func ImpostaUfficio(on bool) {
 		return
 	}
 	if !acceso.Load() {
-		go cambiaTasti(soloTastoAccendi()) // di nuovo Gaming: F7 nel gioco accende la traduzione
+		go func() { defer guard("traduce:cambiaTasti"); cambiaTasti(soloTastoAccendi()) }() // di nuovo Gaming: F7 nel gioco accende la traduzione
 	}
 	if leggiImp().TuttoAuto || len(leggiImp().GiochiTradotti) > 0 {
 		go func() {
@@ -404,6 +455,7 @@ func filoMotore(url string) {
 		case 0: // browser caduto: la WebView non si usa più
 			m.Destroy()
 			go func() {
+				defer guard("traduce:motore-riavvio")
 				time.Sleep(2 * time.Second)
 				assicuraMotore()
 			}()
@@ -647,7 +699,7 @@ func collega(w webview2.WebView) {
 	// lo preparo, così l'interruttore e la procedura lo trovano pronto
 	_ = w.Bind("ttPrepara", func() string {
 		if mozillaPresente() && !motoreAvviato.Load() {
-			go assicuraMotore()
+			go func() { defer guard("traduce:assicuraMotore"); assicuraMotore() }()
 		}
 		return "ok"
 	})
@@ -715,6 +767,7 @@ func collega(w webview2.WebView) {
 			} else {
 				ricaricaMozilla()
 			}
+			tastoSeScelto() // le lingue scaricate: F7 nel gioco accende la traduzione
 			emetti("lingue", elencoLingue())
 			emetti("scaricato", map[string]string{"cosa": "lingue"})
 		}()
@@ -839,6 +892,7 @@ func collega(w webview2.WebView) {
 		imp.TuttoAuto = on
 		muImp.Unlock()
 		salvaImp()
+		tastoSeScelto()
 		if !on && paginaAttiva.Load() {
 			paginaAttiva.Store(false)
 			paginaGiro.Add(1)
@@ -1078,6 +1132,7 @@ func scaricaMozilla() {
 		return
 	}
 	assicuraMotore() // il traduttore è arrivato: apro il motore
+	tastoSeScelto()  // scelto adesso: da qui F7 nel gioco lo accende
 	emetti("scaricato", map[string]string{"cosa": "mozilla"})
 }
 
@@ -1193,7 +1248,7 @@ func (p *ponteMozilla) traduciCoppia(ctx context.Context, testo, da, a string) (
 			mozErr.Store("il traduttore veloce non risponde")
 			scriviLog("motore: due frasi senza risposta, ricarico la pagina")
 			emetti("aggiorna", stato())
-			go assicuraMotore()
+			go func() { defer guard("traduce:assicuraMotore"); assicuraMotore() }()
 		}
 		return "", errors.New("il traduttore veloce non risponde")
 	case <-ctx.Done():
@@ -1224,6 +1279,9 @@ func accendiTraduzione() {
 	if !avviato.Load() || InUfficio.Load() {
 		return // Tasso Traduce non è ancora partito (niente tasti senza la finestrella), o Tasso è in Ufficio
 	}
+	assicuraFinestrella()
+	avviaServerModGioco()
+	preparaLibrerie()
 	assicuraMotore()
 	if acceso.CompareAndSwap(false, true) {
 		cambiaTasti(tastiCompleti(leggiImp().Tasti))
@@ -1835,6 +1893,9 @@ func accendi(on bool) bool {
 		return false // Tasso Traduce non è ancora partito (Tasso aperto dall'attività pianificata), o Tasso è in Ufficio
 	}
 	if on {
+		assicuraFinestrella()
+		avviaServerModGioco()
+		preparaLibrerie()
 		assicuraMotore()
 	}
 	acceso.Store(on)
@@ -1871,10 +1932,33 @@ func spegniPerUfficio() {
 	emetti("aggiorna", stato())
 }
 
+// traduttoreScelto: l'utente ha già scelto il traduttore (Beta), scaricandolo o usandolo. Finché
+// non lo fa, Tasso non registra il tasto che lo accende dal gioco: niente gancio della tastiera
+// dall'avvio su un PC dove il traduttore non si usa (meno sospetti per gli antivirus, 2/12).
+// Il pulsante del traduttore (Tasso e isola) funziona sempre: accenderlo registra i tasti.
+func traduttoreScelto() bool {
+	i := leggiImp()
+	return i.MozillaSi || i.IASi || i.TuttoAuto || len(i.GiochiTradotti) > 0 || mozillaPresente()
+}
+
+// tastoSeScelto: appena l'utente sceglie il traduttore (scarica, traduzione da sola, gioco
+// tradotto) il tasto che lo accende dal gioco funziona subito, senza riavviare Tasso.
+func tastoSeScelto() {
+	if !avviato.Load() {
+		return
+	}
+	// scelto adesso: ora servono la finestrella (tasti) e il server per i giochi tradotti dentro
+	assicuraFinestrella()
+	avviaServerModGioco()
+	if !acceso.Load() {
+		go func() { defer guard("traduce:cambiaTasti"); cambiaTasti(soloTastoAccendi()) }()
+	}
+}
+
 // soloTastoAccendi: a traduzione spenta resta solo il tasto della schermata (F7): premuto nel
 // gioco la accende, anche se il gioco non è stato aperto da Tasso. In Ufficio nessun tasto.
 func soloTastoAccendi() map[string]uint32 {
-	if InUfficio.Load() {
+	if InUfficio.Load() || !traduttoreScelto() {
 		return map[string]uint32{}
 	}
 	return map[string]uint32{"pagina": tastiCompleti(leggiImp().Tasti)["pagina"]}

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,7 +31,24 @@ type FileDaScaricare struct {
 	Gzip   bool   `json:"gzip"`   // il server lo manda compresso con gzip
 }
 
-var clientScarica = &http.Client{Timeout: 6 * time.Hour, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+// ProxyInternet: il proxy di Tasso (variabili d'ambiente, poi quello scelto in Windows). Lo imposta
+// Tasso una volta all'avvio, prima di ogni scaricamento. Senza: solo le variabili d'ambiente.
+var ProxyInternet func(*http.Request) (*url.URL, error)
+
+func proxyScarica(r *http.Request) (*url.URL, error) {
+	if ProxyInternet != nil {
+		return ProxyInternet(r)
+	}
+	return http.ProxyFromEnvironment(r)
+}
+
+func trasportoScarica() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = proxyScarica
+	return t
+}
+
+var clientScarica = &http.Client{Timeout: 6 * time.Hour, Transport: trasportoScarica(), CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != "https" || len(via) > 10 {
 		return errors.New("scaricamento: rimando non sicuro rifiutato")
 	}

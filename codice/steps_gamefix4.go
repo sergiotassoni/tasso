@@ -31,7 +31,7 @@ foreach ($ns in @(@('root/LibreHardwareMonitor', 'L'), @('root/OpenHardwareMonit
   try {
     $all = @(Get-CimInstance -Namespace $ns[0] -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' })
     $s = $null
-    foreach ($re in @('Core \(Tctl/Tdie\)|^CPU \(Tctl/Tdie\)', 'CPU Package', 'Tctl|Tdie', 'Core Max', 'CPU Total|CPU Core$|Core Average')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
+    foreach ($re in @('Core \(Tctl/Tdie\)|^CPU \(Tctl/Tdie\)', 'CPU Package', 'Tdie', 'Tctl', 'Core Max', 'CPU Total|CPU Core$|Core Average')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
     if ($s -and [double]$s.Value -ge 10 -and [double]$s.Value -le 125) { $ct = [double]$s.Value; $ctFonte = $ns[1] }
   } catch {}
 }
@@ -209,7 +209,9 @@ Open-User 'ms-settings:display-advancedgraphics'
 	{ID: "fix_game_overlays", Name: "Programmi sopra al gioco che lo rallentano", Desc: "Trova i programmi che si disegnano sopra al gioco o lo registrano di nascosto (registrazione in sottofondo di Xbox, overlay di NVIDIA, Overwolf, Medal e simili) e spegne la registrazione in sottofondo di Windows. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k1 = 'HKCU\System\GameConfigStore'; $k2 = 'HKCU\Software\Microsoft\Windows\CurrentVersion\GameDVR'
 $rec = ((Get-RegValue $k2 'HistoricalCaptureEnabled') -eq 1)
-if ($rec) {
+if ($rec -and $TassoClipIsola) {
+  Say 'La registrazione in sottofondo di Windows resta accesa: serve alla clip dell''isola di Tasso. Se non la usi, spegni la clip nell''isola e rifai questo passaggio.'
+} elseif ($rec) {
   $u = Save-Undo $k2 @('HistoricalCaptureEnabled') 'registrazione-in-sottofondo'
   Set-RegValue $k2 'HistoricalCaptureEnabled' 0 'DWord'
   Say 'Fatto: spenta la "registrazione in sottofondo" di Xbox Game Bar. Registrava sempre gli ultimi minuti di gioco e costava qualche FPS. Puoi ancora registrare a mano con Win + Alt + R.'
@@ -255,6 +257,12 @@ $ns = @('iphlpsvc', 'SSDPSRV', 'upnphost', 'XblAuthManager', 'XboxNetApiSvc')
 $td = ''; try { $td = [string](Get-NetTeredoConfiguration -ErrorAction Stop).Type } catch { $td = '' }
 # Prima di riaccendere servizi disattivati e Teredo salvo com'erano: con un doppio clic tornano così.
 $spenti = @($ns | Where-Object { $v = Get-Service -Name $_ -ErrorAction SilentlyContinue; $v -and [string]$v.StartType -eq 'Disabled' })
+$gestito = Test-PcGestito
+if ($gestito -and ($spenti.Count -or $td -eq 'Disabled')) {
+  foreach ($x in $spenti) { Say ('Il servizio ' + $x + ' è spento: su un PC dell''azienda lo decide l''assistenza (IT), chiedi a loro.') }
+  if ($td -eq 'Disabled') { Say 'Teredo (serve alla party chat Xbox) è spento: su un PC dell''azienda lo decide l''assistenza (IT), chiedi a loro.' }
+  $spenti = @(); $td = 'Gestito'
+}
 $cmds = @($spenti | ForEach-Object { 'sc.exe config ' + $_ + ' start= disabled' })
 if ($td -eq 'Disabled') { $cmds += 'netsh.exe interface teredo set state disabled' }
 $u = ''; $salvo = $true
@@ -265,7 +273,7 @@ if ($cmds.Count) {
 foreach ($s in $ns) {
   $sv = Get-Service -Name $s -ErrorAction SilentlyContinue
   if ($sv -and $sv.StartType -eq 'Automatic' -and $sv.Status -ne 'Running') { try { Start-Service -Name $s -ErrorAction Stop; Say ('Riacceso il servizio ' + $sv.DisplayName + ', che doveva essere acceso.') } catch {} }
-  elseif ($sv -and $sv.StartType -eq 'Disabled' -and $salvo) { try { Set-Service -Name $s -StartupType Manual -ErrorAction Stop; Start-Service -Name $s -ErrorAction SilentlyContinue; Say ('Il servizio ' + $sv.DisplayName + ' era disattivato da un programma: ora parte quando serve.') } catch {} }
+  elseif ($sv -and $sv.StartType -eq 'Disabled' -and $salvo -and -not $gestito) { try { Set-Service -Name $s -StartupType Manual -ErrorAction Stop; Start-Service -Name $s -ErrorAction SilentlyContinue; Say ('Il servizio ' + $sv.DisplayName + ' era disattivato in Windows: ora parte quando serve.') } catch {} }
 }
 if ($td -eq 'Disabled' -and $salvo) {
   & netsh.exe interface teredo set state type=default 2>$null | Out-Null
@@ -281,25 +289,28 @@ else { Say 'Il microfono non è bloccato da Windows.' }
 Say 'Se il gioco dice ancora "NAT rigido" o "moderato": nel router accendi UPnP (pagina del router, di solito 192.168.1.1). Se hai due router uno dietro l''altro (quello dell''operatore più il tuo), chiedi all''operatore la modalità "bridge". Per Xbox: Impostazioni > Giochi > Rete Xbox ti dice il tipo di NAT.'
 `)},
 	{ID: "fix_game_crackle", Name: "L'audio gracchia o va a scatti mentre giochi", Desc: "Riavvia l'audio di Windows, spegne il risparmio energetico delle porte USB (causa comune con cuffie e DAC USB) e controlla le cuffie Bluetooth in modalità \"chiamata\". Puoi tornare indietro.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs2(`
-Say 'Riavvio l''audio di Windows (si sente un attimo di silenzio)...'
-Restart-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+if ($TassoAdmin) {
+  Say 'Riavvio l''audio di Windows (si sente un attimo di silenzio)...'
+  Restart-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+} else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
 $usb = Get-PowerValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
 if ($usb.Count -eq 2 -and $usb[0] -ne 0) {
   # Prima di cambiarlo salvo il valore di prima in un file: con un doppio clic torna com'era.
   $plan = [regex]::Match((@(powercfg.exe /getactivescheme 2>$null) -join ' '), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
   $u = ''
   if ($plan) {
-    try {
-      $d = Join-Path $env:LOCALAPPDATA 'Tasso\backup-registro'
-      New-Item -ItemType Directory -Path $d -Force -ErrorAction Stop | Out-Null
-      $f = Join-Path $d ('usb-audio_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.cmd')
+    # Preparato nella cartella temporanea di Tasso (Programmi), messo in backup-registro da Tasso
+    # senza seguire giunzioni (Save-TassoCopy, steps.go).
+    $f = New-TassoTmp '.cmd'
+    if ($f) { try {
       $lines = @('@echo off', ('"%SystemRoot%\System32\powercfg.exe" /setacvalueindex ' + $plan + ' 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 ' + [int64]$usb[0]), '"%SystemRoot%\System32\powercfg.exe" /setactive SCHEME_CURRENT', 'echo Risparmio energetico delle porte USB rimesso come prima.', 'pause')
       # F10-11: la riga "echo" è tradotta: la scrivo con la codifica della finestra nera (OEM), così gli accenti si leggono.
       $enc = [Text.Encoding]::ASCII
       try { $enc = [Text.Encoding]::GetEncoding([int](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Nls\CodePage' -Name OEMCP -ErrorAction Stop).OEMCP) } catch {}
       [IO.File]::WriteAllLines($f, [string[]]$lines, $enc)
-      if (Test-Path -LiteralPath $f) { $u = $f }
+      if (Test-Path -LiteralPath $f) { $u = Save-TassoCopy $f ('usb-audio_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.cmd') }
     } catch { $u = '' }
+    Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
   }
   # Salvo il valore di prima anche per "Rimetti com'era" di Tasso: un valore per ogni piano
   # energetico, solo la prima volta (così resta quello vero di prima di Tasso).
@@ -310,13 +321,13 @@ if ($usb.Count -eq 2 -and $usb[0] -ne 0) {
       if ((Get-Item -LiteralPath $tk -ErrorAction Stop).GetValue($plan.ToLower(), $null) -eq $null) {
         New-ItemProperty -LiteralPath $tk -Name $plan.ToLower() -Value ([int]$usb[0]) -PropertyType DWord -Force -ErrorAction Stop | Out-Null
       }
-    } catch { Remove-Item -LiteralPath $u -Force -ErrorAction SilentlyContinue; $u = '' }
+    } catch { Remove-Safe $u; $u = '' }
   }
-  if (-not $u) { Say 'Non sono riuscito a salvare il valore di prima del risparmio energetico delle porte USB, quindi non lo cambio. Se vuoi spegnerlo tu: Pannello di controllo > Opzioni risparmio energia > Modifica impostazioni avanzate > Impostazioni USB.' } else {
+  if (-not $u) { Say 'Non sono riuscito a salvare il valore di prima del risparmio energetico delle porte USB, quindi non lo cambio. Se vuoi spegnerlo tu: Pannello di controllo > Opzioni risparmio energia > Modifica impostazioni combinazione > Cambia impostazioni avanzate risparmio energia > Impostazioni USB.' } else {
   [void](Run-Hidden 'powercfg.exe' ('/setacvalueindex ' + $plan + ' 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0'))
   [void](Run-Hidden 'powercfg.exe' '/setactive SCHEME_CURRENT')
   $usb2 = Get-PowerValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-  if ($usb2.Count -eq 2 -and $usb2[0] -ne 0) { Remove-Item -LiteralPath $u -Force -ErrorAction SilentlyContinue; Say 'Non sono riuscito a spegnere il risparmio energetico delle porte USB: fallo da Pannello di controllo > Opzioni risparmio energia > Modifica impostazioni avanzate > Impostazioni USB.' } else {
+  if ($usb2.Count -eq 2 -and $usb2[0] -ne 0) { Remove-Safe $u; Say 'Non sono riuscito a spegnere il risparmio energetico delle porte USB: fallo da Pannello di controllo > Opzioni risparmio energia > Modifica impostazioni combinazione > Cambia impostazioni avanzate risparmio energia > Impostazioni USB.' } else {
   Say 'Fatto: con il caricatore attaccato Windows non spegne più le porte USB per risparmiare. Era la causa più comune di scatti nell''audio di cuffie USB.'; Say-Undo $u }
   }
 } else { Say 'Il risparmio energetico delle porte USB è già spento (o non c''è su questo PC).' }
@@ -352,7 +363,8 @@ $allSsd = @(); foreach ($d in @(Get-PSDrive -PSProvider FileSystem -ErrorAction 
 if ($hdd.Count -and $allSsd.Count) { Say ('Hai un SSD con spazio: ' + ($allSsd -join ', ') + '. Sposta lì i giochi che usi di più: in Steam tasto destro sul gioco > Proprietà > File installati > Sposta cartella. Non serve riscaricarli.') }
 elseif ($hdd.Count) { Say 'Un SSD costa poco ed è il miglioramento più grande per i caricamenti.' }
 foreach ($x in $letters) { $d = Get-PSDrive -Name $x -ErrorAction SilentlyContinue; if ($d -and ($d.Free + $d.Used) -gt 0 -and ($d.Free / ($d.Free + $d.Used)) -lt 0.1) { Say ('Il disco ' + $x + ': è pieno oltre il 90%: anche un SSD rallenta quando è quasi pieno. Libera spazio da Pulisci e ripara.') } }
-try { $busy = (Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop | Where-Object { $_.Name -eq '_Total' }).PercentDiskTime; if ($busy -ge 90) { Say 'In questo momento il disco è usato al massimo da qualcosa: guarda in Gestione attività (Ctrl + Maiusc + Esc) > colonna Disco.' } } catch {}
+# Prima lettura a vuoto (i contatori "formattati" alla prima danno 0), poi il disco più occupato come Gestione attività (100 - tempo inattivo)
+try { [void](Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop); Start-Sleep -Seconds 2; $idle = (@(Get-CimInstance Win32_PerfFormattedData_PerfDisk_PhysicalDisk -ErrorAction Stop | Where-Object { $_.Name -ne '_Total' }) | Measure-Object PercentIdleTime -Minimum).Minimum; if ($null -ne $idle -and (100 - $idle) -ge 90) { Say 'In questo momento il disco è usato al massimo da qualcosa: guarda in Gestione attività (Ctrl + Maiusc + Esc) > colonna Disco.' } } catch {}
 Say 'La prima volta che apri un gioco dopo un aggiornamento è normale che carichi di più: prepara gli "shader" della grafica (lo fa una volta sola).'
 `)},
 	{ID: "fix_game_fullscreen", Name: "Il gioco non va a schermo intero", Desc: "Per giochi che restano in finestra, con bordi neri, tagliati o che escono dallo schermo intero: controlla il ridimensionamento di Windows e le vecchie impostazioni di compatibilità, e ti spiega i tasti per sistemarlo.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
@@ -371,7 +383,12 @@ if ($n -gt 0) { Say ('Riavviati ' + $n + ' dispositivi bloccati. Stacca e riatta
 $pads = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Xbox|Controller|Gamepad|DualSense|DualShock|Wireless Controller|8BitDo|Joy-Con|Pro Controller' -and $_.Name -notmatch 'Host|SATA|AHCI|Audio|NVM|Storage|PCI|SMBus|USB|Bluetooth|RAID|Ethernet|Network|Wi-?Fi|Thunderbolt' -and $_.Status -eq 'OK' } | ForEach-Object { $_.Name } | Select-Object -Unique)
 if ($pads.Count) { Say ('Windows vede: ' + (($pads | Select-Object -First 4) -join ', ') + '.') } else { Say 'Windows non vede nessun controller acceso. Prova un altro cavo (molti cavi servono solo a caricare e non portano i dati) o un''altra porta USB.' }
 $bt = Get-Service -Name bthserv -ErrorAction SilentlyContinue
-if ($bt -and $bt.Status -ne 'Running' -and $bt.StartType -ne 'Disabled') { Start-Service -Name bthserv -ErrorAction SilentlyContinue; Say 'Riacceso il servizio Bluetooth di Windows.' }
+if ($bt -and $bt.Status -ne 'Running' -and $bt.StartType -ne 'Disabled') { Start-Service -Name bthserv -ErrorAction SilentlyContinue
+  # "riacceso" solo se, rileggendo, gira davvero (con l'account normale Windows non lo fa partire)
+  if ([string](Get-Service -Name bthserv -ErrorAction SilentlyContinue).Status -eq 'Running') { Say 'Riacceso il servizio Bluetooth di Windows.' }
+  elseif ($TassoAdmin) { Say 'Il servizio Bluetooth di Windows è fermo e Windows non l''ha fatto ripartire: riavvia il PC.' }
+  else { Say 'Il servizio Bluetooth di Windows è fermo: lo può riaccendere solo un amministratore (o riavvia il PC).' }
+}
 $ds = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(DS4Windows|DSX|InputMapper|x360ce|reWASD.*|JoyToKey)$' } | ForEach-Object { $_.ProcessName } | Select-Object -Unique)
 if ($ds.Count) { Say ('È aperto ' + ($ds -join ', ') + ': trasforma il controller in un altro. Insieme a Steam Input il gioco può vedere due controller o nessuno: chiudilo o spegni Steam Input per quel gioco.') }
 $isPs = @($pads | Where-Object { $_ -match 'DualSense|DualShock|Wireless Controller' }).Count -gt 0

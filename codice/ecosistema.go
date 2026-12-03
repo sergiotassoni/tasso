@@ -287,6 +287,7 @@ func dentroProgrammi(p string) bool {
 // (dopo "Togli Tasso dal PC", vedi uninstall.go). Si apre una volta sola.
 var (
 	disinstAllaChiusura atomic.Value // string
+	disinstDallaCopia   atomic.Bool  // "Togli Tasso": il disinstallatore lo apre la copia che cancella
 	disinstAperto       sync.Once
 )
 
@@ -305,6 +306,7 @@ func apriDisinstallatoreSeServe() {
 		if !fileExists(exe) {
 			return
 		}
+		togliPrimoPiano.Call(0xFFFFFFFF) // ASFW_ANY: il disinstallatore può venire davanti
 		if dentroProgrammi(exe) {
 			verb, _ := windows.UTF16PtrFromString("open")
 			f, _ := windows.UTF16PtrFromString(exe)
@@ -389,7 +391,34 @@ func tassoNonSiChiude() bool {
 	busyMu.Lock()
 	togli := busy["uninstall-tasso"]
 	busyMu.Unlock()
-	return isRunning() || togli || updating.Load() || traduce.StaInstallando() // traduzione a metà dentro un gioco
+	// Distruggi file a metà: il file in lavoro resterebbe mezzo riscritto (rovinato e non cancellato)
+	return isRunning() || togli || shredInCorso() || updating.Load() || traduce.StaInstallando() // traduzione a metà dentro un gioco
+}
+
+// shredInCorso: "Distruggi file" sta lavorando (features.go, async("shred")).
+func shredInCorso() bool {
+	busyMu.Lock()
+	defer busyMu.Unlock()
+	return busy["shred"]
+}
+
+// fraseNonSiChiude: perché Tasso non si chiude adesso (in italiano: chi la mostra la traduce).
+func fraseNonSiChiude() string {
+	switch {
+	case traduce.StaInstallando():
+		return "Tasso sta installando una traduzione in un gioco: aspetta che finisca, poi chiudi Tasso."
+	case updating.Load():
+		return "Tasso si sta aggiornando: aspetta che finisca, poi chiudi Tasso."
+	case shredInCorso():
+		return "Tasso sta distruggendo dei file: aspetta che finisca, poi chiudi Tasso."
+	}
+	busyMu.Lock()
+	togli := busy["uninstall-tasso"]
+	busyMu.Unlock()
+	if togli {
+		return "Tasso si sta togliendo dal PC: aspetta che finisca."
+	}
+	return "Aspetta la fine della pulizia prima di chiudere."
 }
 
 var togliFinito atomic.Bool
@@ -415,7 +444,7 @@ func ascoltaChiudi() {
 					windows.CloseHandle(no)
 				}
 				trayApri()
-				trayAvviso("Tasso", "Aspetta la fine della pulizia prima di chiudere.", false)
+				trayAvviso("Tasso", fraseNonSiChiude(), false)
 				continue
 			}
 			salvaAlloSpegnimento() // impostazioni e memoria delle traduzioni, come allo spegnimento

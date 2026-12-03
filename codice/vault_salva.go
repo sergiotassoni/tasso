@@ -133,7 +133,10 @@ func svApri() {
 		return
 	}
 	if !vtAperto() {
-		go vtMostraTasso("onVaultShow", map[string]interface{}{})
+		go func() {
+			defer guard("vault_salva.go:vtMostraTasso")
+			vtMostraTasso("onVaultShow", map[string]interface{}{})
+		}()
 		return
 	}
 	if svHwnd != 0 {

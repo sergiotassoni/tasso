@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -70,10 +71,13 @@ type webview struct {
 	// Modifica di Tasso: 1 dopo Destroy(), così la chiusura chiesta dal programma non passa da ChiusuraHook.
 	chiusuraVera int32
 	fuori        bool // modifica di Tasso: finestra di lavoro fuori dallo schermo (vedi FuoriSchermo)
+	barra        bool // modifica di Tasso: finestra della barra laterale (vedi Barra)
+	attivabile   int32 // modifica di Tasso: 1 = la barra può prendere la tastiera (vedi PermettiFuoco)
 	// Modifica di Tasso (blocco al primo avvio): le risposte per la pagina (Dispatch) vanno alla
 	// finestra, non al filo, e un timer le svuota comunque ogni 250 ms (vedi svuotaDispatch).
 	dispatchPronto int32 // 1 = finestra e WebView pronte: Dispatch usa PostMessage alla finestra
 	svuotando      int32 // 1 = svuotaDispatch sta già girando (niente rientri)
+	nascostaPagina int32 // modifica di Tasso: 1 = WebView2 sa che la pagina non si vede (finestra_tasso.go)
 }
 
 // idTimerDispatch: il timer della finestra che svuota la coda di Dispatch (modifica di Tasso).
@@ -117,6 +121,17 @@ type WindowOptions struct {
 	// se Windows la riporta su uno schermo (monitor aggiunto, risoluzione o DPI cambiati).
 	// Classe di finestra a parte: la X e la chiusura della finestra principale non la riguardano.
 	FuoriSchermo bool
+	// Barra (modifica di Tasso, 3.3, Tasso Dock): finestra della barra laterale. Senza bordi
+	// (WS_POPUP dopo la nascita, così WebView2 parte come nelle finestre normali), sempre in primo
+	// piano (TOPMOST), senza pulsante nella barra e in Alt+Tab (TOOLWINDOW), non prende mai il fuoco
+	// (NOACTIVATE e MA_NOACTIVATE al clic: il gioco resta attivo), NON esclusa dalle catture (è il
+	// segno che gli anti-cheat cercano negli overlay dei trucchi), con lo sfondo trasparente (pagina senza colore di fondo + vetro di DWM su tutta
+	// la finestra): si vede solo quello che la pagina disegna. Classe di finestra a parte.
+	Barra bool
+	// Ridotta (modifica di Tasso): nasce già ridotta a icona e senza prendere il fuoco (avvio con
+	// --min: Avvio con Windows, pulizia programmata). Prima si mostrava vuota e attiva per tutto
+	// l'avvio di WebView2 e solo dopo si riduceva: i tasti premuti intanto finivano lì.
+	Ridotta bool
 }
 
 type WebViewOptions struct {
@@ -176,7 +191,7 @@ func NewWithOptions(options WebViewOptions) WebView {
 	chromium.MessageCallback = w.msgcb
 	chromium.DataPath = options.DataPath
 	chromium.Scadenza = options.ScadenzaAvvio
-	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
+	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateDeny)
 
 	w.browser = chromium
 	w.mainthread, _, _ = w32.Kernel32GetCurrentThreadID.Call()
@@ -212,6 +227,8 @@ func NewWithOptions(options WebViewOptions) WebView {
 		_ = settings.PutAreBrowserAcceleratorKeysEnabled(false)
 		_ = settings.PutIsZoomControlEnabled(false)
 	}
+	// Tasso (contrario-09): niente compilazione automatica né password salvate da WebView2
+	settings.SpegniCompilazioneAutomatica()
 
 	return w
 }
@@ -380,6 +397,16 @@ func (w *webview) rispondiSicuro(d rpcMessage) {
 			if PanicHook != nil {
 				PanicHook(d.Method, r, debug.Stack())
 			}
+			// la pagina aspetta ancora la risposta: la chiamata si chiude con un errore, così niente
+			// resta "in caricamento" per sempre (modifica di Tasso). Se il panic è nato dentro Dispatch
+			// o Eval, rispondere qui non deve causarne un altro.
+			id := strconv.Itoa(d.ID)
+			func() {
+				defer func() { _ = recover() }()
+				w.Dispatch(func() {
+					w.Eval("window._rpc[" + id + "] && (window._rpc[" + id + "].reject('errore interno'), delete window._rpc[" + id + "])")
+				})
+			}()
 		}
 	}()
 	w.rispondi(d)
@@ -389,15 +416,15 @@ func (w *webview) rispondi(d rpcMessage) {
 	id := strconv.Itoa(d.ID)
 	if res, err := w.callbinding(d); err != nil {
 		w.Dispatch(func() {
-			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); window._rpc[" + id + "] = undefined")
+			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); delete window._rpc[" + id + "]")
 		})
 	} else if b, err := json.Marshal(res); err != nil {
 		w.Dispatch(func() {
-			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); window._rpc[" + id + "] = undefined")
+			w.Eval("window._rpc[" + id + "].reject(" + jsString(err.Error()) + "); delete window._rpc[" + id + "]")
 		})
 	} else {
 		w.Dispatch(func() {
-			w.Eval("window._rpc[" + id + "].resolve(" + string(b) + "); window._rpc[" + id + "] = undefined")
+			w.Eval("window._rpc[" + id + "].resolve(" + string(b) + "); delete window._rpc[" + id + "]")
 		})
 	}
 }
@@ -485,30 +512,85 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 		switch msg {
 		case w32.WMMove, w32.WMMoving:
 			_ = w.browser.NotifyParentWindowPositionChanged()
+			if w.barra && msg == w32.WMMove {
+				// Modifica di Tasso (isola): la finestra si è spostata; la pagina resta ferma sullo
+				// schermo (VistaBarra), nello stesso giro in cui la finestra si muove
+				w.browser.Resize()
+			}
 		case w32.WMNCLButtonDown:
 			_, _, _ = w32.User32SetFocus.Call(w.hwnd)
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
 			return r
 		case w32.WMSize:
+			// Modifica di Tasso: ridotta a icona la pagina non si vede (SIZE_MINIMIZED = 1); ripristinata
+			// o ingrandita (0, 2) si vede di nuovo (finestra_tasso.go)
+			if wp == 1 {
+				w.paginaVisibile(false)
+			} else if wp == 0 || wp == 2 {
+				w.paginaVisibile(true)
+			}
 			w.browser.Resize()
+		case 0x0018: // WM_SHOWWINDOW
+			// Modifica di Tasso: nascosta (la X con l'icona vicino all'orologio) la pagina non si vede;
+			// mostrata di nuovo si vede, se non è ancora ridotta a icona. lp != 0: messaggi di Windows
+			// per le finestre sopra/sotto, non un ShowWindow del programma.
+			if lp == 0 {
+				if wp == 0 {
+					w.paginaVisibile(false)
+				} else if !finestraAIcona(hwnd) {
+					w.paginaVisibile(true)
+				}
+			}
+			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
+			return r
 		case w32.WMActivate:
 			if wp == w32.WAInactive {
 				break
 			}
-			if w.autofocus {
+			if w.autofocus || (w.barra && atomic.LoadInt32(&w.attivabile) != 0) {
 				w.browser.Focus()
 			}
 		case 0x007E, 0x02E0, 0x0047: // WM_DISPLAYCHANGE, WM_DPICHANGED, WM_WINDOWPOSCHANGED
+			if msg == 0x02E0 && !w.fuori && !w.barra && lp != 0 {
+				// Modifica di Tasso: la finestra principale passata su uno schermo con un'altra scala
+				// prende la misura che Windows suggerisce (stessa grandezza a vista, niente pagina
+				// piccola o enorme). SWP_NOZORDER|SWP_NOACTIVATE
+				r := (*[4]int32)(unsafe.Pointer(lp))
+				_, _, _ = w32.User32SetWindowPos.Call(hwnd, 0, uintptr(r[0]), uintptr(r[1]), uintptr(r[2]-r[0]), uintptr(r[3]-r[1]), 0x4|0x10)
+				return 0
+			}
+			if msg == 0x0047 && !w.fuori && !w.barra && lp != 0 {
+				// Modifica di Tasso: anche un SetWindowPos con SWP_HIDEWINDOW / SWP_SHOWWINDOW cambia
+				// se la pagina si vede
+				fl := (*windowPosTasso)(unsafe.Pointer(lp)).flags
+				if fl&0x80 != 0 {
+					w.paginaVisibile(false)
+				} else if fl&0x40 != 0 && !finestraAIcona(hwnd) {
+					w.paginaVisibile(true)
+				}
+			}
 			// Modifica di Tasso: la finestra di lavoro torna fuori se Windows la riporta su uno schermo
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
 			if w.fuori {
 				rimettiFuori(hwnd)
 			}
 			return r
+		case 0x0021: // WM_MOUSEACTIVATE
+			// Modifica di Tasso: un clic sulla barra non la attiva, il gioco o il programma davanti resta attivo.
+			if w.barra && atomic.LoadInt32(&w.attivabile) == 0 {
+				return 3 // MA_NOACTIVATE
+			}
+			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
+			return r
 		case w32.WMClose:
 			// Modifica di Tasso: la X può nascondere la finestra invece di chiuderla (vedi ChiusuraHook).
-			// Solo per la finestra principale, mai per quella di lavoro fuori dallo schermo.
-			if !w.fuori && atomic.LoadInt32(&w.chiusuraVera) == 0 && ChiusuraHook != nil && ChiusuraHook() {
+			// Solo per la finestra principale, mai per quella di lavoro fuori dallo schermo né per la barra.
+			if !w.fuori && !w.barra && atomic.LoadInt32(&w.chiusuraVera) == 0 && ChiusuraHook != nil && ChiusuraHook() {
+				break
+			}
+			// Modifica di Tasso: Alt+F4 mentre si scrive nell'isola non la distrugge (si chiude con Esc);
+			// la barra si chiude davvero solo con Destroy (chiusura di Tasso)
+			if w.barra && atomic.LoadInt32(&w.chiusuraVera) == 0 {
 				break
 			}
 			_, _, _ = w32.User32DestroyWindow.Call(hwnd)
@@ -571,6 +653,8 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	nomeClasse := "webview"
 	if opts.FuoriSchermo {
 		nomeClasse = "webview-tasso-lavoro" // modifica di Tasso: classe a parte per la finestra di lavoro
+	} else if opts.Barra {
+		nomeClasse = "webview-tasso-dock" // modifica di Tasso: classe a parte per la barra laterale
 	}
 	className, _ := windows.UTF16PtrFromString(nomeClasse)
 	wc := w32.WndClassExW{
@@ -580,6 +664,11 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		HIcon:         windows.Handle(icon),
 		HIconSm:       windows.Handle(icon),
 		LpfnWndProc:   windows.NewCallback(wndproc),
+	}
+	if opts.Barra {
+		// fondo nero: con il vetro di DWM su tutta la finestra il nero diventa trasparente
+		nero, _, _ := gdi32GetStockObject.Call(4) // BLACK_BRUSH
+		wc.HbrBackground = windows.Handle(nero)
 	}
 	_, _, _ = w32.User32RegisterClassExW.Call(uintptr(unsafe.Pointer(&wc)))
 
@@ -594,18 +683,28 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		windowHeight = 480
 	}
 
-	var posX, posY uint
-	if opts.Center {
-		// get screen size
-		screenWidth, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CXSCREEN)
-		screenHeight, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CYSCREEN)
-		// calculate window position
-		posX = (uint(screenWidth) - windowWidth) / 2
-		posY = (uint(screenHeight) - windowHeight) / 2
+	var posX, posY int32
+	if opts.Center && !opts.FuoriSchermo && !opts.Barra {
+		// Modifica di Tasso (finestra_tasso.go): Width e Height sono punti come a 100%. Diventano
+		// pixel veri con la scala dello schermo, stretti all'area di lavoro e centrati con numeri con
+		// segno (prima 1366x768: (768-800)/2 senza segno metteva la finestra sopra lo schermo).
+		if x, y, ww, hh, ok := misuraCentrata(windowWidth, windowHeight); ok {
+			posX, posY, windowWidth, windowHeight = x, y, uint(ww), uint(hh)
+		} else {
+			sw, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CXSCREEN)
+			sh, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CYSCREEN)
+			x, y, ww, hh := misuraFinestra([4]int32{0, 0, int32(sw), int32(sh) - 48}, 1, windowWidth, windowHeight)
+			posX, posY, windowWidth, windowHeight = x, y, uint(ww), uint(hh)
+		}
+	} else if opts.Center {
+		sw, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CXSCREEN)
+		sh, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CYSCREEN)
+		posX = (int32(sw) - int32(windowWidth)) / 2
+		posY = (int32(sh) - int32(windowHeight)) / 2
 	} else {
 		// use default position
-		posX = w32.CW_USEDEFAULT
-		posY = w32.CW_USEDEFAULT
+		posX = -0x80000000 // CW_USEDEFAULT (0x80000000 come int32)
+		posY = -0x80000000
 	}
 
 	exStyle, style := uintptr(0), uintptr(0xCF0000) // WS_OVERLAPPEDWINDOW
@@ -614,8 +713,14 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		// dallo schermo (non a -32000: è il posto delle finestre ridotte a icona)
 		exStyle = 0x80 | 0x08000000
 		fx, fy := posizioneFuori()
-		posX, posY = uint(uintptr(fx)), uint(uintptr(fy))
+		posX, posY = fx, fy
 		w.fuori = true
+	} else if opts.Barra {
+		// modifica di Tasso: TOPMOST|TOOLWINDOW|NOACTIVATE; nasce in alto a sinistra dello schermo
+		// principale, piccola, e il programma la mette subito al suo posto.
+		exStyle = 0x8 | 0x80 | 0x08000000
+		posX, posY = 0, 0
+		w.barra = true
 	}
 	w.hwnd, _, _ = w32.User32CreateWindowExW.Call(
 		exStyle,
@@ -639,9 +744,15 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 	}
 	setWindowContext(w.hwnd, w)
 
-	if opts.FuoriSchermo {
-		_, _, _ = w32.User32SetWindowDisplayAffinity.Call(w.hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
-		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 4)                  // SW_SHOWNOACTIVATE: "visibile" per WebView2, senza fuoco
+	if opts.FuoriSchermo || opts.Barra {
+		if opts.FuoriSchermo {
+			// Solo la finestra di lavoro invisibile. La Barra (l'isola, sempre sopra i giochi) no:
+			// "esclusa dalle catture" è il segno che gli anti-cheat cercano negli overlay dei trucchi.
+			_, _, _ = w32.User32SetWindowDisplayAffinity.Call(w.hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
+		}
+		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 4) // SW_SHOWNOACTIVATE: "visibile" per WebView2, senza fuoco
+	} else if opts.Ridotta {
+		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 7) // SW_SHOWMINNOACTIVE: ridotta a icona, senza fuoco
 	} else {
 		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
 		_, _, _ = w32.User32UpdateWindow.Call(w.hwnd)
@@ -650,6 +761,9 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 
 	if !w.browser.Embed(w.hwnd) {
 		return false
+	}
+	if opts.Barra {
+		w.preparaBarra()
 	}
 	w.browser.Resize()
 	// Modifica di Tasso: da qui Dispatch manda le risposte alla finestra e il timer le svuota comunque.
@@ -864,4 +978,109 @@ func (w *webview) Bind(name string, f interface{}) error {
 	})()`)
 
 	return nil
+}
+
+// Funzioni di Windows per la barra laterale (modifica di Tasso, non sono in internal/w32).
+var (
+	gdi32GetStockObject          = windows.NewLazySystemDLL("gdi32.dll").NewProc("GetStockObject")
+	dwmExtendFrameIntoClientArea = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmExtendFrameIntoClientArea")
+	user32SetWindowLongPtrBarra  = user32Coda.NewProc("SetWindowLongPtrW")
+)
+
+// preparaBarra (modifica di Tasso): toglie i bordi (WS_POPUP), mette il vetro di DWM su tutta la
+// finestra e lo sfondo trasparente alla pagina. Se il vetro o lo sfondo trasparente non vanno
+// (Windows molto vecchio), la barra resta comunque usabile, con il fondo scuro.
+func (w *webview) preparaBarra() {
+	const gwlStyle = ^uintptr(15)         // GWL_STYLE = -16
+	const stile = 0x80000000 | 0x10000000 // WS_POPUP | WS_VISIBLE
+	_, _, _ = user32SetWindowLongPtrBarra.Call(w.hwnd, gwlStyle, stile)
+	// SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
+	_, _, _ = w32.User32SetWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, 0x2|0x1|0x4|0x10|0x20)
+	margini := [4]int32{-1, -1, -1, -1}
+	if dwmExtendFrameIntoClientArea.Find() == nil {
+		_, _, _ = dwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&margini)))
+	}
+	if c, ok := w.browser.(*edge.Chromium); ok {
+		if ctl := c.GetController(); ctl != nil {
+			if c2 := ctl.GetICoreWebView2Controller2(); c2 != nil {
+				_ = c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 0, R: 0, G: 0, B: 0})
+			}
+			// La barra sta sempre sopra a tutto: un file o un link lasciato sopra non deve arrivare
+			// alla pagina (WebView2 ci navigherebbe, e la pagina nuova avrebbe ancora i bind di Tasso).
+			if c4 := ctl.GetICoreWebView2Controller4(); c4 != nil {
+				_ = c4.PutAllowExternalDrop(false)
+				c4.Release()
+			}
+		}
+		// Seconda difesa (anche sui runtime senza AllowExternalDrop): la barra mostra solo la sua
+		// pagina, che arriva con SetHtml (NavigateToString: "data:" o "about:"). Ogni altra
+		// navigazione (file://, http://, https://…) si annulla.
+		c.NavigationStartingCallback = func(uri string) bool {
+			u := strings.ToLower(strings.TrimSpace(uri))
+			return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
+		}
+	}
+}
+
+// SoloPaginaInterna (modifica di Tasso): la finestra mostra solo la pagina data con SetHtml
+// ("data:" o "about:"), come l'isola. Un link o un file trascinato sulla finestra (anche mentre la
+// pagina sta ancora caricando, prima che il suo script blocchi il trascinamento) non deve far
+// navigare WebView2: la pagina nuova avrebbe ancora tutti i bind di Tasso, che gira da amministratore.
+func SoloPaginaInterna(v WebView) {
+	w, ok := v.(*webview)
+	if !ok {
+		return
+	}
+	c, ok := w.browser.(*edge.Chromium)
+	if !ok {
+		return
+	}
+	if ctl := c.GetController(); ctl != nil {
+		if c4 := ctl.GetICoreWebView2Controller4(); c4 != nil {
+			_ = c4.PutAllowExternalDrop(false)
+			c4.Release()
+		}
+	}
+	c.NavigationStartingCallback = func(uri string) bool {
+		u := strings.ToLower(strings.TrimSpace(uri))
+		return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
+	}
+}
+
+// PermettiFuoco (modifica di Tasso): la barra di solito non prende mai la tastiera (il gioco davanti
+// resta attivo). Quando nella barra si scrive in un campo (promemoria, note, città, indirizzo) serve
+// la tastiera: on=true la lascia attivare, on=false torna come prima.
+func PermettiFuoco(v WebView, on bool) {
+	w, ok := v.(*webview)
+	if !ok || !w.barra {
+		return
+	}
+	var n int32
+	if on {
+		n = 1
+	}
+	atomic.StoreInt32(&w.attivabile, n)
+}
+
+// VistaBarra (modifica di Tasso, isola): la pagina dell'isola ha un posto FISSO sullo schermo
+// (x, y, larg, alt: pixel veri, rispetto all'angolo della finestra; può uscire dalla finestra) e
+// la finestra ne mostra solo il pezzo dell'isola. Quando l'isola si apre la finestra si allarga
+// e si sposta, ma la pagina non si muove e non cambia misura: Windows non mostra mai, nemmeno per
+// un fotogramma, il disegno vecchio nel punto sbagliato. Va chiamata sul filo della finestra
+// prima di SetWindowPos: la pagina si sposta dentro la stessa chiamata (WM_SIZE / WM_MOVE).
+// applica=true la mette subito (quando la finestra non cambia né posto né misura).
+func VistaBarra(v WebView, x, y, larg, alt int32, applica bool) {
+	w, ok := v.(*webview)
+	if !ok || !w.barra {
+		return
+	}
+	c, ok := w.browser.(*edge.Chromium)
+	if !ok {
+		return
+	}
+	c.Vista = w32.Rect{Left: x, Top: y, Right: x + larg, Bottom: y + alt}
+	c.VistaSu = true
+	if applica {
+		c.Resize()
+	}
 }

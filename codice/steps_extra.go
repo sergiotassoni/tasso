@@ -68,8 +68,7 @@ if (-not $any) { Say 'Nessun resto di installazione dei driver trovato.' }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
 	{ID: "game_cache", Name: "Cache di launcher e app", Desc: "Battle.net, EA app, Ubisoft Connect, GOG, Riot, Steam (registri e dump) e Spotify: solo cache e registri vecchi. Giochi, salvataggi e accessi restano.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
-$steam = ''
-try { $steam = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath; $steam = $steam -replace '/', '\' } catch {}
+$steam = $TassoSteam # la cartella di Steam che la cancellazione ammette (HKLM), la stessa dell'analisi
 $pf86 = ${env:ProgramFiles(x86)}
 $apps = @(
   @{ Label = 'Battle.net';      Proc = 'Battle.net';     Age = 0;   Paths = @((Join-Path $env:LOCALAPPDATA 'Battle.net\Cache'), (Join-Path $env:LOCALAPPDATA 'Battle.net\BrowserCaches')) },
@@ -125,7 +124,7 @@ if (Test-Path -LiteralPath $old) {
 }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
-	{ID: "old_drivers", Name: "Driver video vecchi", Desc: "Toglie dall'archivio di Windows le versioni vecchie dei driver della scheda video che non sono più in uso (spesso 1-3 GB). Quello in uso e quello prima restano sempre.", Level: 3, Minutes: 1.5, Timeout: 15 * time.Minute, Script: `
+	{ID: "old_drivers", Name: "Driver video vecchi", Desc: "Toglie dall'archivio di Windows le versioni vecchie dei driver della scheda video che non sono più in uso (spesso 1-3 GB). Restano sempre quello in uso e le due versioni più nuove.", Level: 3, Minutes: 1.5, Timeout: 15 * time.Minute, Script: `
 if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { Say 'Windows aspetta un riavvio (forse per un driver nuovo): salto, così non tolgo niente che serve. Rifallo dopo il riavvio.'; return }
 Say 'Leggo i driver salvati in Windows...'
 # Su alcuni PC la lettura dei driver resta appesa: al massimo 4 minuti, poi salto (senza togliere niente).
@@ -220,7 +219,9 @@ if ($bad -eq 0) { Say 'Il PC è stabile negli ultimi 30 giorni.' }
 $rec = Join-Path $env:APPDATA 'Microsoft\Windows\Recent'
 $n = 0
 if (Test-Path -LiteralPath $rec) {
-  Get-ChildItem -LiteralPath $rec -File -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $_.FullName)) { $n++ } }
+  # La cartella è dell'utente: i collegamenti li toglie Tasso senza seguire giunzioni (Remove-SafeMany).
+  $rl = @(Get-ChildItem -LiteralPath $rec -File -Filter '*.lnk' -Force -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+  if ($rl.Count) { [void](Remove-SafeMany $rl); $n = @($rl | Where-Object { -not (Test-Path -LiteralPath $_) }).Count }
 }
 Say ('File recenti: tolti ' + $n + ' collegamenti dall''elenco.')
 foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\TypedPaths')) {

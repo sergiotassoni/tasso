@@ -227,8 +227,11 @@ func nvDetect() (*nvGpu, error) {
 }
 
 func nvHTTP(timeout time.Duration) *http.Client {
-	// Niente proxy preso dalle variabili d'ambiente dell'utente: le può cambiare chiunque.
-	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: nil, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 20 * time.Second},
+	// Proxy di Tasso (ambiente o Windows), come le altre richieste: negli uffici che escono solo dal
+	// proxy senza non si scaricava niente. Il proxy lo può scegliere l'utente, ma non può leggere né
+	// cambiare la connessione (HTTPS verso nvidia.com con certificato controllato) e il driver si
+	// installa solo con la firma di NVIDIA (gdLockVerify).
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: proxyTasso, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 20 * time.Second},
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > 3 || req.URL.Scheme != "https" || !strings.HasSuffix(strings.ToLower(req.URL.Hostname()), ".nvidia.com") {
 				return errors.New("redirect non sicuro")
@@ -566,11 +569,29 @@ try { Enable-ComputerRestore -Drive ($TassoSysDrive + '\') -ErrorAction Stop } c
 # "L'ho accesa" solo se adesso è accesa davvero (un criterio dell'azienda può impedirlo).
 if ($srOff) { try { $ri = (Get-ItemProperty -LiteralPath $key -Name 'RPSessionInterval' -ErrorAction Stop).RPSessionInterval; if ([int]$ri -eq 0) { $srOff = $false } } catch { $srOff = $false } }
 $oldFreq = (Get-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -ErrorAction SilentlyContinue).SystemRestorePointCreationFrequency
+# sorpresa-57: come il passo "backup" (steps.go). Mi segno il valore di prima: se lo script viene fermato
+# (Tasso chiuso, PC spento, tempo finito), fixRestoreFreq lo rimette al prossimo avvio di Tasso.
+# Se il segno c'è già, il valore vero è quello segnato allora (adesso c'è lo 0 messo da Tasso):
+# non lo riscrivo e non ricreo mai la chiave (New-Item -Force su una chiave che c'è la svuota).
+$mark = 'HKLM:\SOFTWARE\Tasso\PuntoRipristino'
+try {
+  $prev = ''
+  if (Test-Path -LiteralPath $mark) { $prev = [string](Get-ItemProperty -LiteralPath $mark -Name 'Old' -ErrorAction SilentlyContinue).Old }
+  if ($prev -eq 'none') { $oldFreq = $null }
+  elseif ($prev -match '^\d{1,10}$') { $oldFreq = [int]$prev }
+  else {
+    if (-not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Tasso')) { New-Item -Path 'HKLM:\SOFTWARE\Tasso' -ErrorAction Stop | Out-Null }
+    if (-not (Test-Path -LiteralPath $mark)) { New-Item -Path $mark -ErrorAction Stop | Out-Null }
+    New-ItemProperty -LiteralPath $mark -Name 'Old' -Value $(if ($null -ne $oldFreq) { [string][int]$oldFreq } else { 'none' }) -PropertyType String -Force | Out-Null
+  }
+} catch {}
 New-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -Value 0 -PropertyType DWord -Force | Out-Null
 $before = @(Get-ComputerRestorePoint).Count
-try { Checkpoint-Computer -Description ('Tasso - prima del driver ' + [string]$A.v) -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop } catch {}
+# Windows a volte resta appeso a creare il punto (copie shadow): al massimo 5 minuti, poi vado avanti.
+$cp = Invoke-Limited { try { Checkpoint-Computer -Description $A -RestorePointType DEVICE_DRIVER_INSTALL -ErrorAction Stop } catch {} } 300 '' ('Tasso - prima del driver ' + [string]$A.v)
 $after = @(Get-ComputerRestorePoint).Count
 if ($null -ne $oldFreq) { New-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -Value ([int]$oldFreq) -PropertyType DWord -Force | Out-Null } else { Remove-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -ErrorAction SilentlyContinue }
+Remove-Item -Path $mark -Recurse -Force -ErrorAction SilentlyContinue
 $res = 'none'
 if ($after -gt $before) { $res = 'new' }
 elseif ($after -gt 0) {

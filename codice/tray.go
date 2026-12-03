@@ -97,6 +97,7 @@ const (
 	tmBoost      = 2
 	tmRimetti    = 3
 	tmTraduzione = 4
+	tmDock       = 5
 	tmChiudi     = 9
 	tmModo       = 20 // + indice in trayModi
 )
@@ -116,9 +117,7 @@ var (
 	trayIcoBig     uintptr
 	trayIcoProprie bool // trayIco/trayIcoBig vengono da LoadImage (non condivise)
 	trayAvvMu      sync.Mutex
-	trayAvvTit     string
-	trayAvvTxt     string
-	trayAvvQuiet   bool
+	trayAvvCoda    []trayAvvisoDati // avvisi in attesa: due insieme non si sovrascrivono
 )
 
 // startTray mette l'icona (da chiamare una volta, dopo aver creato la finestra di Tasso).
@@ -152,6 +151,8 @@ func trayStop() {
 
 // bindTray: l'interruttore delle Impostazioni.
 func bindTray(w webview2.WebView) {
+	bindApriSenzaUAC(w)   // apri_senza_uac.go: la domanda "senza la domanda di Windows" e il suo interruttore
+	bindChiediPermessi(w) // apri_admin.go: "Chiedi i permessi" nel banner di un account non amministratore
 	_ = w.Bind("goSetCloseToTray", func(on bool) string {
 		updateSettings(func(s *Settings) { s.NoCloseToTray = !on })
 		return "ok"
@@ -173,7 +174,10 @@ func trayChiusuraX() bool {
 		}
 	}
 	if !preso {
-		go scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
+		go func() {
+			defer guard("tray.go:scriviAvvio")
+			scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
+		}()
 		return false
 	}
 	no, visto := settings.NoCloseToTray, settings.TrayTipShown
@@ -207,7 +211,22 @@ func trayApri() {
 	if wv == nil {
 		return
 	}
-	wv.Dispatch(func() { mostraFinestra(uintptr(wv.Window())) })
+	// portaDavanti (bentornato_apri.go): Windows a volte rifiuta il fuoco a un clic arrivato dall'isola
+	// (finestra che non si attiva): senza l'aggancio "Dettagli" e "Apri" non aprivano niente (Sergio)
+	wv.Dispatch(func() { portaDavanti(uintptr(wv.Window())) })
+}
+
+type trayAvvisoDati struct {
+	tit, txt string
+	quiet    bool
+}
+
+func trayAvvMetti(tit, txt string, quiet bool) {
+	trayAvvMu.Lock()
+	if len(trayAvvCoda) < 20 {
+		trayAvvCoda = append(trayAvvCoda, trayAvvisoDati{tit, txt, quiet})
+	}
+	trayAvvMu.Unlock()
 }
 
 // trayAvviso mostra un avviso dall'icona (su Windows 10/11 diventa una notifica). Testi in italiano:
@@ -217,10 +236,21 @@ func trayAvviso(titolo, testo string, quiet bool) {
 	if h == 0 || !trayIcona.Load() {
 		return
 	}
-	trayAvvMu.Lock()
-	trayAvvTit, trayAvvTxt, trayAvvQuiet = trGo(titolo), trGo(testo), quiet
-	trayAvvMu.Unlock()
+	trayAvvMetti(trGo(titolo), trGo(testo), quiet)
 	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
+}
+
+// trayAvvisoTesto: come trayAvviso, ma traduce solo il titolo: il testo è dell'utente (un
+// promemoria, un appunto…) e resta com'è. Mai silenzioso.
+// false se non si può mostrare (l'icona vicino all'orologio è spenta o non c'è ancora).
+func trayAvvisoTesto(titolo, testo string) bool {
+	h := trayHwnd.Load()
+	if h == 0 || !trayIcona.Load() {
+		return false
+	}
+	trayAvvMetti(trGo(titolo), testo, false)
+	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
+	return true
 }
 
 // trayTesto: testo di una voce del menu, tradotto e con la prima lettera maiuscola.
@@ -358,8 +388,14 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return 0
 	case msg == wmTrayAvviso:
 		trayAvvMu.Lock()
-		tit, txt, quiet := trayAvvTit, trayAvvTxt, trayAvvQuiet
+		if len(trayAvvCoda) == 0 {
+			trayAvvMu.Unlock()
+			return 0
+		}
+		a := trayAvvCoda[0]
+		trayAvvCoda = trayAvvCoda[1:]
 		trayAvvMu.Unlock()
+		tit, txt, quiet := a.tit, a.txt, a.quiet
 		if trayIcona.Load() {
 			nid := trayDati(hwnd)
 			nid.UFlags = nifInfo
@@ -426,11 +462,18 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		// Esplora risorse si è riavviato (o è cambiata la scala dello schermo): rimetto l'icona.
 		if !trayFermata.Load() {
 			trayIcona.Store(false)
+			vecchia, vecchiaBig, proprie := trayIco, trayIcoBig, trayIcoProprie
 			var hinst windows.Handle
 			_ = windows.GetModuleHandleEx(0, nil, &hinst)
 			trayCaricaIcone(uintptr(hinst))
 			if !trayAggiungi(hwnd) {
 				pSetTimer.Call(hwnd, trayTimerAdd, 3000, 0)
+			}
+			// le icone di prima (la barra nuova non le ha più): si liberano, come nel cambio di tema
+			for _, v := range []uintptr{vecchia, vecchiaBig} {
+				if proprie && v != 0 && v != trayIco && v != trayIcoBig {
+					pDestroyIcoTe.Call(v) // mai quelle di LoadIcon (condivise)
+				}
 			}
 		}
 		return 0
@@ -503,6 +546,12 @@ func trayMenu(hwnd uintptr, x, y int32) {
 		}
 		add(m, mfPopup, sub, "Modalità del PC") // il sottomenu si distrugge con il menu
 	}
+	// 3.3: Tasso Dock, la barra laterale (spunta = sullo schermo). Da qui si riapre anche dopo "Nascondi".
+	fd := uintptr(0)
+	if !dockImp().Nascosta {
+		fd = mfChecked
+	}
+	add(m, fd, tmDock, "Tasso Island")
 	pAppendMenu.Call(m, mfSeparator, 0, 0)
 	add(m, 0, tmChiudi, "Chiudi Tasso")
 
@@ -580,11 +629,22 @@ func trayComando(cmd int) {
 		} else {
 			trayAvviso("Modalità del PC", "Non riuscito, riprova.", false)
 		}
+	case cmd == tmDock:
+		if dockImp().Nascosta {
+			dockMostra()
+		} else {
+			dockNascondi()
+			if dockTastoOK() {
+				trayAvviso("Tasso Island", "L'isola è nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
+			} else {
+				trayAvviso("Tasso Island", "L'isola è nascosta. La riapri da questo menu.", false)
+			}
+		}
 	case cmd == tmChiudi:
 		// come la X della finestra delle Impostazioni: non a metà di una pulizia o di Togli Tasso
 		if tassoNonSiChiude() { // ecosistema.go (lo stesso controllo di Tasso.exe --chiudi)
 			trayApri()
-			trayAvviso("Tasso", "Aspetta la fine della pulizia prima di chiudere.", false)
+			trayAvviso("Tasso", fraseNonSiChiude(), false)
 			return
 		}
 		chiudiTasso()

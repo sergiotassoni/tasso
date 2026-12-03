@@ -10,7 +10,9 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -164,7 +166,15 @@ const (
 	drvSearchKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching`
 	drvPolicyKey = `SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`
 	drvMetaKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata`
+	// Intune (MDM, anche senza dominio) scrive la regola dei driver qui, non in SOFTWARE\Policies
+	drvMDMKey = `SOFTWARE\Microsoft\PolicyManager\current\device\Update`
 )
+
+// drvRegolaMDM: chi gestisce il PC con Intune ha escluso i driver da Windows Update.
+func drvRegolaMDM() bool {
+	v, ok := regDword(registry.LOCAL_MACHINE, drvMDMKey, "ExcludeWUDriversInQualityUpdate")
+	return ok && v == 1
+}
 
 // driversAutoState: Windows scarica da solo driver e icone delle periferiche?
 func driversAutoState() bool {
@@ -175,12 +185,32 @@ func driversAutoState() bool {
 	if ex, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate"); ok && ex == 1 {
 		return false
 	}
+	if drvRegolaMDM() {
+		return false
+	}
 	return true
+}
+
+// drvSegnoTasso: in HKLM\SOFTWARE\Tasso (scrivono solo gli amministratori) il segno che la regola
+// ExcludeWUDriversInQualityUpdate l'ha scritta Tasso. Senza il segno la regola è dell'azienda (criterio
+// di gruppo): Tasso non la cancella (tornerebbe dopo 90 minuti e la scritta sarebbe falsa).
+const drvSegnoTasso = "RegolaDriverTasso"
+
+func drvRegolaDiTasso() bool {
+	v, ok := regDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso)
+	return ok && v == 1
 }
 
 // setDriversAuto accende o spegne il download automatico dei driver di Windows (è un'impostazione
 // di Windows, resta anche dopo il riavvio).
 func setDriversAuto(on bool) string {
+	ex, haRegola := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate")
+	// La regola senza il segno di Tasso è "dell'azienda" solo su un PC gestito: su un PC di casa l'ha
+	// messa una versione di Tasso di prima della 3.3 (che non scriveva il segno), e si può togliere.
+	regolaAzienda := haRegola && ex == 1 && !drvRegolaDiTasso() && pcGestito()
+	if on && (regolaAzienda || drvRegolaMDM()) {
+		return "Lo ha deciso chi gestisce il PC (criterio dell'azienda): Tasso non lo cambia."
+	}
 	v := uint32(0)
 	if on {
 		v = 1
@@ -190,15 +220,81 @@ func setDriversAuto(on bool) string {
 	}
 	_ = setDword(registry.LOCAL_MACHINE, drvMetaKey, "PreventDeviceMetadataFromNetwork", 1-v)
 	if on {
-		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvPolicyKey, registry.SET_VALUE); err == nil {
-			_ = k.DeleteValue("ExcludeWUDriversInQualityUpdate")
-			k.Close()
+		if haRegola && ex == 1 && !drvRegolaDiTasso() && !pcGestito() {
+			// regola scritta dalla 3.2 (senza segno) su un PC di casa: è di Tasso, la segno e la tolgo
+			_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
 		}
-	} else {
+		togliRegolaDriverTasso()
+	} else if !haRegola || ex != 1 {
 		// Senza questa regola Windows Update continuerebbe a mandare driver insieme agli aggiornamenti.
-		_ = setDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate", 1)
+		if setDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate", 1) == nil {
+			_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
+		}
 	}
 	return "ok"
+}
+
+// pcGestito: il PC è in un dominio, oppure Windows Update ha criteri dell'azienda (server WSUS,
+// rinvii di Windows Update for Business, regola dei driver messa da Intune).
+func pcGestito() bool {
+	if drvRegolaMDM() {
+		return true
+	}
+	var nome *uint16
+	var tipo uint32
+	if windows.NetGetJoinInformation(nil, &nome, &tipo) == nil {
+		if nome != nil {
+			windows.NetApiBufferFree((*byte)(unsafe.Pointer(nome)))
+		}
+		if tipo == windows.NetSetupDomainName {
+			return true
+		}
+	}
+	if v, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey+`\AU`, "UseWUServer"); ok && v == 1 {
+		return true
+	}
+	for _, n := range []string{"DeferQualityUpdates", "DeferFeatureUpdates", "SetDisablePauseUXAccess"} {
+		if _, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, n); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// togliRegolaDriverTasso: toglie la regola dei driver solo se l'ha scritta Tasso (anche da "Togli
+// Tasso dal PC": prima restava per sempre dopo la disinstallazione).
+func togliRegolaDriverTasso() {
+	if !drvRegolaDiTasso() {
+		return
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvPolicyKey, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue("ExcludeWUDriversInQualityUpdate")
+		k.Close()
+	}
+	// anche gli altri due valori del tasto tornano come di base in Windows (cerca i driver, scarica le icone)
+	_ = setDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig", 1)
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvMetaKey, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue("PreventDeviceMetadataFromNetwork")
+		k.Close()
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue(drvSegnoTasso)
+		k.Close()
+	}
+}
+
+// adottaRegolaDriver32: "Togli Tasso" su un PC aggiornato dalla 3.2, che scriveva la regola senza il
+// segno. Solo su un PC non gestito e con SearchOrderConfig=0, il valore gemello che scrive solo il
+// tasto di Tasso: allora la regola è di Tasso e si toglie come le altre.
+func adottaRegolaDriver32() {
+	if drvRegolaDiTasso() || pcGestito() {
+		return
+	}
+	ex, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate")
+	so, ok2 := regDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig")
+	if ok && ex == 1 && ok2 && so == 0 {
+		_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
+	}
 }
 
 const driversScanScript = `

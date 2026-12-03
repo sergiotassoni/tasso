@@ -261,6 +261,9 @@ func conAsterischi(p, t string) bool {
 var Browser = map[string]bool{
 	"chrome.exe": true, "msedge.exe": true, "firefox.exe": true, "brave.exe": true, "opera.exe": true,
 	"vivaldi.exe": true, "iexplore.exe": true,
+	// altri browser (Chromium e Firefox rifatti): anche per loro solo l'indirizzo, mai il titolo
+	"chromium.exe": true, "arc.exe": true, "waterfox.exe": true, "librewolf.exe": true, "floorp.exe": true,
+	"zen.exe": true, "thorium.exe": true, "yandex.exe": true, "opera_gx.exe": true, "duckduckgo.exe": true,
 }
 
 // Suffissi a due livelli più comuni (co.uk, com.br...): il dominio registrabile ha un pezzo in più.
@@ -408,6 +411,28 @@ var alias = map[string][]string{
 	"github":    {"github.com"},
 	"gog":       {"gog.com", "galaxyclient.exe"},
 	"rockstar":  {"rockstargames.com", "launcher.exe"},
+	// altri siti molto usati (solo i loro indirizzi ufficiali)
+	"playstation":    {"playstation.com", "sonyentertainmentnetwork.com"},
+	"psn":            {"playstation.com", "sonyentertainmentnetwork.com"},
+	"nintendo":       {"nintendo.com"},
+	"linkedin":       {"linkedin.com"},
+	"reddit":         {"reddit.com"},
+	"proton":         {"proton.me"},
+	"protonmail":     {"proton.me"},
+	"yahoo":          {"yahoo.com"},
+	"libero":         {"libero.it"},
+	"poste":          {"poste.it"},
+	"posteitaliane":  {"poste.it"},
+	"aruba":          {"aruba.it"},
+	"dropbox":        {"dropbox.com"},
+	"zoom":           {"zoom.us"},
+	"booking":        {"booking.com"},
+	"airbnb":         {"airbnb.com", "airbnb.it"},
+	"telegram":       {"telegram.org"},
+	"whatsapp":       {"whatsapp.com"},
+	"amazonluna":     {"amazon.com", "amazon.it"},
+	"ubisoftconnect": {"ubisoft.com", "ubisoftconnect.com", "upc.exe", "ubisoftconnect.exe"},
+	"eaapp":          {"ea.com", "eadesktop.exe"},
 }
 
 func soloLettere(s string) string {
@@ -506,7 +531,7 @@ func Corrisponde(v Voce, c Contesto) bool {
 // TogliBrowser: dal titolo di una finestra del browser toglie " - Google Chrome" e simili.
 func TogliBrowser(t string) string {
 	n := normTitolo(t)
-	for _, s := range []string{" - google chrome", " - microsoft edge", " - microsoft​ edge", " - mozilla firefox", " - brave", " - opera", " - vivaldi"} {
+	for _, s := range []string{" - google chrome", " - microsoft edge", " - microsoft​ edge", " - mozilla firefox", " - brave", " - opera", " - vivaldi", " - chromium", " - waterfox", " - librewolf", " - floorp", " - zen browser", " - thorium"} {
 		if i := strings.LastIndex(n, s); i >= 0 {
 			n = n[:i]
 			break
@@ -526,7 +551,18 @@ func TogliBrowser(t string) string {
 // (utente, email, account). Il campo password si riconosce a parte (Windows lo segnala).
 func CampoAccesso(nome, id string) bool {
 	s := strings.ToLower(nome + " " + id)
-	for _, k := range []string{"email", "e-mail", "mail", "user", "utente", "login", "account", "accedi", "sign in", "signin", "username", "identifier", "telefono", "phone", "nickname", "id utente"} {
+	// campi che parlano di email o account ma non sono l'accesso: ricerca, codici di verifica,
+	// captcha, buoni sconto, iscrizione alla newsletter. Lì il portachiavi non propone account.
+	for _, k := range []string{"cerca", "search", "buscar", "recherche", "suche", "otp", "one-time", "one time", "2fa",
+		"verification code", "codice di verifica", "codice otp", "código de verificación", "code de vérification", "bestätigungscode",
+		"captcha", "coupon", "promo", "codice sconto", "newsletter"} {
+		if strings.Contains(s, k) {
+			return false
+		}
+	}
+	for _, k := range []string{"email", "e-mail", "mail", "user", "utente", "login", "account", "accedi", "sign in", "signin", "username", "identifier", "telefono", "phone", "nickname", "id utente",
+		// le stesse parole nelle altre lingue di Tasso
+		"correo", "usuario", "courriel", "identifiant", "utilisateur", "benutzer", "anmelden", "cellulare"} {
 		if strings.Contains(s, k) {
 			return true
 		}

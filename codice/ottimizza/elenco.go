@@ -260,7 +260,14 @@ func nuoviEffetti() Gestore {
 }
 
 func nuovaRegistrazione() Gestore {
-	return &regGest{bers: []bersaglio{{vuole: dw(HKCU, kGameDVR, "HistoricalCaptureEnabled", 0), ok: assenteO(0)}}}
+	return &regGest{bers: []bersaglio{{vuole: dw(HKCU, kGameDVR, "HistoricalCaptureEnabled", 0), ok: assenteO(0)}},
+		// la clip dell'isola (ultimi 30 secondi) ha bisogno della registrazione in sottofondo
+		cond: func(a *Ambiente) (bool, string) {
+			if a.PC.ClipIsola {
+				return false, MsgClipIsola
+			}
+			return true, ""
+		}}
 }
 
 func nuoviSuoni() Gestore {
@@ -294,7 +301,6 @@ func Elenco(modo string) []Modifica {
 	return []Modifica{
 		{ID: "gamemode", Categoria: "cpu", Utente: true, Modo: true, G: nuovaGamemode()},
 		{ID: "primopiano", Categoria: "cpu", G: nuovaPrimoPiano()},
-		{ID: "bgapps", Categoria: "ram", Utente: true, G: nuoveApp()},
 		{ID: "riapertura", Categoria: "ram", Utente: true, G: nuovaRiapertura()},
 		{ID: "hags", Categoria: "gpu", Riavvio: true, G: nuovaHAGS()},
 		{ID: "gpupref", Categoria: "gpu", Utente: true, G: &gpuGest{}},
@@ -328,6 +334,11 @@ func Categorie(modo string) []Categoria {
 func Ritirate() []Modifica {
 	return []Modifica{
 		{ID: "suoni", Categoria: "bell", Utente: true, Ritirata: true, G: nuoviSuoni()},
+		// 3.3 (contrario 18): fermava in sottofondo TUTTE le app dello Store. Il beneficio non si misura
+		// (occupano pochissima memoria), il costo sì: WhatsApp e Telegram dello Store, Posta e
+		// Collegamento al telefono smettevano di mandare notifiche (anche all'isola). Resta solo per
+		// rimettere com'era chi l'aveva.
+		{ID: "bgapps", Categoria: "ram", Utente: true, Ritirata: true, G: nuoveApp()},
 	}
 }
 

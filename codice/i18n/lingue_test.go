@@ -180,7 +180,7 @@ func TestReportDiscordTradotto(t *testing.T) {
 	}
 	src := string(b)
 	etichette := []string{"💯 Salute", "⚙️ Modalità", "⏱️ Acceso da", "🧹 Ultima pulizia", "🔁 Prossimo report", "💾 Dischi",
-		"Il PC è a posto 👍", "Già a posto:", "🦡 Stato del PC", " · solo lettura", " · scrivi !stato per un report"}
+		"Il PC è a posto 👍", "Già a posto:", "🦡 Stato del PC", " · solo lettura"}
 	tutte := map[string]diz{"en": leggi(t, "en")}
 	for _, l := range lingue {
 		tutte[l] = leggi(t, l)
@@ -192,16 +192,6 @@ func TestReportDiscordTradotto(t *testing.T) {
 		for l, d := range tutte {
 			if d["go"][e] == "" {
 				t.Errorf("%s.json/go: manca l'etichetta del report Discord %q", l, e)
-			}
-		}
-	}
-	// Nelle altre lingue il comando del bot è !report (lo accetta anche il bot, discord.go: botAsk).
-	for l, d := range tutte {
-		for sez, m := range d {
-			for k, v := range m {
-				if strings.Contains(k, "!stato") && strings.Contains(v, "!stato") {
-					t.Errorf("%s.json/%s: %q dice ancora !stato", l, sez, k)
-				}
 			}
 		}
 	}
@@ -373,11 +363,13 @@ func TestConsiglioAvviaUgualeAlPulsante(t *testing.T) {
 func TestFrancesePunteggiatura(t *testing.T) {
 	prima := regexp.MustCompile(`[ \t]+[;!?:»]([^0-9A-Za-zÀ-ÿ]|$)`)
 	dopo := regexp.MustCompile(`«[ \t]`)
-	stretto := regexp.MustCompile(`\x{00A0}[;!?]`)
+	// controllo finale 02/12: « e » vanno sempre con lo spazio non separabile, anche attaccati al testo («Testo»)
+	attaccate := regexp.MustCompile(`«[^\x{00A0}\x{202F}]|[^\x{00A0}\x{202F}]»`)
+	stretto := regexp.MustCompile(`\x{00A0}[;!?]|\x{202F}[:»]`)
 	n := 0
 	for sez, voci := range leggi(t, "fr") {
 		for k, v := range voci {
-			if prima.MatchString(v) || dopo.MatchString(v) || stretto.MatchString(v) {
+			if prima.MatchString(v) || dopo.MatchString(v) || stretto.MatchString(v) || attaccate.MatchString(v) {
 				n++
 				if n <= 20 {
 					t.Errorf("fr.json/%s: spazio normale nella punteggiatura in %q = %q", sez, k, v)
@@ -404,6 +396,69 @@ func TestFrancesePunteggiatura(t *testing.T) {
 				continue
 			}
 			t.Errorf("index.html: due punti composti senza dp(): …%s…", riga[max(0, m[0]-60):min(len(riga), m[1]+30)])
+		}
+	}
+}
+
+// Controllo finale 02/12: virgolette e apostrofi uguali in tutto il file. Nei testi della finestra e
+// dei messaggi di Go il tedesco usa „…“ e il francese « … », mai le virgolette dritte "…" (quelle che
+// restano sono pezzi di tag HTML: attributi tagliati all'inizio o alla fine del testo). Il francese
+// usa sempre l'apostrofo dritto ' (come la sezione "ps", dove quello tipografico romperebbe gli script).
+// La sezione "ps" non si tocca: quei testi vanno dentro gli script PowerShell.
+func TestVirgoletteCoerenti(t *testing.T) {
+	tag := regexp.MustCompile(`<[^<>]*>`)
+	tagInizio := regexp.MustCompile(`^"( [^>]*)?>`)
+	tagFine := regexp.MustCompile(`<[^>]*$`)
+	for _, l := range []string{"de", "fr"} {
+		d := leggi(t, l)
+		for _, sez := range []string{"ui", "go"} {
+			for k, v := range d[sez] {
+				testo := tagFine.ReplaceAllString(tagInizio.ReplaceAllString(tag.ReplaceAllString(v, ""), ""), "")
+				if strings.Contains(testo, `"`) {
+					t.Errorf("%s.json/%s: virgolette dritte in %q = %q", l, sez, k, v)
+				}
+			}
+		}
+	}
+	for sez, voci := range leggi(t, "fr") {
+		for k, v := range voci {
+			if strings.Contains(v, "’") {
+				t.Errorf("fr.json/%s: apostrofo tipografico in %q = %q (usa ')", sez, k, v)
+			}
+		}
+	}
+	for sez, voci := range leggi(t, "de") {
+		if sez == "ps" {
+			continue
+		}
+		for k, v := range voci {
+			if t2 := tag.ReplaceAllString(v, ""); strings.Count(t2, "„") != strings.Count(t2, "“") && !strings.HasSuffix(t2, "„") && !strings.HasPrefix(t2, "“") {
+				t.Errorf("de.json/%s: virgolette tedesche non chiuse in %q = %q", sez, k, v)
+			}
+		}
+	}
+}
+
+// Controllo finale 02/12: i nomi dei tasti nella lingua della tastiera (tasti rapidi, vkName in index.html).
+func TestNomiTastiTradotti(t *testing.T) {
+	attesi := map[string]map[string]string{
+		"de": {"Spazio": "Leertaste", "Maiusc": "Umschalt", "Canc": "Entf", "Tasto Fine": "Ende"},
+		"es": {"Maiusc": "Mayús", "Canc": "Supr", "Tasto Fine": "Fin"},
+		"fr": {"Maiusc": "Maj", "Canc": "Suppr", "Tasto Fine": "Fin"},
+	}
+	for l, m := range attesi {
+		d := leggi(t, l)
+		for k, v := range m {
+			if d["ui"][k] != v {
+				t.Errorf("%s.json/ui %q = %q, deve essere %q", l, k, d["ui"][k], v)
+			}
+		}
+		for sez, voci := range d {
+			for k, v := range voci {
+				if regexp.MustCompile(`\bShift\b`).MatchString(v) || (l == "de" && regexp.MustCompile(`\bCtrl\b`).MatchString(v)) {
+					t.Errorf("%s.json/%s: nome del tasto in inglese in %q = %q", l, sez, k, v)
+				}
+			}
 		}
 	}
 }

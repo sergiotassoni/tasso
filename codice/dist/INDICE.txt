@@ -20,7 +20,7 @@
      classifica (da "PC lento" a "top"), anche prima e dopo la pulizia
    - Spegnimento automatico del PC quando la pulizia è finita
 
-2. VELOCITÀ
+2. AVVIO DEL PC
    - Modalità: Normale, Gaming, FPS competitivo, Film, Silenzioso
      (con avviso se il PC non è adatto: portatile, poca RAM)
    - Programmi all'avvio: interruttore acceso/spento per ognuno
@@ -205,6 +205,12 @@
    - Avvisi intelligenti (mentre giochi con il Boost solo temperatura e salute dei dischi)
 
 NOVITÀ DELLA 3.3
+   - Tasso Island: l'isola sul bordo dello schermo (Ctrl+Alt+B), con numeri veri del PC,
+     musica e i tuoi pannelli; notifiche, giochi gratis e offerte spenti all'inizio
+   - Alla prima apertura Tasso chiede una volta se aprirsi senza la domanda di Windows
+     (poi si cambia in Impostazioni); l'installatore non lo decide da solo
+   - Tolto il bot di Discord (!stato); il report con il webhook resta
+   - Tasso Zip 1.3.3 e Tasso PDF 1.1.3 nello stesso installatore
    - Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano: scritta
      sopra il testo, glossario per tipo di gioco, stesse voci tradotte sempre uguali,
      comandi più naturali, cartelli su due righe interi, più velocità
@@ -222,7 +228,7 @@ NOVITÀ DELLA 3.2
    - Ufficio: Modalità riunione sulla Home, accanto a PULISCI
    - Sfondi del desktop abbinati al tema (facoltativi), nitidi anche in 4K; "Rimetti il mio"
      (con Tasso installato con l'installatore)
-   - Nuovo Voto al PC: scheda video, RAM completa, raffreddamento e biglietto da visita
+   - Nuovo Voto al PC: scheda video, RAM completa, raffreddamento (se Tasso legge la temperatura) e biglietto da visita
    - Fai aiutare un amico: Assistenza rapida di Windows spiegata passo passo, con gli avvisi
      contro le truffe
    - Più equilibrio tra Gaming e Ufficio. Gaming: "Problemi di tutti i giorni" in Risolvi un

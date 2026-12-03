@@ -143,7 +143,7 @@ func lingueOCRSubito() map[string]bool {
 	muOCRLingue.Lock()
 	m, rileggi := ocrLingue, ocrDaRileggere()
 	muOCRLingue.Unlock()
-	if rileggi {
+	if rileggi && traduttoreScelto() { // traduttore mai scelto: nessun PowerShell (antivirus); nil = "sì"
 		caricaLingueOCRInSottofondo()
 	}
 	return m

@@ -29,6 +29,14 @@ func TestRiunioneECambioModalita(t *testing.T) {
 			t.Errorf("manca %q in %q", w, v)
 		}
 	}
+	// sorpresa-55: cartella con l'apice tipografico (D’Amico): psQuote lo raddoppia, come l'apice dritto
+	d2 := filepath.Join(t.TempDir(), "D’Amico")
+	_ = os.MkdirAll(d2, 0o755)
+	f2 := filepath.Join(d2, "riunione.json")
+	_ = os.WriteFile(f2, []byte(`{"toast":"1","plan":""}`), 0o644)
+	if v := riunionePrima(f2); !strings.Contains(v, "D’’Amico") {
+		t.Errorf("apice tipografico non raddoppiato: %q", v)
+	}
 
 	// toast mancante (Windows le teneva accese) e piano non valido: niente finisce nello script
 	_ = os.WriteFile(f, []byte(`{"toast":"","plan":"x'; Remove-Item C:\\ #"}`), 0o644)

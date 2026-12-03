@@ -7,7 +7,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -218,7 +217,7 @@ func togliBentornato() {
 	bentMu.Lock()
 	bentSospeso = nil
 	bentMu.Unlock()
-	_ = os.Remove(bentornatoFile())
+	_ = togliFileApp(bentornatoFile())
 }
 
 // Il riepilogo di una pulizia con "Riavvia"/"Spegni" che Windows non aveva accettato: se poi premi

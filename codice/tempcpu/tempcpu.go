@@ -246,3 +246,43 @@ func LeggiHWiNFO(b []byte, ora time.Time) (Lettura, error) {
 	}
 	return migliore, nil
 }
+
+// Ventola: una ventola letta da HWiNFO (nome come lo scrive HWiNFO, giri al minuto).
+type Ventola struct {
+	Nome string  `json:"nome"`
+	Giri float64 `json:"giri"`
+}
+
+const tipoVentola = 3 // SENSOR_TYPE_FAN di HWiNFO
+
+// VentoleHWiNFO: le ventole che girano (giri > 0), al massimo 8, nell'ordine di HWiNFO. Solo in
+// lettura: Tasso non cambia mai la velocità delle ventole. ora come in LeggiHWiNFO.
+func VentoleHWiNFO(b []byte, ora time.Time) []Ventola {
+	h, err := LeggiIntestazione(b)
+	if err != nil || h.Dimensione() > len(b) {
+		return nil
+	}
+	if !ora.IsZero() && h.OraLettura > 0 {
+		if eta := ora.Sub(time.Unix(h.OraLettura, 0)); eta > massimaEta || eta < -massimaEta {
+			return nil
+		}
+	}
+	var out []Ventola
+	for i := uint32(0); i < h.NumLetture && len(out) < 8; i++ {
+		o := int(h.OffLetture) + int(i)*int(h.DimLettura)
+		r := b[o : o+int(h.DimLettura)]
+		if binary.LittleEndian.Uint32(r) != tipoVentola {
+			continue
+		}
+		nome := testo(r[12+128 : 12+256]) // etichetta dell'utente (se l'ha rinominata in HWiNFO)
+		if nome == "" {
+			nome = testo(r[12 : 12+128])
+		}
+		v := math.Float64frombits(binary.LittleEndian.Uint64(r[12+256+16:]))
+		if math.IsNaN(v) || v <= 0 || v > 30000 {
+			continue
+		}
+		out = append(out, Ventola{Nome: nome, Giri: math.Round(v)})
+	}
+	return out
+}

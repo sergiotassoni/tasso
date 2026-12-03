@@ -36,7 +36,7 @@ func updMsg(stage, msg string) {
 }
 
 func httpGet(url string, max int64, timeout time.Duration) ([]byte, error) {
-	client := &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: http.ProxyFromEnvironment}}
+	client := clientInternet(timeout)
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := client.Do(req)
@@ -63,6 +63,23 @@ func httpGet(url string, max int64, timeout time.Duration) ([]byte, error) {
 // collegamento delle Impostazioni, sotto "Aggiorna ora"; in Info non c'è).
 const msgNonFirmato = "Questa è una versione di prova di Tasso, senza firma digitale: non si aggiorna da sola. Scarica la versione nuova a mano: Impostazioni, il collegamento \"oppure scarica…\" sotto Aggiorna ora."
 
+// msgSenzaPermessiAgg: Tasso aperto senza permessi da amministratore non può scrivere in Programmi
+// (né la copia per il controllo della firma, né il Tasso nuovo): niente conto alla rovescia, niente
+// download inutile, e il motivo vero (sorpresa-12).
+const msgSenzaPermessiAgg = "Per aggiornare Tasso servono i permessi da amministratore: premi \"Chiedi i permessi\" e poi Aggiorna ora."
+
+// provaAgg: la finestra non fa partire il conto alla rovescia e dice subito perché (versione di
+// prova senza firma, o Tasso senza permessi).
+func provaAgg() (bool, string) {
+	if !aggiornabileDaSolo() {
+		return true, msgNonFirmato
+	}
+	if !elevato() {
+		return true, msgSenzaPermessiAgg
+	}
+	return false, msgNonFirmato
+}
+
 // aggiornabileDaSolo: solo un Tasso firmato si aggiorna dall'interno (la firma vera, cioè
 // valida e con lo stesso nome, la controlla poi checkUpdateSignature su quello nuovo).
 func aggiornabileDaSolo() bool {
@@ -73,6 +90,10 @@ func aggiornabileDaSolo() bool {
 func selfUpdate() {
 	if !aggiornabileDaSolo() {
 		updMsg("error", msgNonFirmato)
+		return
+	}
+	if !elevato() {
+		updMsg("error", msgSenzaPermessiAgg)
 		return
 	}
 	if isRunning() {
@@ -96,7 +117,7 @@ func selfUpdate() {
 	updMsg("work", "Scarico Tasso "+latest+"…")
 	sum, err := httpGet(shaURL, 200, 20*time.Second)
 	if err != nil {
-		updMsg("error", "Non riesco a scaricare l'aggiornamento: controlla la connessione e riprova.")
+		updMsg("error", msgSenzaRete("Non riesco a scaricare l'aggiornamento: controlla la connessione e riprova.", err))
 		return
 	}
 	f := strings.Fields(string(sum) + " x")
@@ -109,7 +130,7 @@ func selfUpdate() {
 	}
 	data, err := httpGet(downloadURL, 80<<20, 5*time.Minute)
 	if err != nil {
-		updMsg("error", "Download non riuscito: controlla la connessione e riprova.")
+		updMsg("error", msgSenzaRete("Download non riuscito: controlla la connessione e riprova.", err))
 		return
 	}
 	h := sha256.Sum256(data)
@@ -152,6 +173,12 @@ func selfUpdate() {
 	exe := files["Tasso.exe"]
 	if len(exe) < 1<<20 || !bytes.HasPrefix(exe, []byte("MZ")) {
 		updMsg("error", "Nel file scaricato manca Tasso.exe: non aggiorno.")
+		return
+	}
+	// Mai indietro: dentro il Tasso.exe scaricato ci deve essere proprio la versione annunciata, e
+	// più nuova di questa (un Tasso vecchio, anche firmato, con un VERSION alto non passa).
+	if v := versioneDentro(exe); v == "" || v != latest || !verNewer(v, appVersion) {
+		updMsg("error", "Il file scaricato è una versione vecchia o non è quella annunciata: non lo installo.")
 		return
 	}
 	// Stesso identico Tasso.exe di quello aperto (es. versione pubblicata senza cambiare il numero
@@ -318,6 +345,23 @@ func cleanOldExe() {
 // per scegliere il messaggio giusto mentre controllo).
 func exeHasSignature(p string) bool {
 	f, err := pe.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	const security = 4 // IMAGE_DIRECTORY_ENTRY_SECURITY
+	switch h := f.OptionalHeader.(type) {
+	case *pe.OptionalHeader64:
+		return h.NumberOfRvaAndSizes > security && h.DataDirectory[security].Size > 0
+	case *pe.OptionalHeader32:
+		return h.NumberOfRvaAndSizes > security && h.DataDirectory[security].Size > 0
+	}
+	return false
+}
+
+// byteHannoFirma: come exeHasSignature, ma sui byte già letti (senza riaprire il file).
+func byteHannoFirma(exe []byte) bool {
+	f, err := pe.NewFile(bytes.NewReader(exe))
 	if err != nil {
 		return false
 	}
@@ -501,7 +545,7 @@ func init() {
 			setMu.Lock()
 			noAuto := settings.NoAutoUpdate
 			setMu.Unlock()
-			controlla, dopo := prossimoControlloAgg(wv == nil || scheduledRun.Load() || !aggiornabileDaSolo(), noAuto,
+			controlla, dopo := prossimoControlloAgg(wv == nil || scheduledRun.Load() || !aggiornabileDaSolo() || !elevato(), noAuto,
 				giocoAperto(), ecoAltriAperti(), isRunning() || updating.Load())
 			if !controlla {
 				if dopo > 0 {

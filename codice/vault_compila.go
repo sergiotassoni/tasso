@@ -429,7 +429,10 @@ func vtMetaDa(items []vaultEntry) {
 	cambia := settings.VtHasItems != has
 	setMu.Unlock()
 	if cambia {
-		go updateSettings(func(s *Settings) { s.VtHasItems = has })
+		go func() {
+			defer guard("vault_compila.go:updateSettings")
+			updateSettings(func(s *Settings) { s.VtHasItems = has })
+		}()
 	}
 }
 
@@ -1282,6 +1285,9 @@ func vtInvia(r vtRichiesta) {
 	}
 }
 
+// startVaultFill accende la parte "proposta/compila" del portachiavi (finestrella e ascolto del campo
+// attivo). Parte solo se il portachiavi esiste (all'avvio) o appena viene creato: chi non lo usa non ha
+// né finestre né ascolti. Si può chiamare più volte: parte una volta sola.
 func startVaultFill() {
 	vtOnce.Do(func() {
 		go vtLavoro()
@@ -1290,7 +1296,9 @@ func startVaultFill() {
 }
 
 func bindVaultFill(w webview2.WebView) {
-	startVaultFill()
+	if vaultExists() {
+		startVaultFill()
+	}
 	_ = w.Bind("goVaultFillCfg", func() map[string]interface{} { return vaultFillCfg() })
 	_ = w.Bind("goVaultFillSuggest", func(on bool) string { return vaultFillSuggest(on) })
 	_ = w.Bind("goVaultFillAccept", func() string { return vaultFillAccept() })

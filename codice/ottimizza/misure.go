@@ -98,7 +98,8 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 	p := r.Prima
 	migliorato, confrontabili := false, 0
 	aggiungi := func(rg Riga, sogliaPct float64, menoMeglio bool) {
-		rg.Prima, rg.Dopo = arrot(rg.Prima, rg.Decimali), arrot(rg.Dopo, rg.Decimali)
+		// "meglio" sui valori veri, prima di arrotondare: con pochi FPS un arrotondamento vale il 3-5%,
+		// proprio le soglie (29,6 -> 29,4 non deve diventare 30 -> 29 = -3,3%)
 		if rg.HaDopo && rg.Prima > 0 {
 			confrontabili++
 			diff := (rg.Dopo - rg.Prima) / rg.Prima * 100
@@ -110,6 +111,7 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 				migliorato = true
 			}
 		}
+		rg.Prima, rg.Dopo = arrot(rg.Prima, rg.Decimali), arrot(rg.Dopo, rg.Decimali)
 		righe = append(righe, rg)
 	}
 	if r.Modo == ModoUfficio {
@@ -126,12 +128,17 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 		}
 	} else {
 		if p.FPSOk {
-			aggiungi(Riga{Chiave: "fps", Prima: p.FPSMedi, Dopo: d.FPSMedi, HaDopo: ha && d.FPSOk, Unita: "FPS"}, 3, false)
-			aggiungi(Riga{Chiave: "fps1", Prima: p.FPSBassi, Dopo: d.FPSBassi, HaDopo: ha && d.FPSOk, Unita: "FPS"}, 5, false)
+			aggiungi(Riga{Chiave: "fps", Prima: p.FPSMedi, Dopo: d.FPSMedi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, 3, false)
+			aggiungi(Riga{Chiave: "fps1", Prima: p.FPSBassi, Dopo: d.FPSBassi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, 5, false)
 		}
 	}
 	if p.Voto > 0 {
 		rg := Riga{Chiave: "voto", Prima: float64(p.Voto), Dopo: float64(d.Voto), HaDopo: ha && d.Voto > 0, Unita: "/100"}
+		// Leggerezza letta solo prima o solo dopo: i due voti sono fatti in modo diverso (uno è la
+		// sola potenza) e non si confrontano, se no direbbe "meglio" senza che sia cambiato niente
+		if rg.HaDopo && (p.Leggerezza > 0) != (d.Leggerezza > 0) {
+			rg.HaDopo = false
+		}
 		if rg.HaDopo {
 			confrontabili++
 			rg.Meglio = d.Voto-p.Voto >= 2

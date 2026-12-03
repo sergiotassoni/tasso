@@ -26,6 +26,8 @@ func blobBytes(d *windows.DataBlob) []byte {
 	}
 	out := make([]byte, d.Size)
 	copy(out, unsafe.Slice(d.Data, d.Size))
+	// il testo decifrato non resta nella memoria liberata
+	clear(unsafe.Slice(d.Data, d.Size))
 	windows.LocalFree(windows.Handle(unsafe.Pointer(d.Data)))
 	return out
 }

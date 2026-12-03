@@ -52,6 +52,7 @@ func TestPortachiaviSenzaPinNonSegueLink(t *testing.T) {
 	link(t, fuori, noPinPath())
 	setNoPin(true)
 	restaOriginale(t, fuori)
+	t.Cleanup(func() { guardScriviReg(vaultGuard{}) }) // niente conto vero lasciato in HKLM
 	saveGuard(vaultGuard{Fails: 1})
 	restaOriginale(t, fuori)
 }

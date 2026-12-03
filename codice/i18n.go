@@ -328,6 +328,7 @@ func datiPagina(autoLevel int, controllaAgg bool) map[string]interface{} {
 		"eco":          ecoInfo(),       // ecoupdate.go: Tasso, Zip e PDF installati con l'installatore (nil se no)
 		"controllaAgg": controllaAgg,
 		"altroUtente":  altroUtenteOtt(), // F20-11: Tasso da amministratore con l'account di un altro (UAC)
+		"senzaAdmin":   !elevato(),       // c11: account normale (o UAC spento): niente pulizie né riparazioni
 	}
 }
 
@@ -367,8 +368,17 @@ func setLang(l string) string {
 	if lavoroCheBlocca() || (riapri && occupatoPerRiaprire()) {
 		return occupatoIn(l)
 	}
-	updateSettings(func(s *Settings) { s.Lang = l })
+	prima := ""
+	if !updateSettings(func(s *Settings) { prima, s.Lang = s.Lang, l }) {
+		// settings.json non si scrive (disco pieno): il Tasso riaperto tornerebbe nella lingua di
+		// prima dopo aver detto che era cambiata. Niente cambio e niente riapertura: si dice il vero.
+		setMu.Lock()
+		settings.Lang = prima
+		setMu.Unlock()
+		return trGo(msgSalvaImpossibile)
+	}
 	scriviLinguaEcosistema(l) // ecosistema.go: Tasso Zip e Tasso PDF seguono la lingua di Tasso
+	dockRicaricaLingua()      // anche l'isola parla subito la lingua nuova
 	if wv == nil {
 		return "ok-manual"
 	}

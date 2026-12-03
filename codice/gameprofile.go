@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"tasso/ottimizza"
 )
 
-const taskProfilo = "Tasso\\Profilo gioco"
+const taskProfiloVecchia = "Profilo gioco" // nome della 3.2 e prima; adesso taskProfilo() con il SID
 
 type gameProfile struct {
 	On       bool     `json:"on"`
@@ -98,22 +100,34 @@ func profileTask(on bool) {
 		if p := profileCopy(); p.AutoGame || p.Overlay {
 			arg = "--min"
 		}
-		if !createLogonTask("Profilo gioco", arg) && taskExe() == "" {
+		if !createLogonTask(nomeAttivita(taskProfiloVecchia), arg) && taskExe() == "" {
 			// Non lascio un'attività vecchia che punta a un Tasso in una cartella non sicura
 			// (se invece è solo un errore passeggero, quella che c'è resta).
-			_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo, "/F")
+			_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo(), "/F")
 		}
 		return
 	}
-	_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo, "/F")
+	_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo(), "/F")
 }
 
 func highPlanActive() bool {
-	out, _ := runHidden("powercfg.exe", "/getactivescheme")
-	l := strings.ToLower(out)
-	return strings.Contains(l, "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c") || strings.Contains(l, "prestazioni elevate") ||
-		strings.Contains(l, "high performance") || strings.Contains(l, "ultimate") || strings.Contains(l, "prestazioni ottimali") ||
-		!planExists("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c") // PC con solo "Bilanciato": Tasso usa la modalità "Prestazioni ottimali"
+	// Codice del piano (uguale in ogni lingua), modalità "Prestazioni ottimali" (Ryzen X3D, PC con il
+	// solo Bilanciato) e nome in UTF-16 da Windows. Prima contava solo il testo di powercfg in italiano
+	// e inglese: sui Ryzen X3D e su Windows tedesco/francese a ogni accensione usciva un falso "non
+	// era più al massimo: rimesso".
+	en := enVera{}
+	guid, err := en.PianoAttivo()
+	nome := energiaPianoAPI()
+	if err != nil {
+		out, _ := runHidden("powercfg.exe", "/getactivescheme")
+		guid = out
+		if nome == "" {
+			nome = out
+		}
+	}
+	ov, _ := en.Overlay()
+	return ottimizza.PianoAlMassimo(guid, nome, ov) ||
+		!planExists(ottimizza.PianoPrestazioni) // PC con solo "Bilanciato": Tasso usa la modalità "Prestazioni ottimali"
 }
 
 // planExists: il piano energetico c'è su questo PC? (molti portatili nuovi hanno solo Bilanciato)
@@ -123,8 +137,8 @@ func planExists(guid string) bool {
 	if strings.Contains(l, guid) {
 		return true
 	}
-	// Tasso può averne creato una copia con un altro codice ma con lo stesso nome.
-	return strings.Contains(l, "prestazioni elevate") || strings.Contains(l, "high performance")
+	// Tasso può averne creato una copia con un altro codice ma con lo stesso nome (in ogni lingua).
+	return ottimizza.PianoAlMassimo("", l, "")
 }
 
 func profileOn(p *gameProfile) []string {
@@ -180,7 +194,7 @@ func profileOff(p *gameProfile) []string {
 			back = "normale"
 		}
 		if back != p.Mode {
-			setMode(back)
+			setModeBoost(back)
 		}
 	}
 	if p.Overlay && !p.PrevOverlay {

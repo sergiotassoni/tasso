@@ -148,6 +148,7 @@ const updatesApplyScript = `
 $wg = Get-Winget
 if (-not $wg) { Say 'winget non c''è su questo PC.'; return }
 $common = '--silent --accept-source-agreements --accept-package-agreements --disable-interactivity'
+Say 'Aggiornando accetti le licenze dei programmi e i termini di winget e del Microsoft Store.'
 # Codici di winget: 0 fatto; 0x8A150109 fatto ma serve un riavvio; 0x8A150061 / 0x8A15010D il
 # programma è già alla versione nuova; 0x8A15002B winget non ha un aggiornamento che può installare
 # (di solito il programma si aggiorna da solo o va aggiornato dal suo sito). Solo 0 e 0x8A150109

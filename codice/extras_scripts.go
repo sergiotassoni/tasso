@@ -11,14 +11,14 @@ function Good([string]$title) { [void]$good.Add($title) }
 
 # Spazio libero sul disco di sistema
 try {
-  $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
+  $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'") -ErrorAction Stop
   $pct = [math]::Round(100 * $d.FreeSpace / $d.Size)
   $gb = $d.FreeSpace / 1GB
   # 3.1: su un disco grande una percentuale bassa può essere ancora tanto spazio (es. 150 GB su 2 TB).
   if ($pct -lt 10 -and $gb -lt 40) { Bad 25 ('Disco quasi pieno: libero solo il ' + $pct + '%') 'Fai la pulizia Media e guarda la Mappa del disco per trovare cosa occupa spazio.' 'diskmap' }
   elseif ($pct -lt 20 -and $gb -lt 60) { Bad 10 ('Spazio libero basso: ' + $pct + '%') 'Una pulizia Normale o Media libera spazio subito.' 'clean' }
   else { Good ('Spazio libero: ' + $pct + '%') }
-} catch {}
+} catch { Bad 0 'Spazio libero: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
 # Programmi all'avvio
 try {
@@ -26,7 +26,7 @@ try {
   if ($n -gt 10) { Bad 15 ($n.ToString() + ' programmi partono all''accensione') 'Spegni quelli che non usi: il PC si accende molto prima.' 'startup' }
   elseif ($n -gt 6) { Bad 7 ($n.ToString() + ' programmi partono all''accensione') 'Togline qualcuno per un avvio più rapido.' 'startup' }
   else { Good ('Programmi all''avvio: ' + $n) }
-} catch {}
+} catch { Bad 0 'Programmi all''avvio: non riesco a controllarli' 'Riprova tra poco.' '' }
 
 # File temporanei
 $t = [long](Get-FolderSize $TassoTempUtente) + [long](Get-FolderSize (Join-Path $TassoWin 'Temp'))
@@ -41,29 +41,27 @@ try {
   $lim = (Get-Date).AddDays(-7); $s = [long]0
   foreach ($it in @((New-Object -ComObject Shell.Application).Namespace(0xA).Items())) {
     $d = $null; try { $d = [datetime]$it.ExtendedProperty('System.Recycle.DateDeleted') } catch {}
-    if ($d -and $d -le $lim) { $s += [long]$it.Size }
+    if ($d -and $d -le $lim) { $s += Get-BinItemSize $it }
   }
   if ($s -gt 1GB) { Bad 5 ('Cestino pieno: ' + (Fmt $s) + ' buttati più di 7 giorni fa') 'Se non ti servono più, toglili.' 'recycle' }
-} catch {}
+} catch { Bad 0 'Cestino: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
-# Antivirus
-try {
-  $mp = Get-MpComputerStatus -ErrorAction Stop
-  $other = @()
-  try { $other = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop | Where-Object { $_.displayName -notmatch 'Defender' }) } catch {}
-  if ($other.Count -gt 0 -and ([string]$mp.AMRunningMode -ne 'Normal')) { Good ('Antivirus attivo: ' + $other[0].displayName) }
-  elseif (-not $mp.RealTimeProtectionEnabled) { Bad 20 'Antivirus in tempo reale spento' 'Riaccendilo da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
-  elseif ($mp.AntivirusSignatureAge -gt 7) { Bad 8 ('Antivirus non aggiornato da ' + $mp.AntivirusSignatureAge + ' giorni') 'Fai gli aggiornamenti di Windows.' 'winupdate' }
-  else { Good 'Antivirus attivo e aggiornato' }
-} catch {
-  # Defender non risponde (servizio spento o tolto): guardo cosa dice Sicurezza di Windows.
-  # Mai "tutto a posto" se non riesco a controllare.
-  try {
-    $av = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction Stop)
-    $on = @($av | Where-Object { ([int]$_.productState -band 0x1000) -ne 0 })
-    if ($on.Count -gt 0) { Good ('Antivirus attivo: ' + $on[0].displayName) }
-    else { Bad 20 'Nessun antivirus attivo' 'Riaccendi Microsoft Defender da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
-  } catch { Bad 0 'Antivirus: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Protezione da virus e minacce.' 'defender' }
+# Antivirus: lo stato lo legge Tasso da Centro sicurezza di Windows ($TassoAV, salute_wsc.go), senza
+# elencare i prodotti antivirus installati. Solo se Windows non risponde guardo Defender.
+if ($TassoAV -eq 'ok') { Good 'Antivirus attivo e aggiornato' }
+elseif ($TassoAV -eq 'off') { Bad 20 'Nessun antivirus attivo' 'Riaccendi Microsoft Defender da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
+else {
+  # 'poor' (spento o non aggiornato) o '' (Windows non ha risposto): il dettaglio lo so dare solo se
+  # l'antivirus è Defender (AMRunningMode Normal); con un altro antivirus non tiro a indovinare.
+  $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch {}
+  if ($mp -and [string]$mp.AMRunningMode -eq 'Normal') {
+    if (-not $mp.RealTimeProtectionEnabled) { Bad 20 'Antivirus in tempo reale spento' 'Riaccendilo da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
+    elseif ($mp.AntivirusSignatureAge -gt 7) { Bad 8 ('Antivirus non aggiornato da ' + $mp.AntivirusSignatureAge + ' giorni') 'Fai gli aggiornamenti di Windows.' 'winupdate' }
+    elseif ($TassoAV -eq 'poor') { Bad 20 'Antivirus spento o non aggiornato' 'Apri Sicurezza di Windows > Protezione da virus e minacce e segui quello che dice.' 'defender' }
+    else { Good 'Antivirus attivo e aggiornato' }
+  }
+  elseif ($TassoAV -eq 'poor') { Bad 20 'Antivirus spento o non aggiornato' 'Apri Sicurezza di Windows > Protezione da virus e minacce e segui quello che dice.' 'defender' }
+  else { Bad 0 'Antivirus: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Protezione da virus e minacce.' 'defender' }
 }
 
 # Aggiornamenti di Windows
@@ -74,7 +72,7 @@ try {
     if ($days -gt 45) { Bad 10 ('Windows non si aggiorna da ' + $days + ' giorni') 'Gli aggiornamenti chiudono falle di sicurezza: premi Aggiorna.' 'winupdate' }
     else { Good 'Windows aggiornato' }
   }
-} catch {}
+} catch { Bad 0 'Aggiornamenti di Windows: non riesco a controllarli' 'Guarda in Impostazioni > Windows Update.' 'winupdate' }
 
 # Riavvio in sospeso
 if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) {
@@ -83,42 +81,46 @@ if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based 
 
 # Acceso da troppi giorni
 try {
-  $up = (Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+  $up = (Get-Date) - (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
   if ($up.TotalDays -gt 7) { Bad 5 ('Acceso senza riavvio da ' + [int]$up.TotalDays + ' giorni') 'Un riavvio ogni tanto libera la memoria e applica gli aggiornamenti.' 'reboot' }
   else { Good 'Riavviato di recente' }
-} catch {}
+} catch { Bad 0 'Ultimo riavvio: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
-# Firewall
-try {
-  $off = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled })
-  # Acceso nelle impostazioni ma con il servizio Windows Firewall fermo non protegge niente.
-  $svc = $null; try { $svc = Get-Service -Name mpssvc -ErrorAction Stop } catch {}
-  if ($svc -and [string]$svc.Status -ne 'Running') { Bad 10 'Firewall spento (il servizio Windows Firewall è fermo)' 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
-  elseif ($off.Count -gt 0) { Bad 10 ('Firewall spento (' + (($off | ForEach-Object { $_.Name }) -join ', ') + ')') 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
-  else { Good 'Firewall acceso' }
-} catch { Bad 0 'Firewall: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+# Firewall: anche questo da Centro sicurezza di Windows ($TassoFW), che conta anche i firewall non Microsoft.
+if ($TassoFW -eq 'ok') { Good 'Firewall acceso' }
+elseif ($TassoFW -eq 'poor' -or $TassoFW -eq 'off') { Bad 10 'Firewall spento' 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+else {
+  try {
+    $off = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled })
+    # Acceso nelle impostazioni ma con il servizio Windows Firewall fermo non protegge niente.
+    $svc = $null; try { $svc = Get-Service -Name mpssvc -ErrorAction Stop } catch {}
+    if ($svc -and [string]$svc.Status -ne 'Running') { Bad 10 'Firewall spento (il servizio Windows Firewall è fermo)' 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+    elseif ($off.Count -gt 0) { Bad 10 ('Firewall spento (' + (($off | ForEach-Object { $_.Name }) -join ', ') + ')') 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+    else { Good 'Firewall acceso' }
+  } catch { Bad 0 'Firewall: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Firewall e protezione rete.' 'security' }
+}
 
 # Periferiche
 try {
   $bd = @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) })
   if ($bd.Count -gt 0) { Bad 6 ($bd.Count.ToString() + ' periferiche con problemi') ('Ad esempio: ' + $bd[0].Name + '. Il controllo periferiche ti dice quali.') 'devices' }
   else { Good 'Periferiche funzionanti' }
-} catch {}
+} catch { Bad 0 'Periferiche: non riesco a controllarle' 'Il controllo periferiche ti dice di più.' 'devices' }
 
 # Memoria
 try {
-  $os = Get-CimInstance Win32_OperatingSystem
+  $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
   $used = 100 - [math]::Round(100 * $os.FreePhysicalMemory / $os.TotalVisibleMemorySize)
   if ($used -gt 85) { Bad 5 ('Memoria quasi piena: ' + $used + '%') 'Chiudi i programmi che non usi, o usa il Boost prima di giocare.' 'turbo' }
   else { Good ('Memoria usata: ' + $used + '%') }
-} catch {}
+} catch { Bad 0 'Memoria: non riesco a controllarla' 'Riprova tra poco.' '' }
 
 # Salute dei dischi
 try {
   $bad = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.HealthStatus -in @('Warning','Unhealthy') })
   if ($bad.Count -gt 0) { Bad 25 'Un disco ha problemi di salute' 'Fai subito un backup di foto e documenti.' 'disks' }
   else { Good 'Dischi in salute' }
-} catch {}
+} catch { Bad 0 'Salute dei dischi: non riesco a controllarla' 'Riprova tra poco.' '' }
 
 if ($score -lt 0) { $score = 0 }
 $sorted = @($items | Sort-Object -Property pts -Descending)
@@ -135,6 +137,9 @@ foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $
   # Niente schede virtuali (VirtualBox, VMware, Hyper-V, VPN) senza traffico.
   if ($st.ReceivedBytes -eq 0 -and $st.SentBytes -eq 0) { continue }
   if ($a.InterfaceDescription -match 'VirtualBox|VMware|Hyper-V|Virtual Ethernet' -and $st.ReceivedBytes -lt 1MB) { continue }
+  # Schede virtuali (WSL, Docker, "Default Switch" di Hyper-V) senza uscita verso internet: non sono
+  # un "Cavo". Resta quella del commutatore esterno, che ha il gateway.
+  if ($a.InterfaceDescription -match 'VirtualBox|VMware|Hyper-V|Virtual Ethernet') { $gw = $null; try { $gw = (Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction Stop).IPv4DefaultGateway } catch {}; if (-not $gw) { continue } }
   $kind = 'Cavo'
   if ($a.PhysicalMediaType -match '802\.11|Wireless' -or $a.InterfaceDescription -match 'Wi-?Fi|Wireless') { $kind = 'Wi-Fi' }
   elseif (($a.Name + ' ' + $a.InterfaceDescription) -match 'VPN|WireGuard|Wintun|TAP-|OpenVPN|Tunnel|TUN\b') { $kind = 'VPN' }
@@ -179,43 +184,6 @@ $o = [pscustomobject]@{ hours = [math]::Round($up.TotalHours, 1); adapters = @($
 // 3.1: la cartella sta in Programmi\Tasso\lavoro ($A.base), dove i programmi normali non possono
 // preparare trappole, e nasce già con permessi solo per SYSTEM e amministratori (lavoro eredita la
 // lettura per tutti da Programmi); si cancella con Remove-Safe (non segue i collegamenti).
-const wifiScript = `
-# Se una volta precedente (anche della 3.0, in TEMP) è stata interrotta, tolgo i file rimasti.
-foreach ($old in @([string]$A.base, [string]$env:TEMP)) {
-  if (-not $old) { continue }
-  Get-ChildItem -LiteralPath $old -Directory -Filter 'tasso_wifi_*' -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Safe $_.FullName }
-}
-$base = [string]$A.base
-if (-not $base -or -not (Test-Path -LiteralPath $base)) { $base = $env:TEMP }
-$dir = Join-Path $base ('tasso_wifi_' + [guid]::NewGuid().ToString('N'))
-try {
-  $sec = New-Object System.Security.AccessControl.DirectorySecurity
-  $sec.SetSecurityDescriptorSddlForm('D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)')
-  [void][System.IO.Directory]::CreateDirectory($dir, $sec)
-} catch {
-  # Senza permessi privati non esporto le password (e lo dico: non è "nessuna rete salvata").
-  [Console]::Out.WriteLine('JSON {"error":"cartella"}'); return
-}
-$list = New-Object System.Collections.ArrayList
-try {
-  & netsh.exe wlan export profile key=clear ('folder=' + $dir) | Out-Null
-  foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.xml' -ErrorAction SilentlyContinue)) {
-    try {
-      [xml]$x = Get-Content -Raw -Encoding UTF8 -LiteralPath $f.FullName
-      $name = [string]$x.WLANProfile.SSIDConfig.SSID.name
-      if (-not $name) { $name = [string]$x.WLANProfile.name }
-      $key = [string]$x.WLANProfile.MSM.security.sharedKey.keyMaterial
-      $auth = [string]$x.WLANProfile.MSM.security.authEncryption.authentication
-      # Reti dell'ufficio o della scuola (WPA2/WPA3-Enterprise): non c'è una password della rete,
-      # si entra con il proprio account.
-      $ent = ($auth -match '^WPA') -and ($auth -notmatch 'PSK|SAE') -and -not $key
-      [void]$list.Add([pscustomobject]@{ name = $name; password = $key; open = ($auth -eq 'open'); enterprise = $ent })
-    } catch {}
-  }
-} finally { Remove-Safe $dir }
-$sorted = @($list | Sort-Object -Property name)
-[Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject $sorted -Compress -Depth 3))
-`
 
 // Mappa del disco: dimensione delle cartelle principali con robocopy in modalità "solo elenco"
 // (veloce, non copia niente, salta le cartelle protette). /XA:O salta i file "solo online" di
@@ -243,25 +211,47 @@ function Measure-Dir([string]$p) {
   } catch {}
   return [long]0
 }
+function Test-Collegamento($d) {
+  # Solo i collegamenti veri (giunzioni e collegamenti simbolici) si saltano: portano altrove e si
+  # conterebbero due volte. Le cartelle di OneDrive ("File su richiesta") hanno anche loro il segno
+  # ReparsePoint, ma sono cartelle vere: prima la Mappa non contava mai OneDrive.
+  return ([string]$d.LinkType -in @('Junction', 'SymbolicLink'))
+}
+function Measure-Cloud([string]$p) {
+  # Cartelle di OneDrive: robocopy /XJ le salterebbe. Conto solo i file scaricati davvero sul PC
+  # (niente OFFLINE / RECALL_ON_OPEN / RECALL_ON_DATA_ACCESS = 0x441000, cioè "solo online"),
+  # senza entrare nei collegamenti veri.
+  $tot = [long]0
+  $pila = New-Object System.Collections.Stack
+  $pila.Push($p)
+  while ($pila.Count) {
+    $c = [string]$pila.Pop()
+    foreach ($it in @(Get-ChildItem -LiteralPath $c -Force -ErrorAction SilentlyContinue)) {
+      if ($it.PSIsContainer) { if (-not (Test-Collegamento $it)) { $pila.Push($it.FullName) }; continue }
+      if (-not ([int64]$it.Attributes -band 0x441000)) { $tot += [long]$it.Length }
+    }
+  }
+  return $tot
+}
 $roots = New-Object System.Collections.ArrayList
 $sys = $env:SystemDrive + '\'
 $skip = @('$Recycle.Bin', 'System Volume Information', 'Recovery', 'Config.Msi', 'Documents and Settings')
 $targets = New-Object System.Collections.ArrayList
 foreach ($d in @(Get-ChildItem -LiteralPath $sys -Directory -Force -ErrorAction SilentlyContinue)) {
-  if ($skip -contains $d.Name) { continue }
+  if ($skip -contains $d.Name -or (Test-Collegamento $d)) { continue }
   if ($d.FullName -ieq (Split-Path $env:USERPROFILE -Parent)) { continue }
-  [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $env:SystemDrive })
+  [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $env:SystemDrive; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 }
 foreach ($d in @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Force -ErrorAction SilentlyContinue)) {
-  if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-  [void]$targets.Add(@{ path = $d.FullName; group = 'Cartella utente' })
+  if (Test-Collegamento $d) { continue }
+  [void]$targets.Add(@{ path = $d.FullName; group = 'Cartella utente'; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 }
 $altri = @()
 try { $altri = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | Where-Object { $_.DeviceID -and $_.DeviceID -ne $env:SystemDrive } | ForEach-Object { [string]$_.DeviceID }) } catch {}
 foreach ($dl in $altri) {
   foreach ($d in @(Get-ChildItem -LiteralPath ($dl + '\') -Directory -Force -ErrorAction SilentlyContinue)) {
-    if ($skip -contains $d.Name -or ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-    [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $dl; altro = $true; dl = $dl })
+    if ($skip -contains $d.Name -or (Test-Collegamento $d)) { continue }
+    [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $dl; altro = $true; dl = $dl; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
   }
 }
 $t0 = [DateTime]::UtcNow
@@ -273,7 +263,7 @@ foreach ($t in $targets) {
   # Il segno "altro" non è un testo: i testi tra apici li traduce trPS e un confronto con 'Disco *' in inglese non scatterebbe mai.
   if ($t.altro -and ([DateTime]::UtcNow - $t0).TotalMinutes -gt 12) { if ($saltati -notcontains $t.dl) { $saltati += $t.dl }; continue }
   Say ('Misuro ' + $i + ' di ' + $targets.Count + ': ' + (Split-Path $t.path -Leaf))
-  $size = Measure-Dir $t.path
+  if ($t.cloud) { $size = Measure-Cloud $t.path } else { $size = Measure-Dir $t.path }
   if ($size -gt 50MB) { [void]$roots.Add([pscustomobject]@{ path = $t.path; name = (Split-Path $t.path -Leaf); group = $t.group; size = $size }) }
 }
 $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
