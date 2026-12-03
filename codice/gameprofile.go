@@ -13,9 +13,11 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"tasso/ottimizza"
 )
 
-const taskProfilo = "Tasso\\Profilo gioco"
+const taskProfiloVecchia = "Profilo gioco" // nome della 3.2 e prima; adesso taskProfilo() con il SID
 
 type gameProfile struct {
 	On       bool     `json:"on"`
@@ -60,7 +62,7 @@ func cleanCmds(in []string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, id := range in {
-		if _, ok := gamingTitles[id]; ok && !seen[id] {
+		if _, ok := gamingTitles[id]; ok && !seen[id] && !comandiRitirati[id] {
 			seen[id] = true
 			out = append(out, id)
 		}
@@ -98,22 +100,34 @@ func profileTask(on bool) {
 		if p := profileCopy(); p.AutoGame || p.Overlay {
 			arg = "--min"
 		}
-		if !createLogonTask("Profilo gioco", arg) && taskExe() == "" {
+		if !createLogonTask(nomeAttivita(taskProfiloVecchia), arg) && taskExe() == "" {
 			// Non lascio un'attività vecchia che punta a un Tasso in una cartella non sicura
 			// (se invece è solo un errore passeggero, quella che c'è resta).
-			_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo, "/F")
+			_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo(), "/F")
 		}
 		return
 	}
-	_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo, "/F")
+	_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo(), "/F")
 }
 
 func highPlanActive() bool {
-	out, _ := runHidden("powercfg.exe", "/getactivescheme")
-	l := strings.ToLower(out)
-	return strings.Contains(l, "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c") || strings.Contains(l, "prestazioni elevate") ||
-		strings.Contains(l, "high performance") || strings.Contains(l, "ultimate") || strings.Contains(l, "prestazioni ottimali") ||
-		!planExists("8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c") // PC con solo "Bilanciato": Tasso usa la modalità "Prestazioni migliori"
+	// Codice del piano (uguale in ogni lingua), modalità "Prestazioni ottimali" (Ryzen X3D, PC con il
+	// solo Bilanciato) e nome in UTF-16 da Windows. Prima contava solo il testo di powercfg in italiano
+	// e inglese: sui Ryzen X3D e su Windows tedesco/francese a ogni accensione usciva un falso "non
+	// era più al massimo: rimesso".
+	en := enVera{}
+	guid, err := en.PianoAttivo()
+	nome := energiaPianoAPI()
+	if err != nil {
+		out, _ := runHidden("powercfg.exe", "/getactivescheme")
+		guid = out
+		if nome == "" {
+			nome = out
+		}
+	}
+	ov, _ := en.Overlay()
+	return ottimizza.PianoAlMassimo(guid, nome, ov) ||
+		!planExists(ottimizza.PianoPrestazioni) // PC con solo "Bilanciato": Tasso usa la modalità "Prestazioni ottimali"
 }
 
 // planExists: il piano energetico c'è su questo PC? (molti portatili nuovi hanno solo Bilanciato)
@@ -123,8 +137,8 @@ func planExists(guid string) bool {
 	if strings.Contains(l, guid) {
 		return true
 	}
-	// Tasso può averne creato una copia con un altro codice ma con lo stesso nome.
-	return strings.Contains(l, "prestazioni elevate") || strings.Contains(l, "high performance")
+	// Tasso può averne creato una copia con un altro codice ma con lo stesso nome (in ogni lingua).
+	return ottimizza.PianoAlMassimo("", l, "")
 }
 
 func profileOn(p *gameProfile) []string {
@@ -180,14 +194,19 @@ func profileOff(p *gameProfile) []string {
 			back = "normale"
 		}
 		if back != p.Mode {
-			setMode(back)
+			setModeBoost(back)
 		}
 	}
 	if p.Overlay && !p.PrevOverlay {
 		setOverlay(false, overlayPos())
 	}
-	if p.AutoGame && !p.PrevAuto && !autoGameNeeded() {
-		setAutoGame(false)
+	if p.AutoGame && !p.PrevAuto {
+		if autoGameNeeded() {
+			// La usano ancora la potenza per gioco, Regola con Tasso o il Boost automatico: resta accesa, ma solo per loro.
+			updateSettings(func(st *Settings) { st.AutoGameTune = true })
+		} else {
+			setAutoGame(false)
+		}
 	}
 	p.On, p.Added, p.Since, p.LastFix = false, nil, "", nil
 	saveProfile(p)
@@ -195,9 +214,9 @@ func profileOff(p *gameProfile) []string {
 	return []string{"Profilo gioco spento: ho rimesso le cose com'erano prima di accenderlo."}
 }
 
-// profileSet accende o spegne il profilo, con le scelte che arrivano dall'interfaccia.
 var profileMu sync.Mutex
 
+// profileSet accende o spegne il profilo, con le scelte che arrivano dall'interfaccia.
 func profileSet(on bool, mode string, cmds []string, overlay, autoGame, standby bool) {
 	profileMu.Lock()
 	defer profileMu.Unlock()
@@ -221,8 +240,13 @@ func profileSet(on bool, mode string, cmds []string, overlay, autoGame, standby 
 		if p.Overlay && !overlay && !p.PrevOverlay {
 			setOverlay(false, overlayPos())
 		}
-		if p.AutoGame && !autoGame && !p.PrevAuto && !autoGameNeeded() {
-			setAutoGame(false)
+		if p.AutoGame && !autoGame && !p.PrevAuto {
+			if autoGameNeeded() {
+				// La usano ancora la potenza per gioco, Regola con Tasso o il Boost automatico: resta accesa, ma solo per loro.
+				updateSettings(func(st *Settings) { st.AutoGameTune = true })
+			} else {
+				setAutoGame(false)
+			}
 		}
 	}
 	p.Mode, p.Cmds, p.Overlay, p.AutoGame, p.Standby = mode, newCmds, overlay, autoGame, standby
@@ -250,8 +274,9 @@ func profileCheck() []string {
 	p := profileCopy()
 	setMu.Lock()
 	on, paused, cur := p.On, settings.Paused, settings.Mode
+	office := settings.Profile == "ufficio"
 	setMu.Unlock()
-	if !on || paused {
+	if !on || paused || office { // in Ufficio il profilo resta salvato ma non si rimette: si riprende in Gaming
 		return nil
 	}
 	var fixed []string
@@ -292,7 +317,6 @@ func profileCheck() []string {
 	return fixed
 }
 
-// profileForget: quando rimetti tutto com'era, il profilo si spegne (senza rimettere niente: ci pensa il ripristino).
 // profileOffNow: spegne il profilo (da "Torna indietro"), solo se è acceso.
 func profileOffNow() string {
 	profileMu.Lock()
@@ -304,6 +328,7 @@ func profileOffNow() string {
 	return strings.Join(profileOff(p), " ")
 }
 
+// profileForget: quando rimetti tutto com'era, il profilo si spegne (senza rimettere niente: ci pensa il ripristino).
 func profileForget() {
 	setMu.Lock()
 	on := settings.GameProfile != nil && settings.GameProfile.On
@@ -374,7 +399,7 @@ func runProfileOnly() {
 	}
 	exePath, _ = os.Executable()
 	appDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso")
-	_ = os.MkdirAll(filepath.Join(appDir, "logs"), 0o755)
+	_ = creaCartellaApp(filepath.Join(appDir, "logs"))
 	loadSettings()
 	time.Sleep(20 * time.Second) // lascio finire l'avvio di Windows e dei programmi del produttore
 	profileCheck()
@@ -417,7 +442,7 @@ func setGamePower(id, mode string) map[string]interface{} {
 	name := old.Name
 	if ok {
 		name = g.Name
-		for _, e := range gameExes(g.dir) {
+		for _, e := range gameExesFor(g) {
 			exes = append(exes, strings.ToLower(strings.TrimSuffix(filepath.Base(e), filepath.Ext(e))))
 		}
 	} else if had {
@@ -434,17 +459,7 @@ func setGamePower(id, mode string) map[string]interface{} {
 		}
 		if mode == "" {
 			delete(s.GamePower, id)
-			if s.AutoGameTune && !autoGameKept(s) {
-				used := false
-				for _, o := range s.GameTunes {
-					if o != nil && o.Opts.Mode != "" {
-						used = true
-					}
-				}
-				if !used {
-					s.AutoGame, s.AutoGameTune = false, false
-				}
-			}
+			autoGameTuneCleanup(s)
 			return
 		}
 		s.GamePower[id] = gamePower{Name: name, Mode: mode, Exes: exes}
@@ -472,11 +487,12 @@ func gamePowerFor(exe string) string {
 	return ""
 }
 
-// autoGameNeeded: qualcosa d'altro (potenza per gioco, Regola con Tasso) usa la modalità gioco automatica.
+// autoGameNeeded: qualcosa d'altro (potenza per gioco, Regola con Tasso, Boost automatico) usa la
+// modalità gioco automatica.
 func autoGameNeeded() bool {
 	setMu.Lock()
 	defer setMu.Unlock()
-	if len(settings.GamePower) > 0 {
+	if len(settings.GamePower) > 0 || bAutoFlag.Load() || settings.OverlayOn {
 		return true
 	}
 	for _, t := range settings.GameTunes {
@@ -487,8 +503,19 @@ func autoGameNeeded() bool {
 	return false
 }
 
-// autoGameKept: la Modalità gioco automatica serve ancora (potenza per un gioco o profilo gioco che la usa).
-// Va chiamata con le impostazioni già bloccate (dentro updateSettings).
+// autoGameKept: la Modalità gioco automatica serve ancora (potenza per un gioco, Boost automatico o
+// profilo gioco che la usa). Va chiamata con le impostazioni già bloccate (dentro updateSettings).
 func autoGameKept(s *Settings) bool {
-	return len(s.GamePower) > 0 || (s.GameProfile != nil && s.GameProfile.On && s.GameProfile.AutoGame)
+	return len(s.GamePower) > 0 || bAutoFlag.Load() || s.OverlayOn || (s.GameProfile != nil && s.GameProfile.On && s.GameProfile.AutoGame)
+}
+
+// autoGameForAll: la modalità gioco automatica vale per tutti i giochi (accesa da te, dal Boost
+// automatico o dal profilo gioco), e non solo per i giochi con una loro potenza o regolazione.
+// In quel caso un gioco senza una sua scelta va in Gaming; altrimenti resta com'è.
+// Va chiamata con setMu preso.
+func autoGameForAll(s *Settings) bool {
+	if !s.AutoGame {
+		return false
+	}
+	return !s.AutoGameTune || bAutoFlag.Load() || (s.GameProfile != nil && s.GameProfile.On && s.GameProfile.AutoGame)
 }

@@ -1,0 +1,331 @@
+# Glossario per genere di gioco (Tasso Traduce 3.4, GPL-3.0, scritto per Tasso, nessuna fonte esterna).
+# Le parole che cambiano senso secondo il gioco: "Gear" è la marcia nelle corse e l'equipaggiamento
+# nei giochi di ruolo, "Race" è la gara o la razza, "Pitch" è il campo o il beccheggio.
+# Formato:
+#   genere<TAB>inglese<TAB>italiano      termine (vince sul glossario da gioco, perde con quello dell'utente)
+#   indizio<TAB>genere<TAB>parole         parole inglesi viste sullo schermo che fanno pensare al genere
+#   titolo<TAB>genere<TAB>parole          parole nel nome del gioco (libreria o finestra)
+# Generi: sparatutto, gdr, strategia, sopravvivenza, corse, sport, simulazione.
+
+# --- corse
+corse	Gear	Marcia
+corse	Gears	Marce
+corse	Gearbox	Cambio
+corse	Upshift	Marcia su
+corse	Downshift	Marcia giù
+corse	Shift Up	Marcia su
+corse	Shift Down	Marcia giù
+corse	Track	Circuito
+corse	Tracks	Circuiti
+corse	Grip	Aderenza
+corse	Brake	Freno
+corse	Handbrake	Freno a mano
+corse	Throttle	Acceleratore
+corse	Pit	Box
+corse	Pits	Box
+corse	Pit Stop	Pit stop
+corse	Pit Lane	Corsia dei box
+corse	Best Lap	Giro migliore
+corse	Fastest Lap	Giro più veloce
+corse	Lap Time	Tempo sul giro
+corse	Race	Gara
+corse	Races	Gare
+corse	Stage	Tappa
+corse	Stages	Tappe
+corse	Livery	Livrea
+corse	Liveries	Livree
+corse	Tuning	Messa a punto
+corse	Grid	Griglia
+corse	Starting Grid	Griglia di partenza
+corse	Qualifying	Qualifiche
+corse	Overtake	Sorpasso
+corse	Overtakes	Sorpassi
+corse	Tires	Pneumatici
+corse	Tyres	Pneumatici
+corse	Tire Wear	Usura pneumatici
+corse	Tyre Wear	Usura pneumatici
+corse	Damage	Danni
+corse	Car	Auto
+corse	Cars	Auto
+corse	Dealership	Autosalone
+corse	Speed Trap	Autovelox
+corse	Speed Zone	Zona velocità
+corse	Danger Sign	Cartello pericolo
+corse	Steering	Sterzo
+corse	Steering Assist	Assistenza sterzo
+corse	Traction Control	Controllo trazione
+corse	Stability Control	Controllo stabilità
+corse	Racing Line	Traiettoria ideale
+corse	Finish Line	Traguardo
+corse	Podium	Podio
+corse	Penalty	Penalità
+corse	Position	Posizione
+corse	Ghost	Fantasma
+corse	Wins	Vittorie
+indizio	corse	lap, laps, lap time, best lap, pit, pit stop, pit lane, drift, racing, podium, starting grid, qualifying, overtake, speed trap, livery, gearbox, horsepower, mph, km/h, finish line, rewind, nitro, racing line, traction control, tyres, tires, handbrake, downforce
+titolo	corse	forza, gran turismo, need for speed, racer, racing, f1, rally, wrc, dirt, motogp, assetto corsa, burnout, the crew, kart, grid legends, trackmania, project cars
+
+# --- sport
+sport	Goal	Gol
+sport	Goals	Gol
+sport	Shot	Tiro
+sport	Shots	Tiri
+sport	Shots on Target	Tiri in porta
+sport	Pass	Passaggio
+sport	Passes	Passaggi
+sport	Through Ball	Filtrante
+sport	Tackle	Contrasto
+sport	Tackles	Contrasti
+sport	Slide Tackle	Scivolata
+sport	Foul	Fallo
+sport	Fouls	Falli
+sport	Corner	Calcio d'angolo
+sport	Corners	Calci d'angolo
+sport	Free Kick	Calcio di punizione
+sport	Penalty	Rigore
+sport	Penalties	Rigori
+sport	Offside	Fuorigioco
+sport	Throw-in	Rimessa laterale
+sport	Goal Kick	Rimessa dal fondo
+sport	Possession	Possesso palla
+sport	Yellow Card	Cartellino giallo
+sport	Red Card	Cartellino rosso
+sport	Kick-off	Calcio d'inizio
+sport	Kick Off	Calcio d'inizio
+sport	Half Time	Intervallo
+sport	Full Time	Fine partita
+sport	Match	Partita
+sport	Matches	Partite
+sport	Fixtures	Calendario
+sport	League	Campionato
+sport	Table	Classifica
+sport	Standings	Classifica
+sport	Squad	Rosa
+sport	Lineup	Formazione
+sport	Line-up	Formazione
+sport	Formation	Modulo
+sport	Substitution	Sostituzione
+sport	Substitutions	Sostituzioni
+sport	Bench	Panchina
+sport	Transfer	Trasferimento
+sport	Transfers	Trasferimenti
+sport	Transfer Market	Calciomercato
+sport	Pitch	Campo
+sport	Kit	Divisa
+sport	Kits	Divise
+sport	Manager	Allenatore
+sport	Coach	Allenatore
+sport	Rebound	Rimbalzo
+sport	Rebounds	Rimbalzi
+sport	Steal	Palla rubata
+sport	Steals	Palle rubate
+sport	Block	Stoppata
+sport	Blocks	Stoppate
+sport	Dunk	Schiacciata
+sport	Turnover	Palla persa
+sport	Turnovers	Palle perse
+sport	Free Throw	Tiro libero
+sport	Free Throws	Tiri liberi
+sport	Sprint	Scatto
+sport	Score	Punteggio
+indizio	sport	goal, goals, penalty, offside, kick-off, kick off, half time, full time, free kick, corner kick, yellow card, red card, possession, rebound, rebounds, dunk, three-pointer, free throw, tackle, foul, fouls, substitution, lineup, formation, league, fixtures, transfer market, pitch, quarterback, touchdown, inning, home run, goalkeeper, striker, midfielder, defender
+titolo	sport	fifa, ea sports fc, fc 24, fc 25, fc 26, efootball, pes, nba, nfl, madden, nhl, mlb, football manager, tennis, pga, golf, rocket league, top spin, wwe, ufc
+
+# --- sparatutto
+sparatutto	Clip	Caricatore
+sparatutto	Magazine	Caricatore
+sparatutto	Charge	Carica
+sparatutto	Charges	Cariche
+sparatutto	Charges set	Cariche piazzate
+sparatutto	Breaching Charge	Carica da sfondamento
+sparatutto	Kill	Uccisione
+sparatutto	Kills	Uccisioni
+sparatutto	Killstreak	Serie di uccisioni
+sparatutto	Killstreaks	Serie di uccisioni
+sparatutto	Headshot	Colpo alla testa
+sparatutto	Headshots	Colpi alla testa
+sparatutto	Loadout	Equipaggiamento
+sparatutto	Loadouts	Equipaggiamenti
+sparatutto	Attachment	Accessorio
+sparatutto	Attachments	Accessori
+sparatutto	Scope	Mirino
+sparatutto	Sight	Mirino
+sparatutto	Sights	Mirini
+sparatutto	Fire Mode	Modalità di fuoco
+sparatutto	Lethal	Letale
+sparatutto	Tactical	Tattico
+sparatutto	Squadmate	Compagno di squadra
+sparatutto	Squadmates	Compagni di squadra
+sparatutto	Downed	A terra
+sparatutto	Revive	Rianima
+sparatutto	Suppressor	Silenziatore
+sparatutto	Hip Fire	Fuoco dall'anca
+sparatutto	Extraction	Estrazione
+sparatutto	Intel	Informazioni
+sparatutto	Primary	Primaria
+sparatutto	Secondary	Secondaria
+sparatutto	Shotgun	Fucile a pompa
+sparatutto	Sniper Rifle	Fucile di precisione
+sparatutto	Assault Rifle	Fucile d'assalto
+sparatutto	SMG	Mitraglietta
+sparatutto	LMG	Mitragliatrice leggera
+sparatutto	Sidearm	Arma secondaria
+sparatutto	Match	Partita
+indizio	sparatutto	ammo, reload, grenade, grenades, magazine, headshot, killstreak, loadout, scope, rifle, shotgun, pistol, sniper, smg, suppressor, recoil, frag, extraction, respawn, kills, assault rifle, squadmate, ads, hip fire, breaching charge
+titolo	sparatutto	call of duty, battlefield, counter-strike, cs2, valorant, apex, halo, doom, destiny, overwatch, rainbow six, outriders, resistance, deathloop, borderlands, far cry, metro, wolfenstein, titanfall, tarkov, pubg, fortnite, the finals, ready or not, insurgency, hunt showdown, delta force, marathon
+
+# --- giochi di ruolo
+gdr	Gear	Equipaggiamento
+gdr	Race	Razza
+gdr	Races	Razze
+gdr	Class	Classe
+gdr	Classes	Classi
+gdr	Side Quest	Missione secondaria
+gdr	Side Quests	Missioni secondarie
+gdr	Main Quest	Missione principale
+gdr	Journal	Diario
+gdr	Cast	Lancia
+gdr	Charge	Carica
+gdr	Party	Gruppo
+gdr	Companion	Compagno
+gdr	Companions	Compagni
+gdr	Attributes	Attributi
+gdr	Strength	Forza
+gdr	Dexterity	Destrezza
+gdr	Intelligence	Intelligenza
+gdr	Wisdom	Saggezza
+gdr	Charisma	Carisma
+gdr	Constitution	Costituzione
+gdr	Agility	Agilità
+gdr	Endurance	Resistenza
+gdr	Luck	Fortuna
+gdr	Perception	Percezione
+gdr	Willpower	Volontà
+gdr	Rest	Riposa
+gdr	Wait	Aspetta
+gdr	Merchant	Mercante
+gdr	Barter	Baratta
+gdr	Pickpocket	Borseggia
+gdr	Lockpick	Grimaldello
+gdr	Sneak	Furtività
+gdr	Enchant	Incanta
+gdr	Enchanting	Incantamento
+gdr	Alchemy	Alchimia
+gdr	Smithing	Forgiatura
+gdr	Potion	Pozione
+gdr	Potions	Pozioni
+gdr	Scroll	Pergamena
+gdr	Scrolls	Pergamene
+gdr	Fast Travel	Viaggio rapido
+indizio	gdr	quest, quests, side quest, spell, spells, mana, journal, potion, potions, dexterity, charisma, wisdom, intelligence, enchant, enchanting, alchemy, merchant, companion, companions, level up, skill tree, perk, perks, dungeon, sword, lockpick, pickpocket, fast travel, barter
+titolo	gdr	elder scrolls, oblivion, skyrim, morrowind, witcher, baldur, dragon age, mass effect, final fantasy, diablo, path of exile, elden ring, dark souls, cyberpunk, starfield, divinity, pillars of eternity, persona, trails, chrono, kingdom come, avowed, fallout, crimson desert, dragon's dogma, monster hunter, lies of p, black myth
+
+# --- strategia
+strategia	Turn	Turno
+strategia	Turns	Turni
+strategia	End Turn	Fine turno
+strategia	Next Turn	Turno successivo
+strategia	Unit	Unità
+strategia	Units	Unità
+strategia	Tech	Tecnologia
+strategia	Tech Tree	Albero tecnologico
+strategia	Research	Ricerca
+strategia	Upkeep	Mantenimento
+strategia	Harvest	Raccolto
+strategia	Building	Edificio
+strategia	Buildings	Edifici
+strategia	Supply	Rifornimenti
+strategia	Supplies	Rifornimenti
+strategia	Population	Popolazione
+strategia	Lumber	Legname
+strategia	Army	Esercito
+strategia	Armies	Eserciti
+strategia	Recruit	Recluta
+strategia	Train	Addestra
+strategia	Garrison	Guarnigione
+strategia	Siege	Assedio
+strategia	Diplomacy	Diplomazia
+strategia	Alliance	Alleanza
+strategia	Trade	Commercio
+strategia	Faction	Fazione
+strategia	Factions	Fazioni
+strategia	Territory	Territorio
+strategia	Province	Provincia
+strategia	Settlement	Insediamento
+strategia	Rally Point	Punto di raduno
+strategia	Formation	Formazione
+strategia	Worker	Lavoratore
+strategia	Workers	Lavoratori
+strategia	Peasant	Contadino
+strategia	Overwatch	Sorveglianza
+strategia	Action Points	Punti azione
+strategia	Cover	Copertura
+strategia	Flank	Fianco
+strategia	Flanked	Aggirato
+indizio	strategia	end turn, next turn, units, upkeep, research, tech tree, population, lumber, garrison, siege, diplomacy, faction, factions, province, settlement, recruit, rally point, overwatch, action points, flanked, peasant, workers
+titolo	strategia	warcraft, starcraft, civilization, total war, age of empires, age of mythology, company of heroes, xcom, gears tactics, crusader kings, europa universalis, hearts of iron, stellaris, anno, northgard, heroes of might, manor lords, zero company, command & conquer, homeworld
+
+# --- sopravvivenza
+sopravvivenza	Shelter	Rifugio
+sopravvivenza	Craft	Crea
+sopravvivenza	Crafting	Creazione
+sopravvivenza	Recipe	Ricetta
+sopravvivenza	Recipes	Ricette
+sopravvivenza	Harvest	Raccogli
+sopravvivenza	Gather	Raccogli
+sopravvivenza	Warmth	Calore
+sopravvivenza	Temperature	Temperatura
+sopravvivenza	Fatigue	Fatica
+sopravvivenza	Sanity	Sanità mentale
+sopravvivenza	Stamina	Resistenza
+sopravvivenza	Campfire	Falò
+sopravvivenza	Fire	Fuoco
+sopravvivenza	Bedroll	Giaciglio
+sopravvivenza	Storage	Deposito
+sopravvivenza	Workbench	Banco da lavoro
+sopravvivenza	Raw Meat	Carne cruda
+sopravvivenza	Cooked Meat	Carne cotta
+sopravvivenza	Wood	Legna
+sopravvivenza	Stick	Bastoncino
+sopravvivenza	Sticks	Bastoncini
+sopravvivenza	Fiber	Fibra
+sopravvivenza	Rope	Corda
+sopravvivenza	Bandage	Benda
+sopravvivenza	Spoiled	Avariato
+sopravvivenza	Scavenge	Rovista
+indizio	sopravvivenza	hunger, thirst, shelter, crafting, craft, recipe, recipes, campfire, warmth, fatigue, sanity, workbench, bedroll, raw meat, cooked meat, scavenge, sticks, fiber, rope, bandage, spoiled, frostbite
+titolo	sopravvivenza	the forest, sons of the forest, rust, dayz, ark, valheim, subnautica, don't starve, green hell, raft, the long dark, conan exiles, 7 days to die, grounded, project zomboid, cold shelter, palworld, enshrouded, the isle, scum, icarus, hytale, minecraft
+
+# --- simulazione
+simulazione	Pitch	Beccheggio
+simulazione	Roll	Rollio
+simulazione	Yaw	Imbardata
+simulazione	Throttle	Manetta
+simulazione	Flaps	Flap
+simulazione	Landing Gear	Carrello
+simulazione	Heading	Rotta
+simulazione	Airspeed	Velocità all'aria
+simulazione	Autopilot	Pilota automatico
+simulazione	Stall	Stallo
+simulazione	Takeoff	Decollo
+simulazione	Runway	Pista
+simulazione	Taxi	Rullaggio
+simulazione	Delivery	Consegna
+simulazione	Deliveries	Consegne
+simulazione	Route	Percorso
+simulazione	Trailer	Rimorchio
+simulazione	Field	Campo
+simulazione	Fields	Campi
+simulazione	Crop	Coltura
+simulazione	Crops	Colture
+simulazione	Seeds	Semi
+simulazione	Fertilizer	Fertilizzante
+simulazione	Plow	Ara
+simulazione	Cultivate	Coltiva
+simulazione	Tractor	Trattore
+simulazione	Employees	Dipendenti
+simulazione	Hire	Assumi
+simulazione	Loan	Prestito
+simulazione	Finances	Finanze
+indizio	simulazione	throttle, flaps, landing gear, altimeter, autopilot, takeoff, runway, airspeed, deliveries, trailer, crops, tractor, fertilizer, plow, employees, loan, finances, stall warning, trim, vertical speed
+titolo	simulazione	flight simulator, euro truck, american truck, farming simulator, train sim, cities: skylines, cities skylines, planet coaster, planet zoo, house flipper, powerwash, snowrunner, dcs, x-plane, microsoft flight, two point

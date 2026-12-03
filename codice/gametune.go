@@ -12,10 +12,12 @@ package main
 // permettono ad altri programmi di cambiarli, quindi Tasso dice esattamente cosa mettere e apre il pannello.
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -24,6 +26,8 @@ import (
 	"strings"
 	"time"
 	"unsafe"
+
+	"tasso/traduce"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -66,11 +70,45 @@ var gameKinds = []struct {
 var kindLabel = map[string]string{
 	"competitivo":   "Sparatutto / competitivo",
 	"grafico":       "Grafico / avventura",
-	"prestazionale": "Prestazionale (simulazione, sopravvivenza, strategia)",
+	"prestazionale": "Prestazionale: simulazione, sopravvivenza, strategia",
+}
+
+// kindUnknownLabel: gioco che Tasso non riconosce. Usa la regolazione "prestazionale", che nei
+// pulsanti si chiama "Bilanciato": stesso nome, così la scritta e il pulsante "Automatico (Bilanciato)" tornano.
+const kindUnknownLabel = "Bilanciato, tipo non riconosciuto"
+
+// steamGenreIT: i generi più comuni del negozio di Steam (che li dà in inglese) detti in italiano.
+// Quelli che non sono qui non si mostrano a chi usa Tasso in italiano.
+var steamGenreIT = map[string]string{
+	"action":                "azione",
+	"adventure":             "avventura",
+	"casual":                "casual",
+	"indie":                 "indie",
+	"massively multiplayer": "multigiocatore di massa",
+	"racing":                "corse",
+	"rpg":                   "gioco di ruolo",
+	"simulation":            "simulazione",
+	"sports":                "sport",
+	"strategy":              "strategia",
+	"early access":          "accesso anticipato",
+	"free to play":          "gratuito",
+}
+
+// steamGenresShown: i generi di Steam da mostrare, nella lingua di Tasso.
+func steamGenresShown(genres []string) string {
+	var out []string
+	for _, g := range genres {
+		if traduciTasso() { // fuori dall'italiano: i nomi di Steam, in inglese
+			out = append(out, g)
+		} else if it, ok := steamGenreIT[g]; ok {
+			out = append(out, it)
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 func steamGenres(appid string) (genres, cats []string) {
-	client := &http.Client{Timeout: 6 * time.Second}
+	client := clientInternet(6 * time.Second)
 	resp, err := client.Get("https://store.steampowered.com/api/appdetails?appids=" + appid + "&filters=genres,categories&l=english")
 	if err != nil {
 		return nil, nil
@@ -121,10 +159,13 @@ func gameKind(g gameEntry) (string, string) {
 		case (has(genres, "rpg") || has(genres, "adventure")) && !has(genres, "indie") && !has(genres, "casual"):
 			return "grafico", "dal negozio di Steam: avventura / gioco di ruolo"
 		case len(genres) > 0:
-			return "prestazionale", "dal negozio di Steam: " + strings.Join(genres, ", ")
+			if list := steamGenresShown(genres); list != "" {
+				return "prestazionale", "dal negozio di Steam: " + list
+			}
+			return "prestazionale", "dal negozio di Steam"
 		}
 	}
-	return "prestazionale", "tipo non riconosciuto: Tasso usa una regolazione bilanciata"
+	return "prestazionale", "" // tipo non riconosciuto: vedi kindUnknownLabel
 }
 
 // ---------------- Potenza del PC ----------------
@@ -211,29 +252,63 @@ func gpuTier(name string) int {
 
 var tierLabel = []string{"base", "media", "alta", "top"}
 
+// screenHzNow: la frequenza dello schermo adesso (quello principale, o il più veloce), 0 se non si sa.
+// Gli Hz della scheda video in hwCache si leggono una volta sola: se nel frattempo hai cambiato
+// schermo o frequenza, il limite FPS consigliato sarebbe sbagliato.
+func screenHzNow() int {
+	hz := 0
+	for _, sc := range screens() {
+		if sc.Primary && sc.Hz > 1 {
+			return sc.Hz
+		}
+		if sc.Hz > hz {
+			hz = sc.Hz
+		}
+	}
+	if hz <= 1 { // 0 o 1 = "frequenza predefinita dell'hardware": non si sa
+		return 0
+	}
+	return hz
+}
+
 func pcTier() (int, string, int) {
 	hwOnce.Do(loadHwCache)
 	gpu := ""
-	hz := 0
+	hz := screenHzNow()
+	cacheHz := 0
 	for _, g := range hwCache.GPUs {
 		if gpu == "" || gpuTier(g.Name) > gpuTier(gpu) {
 			gpu = g.Name
 		}
-		if g.Hz > hz {
-			hz = g.Hz
+		if g.Hz > cacheHz {
+			cacheHz = g.Hz
 		}
 	}
+	if hz == 0 {
+		hz = cacheHz
+	}
 	t := gpuTier(gpu)
-	ramGB := int(hwCache.RAM.Total / (1 << 30))
+	// La RAM montata (somma dei banchi, già letta per il Voto del PC) se c'è; se no quella che Windows
+	// vede, arrotondata (prima troncata e +1: 16 GB visti esatti diventavano "17 GB", e con la scheda
+	// video integrata che ne prende 2 un PC da 16 GB era "poca RAM").
+	ramGB, montata := 0, false
+	infoMu.Lock()
+	if infoSalv != nil && infoSalv.RAMGB > 0 {
+		ramGB, montata = int(math.Round(infoSalv.RAMGB)), true
+	}
+	infoMu.Unlock()
+	if !montata {
+		ramGB = int(math.Round(float64(hwCache.RAM.Total) / (1 << 30)))
+	}
 	why := strings.TrimSpace(shortName(gpu))
 	if why == "" {
 		why = "scheda video non riconosciuta"
 	}
 	if ramGB > 0 {
-		why += fmt.Sprintf(", %d GB di RAM", ramGB+1)
-		if ramGB < 15 && t > 0 {
+		why += fmt.Sprintf(", %d GB di RAM", ramGB)
+		if ((montata && ramGB < 16) || (!montata && ramGB < 14)) && t > 0 {
 			t-- // poca RAM: un gradino sotto
-			why += " (poca RAM: un gradino sotto)"
+			why += ", poca RAM: un gradino sotto"
 		}
 	}
 	return t, why, hz
@@ -276,12 +351,12 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 	case "grafico":
 		r.Label = "Qualità: il gioco più bello possibile, fluido"
 		q := []int{0, 1, 2, 3}[tier]
-		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: hz - 3}
+		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: hz}
 		r.Graphics = [][]string{
 			{"Qualità generale", qualityNames[q]},
 			{"Upscaling", "FSR / DLSS / XeSS " + up[tier]},
 			{"VSync", "Spento nel gioco, con FreeSync / G-Sync acceso (se il monitor non li ha: VSync acceso)"},
-			{"Limite FPS", strconv.Itoa(hz-3) + " (3 sotto i " + strconv.Itoa(hz) + " Hz: sincronizzazione ottimale, niente strappi)"},
+			{"Limite FPS", strconv.Itoa(hz) + " (come il monitor: niente lavoro sprecato, PC più fresco)"},
 			{"Ray tracing", map[int]string{0: "Spento", 1: "Spento", 2: "Basso o spento", 3: "Medio/Alto"}[tier]},
 			{"Generazione di fotogrammi", "Solo se fai già almeno 60 FPS"},
 		}
@@ -291,7 +366,7 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 		r.Label = "Bilanciato: stabile e senza scatti"
 		q := []int{0, 1, 2, 2}[tier]
 		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: hz}
-		upTxt := "spento"
+		upTxt := "spento (risoluzione nativa)"
 		if tier <= 1 {
 			upTxt = "FSR / DLSS / XeSS " + up[tier+1]
 		}
@@ -340,9 +415,24 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 
 // ---------------- Programmi del gioco e file di impostazioni ----------------
 
-var skipExe = regexp.MustCompile(`(?i)(unins|setup|install|redist|vcredist|dxsetup|dxweb|crash|report|launcher|anticheat|easyanticheat|battleye|^eac|prereq|dotnet|helper|update|patch|cef|webhelper|overlay|benchmark|config|settings|uploader|bugsplat|sentry|cleanup|vc_redist|unitycrash|ue4|ue5prereq)`)
+// Programmi da saltare sempre: installatori e programmi di servizio, riconosciuti dall'INIZIO del
+// nome (o dal nome intero), non da una parola in mezzo. Prima una parola qualsiasi bastava:
+// CrashBandicoot.exe ("crash") e Dispatch.exe ("patch") venivano scartati.
+var skipExe = regexp.MustCompile(`(?i)^(unins|uninst|setup|install|redist|vcredist|vc_redist|dxsetup|dxweb|directx|dotnet|ndp\d|oalinst|physx|prereq|ue4prereq|ue5prereq|easyanticheat|eac(launcher|setup)?\.exe$|battleye|beservice|unitycrashhandler|crashreportclient|crashhandler|crashpad|crashsender|start_protected_game|bugsplat|sentry|steamwebhelper|cefsharp|unrealcefsubprocess|quicksfv|dxwebsetup|epiconlineservices)`)
+
+// toolWords: parole tipiche dei programmi d'appoggio. Non scartano il programma: gli tolgono punti,
+// così vince il gioco vero, ma se c'è solo lui (es. CrashBandicoot.exe) resta.
+var toolWords = []string{"crash", "report", "launcher", "helper", "update", "patch", "config", "settings", "overlay", "benchmark", "uploader", "cleanup", "cef", "webhelper", "server", "editor", "tool", "anticheat"}
+
+// setupWords: installatori e disinstallatori con il nome in mezzo (UplayInstaller.exe, GameSetup.exe,
+// Gioco_uninstall.exe, Touchup.exe). Tolgono più punti: restano sotto zero anche se il nome
+// somiglia alla cartella del gioco.
+var setupWords = []string{"install", "setup", "uninst", "redist", "touchup"}
 
 // gameExes trova i programmi veri del gioco (al massimo 3), saltando installatori e programmi di servizio.
+// I giochi Unity hanno un avviatore piccolo (circa 650 KB) con accanto UnityPlayer.dll o la cartella
+// <nome>_Data: li accetto anche se sono piccoli, come quelli con il nome simile alla cartella del
+// gioco. Gli altri programmi sotto 1 MB li prendo solo se nella cartella non c'è nient'altro.
 func gameExes(dir string) []string {
 	if dir == "" || !dirExists(dir) {
 		return nil
@@ -351,8 +441,10 @@ func gameExes(dir string) []string {
 		path  string
 		size  int64
 		score int
+		ok    bool // grande, avviatore Unity o con il nome simile alla cartella
 	}
 	var list []cand
+	folder := normTitle(filepath.Base(filepath.Clean(dir)))
 	base := strings.Count(filepath.Clean(dir), string(os.PathSeparator))
 	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -363,7 +455,8 @@ func gameExes(dir string) []string {
 				return filepath.SkipDir
 			}
 			ln := strings.ToLower(d.Name())
-			if ln == "redist" || ln == "_commonredist" || ln == "directx" || ln == "support" || ln == "easyanticheat" || ln == "battleye" {
+			if ln == "redist" || ln == "_commonredist" || ln == "directx" || ln == "support" || ln == "easyanticheat" || ln == "battleye" ||
+				ln == "__installer" || ln == "_redist" || ln == "prerequisites" { // cartelle degli installatori
 				return filepath.SkipDir
 			}
 			return nil
@@ -373,31 +466,92 @@ func gameExes(dir string) []string {
 			return nil
 		}
 		info, err := d.Info()
-		if err != nil || info.Size() < 1<<20 {
+		if err != nil || info.Size() < 64<<10 {
 			return nil
 		}
+		stem := strings.TrimSuffix(name, filepath.Ext(name))
+		ls := strings.ToLower(stem)
+		pdir := filepath.Dir(p)
+		unity := fileExists(filepath.Join(pdir, "UnityPlayer.dll")) || dirExists(filepath.Join(pdir, stem+"_Data"))
 		sc := 0
+		similar := false
+		if unity {
+			sc += 4
+		}
 		lp := strings.ToLower(p)
 		if strings.Contains(lp, `\binaries\win64\`) {
 			sc += 2
 		}
-		if strings.Contains(strings.ToLower(name), "shipping") {
+		if strings.Contains(ls, "shipping") {
 			sc += 3
 		}
-		list = append(list, cand{p, info.Size(), sc})
+		// nome simile alla cartella del gioco (CrashBandicoot.exe in "Crash Bandicoot N. Sane Trilogy")
+		if n := normTitle(stem); len(n) >= 4 && len(folder) >= 4 && (strings.Contains(folder, n) || strings.Contains(n, folder)) {
+			sc += 6
+			similar = true
+		}
+		for _, w := range toolWords {
+			if strings.Contains(ls, w) {
+				sc -= 5
+				similar = false // un programma d'appoggio piccolo non conta come "buono" per il nome
+				break
+			}
+		}
+		for _, w := range setupWords {
+			if strings.Contains(ls, w) {
+				sc -= 10
+				similar = false
+				break
+			}
+		}
+		list = append(list, cand{p, info.Size(), sc, unity || similar || info.Size() >= 1<<20})
 		return nil
 	})
+	// I programmi piccoli (non Unity e con un nome diverso dalla cartella) contano solo se non c'è
+	// nessun altro candidato.
+	good := list[:0:0]
+	for _, c := range list {
+		if c.ok {
+			good = append(good, c)
+		}
+	}
+	if len(good) > 0 {
+		list = good
+	}
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].score != list[j].score {
 			return list[i].score > list[j].score
 		}
 		return list[i].size > list[j].size
 	})
+	// Prima i programmi senza punti in meno; quelli "d'appoggio" solo se non c'è altro (ne basta uno).
 	var out []string
-	for i := 0; i < len(list) && i < 3; i++ {
-		out = append(out, list[i].path)
+	for i := 0; i < len(list) && len(out) < 3; i++ {
+		if list[i].score >= 0 {
+			out = append(out, list[i].path)
+		}
+	}
+	if len(out) == 0 && len(list) > 0 {
+		out = append(out, list[0].path)
 	}
 	return out
+}
+
+// gameExesFor: i programmi del gioco nella sua cartella; se non ne trovo, uso il programma che
+// Tasso già conosce per quel gioco (es. aggiunto a mano o trovato da GOG), ma solo se sta dentro
+// la cartella del gioco.
+func gameExesFor(g gameEntry) []string {
+	if exes := gameExes(g.dir); len(exes) > 0 {
+		return exes
+	}
+	if g.exe == "" || g.dir == "" || !strings.EqualFold(filepath.Ext(g.exe), ".exe") || !fileExists(g.exe) {
+		return nil
+	}
+	d := strings.ToLower(strings.TrimRight(filepath.Clean(g.dir), `\`)) + `\`
+	if strings.HasPrefix(strings.ToLower(filepath.Clean(g.exe)), d) {
+		return []string{g.exe}
+	}
+	return nil
 }
 
 // unrealIni cerca il file GameUserSettings.ini di un gioco Unreal Engine.
@@ -423,17 +577,29 @@ func unrealIni(dir string) string {
 
 var sgKeys = []string{"sg.ViewDistanceQuality", "sg.AntiAliasingQuality", "sg.ShadowQuality", "sg.GlobalIlluminationQuality", "sg.ReflectionQuality", "sg.PostProcessQuality", "sg.TextureQuality", "sg.EffectsQuality", "sg.FoliageQuality", "sg.ShadingQuality"}
 
+// errIniUTF16: il file è scritto in UTF-16 (alcuni giochi lo fanno): non lo tocco, per non rovinarlo.
+var errIniUTF16 = errors.New("file UTF-16")
+
 // writeUnrealIni cambia solo qualità, VSync e limite FPS; tutto il resto del file resta uguale.
 func writeUnrealIni(path string, o tuneOpts) error {
-	b, err := os.ReadFile(path)
+	// Il file sta nella cartella dell'utente e Tasso gira da amministratore: letture e scritture
+	// partono dal profilo vero e non seguono giunzioni (file_sicuro.go).
+	b, err := leggiInProfilo(path)
 	if err != nil {
 		return err
 	}
+	if len(b) >= 2 && ((b[0] == 0xFF && b[1] == 0xFE) || (b[0] == 0xFE && b[1] == 0xFF)) || bytes.IndexByte(b, 0) >= 0 {
+		return errIniUTF16
+	}
+	bom := bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) // UTF-8 con BOM: lo tolgo e lo rimetto alla fine
 	bak := path + ".tasso-backup"
 	if !fileExists(bak) {
-		if err := os.WriteFile(bak, b, 0o644); err != nil {
+		if err := scriviInProfilo(bak, b); err != nil {
 			return err
 		}
+	}
+	if bom {
+		b = b[3:]
 	}
 	text := strings.ReplaceAll(string(b), "\r\n", "\n")
 	lines := strings.Split(text, "\n")
@@ -525,11 +691,10 @@ func writeUnrealIni(path string, o tuneOpts) error {
 		}
 	}
 	res := strings.Join(out, "\r\n")
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(res), 0o644); err != nil {
-		return err
+	if bom {
+		res = "\xEF\xBB\xBF" + res
 	}
-	return os.Rename(tmp, path)
+	return scriviInProfilo(path, []byte(res))
 }
 
 func exeRunning(exes []string) bool {
@@ -571,6 +736,18 @@ func gpuVendor() string {
 	return v
 }
 
+// dueSchedeVideo: il PC ha una scheda integrata e una potente (di solito un portatile): è lì che la
+// scelta della scheda per un gioco conta, e senza scelta di Windows la fa il pannello NVIDIA/AMD.
+func dueSchedeVideo() bool {
+	hwOnce.Do(loadHwCache)
+	disc, integ := false, false
+	for _, g := range hwCache.GPUs {
+		disc = disc || discreteGPU(g.Name)
+		integ = integ || integratedGPU(g.Name)
+	}
+	return disc && integ
+}
+
 func gameTuneInfo(id string) {
 	libMu.Lock()
 	g, ok := library[id]
@@ -580,14 +757,38 @@ func gameTuneInfo(id string) {
 		return
 	}
 	kind, kindWhy := gameKind(g)
+	kLabel := kindLabel[kind]
+	if kindWhy == "" {
+		kLabel = kindUnknownLabel
+	}
 	tier, tierWhy, hz := pcTier()
 	vendor := gpuVendor()
 	recs := map[string]tuneRec{}
 	for _, p := range []string{"competitivo", "grafico", "prestazionale"} {
 		recs[p] = recommend(p, tier, hz, vendor)
 	}
-	exes := gameExes(g.dir)
+	exes := gameExesFor(g)
+	scelta := false
+	for _, e := range exes {
+		scelta = scelta || gamePrefScelta(e)
+	}
+	if !gpuHighDiBase(scelta, winoptSceltoSpento(dxGlobal()), dueSchedeVideo()) {
+		for p, r := range recs {
+			r.Opts.GpuHigh = false
+			recs[p] = r
+		}
+	}
 	ini := unrealIni(g.dir)
+	// Giochi con anti-cheat: Tasso non tocca i loro file né le impostazioni (niente .ini, niente
+	// priorità del processore). La grafica la imposti tu dal menu del gioco.
+	ac := gameAntiCheat(g)
+	if ac {
+		ini = ""
+		for p, r := range recs {
+			r.Opts.InGame, r.Opts.Priority = false, false
+			recs[p] = r
+		}
+	}
 	setMu.Lock()
 	var cur *GameTune
 	if t, ok := settings.GameTunes[id]; ok && t != nil {
@@ -601,11 +802,116 @@ func gameTuneInfo(id string) {
 		names = append(names, filepath.Base(e))
 	}
 	emit("onGameTune", map[string]interface{}{
-		"id": id, "name": g.Name, "kind": kind, "kindLabel": kindLabel[kind], "kindWhy": kindWhy,
+		"id": id, "name": g.Name, "kind": kind, "kindLabel": kLabel, "kindWhy": kindWhy,
 		"tier": tier, "tierLabel": tierLabel[tier], "tierWhy": tierWhy, "hz": hz, "vendor": vendor,
 		"recs": recs, "exes": names, "hasExe": len(exes) > 0, "ini": ini != "", "current": cur,
-		"autoGame": autoGame, "dir": g.dir != "",
+		"autoGame": autoGame, "dir": g.dir != "", "anticheat": ac,
 	})
+}
+
+// gameAntiCheat: il gioco ha un anti-cheat (guarda solo i nomi di file e cartelle).
+func gameAntiCheat(g gameEntry) bool {
+	return traduce.ConAntiCheat(traduce.GiocoRiconosciuto{Nome: g.Name, Piattaforma: g.Store, Cartella: g.dir})
+}
+
+// gpuPrefOrig: il valore di prima della scheda video per questo programma, se Tasso l'ha già
+// cambiato da un'altra parte (Boost o Regola con Tasso). Così il valore originale si ricorda una
+// volta sola e l'annullamento rimette quello vero, in qualunque ordine si annulli.
+// Va chiamata senza setMu e bMu presi.
+func gpuPrefOrig(path string) (string, bool) {
+	setMu.Lock()
+	for _, t := range settings.GameTunes {
+		if t == nil {
+			continue
+		}
+		for k, v := range t.Prev {
+			if strings.HasPrefix(k, "gpu|") && strings.EqualFold(k[4:], path) {
+				setMu.Unlock()
+				return v, true
+			}
+		}
+	}
+	setMu.Unlock()
+	bMu.Lock()
+	defer bMu.Unlock()
+	for k, v := range loadBoost().GpuPrev {
+		if strings.EqualFold(k, path) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
+// gpuPrefUndo rimette il valore di prima ("1"+valore, oppure "0" = non c'era), ma solo se adesso
+// c'è ancora la scheda potente messa da Tasso: se l'hai cambiata tu, o l'ha già rimessa un'altra
+// parte di Tasso, non la tocco. Rimette solo le chiavi scritte da Tasso (gpuPrefRimessa): quello che
+// hai cambiato tu nel frattempo per quel gioco (HDR automatico, frequenza variabile) resta.
+func gpuPrefUndo(path, prev string) {
+	if prev == "" {
+		return
+	}
+	cur, ok := regGet(registry.CURRENT_USER, gpuPrefKey, path)
+	if !ok || !strings.Contains(cur, "GpuPreference=2") {
+		return
+	}
+	if v, tieni := gpuPrefRimessa(cur, prev); tieni {
+		_ = regSet(registry.CURRENT_USER, gpuPrefKey, path, v)
+	} else {
+		regDel(registry.CURRENT_USER, gpuPrefKey, path)
+	}
+}
+
+// gpuPrefRimessa: la stringa di UserGpuPreferences di adesso (cur) con GpuPreference com'era prima
+// (prev: "1"+valore o "0") e SwapEffectUpgradeEnable com'era prima solo se adesso è ancora l'1
+// messo da Tasso. Tutte le altre chiavi restano quelle di adesso. tieni=false: non resta niente,
+// il valore va tolto.
+func gpuPrefRimessa(cur, prev string) (string, bool) {
+	prima := map[string]string{}
+	if prev != "" && prev[0] == '1' {
+		for _, p := range strings.Split(prev[1:], ";") {
+			if k, v, ok := strings.Cut(strings.TrimSpace(p), "="); ok {
+				prima[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+		}
+	}
+	var parts []string
+	visto := map[string]bool{}
+	rimetti := func(k string) {
+		if v, ok := prima[k]; ok {
+			parts = append(parts, k+"="+v)
+		}
+	}
+	for _, p := range strings.Split(cur, ";") {
+		p = strings.TrimSpace(p)
+		k, v, ok := strings.Cut(p, "=")
+		if p == "" || !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		visto[k] = true
+		switch {
+		case k == "GpuPreference", k == "SwapEffectUpgradeEnable" && v == "1":
+			rimetti(k)
+		default:
+			parts = append(parts, p)
+		}
+	}
+	if !visto["GpuPreference"] {
+		rimetti("GpuPreference")
+	}
+	if len(parts) == 0 {
+		return "", false
+	}
+	return strings.Join(parts, ";") + ";", true
+}
+
+// gpuHighDiBase: "Scheda video ad alte prestazioni" è spuntata di base in "Regola con Tasso" solo se
+// non va contro una scelta già fatta: niente scelta di Windows per il gioco (potente o risparmio
+// energetico), "giochi in finestra" non spenti apposta, e niente portatile con due schede video
+// (lì, senza scelta di Windows, decide il pannello NVIDIA/AMD, che Tasso non può leggere). Puoi
+// sempre spuntarla tu.
+func gpuHighDiBase(sceltaWindows, winoptSpento, dueSchede bool) bool {
+	return !sceltaWindows && !winoptSpento && !dueSchede
 }
 
 // ---------------- Applica / annulla ----------------
@@ -661,10 +967,18 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 	if o.Mode != "gaming" && o.Mode != "fps" {
 		o.Mode = ""
 	}
-	exes := gameExes(g.dir)
-	var msgs []string
-	// Se c'era già una regolazione, riparto dai valori originali.
-	gameTuneUndoQuiet(id)
+	exes := gameExesFor(g)
+	var msgs, failed []string
+	fail := func(m string) { msgs, failed = append(msgs, m), append(failed, m) }
+	// Giochi con anti-cheat: niente file del gioco e niente priorità del processore.
+	ac := gameAntiCheat(g)
+	if ac && (o.InGame || o.Priority) {
+		o.InGame, o.Priority = false, false
+		msgs = append(msgs, "• Questo gioco ha un anti-cheat: Tasso non tocca i suoi file né la priorità del processore. La grafica la imposti tu dal menu del gioco.")
+	}
+	// Se c'era già una regolazione, riparto dai valori originali del registro. Il file della grafica
+	// no: la sua copia di sicurezza resta quella della prima volta.
+	oldIni := gameTuneUndoQuiet(id, true)
 	prev := map[string]string{}
 	remember := func(key string, root registry.Key, path, name string) {
 		if v, ok := regGet(root, path, name); ok {
@@ -674,13 +988,32 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 		}
 	}
 	if len(exes) == 0 && (o.GpuHigh || o.Priority || o.NoFSO || o.Mode != "") {
-		msgs = append(msgs, "Non ho trovato il programma del gioco nella sua cartella: le impostazioni di Windows per questo gioco non si possono applicare.")
+		fail("Non ho trovato il programma del gioco nella sua cartella: le impostazioni di Windows per questo gioco non si possono applicare.")
 	}
+	winoptOff := o.GpuHigh && winoptSceltoSpento(dxGlobal())
+	// Le ottimizzazioni per i giochi in finestra esistono solo da Windows 11 (build 22000), come nel
+	// Boost e in Ottimizza tutto: su Windows 10 non le scrivo e non dico di averle accese.
+	w10 := winBuild() < 22000
 	for _, e := range exes {
 		if o.GpuHigh {
-			remember("gpu|"+e, registry.CURRENT_USER, gpuPrefKey, e)
-			if regSet(registry.CURRENT_USER, gpuPrefKey, e, "GpuPreference=2;SwapEffectUpgradeEnable=1;") == nil {
-				msgs = append(msgs, "✓ Scheda video ad alte prestazioni e ottimizzazioni per i giochi in finestra: "+filepath.Base(e))
+			if v, ok := gpuPrefOrig(e); ok { // l'aveva già cambiata il Boost: mi tengo il valore vero di prima
+				prev["gpu|"+e] = v
+			} else {
+				remember("gpu|"+e, registry.CURRENT_USER, gpuPrefKey, e)
+			}
+			// Le altre scelte di Windows per questo gioco (HDR automatico, frequenza variabile) restano.
+			// "Giochi in finestra" spenti apposta in Windows: non li riaccendo per questo gioco.
+			cur, _ := regGet(registry.CURRENT_USER, gpuPrefKey, e)
+			nuove, testo := []string{"GpuPreference=2", "SwapEffectUpgradeEnable=1"}, "✓ Scheda video ad alte prestazioni e ottimizzazioni per i giochi in finestra: "
+			if winoptOff {
+				nuove, testo = nuove[:1], "✓ Scheda video ad alte prestazioni (ottimizzazioni per i giochi in finestra lasciate spente come in Windows): "
+			} else if w10 {
+				nuove, testo = nuove[:1], "✓ Scheda video ad alte prestazioni: "
+			}
+			if regSet(registry.CURRENT_USER, gpuPrefKey, e, gpuPrefConAltre(cur, nuove...)) == nil {
+				msgs = append(msgs, testo+filepath.Base(e))
+			} else {
+				fail("✗ Windows non mi ha lasciato cambiare la scheda video per " + filepath.Base(e) + ".")
 			}
 		}
 		if o.NoFSO {
@@ -697,21 +1030,44 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 			flags = append(flags, "DISABLEDXMAXIMIZEDWINDOWEDMODE")
 			if regSet(registry.CURRENT_USER, layersKey, e, "~ "+strings.Join(flags, " ")) == nil {
 				msgs = append(msgs, "✓ Ottimizzazioni a schermo intero spente: "+filepath.Base(e))
+			} else {
+				fail("✗ Windows non mi ha lasciato spegnere le ottimizzazioni a schermo intero per " + filepath.Base(e) + ".")
 			}
 		}
 		if o.Priority {
 			base := filepath.Base(e)
+			if !ifeoNameOK(base) {
+				// La priorità di Windows vale per il NOME del programma, in tutto il PC: con un nome
+				// generico (Game.exe, nw.exe...) cambierebbe anche altri programmi.
+				fail("• Priorità del processore: il programma si chiama " + base + ", un nome troppo comune (lo usano anche altri programmi): Tasso non la cambia.")
+				continue
+			}
+			// Ricordo se la chiave del programma l'ho creata io: all'annullamento la tolgo se è vuota.
+			if _, done := prev["ifeo|"+base]; !done {
+				if ek, err := registry.OpenKey(registry.LOCAL_MACHINE, ifeoKey+base, registry.QUERY_VALUE); err == nil {
+					ek.Close()
+					prev["ifeo|"+base] = "1"
+				} else {
+					prev["ifeo|"+base] = "0"
+				}
+			}
 			k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, ifeoKey+base+`\PerfOptions`, registry.SET_VALUE|registry.QUERY_VALUE)
 			if err == nil {
-				if v, _, err2 := k.GetIntegerValue("CpuPriorityClass"); err2 == nil {
+				if _, done := prev["prio|"+base]; done {
+					// Stesso nome già visto (due exe del gioco con lo stesso nome): tengo il valore vero di prima.
+				} else if v, _, err2 := k.GetIntegerValue("CpuPriorityClass"); err2 == nil {
 					prev["prio|"+base] = "1" + strconv.FormatUint(v, 10)
 				} else {
 					prev["prio|"+base] = "0"
 				}
 				if k.SetDWordValue("CpuPriorityClass", 6) == nil {
 					msgs = append(msgs, "✓ Priorità del processore sopra il normale: "+base)
+				} else {
+					fail("✗ Windows non mi ha lasciato cambiare la priorità del processore per " + base + ".")
 				}
 				k.Close()
+			} else {
+				fail("✗ Windows non mi ha lasciato cambiare la priorità del processore per " + base + ".")
 			}
 		}
 	}
@@ -720,6 +1076,7 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 		for _, e := range exes {
 			modeExes = append(modeExes, strings.ToLower(strings.TrimSuffix(filepath.Base(e), filepath.Ext(e))))
 		}
+		turnedOn := false
 		updateSettings(func(s *Settings) {
 			if s.GameModes == nil {
 				s.GameModes = map[string]string{}
@@ -729,53 +1086,125 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 			}
 			if !s.AutoGame {
 				s.AutoGame, s.AutoGameTune = true, true
+				turnedOn = true
 			}
 		})
-		msgs = append(msgs, "✓ Quando apri "+g.Name+" Tasso mette da solo la modalità "+modeName(o.Mode)+" (e la toglie quando chiudi). Ho acceso la Modalità gioco automatica.")
+		m := "✓ Quando apri " + g.Name + " Tasso mette da solo la modalità " + modeName(o.Mode) + " (e la toglie quando chiudi)."
+		if turnedOn {
+			m += " Ho acceso la Modalità gioco automatica."
+		}
+		msgs = append(msgs, m)
 	}
+	// ini: il file che "Annulla regolazione" rimette com'era. Se questa volta non lo scrivo, tengo
+	// quello della regolazione di prima (la sua copia di sicurezza è ancora quella originale).
 	ini := ""
 	if o.InGame {
 		ini = unrealIni(g.dir)
 		switch {
 		case ini == "":
-			msgs = append(msgs, "• Grafica dentro il gioco: questo gioco non usa un file di impostazioni che Tasso sa cambiare in sicurezza. Imposta i valori consigliati dal menu Opzioni del gioco (li trovi qui sopra).")
+			fail("• Grafica dentro il gioco: questo gioco non usa un file di impostazioni che Tasso sa cambiare in sicurezza. Imposta i valori consigliati dal menu Opzioni del gioco (li trovi qui sopra).")
 		case exeRunning(exes):
-			msgs = append(msgs, "• Grafica dentro il gioco: chiudi "+g.Name+" e premi di nuovo Applica (con il gioco aperto le modifiche verrebbero perse).")
+			fail("• Grafica dentro il gioco: chiudi " + g.Name + " e premi di nuovo Applica (con il gioco aperto le modifiche verrebbero perse).")
+			ini = ""
+		case !safeIniPath(ini):
+			// passa da un collegamento o giunzione: poi non potrei rimetterlo com'era, quindi non lo tocco
+			fail("• Grafica dentro il gioco: il file delle impostazioni di questo gioco passa da un collegamento di cartella: per poterlo rimettere com'era non lo cambio. Imposta i valori consigliati dal menu Opzioni del gioco.")
 			ini = ""
 		default:
-			if err := writeUnrealIni(ini, o); err != nil {
-				msgs = append(msgs, "• Grafica dentro il gioco: non sono riuscito a scrivere il file delle impostazioni.")
+			if err := writeUnrealIni(ini, o); errors.Is(err, errIniUTF16) {
+				fail("• Grafica dentro il gioco: il file delle impostazioni di questo gioco è in un formato (UTF-16) che Tasso non cambia, per non rovinarlo. Imposta i valori consigliati dal menu Opzioni del gioco.")
+				ini = ""
+			} else if err != nil {
+				fail("• Grafica dentro il gioco: non sono riuscito a scrivere il file delle impostazioni.")
 				ini = ""
 			} else {
-				cap := "nessun limite"
+				cap := "nessun limite FPS"
 				if o.FPSCap > 0 {
-					cap = strconv.Itoa(o.FPSCap) + " FPS"
+					cap = "limite " + strconv.Itoa(o.FPSCap) + " FPS"
 				}
-				vs := "spento"
+				vs := "VSync spento"
 				if o.VSync {
-					vs = "acceso"
+					vs = "VSync acceso"
 				}
-				msgs = append(msgs, "✓ Grafica dentro il gioco: qualità "+qualityNames[o.Quality]+", VSync "+vs+", limite "+cap+". Copia di sicurezza del file salvata. Alcuni giochi ricalcolano la grafica al primo avvio: se succede, controlla nel menu.")
+				msgs = append(msgs, "✓ Grafica dentro il gioco: "+qualityText[o.Quality]+", "+vs+", "+cap+". Copia di sicurezza del file salvata. Alcuni giochi ricalcolano la grafica al primo avvio: se succede, controlla nel menu.")
 			}
 		}
+	}
+	if !o.InGame && oldIni != "" {
+		// Questa volta "Grafica dentro il gioco" è tolta: rimetto il file com'era prima di Tasso.
+		switch {
+		case !fileExists(oldIni + ".tasso-backup"): // nessuna copia: non c'è niente da rimettere
+			oldIni = ""
+		case exeRunning(exes):
+			fail("• Grafica dentro il gioco: chiudi " + g.Name + " e premi di nuovo Applica per rimetterla com'era (con il gioco aperto verrebbe persa).")
+		case restoreIniBackup(oldIni):
+			msgs = append(msgs, "✓ Grafica dentro il gioco rimessa com'era.")
+			oldIni = ""
+		default:
+			fail("• Grafica dentro il gioco: non sono riuscito a rimettere com'era il file delle impostazioni.")
+		}
+	}
+	if ini == "" {
+		ini = oldIni
 	}
 	updateSettings(func(s *Settings) {
 		if s.GameTunes == nil {
 			s.GameTunes = map[string]*GameTune{}
 		}
 		s.GameTunes[id] = &GameTune{Name: g.Name, Preset: preset, Opts: o, Exes: exes, Prev: prev, Ini: ini, Applied: time.Now().Format("2006-01-02 15:04")}
+		autoGameTuneCleanup(s)
 	})
 	msgs = append(msgs, "• Anti-Lag, Boost e sincronizzazione si impostano nel pannello della scheda video: premi \"Apri il pannello\" e metti i valori indicati.")
-	emit("onGameTuneDone", map[string]interface{}{"id": id, "ok": true, "msgs": msgs, "settings": getSettings()})
+	// partial: qualcosa che hai chiesto non è stato fatto (le righe in failed).
+	emit("onGameTuneDone", map[string]interface{}{"id": id, "ok": true, "partial": len(failed) > 0, "failed": failed, "msgs": msgs, "settings": getSettings()})
 }
 
+// deleteKeyIfEmpty cancella una chiave di HKLM solo se non ha più né valori né sottochiavi.
+func deleteKeyIfEmpty(path string) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE)
+	if err != nil {
+		return
+	}
+	st, err := k.Stat()
+	k.Close()
+	if err == nil && st.ValueCount == 0 && st.SubKeyCount == 0 {
+		_ = registry.DeleteKey(registry.LOCAL_MACHINE, path)
+	}
+}
+
+// genericExe: nomi di programmi usati da tanti giochi e programmi diversi (motori, avviatori).
+var genericExe = map[string]bool{
+	"game": true, "nw": true, "main": true, "start": true, "launch": true, "launcher": true, "play": true,
+	"client": true, "app": true, "application": true, "run": true, "runtime": true, "player": true,
+	"java": true, "javaw": true, "python": true, "pythonw": true, "node": true, "electron": true,
+	"godot": true, "love": true, "dosbox": true, "scummvm": true, "retroarch": true, "server": true,
+	"bootstrap": true, "game64": true, "gamex64": true, "game_x64": true, "win64": true, "x64": true,
+	"unity": true, "unityplayer": true, "renpy": true, "lib": true, "bin": true, "setup": true,
+}
+
+// ifeoNameOK: il nome del programma è abbastanza particolare per cambiargli la priorità
+// (vale per tutti i programmi con quel nome): almeno 5 lettere, non generico, niente percorsi.
+func ifeoNameOK(base string) bool {
+	if base == "" || strings.ContainsAny(base, `\/`) || !strings.EqualFold(filepath.Ext(base), ".exe") {
+		return false
+	}
+	stem := strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
+	return len([]rune(stem)) >= 5 && !genericExe[stem]
+}
+
+// qualityText: "qualità Alto" ecc., intere, così si traducono anche in inglese.
+var qualityText = []string{"qualità Basso", "qualità Medio", "qualità Alto", "qualità Ultra"}
+
 // gameTuneUndoQuiet rimette com'era quello che Tasso aveva cambiato per questo gioco.
-func gameTuneUndoQuiet(id string) bool {
+// Con reapply (stai premendo di nuovo Applica) rimette solo il registro: il file della grafica e
+// la sua copia di sicurezza della prima volta restano come sono, e restituisce il percorso del
+// file da tenere per "Annulla regolazione". Senza reapply restituisce "x" se c'era una regolazione.
+func gameTuneUndoQuiet(id string, reapply bool) string {
 	setMu.Lock()
 	t := settings.GameTunes[id]
 	setMu.Unlock()
 	if t == nil {
-		return false
+		return ""
 	}
 	for key, v := range t.Prev {
 		parts := strings.SplitN(key, "|", 2)
@@ -788,11 +1217,7 @@ func gameTuneUndoQuiet(id string) bool {
 		}
 		switch parts[0] {
 		case "gpu":
-			if had {
-				_ = regSet(registry.CURRENT_USER, gpuPrefKey, parts[1], old)
-			} else {
-				regDel(registry.CURRENT_USER, gpuPrefKey, parts[1])
-			}
+			gpuPrefUndo(parts[1], v)
 		case "fso":
 			if had {
 				_ = regSet(registry.CURRENT_USER, layersKey, parts[1], old)
@@ -810,48 +1235,105 @@ func gameTuneUndoQuiet(id string) bool {
 			} else {
 				regDel(registry.LOCAL_MACHINE, path, "CpuPriorityClass")
 				// La chiave si cancella solo se è rimasta davvero vuota (altri programmi possono usarla).
-				if k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.QUERY_VALUE); err == nil {
-					st, err := k.Stat()
-					k.Close()
-					if err == nil && st.ValueCount == 0 && st.SubKeyCount == 0 {
-						_ = registry.DeleteKey(registry.LOCAL_MACHINE, path)
-					}
-				}
+				deleteKeyIfEmpty(path)
+			}
+			// IFEO\<nome>.exe: la tolgo solo se l'aveva creata Tasso ed è rimasta vuota.
+			if t.Prev["ifeo|"+parts[1]] == "0" && !strings.ContainsAny(parts[1], `\/`) {
+				deleteKeyIfEmpty(ifeoKey + parts[1])
 			}
 		}
 	}
-	if t.Ini != "" {
-		bak := t.Ini + ".tasso-backup"
-		if b, err := os.ReadFile(bak); err == nil {
-			if os.WriteFile(t.Ini, b, 0o644) == nil {
-				_ = os.Remove(bak)
+	// 3.1: il percorso viene da settings.json, che un programma qualsiasi può cambiare: rimetto il backup
+	// solo sul file delle impostazioni del gioco, e mai attraverso collegamenti o giunzioni.
+	if reapply {
+		updateSettings(func(s *Settings) {
+			for _, e := range t.Exes {
+				delete(s.GameModes, strings.ToLower(strings.TrimSuffix(filepath.Base(e), filepath.Ext(e))))
 			}
+			// la regolazione resta, senza i valori del registro (già rimessi): la riscrive Applica
+			if cur := s.GameTunes[id]; cur != nil {
+				c := *cur
+				c.Prev = nil
+				s.GameTunes[id] = &c
+			}
+		})
+		if t.Ini != "" && safeIniPath(t.Ini) {
+			return t.Ini
 		}
+		return ""
 	}
+	iniRimasto := t.Ini != "" && !restoreIniBackup(t.Ini) && fileExists(t.Ini+".tasso-backup")
 	updateSettings(func(s *Settings) {
 		for _, e := range t.Exes {
 			delete(s.GameModes, strings.ToLower(strings.TrimSuffix(filepath.Base(e), filepath.Ext(e))))
 		}
 		delete(s.GameTunes, id)
-		// Se la Modalità gioco automatica l'aveva accesa una regolazione, la spengo quando nessun gioco la usa più.
-		if s.AutoGameTune {
-			used := false
-			for _, o := range s.GameTunes {
-				if o != nil && o.Opts.Mode != "" {
-					used = true
-				}
-			}
-			if !used && !autoGameKept(s) {
-				s.AutoGame, s.AutoGameTune = false, false
-			}
-		}
+		autoGameTuneCleanup(s)
 	})
+	if iniRimasto {
+		return "!ini" // il file della grafica non l'ho potuto rimettere: lo dico
+	}
+	return "x"
+}
+
+const msgIniNonRimesso = "• Il file della grafica del gioco non l'ho potuto rimettere (è protetto, in uso o passa da un collegamento): la copia di prima è accanto, con il nome che finisce in .tasso-backup. Le impostazioni di Windows sono rimesse."
+
+// autoGameTuneCleanup: se la Modalità gioco automatica l'aveva accesa una regolazione o una potenza
+// per gioco, la spengo quando nessuno la usa più. Va chiamata dentro updateSettings.
+func autoGameTuneCleanup(s *Settings) {
+	if !s.AutoGameTune || autoGameKept(s) {
+		return
+	}
+	for _, o := range s.GameTunes {
+		if o != nil && o.Opts.Mode != "" {
+			return
+		}
+	}
+	s.AutoGame, s.AutoGameTune = false, false
+}
+
+// restoreIniBackup rimette il file della grafica dalla sua copia di sicurezza e la cancella.
+// 3.1: il percorso viene da settings.json, che un programma qualsiasi può cambiare: solo sul file
+// delle impostazioni del gioco, e mai attraverso collegamenti o giunzioni.
+func restoreIniBackup(path string) bool {
+	if !safeIniPath(path) {
+		return false
+	}
+	bak := path + ".tasso-backup"
+	// La copia è un file dell'utente (un programma la può cambiare): letta e rimessa senza seguire
+	// giunzioni, dal profilo vero (file_sicuro.go), così non può finire sopra un file di Windows.
+	b, err := leggiInProfilo(bak)
+	if err != nil {
+		return false
+	}
+	if scriviInProfilo(path, b) != nil {
+		return false
+	}
+	_ = togliInProfilo(bak)
 	return true
+}
+
+// gameTuneBusy: il gioco regolato è aperto e ha un file della grafica rimesso da Tasso. Se lo
+// rimettessi adesso, alla chiusura il gioco lo riscriverebbe e la copia di prima andrebbe persa.
+func gameTuneBusy(id string) bool {
+	setMu.Lock()
+	t := settings.GameTunes[id]
+	setMu.Unlock()
+	return t != nil && t.Ini != "" && exeRunning(t.Exes)
 }
 
 func gameTuneUndo(id string) {
 	msgs := []string{"Questo gioco non era regolato da Tasso."}
-	if gameTuneUndoQuiet(id) {
+	if gameTuneBusy(id) {
+		msgs = []string{"Il gioco è aperto: chiudilo e riprova, così le sue impostazioni tornano com'erano davvero."}
+		emit("onGameTuneDone", map[string]interface{}{"id": id, "ok": false, "undo": true, "msgs": msgs, "settings": getSettings()})
+		return
+	}
+	switch gameTuneUndoQuiet(id, false) {
+	case "":
+	case "!ini":
+		msgs = []string{msgIniNonRimesso}
+	default:
 		msgs = []string{"✓ Regolazione tolta: impostazioni di Windows e file della grafica rimessi com'erano."}
 	}
 	emit("onGameTuneDone", map[string]interface{}{"id": id, "ok": true, "undo": true, "msgs": msgs, "settings": getSettings()})
@@ -866,4 +1348,31 @@ func gameModeFor(exe string) string {
 		return m
 	}
 	return settings.GameModes[e]
+}
+
+// safeIniPath: solo GameUserSettings.ini, percorso assoluto, e nessun collegamento/giunzione
+// né sul file, né sul backup, né sulle cartelle che li contengono.
+func safeIniPath(p string) bool {
+	if !filepath.IsAbs(p) || !strings.EqualFold(filepath.Base(p), "GameUserSettings.ini") {
+		return false
+	}
+	isLink := func(q string) bool {
+		fi, err := os.Lstat(q)
+		if err != nil {
+			return false // non esiste: va bene, non è un collegamento
+		}
+		return fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0
+	}
+	if isLink(p) || isLink(p+".tasso-backup") {
+		return false
+	}
+	for d := filepath.Dir(p); ; d = filepath.Dir(d) {
+		if isLink(d) {
+			return false
+		}
+		if filepath.Dir(d) == d {
+			break
+		}
+	}
+	return true
 }

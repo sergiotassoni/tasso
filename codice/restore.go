@@ -1,12 +1,19 @@
 package main
 
+// Ripristino: la foto di come era il PC prima di Tasso e il modo di rimettere tutto com'era.
+
 import (
 	"encoding/json"
 	"math"
+	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/windows/registry"
 )
 
 var snapMu sync.Mutex
@@ -14,13 +21,24 @@ var snapMu sync.Mutex
 // ensureSnapshot salva le impostazioni originali di Windows la prima volta che Tasso sta per cambiarle.
 // ensureSnapshot salva com'era Windows prima del primo cambio. Restituisce false se non ci
 // riesce: in quel caso chi chiama non cambia niente (altrimenti "Rimetti com'era" non potrebbe funzionare).
-func ensureSnapshot() bool {
+func ensureSnapshot() bool { return ensureSnapshotDa(false) }
+
+// ensureSnapshotOtt: come ensureSnapshot, per Ottimizza tutto. Se la foto la fa lui lo ricorda
+// (SnapshotDaOtt): quando tutte le sue modifiche sono rimesse, la foto non serve più e "Torna
+// indietro" non deve mostrare "Impostazioni di Windows" come se restasse qualcosa (P3).
+func ensureSnapshotOtt() bool { return ensureSnapshotDa(true) }
+
+func ensureSnapshotDa(ott bool) bool {
 	snapMu.Lock()
 	defer snapMu.Unlock()
 	setMu.Lock()
-	has := len(settings.Snapshot) > 0
+	has, daOtt := len(settings.Snapshot) > 0, settings.SnapshotDaOtt
 	setMu.Unlock()
 	if has {
+		if !ott && daOtt {
+			// un'altra parte di Tasso cambia Windows partendo da questa foto: adesso serve a tutti
+			updateSettings(func(s *Settings) { s.SnapshotDaOtt = false })
+		}
 		return true
 	}
 	r := runPS(snapshotScript, 2*time.Minute, nil)
@@ -34,10 +52,41 @@ func ensureSnapshot() bool {
 		if len(s.Snapshot) > 0 {
 			return // c'è già quella vera (per esempio dal file ricaricato): non la sostituisco
 		}
-		s.Snapshot = json.RawMessage(r.JSON)
+		// i valori messi da Ottimizza tutto o dal passo Privacy diventano il loro com'era vero
+		s.Snapshot = json.RawMessage(fotoConPrimaVera(r.JSON))
 		s.SnapshotAt = time.Now().Format("2006-01-02 15:04")
+		s.SnapshotDaOtt = ott
 	})
 	return true
+}
+
+// fotoSoloOttDaTogliere: la regola di togliFotoSoloOtt (foto fatta solo da Ottimizza, niente di
+// Ottimizza o della Privacy ancora da rimettere).
+func fotoSoloOttDaTogliere(daOtt bool, attiveOtt, attivePrivacy int) bool {
+	return daOtt && attiveOtt == 0 && attivePrivacy == 0
+}
+
+// togliFotoSoloOtt (P3): la foto fatta da Ottimizza tutto, che nessun'altra parte di Tasso ha usato,
+// si toglie quando non resta niente di suo da rimettere (né di Ottimizza né della Privacy). Così
+// dopo "Rimetti com'era tutto" in "Torna indietro" non resta la riga "Impostazioni di Windows".
+// Restituisce true se l'ha tolta.
+func togliFotoSoloOtt() bool {
+	setMu.Lock()
+	daOtt := settings.SnapshotDaOtt && len(settings.Snapshot) > 0
+	setMu.Unlock()
+	if !daOtt || !fotoSoloOttDaTogliere(daOtt, attiveOtt(), privacyAttive()) {
+		return false
+	}
+	snapMu.Lock()
+	defer snapMu.Unlock()
+	tolta := false
+	updateSettings(func(s *Settings) {
+		if s.SnapshotDaOtt {
+			s.Snapshot, s.SnapshotAt, s.SnapshotDaOtt = nil, "", false
+			tolta = true
+		}
+	})
+	return tolta
 }
 
 // rememberStartup ricorda com'era un programma all'avvio prima del primo cambio fatto da Tasso.
@@ -54,11 +103,49 @@ func rememberStartup(scope, name string, newState bool) {
 }
 
 // restoreOriginal rimette le impostazioni di Windows com'erano prima di Tasso.
-func restoreOriginal() []string {
-	if isRunning() {
-		return []string{"Sta girando una pulizia: aspetta che finisca, poi rimetti com'era."}
+// ok = false se non ha potuto rimettere tutto (Tasso occupato, script non arrivato alla fine, un
+// programma all'avvio o Ottimizza tutto che non tornano). nulla = non c'era niente da rimettere
+// (F14-3: allora la finestra non scrive "Fatto: impostazioni rimesse com'erano").
+func restoreOriginal() (msgs []string, ok, nulla bool) {
+	e := restoreOriginalEsito()
+	return e.msgs, e.ok && len(e.avvioNo) == 0 && e.ottOK, e.nulla
+}
+
+// restoreOriginalDett: come restoreOriginal, ma i programmi all'avvio che non sono tornati com'erano
+// non contano in ok: vengono restituiti a parte (avvioNo), così "Togli Tasso dal PC" può avvisare e
+// andare avanti invece di bloccarsi per sempre (un criterio di gruppo può impedire di rimetterli).
+// Neanche Ottimizza tutto conta in ok (lo rimette da solo, e se non torna non blocca mai).
+func restoreOriginalDett() (msgs []string, ok bool, avvioNo []string) {
+	e := restoreOriginalEsito()
+	return e.msgs, e.ok, e.avvioNo
+}
+
+// esitoRimetti: com'è andato "Rimetti tutto com'era".
+type esitoRimetti struct {
+	msgs    []string
+	ok      bool     // impostazioni di Windows e giochi rimessi (senza avvio e Ottimizza)
+	avvioNo []string // programmi all'avvio non tornati com'erano
+	ottOK   bool     // Ottimizza tutto: tutto rimesso (o niente da rimettere)
+	nulla   bool     // non c'era niente da rimettere
+}
+
+func restoreOriginalEsito() esitoRimetti {
+	e := esitoRimetti{ottOK: true}
+	e.msgs, e.ok, e.avvioNo = restoreOriginalDentro(&e.ottOK, &e.nulla)
+	return e
+}
+
+func restoreOriginalDentro(ottOK, nulla *bool) (msgs []string, ok bool, avvioNo []string) {
+	if !claimRun() {
+		return []string{"Sta girando una pulizia: aspetta che finisca, poi rimetti com'era."}, false, nil
 	}
+	defer releaseRun()
 	profileForget()
+	// Prima del modeMu (ordine dei blocchi: bOpMu poi modeMu): se il Boost ha cambiato qualcosa
+	// (programmi chiusi, scheda video, mouse, modalità) lo rimetto anche qui.
+	if boostDaRimettere() {
+		msgs = append(msgs, boostOff(true)...)
+	}
 	modeMu.Lock()
 	defer modeMu.Unlock()
 	setMu.Lock()
@@ -68,8 +155,12 @@ func restoreOriginal() []string {
 		orig[k] = v
 	}
 	setMu.Unlock()
+	// una foto fatta dopo Ottimizza tutto o la Privacy (anche con una versione di prima): i valori di
+	// Tasso diventano il loro com'era vero, finché le voci sono ancora attive (prima di rimetterle)
+	if len(snap) > 0 {
+		snap = json.RawMessage(fotoConPrimaVera(string(snap)))
+	}
 
-	var msgs []string
 	setMu.Lock()
 	var tuned []string
 	for id := range settings.GameTunes {
@@ -80,17 +171,39 @@ func restoreOriginal() []string {
 	if hasCmds {
 		msgs = append(msgs, gamingResetAll()...)
 	}
-	for _, id := range tuned {
-		gameTuneUndoQuiet(id)
+	msgs = append(msgs, restoreUsbAudio()...)
+	// Ottimizza tutto (3.2): anche le sue modifiche. Se qualcuna non torna lo dico, ma non blocca
+	// (si riprova dalla sua pagina; "Togli Tasso" la mette con le copie di sicurezza)
+	ottMsgs, ottTutto := msgRimettiOtt()
+	*ottOK = ottTutto
+	if ottTutto {
+		msgs = append(msgs, ottMsgs...)
 	}
-	if len(tuned) > 0 {
+	// poi il passo Privacy (i valori che tiene lui Ottimizza li ha lasciati), prima della foto
+	msgs = append(msgs, privacyRimettiTutto()...)
+	busy := 0
+	for _, id := range tuned {
+		if gameTuneBusy(id) {
+			busy++
+			continue
+		}
+		gameTuneUndoQuiet(id, false)
+	}
+	if len(tuned) > busy {
 		msgs = append(msgs, "Regolazioni dei giochi tolte.")
 	}
+	if busy > 0 {
+		msgs = append(msgs, "Un gioco regolato è aperto: chiudilo e premi di nuovo per togliere anche la sua regolazione.")
+	}
 	if len(snap) == 0 && len(orig) == 0 {
-		if len(msgs) > 0 {
-			return msgs
+		if !ottTutto {
+			msgs = append(msgs, ottMsgs...)
 		}
-		return []string{"Tasso non ha ancora cambiato impostazioni di Windows: non c'è niente da rimettere."}
+		if len(msgs) > 0 {
+			return msgs, busy == 0, nil
+		}
+		*nulla = true
+		return []string{"Tasso non ha ancora cambiato impostazioni di Windows: non c'è niente da rimettere."}, true, nil
 	}
 	snapOK := true
 	if len(snap) > 0 {
@@ -99,26 +212,134 @@ func restoreOriginal() []string {
 			msgs = append(msgs, "Non sono riuscito a rimettere tutte le impostazioni di Windows: le tengo salvate, così puoi riprovare.")
 		}
 	}
+	if snapOK {
+		msgs = append(msgs, togliPianoCreato()...) // dopo la foto: il piano di prima è di nuovo quello attivo
+	}
 	n := 0
+	var falliti []string         // nomi da mostrare all'utente
+	rimasti := map[string]bool{} // quelli da riprovare la prossima volta
 	for id, enabled := range orig {
 		parts := strings.SplitN(id, "|", 2)
-		if len(parts) != 2 {
+		if len(parts) != 2 || !scopeAvvioNoto(parts[0]) {
+			continue // voce rovinata: non la riprovo per sempre
+		}
+		r := runPSArgs(startupSetScript, map[string]interface{}{"scope": parts[0], "name": parts[1], "enable": enabled}, time.Minute, nil)
+		if !startupRimessoOK(r) {
+			falliti = append(falliti, nomeProgrammaAvvio(parts[1]))
+			rimasti[id] = enabled
 			continue
 		}
-		runPSArgs(startupSetScript, map[string]interface{}{"scope": parts[0], "name": parts[1], "enable": enabled}, time.Minute, nil)
 		n++
 	}
-	if n > 0 {
+	if n > 0 && len(falliti) == 0 {
 		msgs = append(msgs, "Programmi all'avvio rimessi com'erano.")
+	}
+	if len(falliti) > 0 {
+		msgs = append(msgs, msgAvvioFalliti(falliti))
 	}
 	updateSettings(func(s *Settings) {
 		if snapOK {
 			s.Snapshot = nil
 			s.SnapshotAt = ""
+			s.SnapshotDaOtt = false
 			s.Mode = "originale"
 		}
 		s.StartupOrig = nil
+		if len(rimasti) > 0 {
+			s.StartupOrig = rimasti // li tengo: premendo di nuovo "Rimetti com'era" riprovo
+		}
 	})
+	if !ottTutto {
+		// F04-2: le voci di Ottimizza tutto che una modalità di Tasso teneva: adesso la modalità è
+		// tornata com'era, quindi riprovo (si chiudono, o si rimettono se hanno ancora il valore di Tasso)
+		if m, ok := msgRimettiOtt(); m != nil || ok {
+			ottMsgs = m
+			*ottOK = ok // esito vero dopo il secondo tentativo (conta in ok di restoreOriginal)
+		}
+		msgs = append(msgs, ottMsgs...)
+	}
+	return msgs, snapOK && busy == 0, falliti
+}
+
+// togliPianoCreato (F20-15): il piano "Prestazioni elevate" che Tasso ha aggiunto quando mancava
+// (powercfg -duplicatescheme in steps.go, ricordato in HKLM\SOFTWARE\Tasso\PianoCreato) si toglie,
+// se non è quello in uso. Se è in uso resta, e si riprova la prossima volta.
+func togliPianoCreato() []string {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return nil
+	}
+	defer k.Close()
+	g, _, err := k.GetStringValue("PianoCreato")
+	if err != nil {
+		return nil
+	}
+	if !snapGUID.MatchString(g) {
+		_ = k.DeleteValue("PianoCreato") // valore strano: non lo uso
+		return nil
+	}
+	pc := filepath.Join(sistema32(), "powercfg.exe")
+	if out, err := runHidden(pc, "/getactivescheme"); err != nil || strings.Contains(strings.ToLower(out), strings.ToLower(g)) {
+		return nil // è quello in uso (o non lo so): non lo tolgo adesso
+	}
+	if _, err := runHidden(pc, "/query", g); err != nil {
+		_ = k.DeleteValue("PianoCreato") // non c'è più
+		return nil
+	}
+	if _, err := runHidden(pc, "/delete", g); err != nil {
+		return []string{"Non sono riuscito a togliere il piano energetico \"Prestazioni elevate\" aggiunto da Tasso: se vuoi, toglilo tu in Pannello di controllo > Opzioni risparmio energia."}
+	}
+	_ = k.DeleteValue("PianoCreato")
+	return []string{"Piano energetico \"Prestazioni elevate\" aggiunto da Tasso: tolto."}
+}
+
+// Risparmio energetico delle porte USB cambiato da "L'audio gracchia": il valore di prima sta in
+// HKCU\Software\Tasso\AudioUSB (nome = GUID del piano energetico, valore = numero di prima).
+const (
+	usbAudioKey = `Software\Tasso\AudioUSB`
+	usbSubGUID  = "2a737441-1930-4402-8d77-b2bebba308a3"
+	usbSetGUID  = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226"
+)
+
+// restoreUsbAudio rimette il risparmio energetico delle porte USB com'era prima di Tasso.
+// Il registro dell'utente lo può scrivere chiunque: accetto solo GUID veri e i valori 0 o 1.
+func restoreUsbAudio() []string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, usbAudioKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return nil
+	}
+	names, _ := k.ReadValueNames(50)
+	done, failed := 0, 0
+	for _, n := range names {
+		v, _, err := k.GetIntegerValue(n)
+		if err != nil || !snapGUID.MatchString(n) || v > 1 {
+			_ = k.DeleteValue(n) // valore strano: non lo uso
+			continue
+		}
+		if _, err := runHidden("powercfg.exe", "/query", n); err != nil {
+			_ = k.DeleteValue(n) // il piano energetico non c'è più
+			continue
+		}
+		if _, err := runHidden("powercfg.exe", "/setacvalueindex", n, usbSubGUID, usbSetGUID, strconv.FormatUint(v, 10)); err != nil {
+			failed++ // lo tengo salvato per riprovare
+			continue
+		}
+		_ = k.DeleteValue(n)
+		done++
+	}
+	rest, _ := k.ReadValueNames(1)
+	k.Close()
+	if len(rest) == 0 {
+		_ = registry.DeleteKey(registry.CURRENT_USER, usbAudioKey)
+	}
+	var msgs []string
+	if done > 0 {
+		_, _ = runHidden("powercfg.exe", "/setactive", "SCHEME_CURRENT")
+		msgs = append(msgs, "Risparmio energetico delle porte USB: rimesso com'era.")
+	}
+	if failed > 0 {
+		msgs = append(msgs, "Non sono riuscito a rimettere il risparmio energetico delle porte USB: riprova.")
+	}
 	return msgs
 }
 
@@ -143,11 +364,16 @@ func runRestoreScript(snap json.RawMessage, onMsg func(string)) bool {
 
 func restoreAndMaybePause(pause bool) string {
 	return async("restore", func() {
-		msgs := restoreOriginal()
-		if pause {
-			setPaused(true)
+		msgs, ok, nulla := restoreOriginal()
+		// Se non ha rimesso tutto, Tasso resta acceso: spento non potrebbe più avvisarti.
+		paused := pause && ok
+		if paused {
+			if r := setPaused(true); strings.HasPrefix(r, "ok:") {
+				msgs = append(msgs, strings.TrimPrefix(r, "ok:")) // un'attività pianificata non si è tolta: lo dico
+			}
 		}
-		emit("onRestoreDone", map[string]interface{}{"msgs": msgs, "paused": pause, "settings": getSettings()})
+		// "nulla": non c'era niente da rimettere, quindi la finestra non scrive "Fatto: rimesse" (F14-3)
+		emit("onRestoreDone", map[string]interface{}{"msgs": msgs, "ok": ok, "nulla": nulla, "paused": paused, "settings": getSettings()})
 	})
 }
 
@@ -205,18 +431,29 @@ $o = [ordered]@{ active = $active; overlayAc = $ovAc; overlayDc = $ovDc; schemes
 `
 
 const restoreScript = `
+# F20-9: ogni comando si controlla (exit code di powercfg, valore riletto dal registro). RESTORE_OK
+# solo se è tornato tutto: se no la foto resta salvata e si può riprovare.
+$bad = @{ p = 0; r = 0 } # tabella: la funzione PC la cambia anche dentro altri blocchi
+function PC([string[]]$x) { & powercfg @x 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { $bad.p++ } }
 foreach ($s in @($A.schemes)) {
   $g = [string]$s.guid
   if (-not $g) { continue }
-  if ($s.cpu)   { powercfg /setacvalueindex $g SUB_PROCESSOR PROCTHROTTLEMAX ([string]$s.cpu[0]) 2>$null | Out-Null; powercfg /setdcvalueindex $g SUB_PROCESSOR PROCTHROTTLEMAX ([string]$s.cpu[1]) 2>$null | Out-Null }
-  if ($s.video) { powercfg /setacvalueindex $g SUB_VIDEO VIDEOIDLE ([string]$s.video[0]) 2>$null | Out-Null; powercfg /setdcvalueindex $g SUB_VIDEO VIDEOIDLE ([string]$s.video[1]) 2>$null | Out-Null }
-  if ($s.sleep) { powercfg /setacvalueindex $g SUB_SLEEP STANDBYIDLE ([string]$s.sleep[0]) 2>$null | Out-Null; powercfg /setdcvalueindex $g SUB_SLEEP STANDBYIDLE ([string]$s.sleep[1]) 2>$null | Out-Null }
+  # un piano che non c'è più (cancellato nel frattempo) non ha niente da rimettere
+  powercfg /query $g SUB_PROCESSOR PROCTHROTTLEMAX 2>$null | Out-Null
+  if ($LASTEXITCODE -ne 0) { continue }
+  if ($s.cpu)   { PC @('/setacvalueindex', $g, 'SUB_PROCESSOR', 'PROCTHROTTLEMAX', [string]$s.cpu[0]); PC @('/setdcvalueindex', $g, 'SUB_PROCESSOR', 'PROCTHROTTLEMAX', [string]$s.cpu[1]) }
+  if ($s.video) { PC @('/setacvalueindex', $g, 'SUB_VIDEO', 'VIDEOIDLE', [string]$s.video[0]); PC @('/setdcvalueindex', $g, 'SUB_VIDEO', 'VIDEOIDLE', [string]$s.video[1]) }
+  if ($s.sleep) { PC @('/setacvalueindex', $g, 'SUB_SLEEP', 'STANDBYIDLE', [string]$s.sleep[0]); PC @('/setdcvalueindex', $g, 'SUB_SLEEP', 'STANDBYIDLE', [string]$s.sleep[1]) }
 }
-if ($A.active) { powercfg /setactive ([string]$A.active) 2>$null | Out-Null }
+if ($A.active) {
+  powercfg /query ([string]$A.active) 2>$null | Out-Null
+  if ($LASTEXITCODE -eq 0) { PC @('/setactive', [string]$A.active) }
+}
 $ov = [string]$A.overlayAc
 if (-not $ov) { $ov = '00000000-0000-0000-0000-000000000000' }
 powercfg /overlaysetactive $ov 2>$null | Out-Null
-Say 'Piano energetico, processore, schermo e sospensione: rimessi com''erano.'
+if ($bad.p -eq 0) { Say 'Piano energetico, processore, schermo e sospensione: rimessi com''erano.' }
+else { Say 'Piano energetico, processore, schermo e sospensione: non sono riuscito a rimetterli tutti com''erano.' }
 foreach ($r in @($A.reg)) {
   $path = [string]$r.path; $name = [string]$r.name
   if (-not $path -or -not $name) { continue }
@@ -227,11 +464,18 @@ foreach ($r in @($A.reg)) {
     $val = $r.value
     if ($kind -eq 'DWord') { $val = [int]$val } elseif ($kind -eq 'QWord') { $val = [long]$val } else { $val = [string]$val }
     New-ItemProperty -LiteralPath $path -Name $name -Value $val -PropertyType $kind -Force | Out-Null
+    $ora = $null; try { $ora = (Get-Item -LiteralPath $path -ErrorAction Stop).GetValue($name, $null, 'DoNotExpandEnvironmentNames') } catch {}
+    if ($ora -eq $null -or [string]$ora -ne [string]$val) { $bad.r++ }
   } else {
-    if (Test-Path -LiteralPath $path) { Remove-ItemProperty -LiteralPath $path -Name $name -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $path) {
+      Remove-ItemProperty -LiteralPath $path -Name $name -ErrorAction SilentlyContinue
+      $ora = $null; try { $ora = (Get-Item -LiteralPath $path -ErrorAction Stop).GetValue($name, $null, 'DoNotExpandEnvironmentNames') } catch {}
+      if ($ora -ne $null) { $bad.r++ }
+    }
   }
 }
-Say 'Notifiche, Modalità Gioco e privacy: rimesse com''erano.'
+if ($bad.r -eq 0) { Say 'Notifiche, Modalità Gioco e privacy: rimesse com''erano.' }
+else { Say 'Notifiche, Modalità Gioco e privacy: alcune impostazioni non sono tornate com''erano (forse le decide un criterio dell''ufficio).' }
 try {
   $m = Get-Item -LiteralPath 'HKCU:\Control Panel\Mouse'
   $t1 = [int]$m.GetValue('MouseThreshold1', '6'); $t2 = [int]$m.GetValue('MouseThreshold2', '10'); $sp = [int]$m.GetValue('MouseSpeed', '1')
@@ -240,8 +484,11 @@ try {
   [void][TassoMouseRestore.SPI]::SystemParametersInfo(4, 0, [int[]]($t1, $t2, $sp), 3)
   Say 'Mouse: rimesso com''era.'
 } catch {}
-Remove-Item -Path 'HKCU:\Software\Tasso\PrimaDelleModalita' -Recurse -Force -ErrorAction SilentlyContinue
-Say 'RESTORE_OK'
+if ($bad.p -eq 0 -and $bad.r -eq 0) {
+  Remove-Item -Path 'HKCU:\Software\Tasso\PrimaDelleModalita' -Recurse -Force -ErrorAction SilentlyContinue
+  Remove-Item -Path 'HKCU:\Software\Tasso\PrimaDelProfilo' -Recurse -Force -ErrorAction SilentlyContinue
+  Say 'RESTORE_OK'
+}
 `
 
 // ---------------- Controllo della foto prima di rimetterla ----------------
@@ -375,4 +622,52 @@ func sanitizeSnapshot(snap json.RawMessage) map[string]interface{} {
 	}
 	out["reg"] = reg
 	return out
+}
+
+// startupRimessoOK: lo script ha davvero cambiato la voce (ha scritto "JSON ok" alla fine).
+func startupRimessoOK(r psResult) bool {
+	return r.Err == nil && !r.TooSlow && r.JSON == "ok"
+}
+
+// nomeProgrammaAvvio: il nome da mostrare. Per le app dello Store la voce è "pacchetto\app":
+// tengo solo la parte dopo la barra.
+func nomeProgrammaAvvio(name string) string {
+	name = strings.TrimSpace(name)
+	if i := strings.LastIndex(name, "\\"); i >= 0 && i < len(name)-1 {
+		name = name[i+1:]
+	}
+	if name == "" {
+		return "?"
+	}
+	return name
+}
+
+// msgAvvioFalliti: il messaggio semplice per i programmi all'avvio che non sono tornati com'erano.
+// I due pezzi fissi sono nei dizionari (i18n/*.json, "go"), i nomi restano come sono.
+func msgAvvioFalliti(nomi []string) string {
+	sort.Strings(nomi)
+	if len(nomi) > 8 {
+		nomi = append(nomi[:8:8], "…")
+	}
+	return "Non sono riuscito a rimettere com'erano questi programmi all'avvio: " + strings.Join(nomi, ", ") +
+		". Li tengo segnati: premi di nuovo \"Rimetti com'era\" tra poco. Se non basta, cambiali a mano in Gestione attività, scheda \"App di avvio\"."
+}
+
+// scopeAvvioNoto: i posti che startupSetScript sa cambiare.
+func scopeAvvioNoto(scope string) bool {
+	switch scope {
+	case "hkcu", "hklm", "hklm32", "fu", "fc", "appx":
+		return true
+	}
+	return false
+}
+
+// msgAvvioFallitiTogli: per "Togli Tasso dal PC", che va avanti lo stesso.
+func msgAvvioFallitiTogli(nomi []string) string {
+	sort.Strings(nomi)
+	if len(nomi) > 8 {
+		nomi = append(nomi[:8:8], "…")
+	}
+	return "Attenzione: non sono riuscito a rimettere com'erano questi programmi all'avvio: " + strings.Join(nomi, ", ") +
+		". Tolgo Tasso lo stesso. Se vuoi, cambiali a mano in Gestione attività, scheda \"App di avvio\"."
 }

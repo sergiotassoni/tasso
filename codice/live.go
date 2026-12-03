@@ -1,11 +1,18 @@
 package main
 
+// Numeri dal vivo del PC (processore, memoria, scheda video) per la pagina principale.
+
 import (
+	"bufio"
+	"context"
+	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -34,10 +41,18 @@ var (
 	liveMu              sync.Mutex
 	lastIdle, lastTotal uint64
 	cpuPct              float64
+	cpuLetto            bool // cpuPct è una misura vera (servono due campioni di GetSystemTimes)
 	gpuLive             map[string]interface{}
 	gpuAt, gpuTempAt    time.Time // quando l'ho letta: un valore vecchio non lo mostro come attuale
 	nvsmi               string
 )
+
+// cpuMisurata: false finché il processore non è stato misurato davvero (l'isola mostra "—", non "0%").
+func cpuMisurata() bool {
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	return cpuLetto
+}
 
 func ft(f windows.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
 
@@ -48,23 +63,85 @@ func sampleCPU() {
 		return
 	}
 	i, t := ft(idle), ft(kern)+ft(user)
+	// Lo stesso numero di Gestione attività ("% Processor Utility", tiene conto del Turbo e del
+	// risparmio energetico). Letto fuori dal lucchetto; GetSystemTimes resta come riserva.
+	pdhPct, pdhVal := cpuPdhLeggi()
 	liveMu.Lock()
-	if lastTotal != 0 && t > lastTotal {
+	if pdhVal && lastTotal != 0 { // la prima misura resta "—" come prima
+		cpuPct, cpuLetto = pdhPct, true
+	} else if lastTotal != 0 && t > lastTotal {
 		dt := float64(t - lastTotal)
 		di := float64(i - lastIdle)
 		cpuPct = (1 - di/dt) * 100
+		cpuLetto = true
 		if cpuPct < 0 {
 			cpuPct = 0
+		} else if cpuPct > 100 { // arrotondamenti dei contatori: mai più del 100%
+			cpuPct = 100
 		}
 	}
 	lastIdle, lastTotal = i, t
 	liveMu.Unlock()
 }
 
+// ---- Processore come Gestione attività: \Processor Information(_Total)\% Processor Utility ----
+// Da Windows 8 Gestione attività usa questo contatore, non "% Processor Time" (GetSystemTimes):
+// con il Turbo il numero di GetSystemTimes è più basso, a batteria più alto.
+
+var (
+	pPdhGetValue = pdh.NewProc("PdhGetFormattedCounterValue")
+	cpuQ, cpuCnt uintptr
+	cpuPdhOK     bool
+)
+
+type pdhValore struct { // PDH_FMT_COUNTERVALUE
+	status uint32
+	_      uint32
+	value  float64
+}
+
+// cpuPdhInit: se il contatore manca (Windows 7, contatori rovinati) resta GetSystemTimes.
+func cpuPdhInit() {
+	if pPdhOpenQuery.Find() != nil || pPdhAddCounter.Find() != nil || pPdhCollect.Find() != nil || pPdhGetValue.Find() != nil {
+		return
+	}
+	if r, _, _ := pPdhOpenQuery.Call(0, 0, uintptr(unsafe.Pointer(&cpuQ))); r != 0 {
+		return
+	}
+	path, _ := windows.UTF16PtrFromString(`\Processor Information(_Total)\% Processor Utility`)
+	if r, _, _ := pPdhAddCounter.Call(cpuQ, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&cpuCnt))); r != 0 {
+		return
+	}
+	pPdhCollect.Call(cpuQ) // prima lettura: il valore vero arriva alla seguente
+	cpuPdhOK = true
+}
+
+// cpuPdhLeggi: il valore di adesso (media dall'ultima lettura, cioè gli ultimi 2 s), limitato a
+// 0-100 come Gestione attività. false se il contatore non c'è o la lettura non è valida.
+func cpuPdhLeggi() (float64, bool) {
+	if !cpuPdhOK {
+		return 0, false
+	}
+	if r, _, _ := pPdhCollect.Call(cpuQ); r != 0 {
+		return 0, false
+	}
+	var v pdhValore
+	// 0x200 = PDH_FMT_DOUBLE (senza PDH_FMT_NOCAP100: PDH lo tiene già entro 100)
+	if r, _, _ := pPdhGetValue.Call(cpuCnt, 0x200, 0, uintptr(unsafe.Pointer(&v))); r != 0 || v.status > 1 {
+		return 0, false
+	}
+	return math.Max(0, math.Min(100, v.value)), true
+}
+
+// findNvidiaSmi: le cartelle vere chieste a Windows, non le variabili d'ambiente
+// (Tasso gira da amministratore: un percorso preso dall'ambiente potrebbe puntare altrove).
 func findNvidiaSmi() string {
-	cands := []string{
-		filepath.Join(os.Getenv("SystemRoot"), "System32", "nvidia-smi.exe"),
-		filepath.Join(os.Getenv("ProgramFiles"), "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"),
+	var cands []string
+	if sys, err := windows.GetSystemDirectory(); err == nil && sys != "" {
+		cands = append(cands, filepath.Join(sys, "nvidia-smi.exe"))
+	}
+	if pf, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0); err == nil && pf != "" {
+		cands = append(cands, filepath.Join(pf, "NVIDIA Corporation", "NVSMI", "nvidia-smi.exe"))
 	}
 	for _, c := range cands {
 		if fileExists(c) {
@@ -78,11 +155,18 @@ func sampleGPU() {
 	if nvsmi == "" {
 		return
 	}
-	out, err := runHiddenTimeout(3*time.Second, nvsmi, "--query-gpu=name,temperature.gpu,utilization.gpu,fan.speed,memory.used,memory.total", "--format=csv,noheader,nounits")
+	out, err := runHiddenTimeout(3*time.Second, nvsmi, "--query-gpu="+nvCampi, "--format=csv,noheader,nounits")
 	if err != nil {
 		return
 	}
-	line := strings.TrimSpace(strings.Split(out, "\n")[0])
+	nvRiga(strings.Split(out, "\n")[0])
+}
+
+const nvCampi = "name,temperature.gpu,utilization.gpu,fan.speed,memory.used,memory.total"
+
+// nvRiga: una riga di nvidia-smi (csv) nei numeri della scheda video.
+func nvRiga(line string) {
+	line = strings.TrimSpace(line)
 	parts := strings.Split(line, ",")
 	if len(parts) < 6 {
 		return
@@ -113,6 +197,7 @@ func startLiveMonitor() {
 	if nvsmi == "" {
 		pdhInit()
 	}
+	cpuPdhInit()
 	sampleCPU()
 	go func() {
 		defer guard("live.go:117")
@@ -122,7 +207,18 @@ func startLiveMonitor() {
 			sampleCPU()
 			// La scheda video la leggo solo se qualcuno la guarda (finestra aperta o pannellino in gioco):
 			// sui portatili leggerla sveglia la scheda video e consuma batteria.
-			if n%2 == 0 && gpuWatched() {
+			// Se nessuno la guarda (solo l'avviso di caldo e il riepilogo della partita) ogni 12 s invece
+			// che ogni 4: meno avvii di nvidia-smi durante il gioco. 12 e non di più: gpuFresh tiene buona
+			// una lettura per 15 s, così il caldo e il riepilogo non restano mai senza numeri.
+			// NVIDIA: un solo nvidia-smi acceso finché serve, che legge da sé ogni 4 s (-lms), invece
+			// di un processo nuovo ogni volta: durante i giochi avviare processi sporca l'1% low
+			if nvsmi != "" {
+				if gpuWatched() {
+					nvAccendi()
+				} else {
+					nvSpegni()
+				}
+			} else if gpuWatched() && (n%2 == 0 && gpuVisto() || n%6 == 0) {
 				gpuSampleMu.Lock()
 				if nvsmi != "" {
 					sampleGPU()
@@ -142,10 +238,19 @@ func liveStats() map[string]interface{} {
 	pGlobalMem.Call(uintptr(unsafe.Pointer(&m)))
 	var free, total, totalFree uint64
 	root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + "\\")
-	_ = windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree)
+	discoOk := windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree) == nil && total > 0
 	liveMu.Lock()
 	defer liveMu.Unlock()
-	return map[string]interface{}{
+	// FPS del gioco aperto (Gaming): li legge lo stesso lettore dell'isola, 0 = nessuna lettura vera.
+	fps, gioco := 0.0, ""
+	if !officeMode() && gamePid.Load() != 0 {
+		// solo lettura: il lettore degli FPS lo avvia chi ne ha bisogno (dockFpsServe)
+		fps = dockFpsOra()
+		gioco, _ = dkGiocoNome.Load().(string)
+	}
+	out := map[string]interface{}{
+		"fps":       fps,
+		"gioco":     gioco,
 		"cpu":       cpuPct,
 		"ramTotal":  m.TotalPhys,
 		"ramUsed":   m.TotalPhys - m.AvailPhys,
@@ -153,6 +258,14 @@ func liveStats() map[string]interface{} {
 		"diskTotal": total,
 		"gpu":       gpuFresh(),
 	}
+	if !cpuLetto {
+		out["cpu"] = nil // prima misura non ancora pronta: "—", non uno "0%" inventato
+	}
+	if !discoOk {
+		// lettura del disco non riuscita: niente numeri (la pagina scrive "—"), mai "0 KB liberi"
+		out["diskFree"], out["diskTotal"] = nil, nil
+	}
+	return out
 }
 
 var gpuSampleMu sync.Mutex
@@ -181,6 +294,22 @@ func sampleGPUNow() {
 		sampleAMD()
 		sampleGPUPdh()
 	}
+}
+
+// gpuTempPerScript: la temperatura della scheda video della pagina Hardware, per gli script
+// ("$null" se non c'è una lettura di adesso). Se il valore è vecchio la rilegge subito.
+func gpuTempPerScript() string {
+	sampleGPUNow()
+	liveMu.Lock()
+	defer liveMu.Unlock()
+	if gpuLive == nil || time.Since(gpuTempAt) > 15*time.Second {
+		return "$null"
+	}
+	t, ok := gpuLive["temp"].(float64)
+	if !ok || t < 1 || t > 125 {
+		return "$null"
+	}
+	return strconv.Itoa(int(t + 0.5))
 }
 
 // ---- Uso della scheda video per AMD e Intel (contatori di Windows, come Gestione attività) ----
@@ -217,10 +346,19 @@ func pdhInit() {
 	pdhOK = true
 }
 
+// pdhAt: l'ultima lettura PDH. Il contatore è una media tra due letture: dopo una pausa lunga
+// (Tasso a icona per ore) una lettura sola darebbe la media di tutta la pausa, non l'uso di adesso.
+var pdhAt time.Time
+
 func sampleGPUPdh() {
 	if !pdhOK {
 		return
 	}
+	if time.Since(pdhAt) > 10*time.Second {
+		pPdhCollect.Call(pdhQuery) // prima lettura: fa partire l'intervallo da adesso
+		time.Sleep(time.Second)
+	}
+	pdhAt = time.Now()
 	if r, _, _ := pPdhCollect.Call(pdhQuery); r != 0 {
 		return
 	}
@@ -234,10 +372,22 @@ func sampleGPUPdh() {
 		return
 	}
 	items := unsafe.Slice((*pdhItem)(unsafe.Pointer(&buf[0])), count)
-	sum := 0.0
+	// Le istanze si chiamano "pid_123_luid_0x..._0x..._phys_0_eng_0_engtype_3D": sommo per scheda
+	// (luid) e tengo la scheda più usata, come Gestione attività per ogni scheda. Sommare tutte le
+	// schede insieme (integrata + dedicata) darebbe un numero che non è di nessuna delle due.
+	byLuid := map[string]float64{}
 	for _, it := range items {
 		if it.status == 0 || it.status == 1 { // PDH_CSTATUS_VALID_DATA / NEW_DATA
-			sum += it.value
+			byLuid[pdhLuid(windows.UTF16PtrToString(it.name))] += it.value
+		}
+	}
+	if len(byLuid) == 0 {
+		return // nessun dato valido: niente "0%" inventato, dopo poco l'isola mostra "—"
+	}
+	sum := 0.0
+	for _, v := range byLuid {
+		if v > sum {
+			sum = v
 		}
 	}
 	if sum > 100 {
@@ -256,6 +406,19 @@ func sampleGPUPdh() {
 	liveMu.Unlock()
 }
 
+// pdhLuid: la parte "luid_0x..._0x..." del nome dell'istanza ("" se manca).
+func pdhLuid(inst string) string {
+	i := strings.Index(inst, "luid_")
+	if i < 0 {
+		return ""
+	}
+	rest := inst[i:]
+	if j := strings.Index(rest, "_phys"); j > 0 {
+		return rest[:j]
+	}
+	return rest
+}
+
 // copyMap: chi legge i sensori riceve una copia, così nessuno legge la mappa mentre viene aggiornata.
 func copyMap(m map[string]interface{}) map[string]interface{} {
 	if m == nil {
@@ -269,16 +432,103 @@ func copyMap(m map[string]interface{}) map[string]interface{} {
 }
 
 // gpuWatched: la finestra di Tasso è aperta (non a icona) oppure il pannellino è visibile.
+// tassoVisibile: la finestra di Tasso è sullo schermo (non a icona, non nascosta vicino all'orologio).
+func tassoVisibile() bool {
+	if wv == nil {
+		return false
+	}
+	r, _, _ := pIsIconic.Call(uintptr(wv.Window()))
+	v, _, _ := pIsWindowVisible.Call(uintptr(wv.Window()))
+	return r == 0 && v != 0
+}
+
+// gpuVisto: qualcuno guarda adesso i numeri della scheda video (pannellino, isola sullo schermo,
+// finestra di Tasso). Se no basta leggerla più di rado (vedi startLiveMonitor).
+func gpuVisto() bool {
+	ovMu.Lock()
+	ov := ovShown
+	ovMu.Unlock()
+	return ov || dockGuarda() || !dockNascostaOra() || tassoVisibile()
+}
+
 func gpuWatched() bool {
 	ovMu.Lock()
 	ov := ovShown
 	ovMu.Unlock()
-	if ov {
+	if ov || dockGuarda() {
 		return true
+	}
+	// in partita l'isola piccola mostra °GPU, e l'avviso di caldo e il riepilogo ne hanno bisogno
+	if !officeMode() && gamePid.Load() != 0 {
+		if im := dockImp(); !dockNascostaOra() || im.Fa("caldo") || im.Fa("riepilogo") {
+			return true
+		}
 	}
 	if wv == nil {
 		return false
 	}
 	r, _, _ := pIsIconic.Call(uintptr(wv.Window()))
-	return r == 0
+	v, _, _ := pIsWindowVisible.Call(uintptr(wv.Window())) // nascosta nell'icona vicino all'orologio (tray.go)
+	return r == 0 && v != 0
+}
+
+// il lettore NVIDIA che resta acceso (vedi startLiveMonitor)
+var nvLett struct {
+	mu     sync.Mutex
+	stop   context.CancelFunc
+	ultimo time.Time // ultimo avvio: se muore subito non lo rifaccio di continuo
+	gen    uint64
+}
+
+func nvAccendi() {
+	nvLett.mu.Lock()
+	defer nvLett.mu.Unlock()
+	if nvLett.stop != nil || time.Since(nvLett.ultimo) < 30*time.Second {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	nvLett.stop, nvLett.ultimo = cancel, time.Now()
+	nvLett.gen++
+	gen := nvLett.gen
+	go func() {
+		defer guard("nvidia-smi")
+		nvLeggi(ctx)
+		cancel()
+		nvLett.mu.Lock()
+		if nvLett.gen == gen { // solo se nel frattempo non ne è partito un altro
+			nvLett.stop = nil
+		}
+		nvLett.mu.Unlock()
+	}()
+}
+
+func nvSpegni() {
+	nvLett.mu.Lock()
+	if nvLett.stop != nil {
+		nvLett.stop()
+		nvLett.stop = nil
+		nvLett.ultimo = time.Time{} // spento da me, non è morto: può ripartire subito
+	}
+	nvLett.mu.Unlock()
+}
+
+func nvLeggi(ctx context.Context) {
+	cmd := exec.CommandContext(ctx, nvsmi, "--query-gpu="+nvCampi, "--format=csv,noheader,nounits", "-i", "0", "-lms", "4000") // -i 0: la prima scheda, come sampleGPU
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return
+	}
+	if cmd.Start() != nil {
+		return
+	}
+	job := jobCheMuore(cmd.Process.Pid) // se Tasso si chiude (anche male) nvidia-smi si chiude con lui
+	defer job.close()
+	sc := bufio.NewScanner(out)
+	for sc.Scan() {
+		gpuSampleMu.Lock()
+		nvRiga(sc.Text())
+		gpuSampleMu.Unlock()
+	}
+	_ = cmd.Wait()
 }

@@ -1,10 +1,14 @@
 package main
 
 // Comandi gaming: le regolazioni di Windows che contano per giocare, fatte da Tasso in modo
-// sicuro e reversibile (spento = valore normale di Windows): priorità ai giochi (MMCSS),
-// memoria in standby, rete a bassa latenza (Nagle e limitazione di rete spenti),
-// registrazione in background spenta, pianificazione GPU hardware, ottimizzazioni per i
-// giochi in finestra, riavvio rapido del driver video, cache degli shader.
+// sicuro e reversibile (spento = valore normale di Windows): memoria in standby, registrazione in
+// background spenta, pianificazione GPU hardware, ottimizzazioni per i giochi in finestra, riavvio
+// rapido del driver video, cache degli shader.
+//
+// "Priorità ai giochi" (mmcss: SystemResponsiveness, Tasks\Games) e "Rete a bassa latenza" (nagle:
+// NetworkThrottlingIndex, TcpAckFrequency, TCPNoDelay) sono ritirati (decisione di Sergio): non sono
+// documentati da Microsoft come regolazioni per i giochi. Tasso non li accende più, ma chi li ha
+// accesi con una versione di prima li può sempre spegnere: il ripristino li rimette com'erano.
 
 import (
 	"fmt"
@@ -15,6 +19,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"tasso/ottimizza"
 )
 
 const (
@@ -33,6 +39,16 @@ func regDword(root registry.Key, path, name string) (uint32, bool) {
 	defer k.Close()
 	v, _, err := k.GetIntegerValue(name)
 	return uint32(v), err == nil
+}
+
+// regKeyExists: la chiave del registro c'è già (la apro e basta, senza crearla).
+func regKeyExists(root registry.Key, path string) bool {
+	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	k.Close()
+	return true
 }
 
 func setDword(root registry.Key, path, name string, v uint32) error {
@@ -56,16 +72,37 @@ func winBuild() int {
 }
 
 // dxGlobal legge/scrive le opzioni globali DirectX di Windows ("Chiave=valore;Chiave=valore;").
+// La lettura della stringa è la stessa di Ottimizza tutto (ottimizza.DXParti, voce "Ottimizzazioni
+// per i giochi in finestra"), così le due funzioni leggono le stesse parti.
 func dxGlobal() map[string]string {
-	m := map[string]string{}
-	v, _ := regGet(registry.CURRENT_USER, dxUserKey, "DirectXUserGlobalSettings")
-	for _, part := range strings.Split(v, ";") {
-		if i := strings.Index(part, "="); i > 0 {
-			m[strings.TrimSpace(part[:i])] = strings.TrimSpace(part[i+1:])
-		}
-	}
+	v, _ := regGet(registry.CURRENT_USER, dxUserKey, ottimizza.NomeDXGlobale)
+	_, m := ottimizza.DXParti(v)
 	return m
 }
+
+// dxRimettiParte: nella stringa DirectXUserGlobalSettings di adesso rimette solo la chiave k com'era
+// nella copia salvata p (o la toglie se allora non c'era); tutte le altre scelte restano quelle di adesso.
+func dxRimettiParte(adesso map[string]string, p regPrev, k string) map[string]string {
+	prima := ""
+	if p.Kind == "sz" {
+		for _, part := range strings.Split(p.S, ";") {
+			if i := strings.Index(part, "="); i > 0 && strings.TrimSpace(part[:i]) == k {
+				prima = strings.TrimSpace(part[i+1:])
+			}
+		}
+	}
+	if prima == "" {
+		delete(adesso, k)
+	} else {
+		adesso[k] = prima
+	}
+	return adesso
+}
+
+// winoptSceltoSpento: "Ottimizzazioni per i giochi in finestra" spenta apposta (Impostazioni > Schermo >
+// Grafica scrive SwapEffectUpgradeEnable=0; se non l'hai mai toccata il valore non c'è). Il Boost non va
+// contro questa scelta: c'è chi la spegne perché un gioco o un overlay ci va male.
+func winoptSceltoSpento(m map[string]string) bool { return m[ottimizza.DXFinestra] == "0" }
 
 func setDxGlobal(m map[string]string) error {
 	var b strings.Builder
@@ -137,8 +174,10 @@ func gamingTargets(id string) []regPrev {
 	}
 	switch id {
 	case "gamedvr":
+		// Solo la registrazione in background: AppCaptureEnabled (tutte le catture della Game Bar,
+		// anche Win+Alt+R) non si tocca più.
 		add(false, `System\GameConfigStore`, "GameDVR_Enabled")
-		add(false, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureEnabled")
+		add(false, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
 	case "mmcss":
 		add(true, sysProfKey, "SystemResponsiveness")
 		add(true, gamesTask, "GPU Priority", "Priority", "Scheduling Category", "SFIO Priority")
@@ -169,8 +208,33 @@ func gamingRestore(id string) bool {
 	for _, t := range gamingTargets(id) {
 		allowed[regPrevKey(t)] = true
 	}
+	if id == "gamedvr" { // copie salvate dalle versioni di prima, che spegnevano anche AppCaptureEnabled
+		allowed[regPrevKey(regPrev{Path: `Software\Microsoft\Windows\CurrentVersion\GameDVR`, Name: "AppCaptureEnabled"})] = true
+	}
+	if id == "winopt" {
+		// La stringa DirectXUserGlobalSettings la scrive anche Windows (HDR automatico, frequenza
+		// variabile...): rimetto solo la parte di Tasso dentro la stringa di adesso, non la stringa intera.
+		for _, p := range prev {
+			if regPrevKey(p) != regPrevKey(regPrev{Path: dxUserKey, Name: "DirectXUserGlobalSettings"}) {
+				continue
+			}
+			if err := setDxGlobal(dxRimettiParte(dxGlobal(), p, "SwapEffectUpgradeEnable")); err != nil {
+				// non riuscito: la copia di com'era resta, così "Rimetti com'era" ci riprova
+				return false
+			}
+		}
+		updateSettings(func(s *Settings) { delete(s.GamingPrev, id) })
+		return true
+	}
 	for _, p := range prev {
-		if !allowed[regPrevKey(p)] {
+		// Rete: le schede che hanno un indirizzo adesso possono non essere quelle di quando l'hai
+		// acceso (una scheda spenta o staccata resterebbe cambiata): rimetto i due valori su
+		// qualunque scheda di rete salvata, purché il percorso sia proprio quello di una scheda.
+		if !allowed[regPrevKey(p)] && !(id == "nagle" && nagleRestoreOK(p)) {
+			continue
+		}
+		// Scheda di rete tolta dal PC: la sua chiave non c'è più e non va ricreata (setDword la creerebbe).
+		if id == "nagle" && nagleRestoreOK(p) && !regKeyExists(rootOf(p.HKLM), p.Path) {
 			continue
 		}
 		switch p.Kind {
@@ -185,15 +249,19 @@ func gamingRestore(id string) bool {
 func gamingState() map[string]interface{} {
 	st := map[string]interface{}{}
 	dvr, ok1 := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled")
-	cap, ok2 := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureEnabled")
-	st["gamedvr"] = ok1 && ok2 && dvr == 0 && cap == 0
+	hist, ok2 := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
+	st["gamedvr"] = ok1 && dvr == 0 && (!ok2 || hist == 0)
 	sr, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness")
 	pr, _ := regDword(registry.LOCAL_MACHINE, gamesTask, "Priority")
 	st["mmcss"] = sr == 10 && pr == 6
 	nt, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "NetworkThrottlingIndex")
 	st["nagle"] = nt == 0xffffffff
 	hs, _ := regDword(registry.LOCAL_MACHINE, gfxDrvKey, "HwSchMode")
-	st["hags"] = hs == 2
+	// sorpresa-14: lo stato vero lo dice il driver (come Ottimizza tutto), non solo il registro:
+	// accesa di base dal driver senza HwSchMode, o HwSchMode=2 su una scheda che non la permette.
+	hagsSi, hagsAccesa := hagsDriver()
+	st["hagsNo"] = !hagsSi
+	st["hags"] = hagsAccesa
 	st["winopt"] = dxGlobal()["SwapEffectUpgradeEnable"] == "1"
 	st["win11"] = winBuild() >= 22000
 	// Avviso "serve un riavvio" finché il PC non è stato riavviato dopo il cambio.
@@ -207,12 +275,51 @@ func gamingState() map[string]interface{} {
 			updateSettings(func(s *Settings) { s.HagsReboot = "" })
 		} else {
 			st["rebootHags"] = true
+			st["hags"] = hs == 2 // fino al riavvio vale quello che hai scelto
 		}
 	}
 	return st
 }
 
+// hagsDriver: la pianificazione GPU hardware chiesta al driver di ogni scheda video vera (non quelle
+// software): supportata da almeno una, accesa su almeno una. Come Ottimizza tutto (ottimizza_win.go).
+func hagsDriver() (supportata, accesa bool) {
+	for _, a := range adattatoriOtt() {
+		if a.software {
+			continue
+		}
+		if s, on := hagsOtt(a); s {
+			supportata = true
+			if on {
+				accesa = true
+			}
+		}
+	}
+	return
+}
+
+const msgHagsNo = "La scheda video o il suo driver non permettono la pianificazione GPU hardware."
+
+// comandiRitirati: Tasso non li accende più, li sa solo spegnere (rimettere com'erano).
+var comandiRitirati = map[string]bool{"mmcss": true, "nagle": true}
+
+const msgComandoRitirato = "Tasso non accende più questo comando: non è documentato da Microsoft e quasi sempre non cambia niente. Se l'avevi acceso con una versione di prima, puoi spegnerlo per rimetterlo com'era."
+
 func gamingSet(id string, on bool) string {
+	if on && comandiRitirati[id] {
+		return msgComandoRitirato
+	}
+	// Su una scheda che non la permette non scrivo HwSchMode=2: dopo il riavvio l'interruttore
+	// resterebbe acceso per sempre senza la HAGS. Spegnerla (se l'avevi accesa prima) si può sempre.
+	if on && id == "hags" {
+		if si, _ := hagsDriver(); !si {
+			return msgHagsNo
+		}
+	}
+	// La clip dell'isola usa proprio la registrazione in background: se è accesa, non la spengo.
+	if on && id == "gamedvr" && clipIsolaPerScript() {
+		return ottimizza.MsgClipIsola
+	}
 	var err error
 	msg := ""
 	if on {
@@ -252,10 +359,10 @@ func gamingSet(id string, on bool) string {
 			v = 0
 		}
 		err = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", v)
-		if err == nil {
-			err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureEnabled", v)
+		if err == nil && on { // spegnendo tocco solo la registrazione in background, mai le catture a mano
+			err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 0)
 		}
-		msg = map[bool]string{true: "Registrazione in background spenta: qualche FPS in più.", false: "Registrazione in background di Windows riaccesa."}[on]
+		msg = map[bool]string{true: "Registrazione in background spenta (Win+Alt+R per registrare a mano funziona ancora). Aiuta solo se era accesa.", false: "Registrazione in background di Windows riaccesa."}[on]
 	case "mmcss":
 		if on {
 			err = setDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness", 10)
@@ -265,7 +372,7 @@ func gamingSet(id string, on bool) string {
 				_ = regSet(registry.LOCAL_MACHINE, gamesTask, "Scheduling Category", "High")
 				_ = regSet(registry.LOCAL_MACHINE, gamesTask, "SFIO Priority", "High")
 			}
-			msg = "Priorità ai giochi accesa: Windows dà più spazio al gioco rispetto ai programmi in background."
+			msg = "Priorità ai giochi accesa. Di solito non cambia gli FPS: aiuta solo i giochi che chiedono a Windows la priorità per i giochi."
 		} else {
 			err = setDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness", 20)
 			if err == nil {
@@ -285,7 +392,7 @@ func gamingSet(id string, on bool) string {
 		if err == nil {
 			setNagle(on)
 		}
-		msg = map[bool]string{true: "Rete a bassa latenza accesa: i pacchetti del gioco partono subito. Vale dal prossimo avvio del gioco.", false: "Rete: rimessi i valori normali di Windows."}[on]
+		msg = map[bool]string{true: "Rete a bassa latenza accesa. Di solito non cambia il ping (i giochi online usano quasi tutti UDP): può aiutare solo nei giochi che usano TCP, dopo il riavvio del PC.", false: "Rete: rimessi i valori normali di Windows."}[on]
 	case "hags":
 		v := uint32(1)
 		if on {
@@ -325,6 +432,42 @@ func gamingSet(id string, on bool) string {
 		}
 	})
 	return "ok:" + msg
+}
+
+// nagleRestoreOK: il valore salvato è TcpAckFrequency o TCPNoDelay di una scheda di rete
+// (Interfaces\{GUID}, niente altro sotto). settings.json si può cambiare senza essere
+// amministratore: così "Rimetti com'era" non può toccare altre chiavi del registro.
+func nagleRestoreOK(p regPrev) bool {
+	if !p.HKLM || (!strings.EqualFold(p.Name, "TcpAckFrequency") && !strings.EqualFold(p.Name, "TCPNoDelay")) {
+		return false
+	}
+	pre := strings.ToLower(tcpIfaceKey) + `\`
+	lp := strings.ToLower(p.Path)
+	if !strings.HasPrefix(lp, pre) {
+		return false
+	}
+	return isGUIDKey(lp[len(pre):])
+}
+
+// isGUIDKey: "{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}" con sole cifre esadecimali.
+func isGUIDKey(s string) bool {
+	if len(s) != 38 || s[0] != '{' || s[37] != '}' {
+		return false
+	}
+	for i := 1; i < 37; i++ {
+		c := s[i]
+		switch i {
+		case 9, 14, 19, 24:
+			if c != '-' {
+				return false
+			}
+		default:
+			if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // nagleIfaces: le schede di rete che hanno un indirizzo.
@@ -415,23 +558,10 @@ func purgeStandby() string {
 	cmd := int32(4)                                                                      // MemoryPurgeStandbyList
 	r, _, _ := pNtSetSysInfo.Call(80, uintptr(unsafe.Pointer(&cmd)), unsafe.Sizeof(cmd)) // SystemMemoryListInformation
 	if r != 0 {
-		return fmt.Sprintf("Windows non ha accettato il comando (codice %#x).", r)
+		return fmt.Sprintf(trGo("Windows non ha accettato il comando (codice %#x)."), r)
 	}
 	return "ok:Memoria in standby svuotata. Se un gioco scattava dopo tanto tempo, ora dovrebbe andare più liscio."
 }
 
-var pKeybd = user32.NewProc("keybd_event")
-
-// resetGpuDriver preme Win+Ctrl+Maiusc+B: Windows riavvia il driver video in 2 secondi
-// (lo schermo lampeggia). Utile se lo schermo resta nero o il gioco va a scatti dopo un crash.
-func resetGpuDriver() string {
-	keys := []uintptr{0x5B, 0x11, 0x10, 0x42}
-	for _, k := range keys {
-		pKeybd.Call(k, 0, 0, 0)
-	}
-	time.Sleep(60 * time.Millisecond)
-	for i := len(keys) - 1; i >= 0; i-- {
-		pKeybd.Call(keys[i], 0, 2, 0)
-	}
-	return "ok:Driver video riavviato: lo schermo lampeggia un attimo, è normale."
-}
+// resetGpuDriver/goGpuReset tolti (sorpresa-14): nessun pulsante li usava più, ed erano tasti finti
+// (Win+Ctrl+Maiusc+B con keybd_event) in meno per gli antivirus.

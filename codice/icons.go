@@ -133,6 +133,7 @@ func iconPNG(hicon uintptr) string {
 		mask, _, _ = readBits(hdc, ii.hbmMask)
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	visible, white := 0, 0
 	for y := 0; y < h; y++ {
 		for x := 0; x < w; x++ {
 			i := (y*w + x) * 4
@@ -143,8 +144,19 @@ func iconPNG(hicon uintptr) string {
 					a = 0
 				}
 			}
+			if a > 16 {
+				visible++
+				if px[i] > 245 && px[i+1] > 245 && px[i+2] > 245 {
+					white++
+				}
+			}
 			img.SetNRGBA(x, y, color.NRGBA{px[i+2], px[i+1], px[i], a})
 		}
+	}
+	// Icona vuota (tutta trasparente) o tutta bianca: si vedrebbe un riquadro bianco. Meglio
+	// l'iniziale colorata del programma (la mette l'interfaccia quando l'icona manca).
+	if visible == 0 || white == visible {
+		return ""
 	}
 	var b bytes.Buffer
 	if png.Encode(&b, img) != nil {
@@ -265,9 +277,19 @@ func iconFrom(src string) string {
 		}
 	}
 	// Qualsiasi file (anche i collegamenti): l'icona che mostra Esplora file.
+	// Tasso gira da amministratore e il percorso può venire da HKCU o da settings.json: solo per i tipi
+	// che Windows gestisce da sé (programmi, collegamenti, icone) leggo il file; per gli altri chiedo
+	// l'icona del tipo (SHGFI_USEFILEATTRIBUTES), così nessun "gestore di icone" registrato da un
+	// programma qualsiasi viene caricato dentro Tasso per leggere quel file.
 	var fi shFileInfo
-	const shgfiIcon, shgfiLarge = 0x100, 0x0
-	if r, _, _ := pSHGetFileInfo.Call(uintptr(unsafe.Pointer(p16)), 0, uintptr(unsafe.Pointer(&fi)), unsafe.Sizeof(fi), shgfiIcon|shgfiLarge); r != 0 && fi.hIcon != 0 {
+	const shgfiIcon, shgfiLarge, shgfiUsaAttributi = 0x100, 0x0, 0x10
+	flag, attr := uintptr(shgfiIcon|shgfiLarge), uintptr(0)
+	switch strings.ToLower(filepath.Ext(low)) {
+	case ".exe", ".dll", ".ico", ".lnk", ".url", ".cpl", ".msc":
+	default:
+		flag, attr = flag|shgfiUsaAttributi, 0x80 // FILE_ATTRIBUTE_NORMAL
+	}
+	if r, _, _ := pSHGetFileInfo.Call(uintptr(unsafe.Pointer(p16)), attr, uintptr(unsafe.Pointer(&fi)), unsafe.Sizeof(fi), flag); r != 0 && fi.hIcon != 0 {
 		defer pDestroyIcon.Call(uintptr(fi.hIcon))
 		return iconPNG(uintptr(fi.hIcon))
 	}
@@ -328,9 +350,16 @@ func iconsFor(req map[string][]string) {
 	}
 	for key, srcs := range req {
 		got := ""
+		// copertina di un gioco senza immagine (aggiunto a mano, launcher): l'icona grande del
+		// programma (256 px), non quella da 32 px ingrandita
+		grande := strings.HasPrefix(key, "g:")
 		for _, s := range srcs {
+			ck := s
+			if grande {
+				ck = "g256|" + s
+			}
 			iconMu.Lock()
-			c, ok := iconCache[s]
+			c, ok := iconCache[ck]
 			iconMu.Unlock()
 			if !ok {
 				c = func() (r string) {
@@ -339,13 +368,18 @@ func iconsFor(req map[string][]string) {
 							r = ""
 						}
 					}()
+					if p := strings.Trim(expandEnv(s), "\""); grande && strings.HasSuffix(strings.ToLower(p), ".exe") && fileExists(p) {
+						if g := estraiIcona(p, 0, 256); g != "" {
+							return g
+						}
+					}
 					return iconFrom(s)
 				}()
 				iconMu.Lock()
 				if len(iconCache) > 3000 {
 					iconCache = map[string]string{}
 				}
-				iconCache[s] = c
+				iconCache[ck] = c
 				iconMu.Unlock()
 			}
 			if c != "" {

@@ -1,4 +1,4 @@
-﻿TASSO 3.0 - FEATURE INDEX
+﻿TASSO 3.3 - FEATURE INDEX
 =================================
 
 1. CLEANUP
@@ -20,18 +20,21 @@
      rank (from "Slow PC" to "top"), also before and after the cleanup
    - Automatic PC shutdown when the cleanup is finished
 
-2. SPEED
+2. PC STARTUP
    - Modes: Normal, Gaming, Competitive FPS, Movie, Quiet
      (with a warning if the PC isn't suited: laptop, little RAM)
-   - Turbo: closes useless background programs while you play
    - Startup apps: an on/off switch for each one
    - Startup guard: lets you know if a new program adds itself
    - Defragmentation (hard drives) and TRIM (SSDs)
+   - Optimize everything (Home): measures the PC, sets up Windows for playing (Gaming) or
+     for working (Office), shows before and after and the badge card; every change can be
+     put back as it was, one at a time or all
 
 3. PROGRAMS AND UPDATES
    - Complete uninstall, with a search for leftover folders
    - Removal of preinstalled apps (Candy Crush, TikTok, Solitaire, etc.)
-   - Program updates (winget): a list of programs with a new version, one by one or all
+   - Program updates (winget): a list of programs with a new version, one by one or the ones with a
+     check mark (asks first)
    - Drivers for the whole PC: AMD/NVIDIA/Intel graphics card, audio, mouse, keyboard,
      network, Bluetooth, webcam; Windows Update and official websites; automatic
      driver downloads
@@ -54,7 +57,7 @@
 5. REPAIR AND SECURITY
    - Automatic backup (restore point) before the big cleanups
    - Fix problems: audio, internet, Windows Update, printer, Store, search
-   - Game problems (13): stuttering, low FPS, high ping, game won't start, launchers,
+   - Game problems (27): stuttering, low FPS, high ping, game won't start, launchers,
      black screen, controller and headset, Xbox and Game Pass, anti-cheat, Discord,
      mouse aim, game that minimizes by itself, slow downloads
    - Windows repair (DISM + SFC)
@@ -65,7 +68,7 @@
    - Privacy: stop Windows ads and tracking (with a button to restore)
 
 5a. OFFICE (Office mode)
-   - The 100 most common work PC problems, each with a button, sorted into groups.
+   - The 109 most common work PC problems, each with a button, sorted into groups.
      In Fix problems there's a single search for all of them (Office, Gaming and Windows):
    Printing & scanners:
      - The printer says "offline"
@@ -180,8 +183,8 @@
 
 5b. GAMES (Gaming mode)
    - Steam, Epic and Riot library with covers
-   - Game profile (a switch that stays on after a restart) and per-game power
-   - Tune with Tasso, Gaming commands explained, Optimize before playing
+   - Tasso Translate (F7) and "Prepare the game", per-game power
+   - Recommended settings, Gaming commands explained, Boost with real FPS
    - Game server ping, in-game overlay, autoclicker
 
 6. HARDWARE
@@ -194,14 +197,87 @@
 7. SETTINGS
    - Tasso mode: Gaming or Office (button at the top left; it only changes how Tasso
      looks)
-   - Gaming themes: Tasso, Aurora, Lava, Neon, Carbon, Beast, Ice, Sand
-   - Office themes: Office, Paper, Sage, Lavender, Night, Slate, Ice, Sand
+   - Gaming themes: Tasso, Aurora, Lava, Neon, Neon RGB, Gold, Silver, Carbon, Beast, Ice,
+     Sand
+   - Office themes: Light blue, Paper, Pearl (light), Graphite, Forest, Plum, Teal, Taupe,
+     Slate (dark)
    - Tasso on / off
    - Undo: the list of everything Tasso has changed, a button for each thing and
      one for everything. Turning off or restarting the PC doesn't put anything back
      by itself
    - Start with Windows
-   - Smart alerts (never in Gaming or FPS mode)
+   - Smart alerts (while you play with the Boost only temperature and disk health)
+
+WHAT'S NEW IN 3.3
+   - Tasso Island: the island on the edge of the screen (Ctrl+Alt+B), with your PC's real
+     numbers, music and your panels; notifications, free games and deals start off
+   - The first time you open Tasso it asks once whether to open without the Windows prompt
+     (change it later in Settings); the installer no longer decides on its own
+   - The Discord bot (!stato) is gone; the webhook report stays
+   - Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer
+   - Better game translator, as if the game had been made in your language: text written
+     over the original, a glossary for each kind of game, the same items always translated
+     the same way, more natural commands, two-line signs whole, more speed
+   - Processor temperature from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor,
+     without installing anything, with the source in small print (Home, Hardware, game)
+   - Fixes after the Hytale test: games started from a launcher are recognized, Tasso's
+     windows and the browser are never translated, solid box with an X
+
+WHAT'S NEW IN 3.2
+   - Optimize everything on the Home page, in Gaming and in Office: measures, sets up
+     Windows, shows the difference; everything can be put back as it was
+   - Badge card with the result of Optimize everything and of the PC score
+   - Tasso calls you by name: your name (installer or Settings) in the greetings of Tasso,
+     Tasso Zip and Tasso PDF and, if you like, on your card; it stays only on the PC
+   - Office: Meeting mode on the Home page, next to CLEAN UP
+   - Desktop backgrounds that match the theme (optional), sharp even in 4K; "Put mine back"
+     (with Tasso installed by the installer)
+   - PC score, renewed: graphics card, full RAM, cooling (if Tasso can read the temperature) and a business card
+   - Get help from a friend: Windows Quick Assist explained step by step, with warnings
+     against scams
+   - Better balance between Gaming and Office. Gaming: "Everyday problems" in Fix a
+     problem, "Test microphone and headset", "Who is using the webcam and microphone",
+     smart alerts; choosing Gaming the first time doesn't change the PC
+   - Office: in Fix a problem also PC
+     getting hot, program that won't start (missing .dll), PC freezing with big files,
+     sound crackling in calls, black screen
+   - More security behind the scenes: game copies and Tasso's files better protected
+   - Scheduled cleanup that waits until you close the game
+   - File backup: warning if you choose the wrong folder
+   - Office: Meeting mode separate for each user of the PC
+   - Office: 5 new dark themes (Graphite, Forest, Plum, Teal, Taupe); Sage and Lavender are
+     gone (if you used them, Tasso switches you to Paper and Pearl)
+   - Language changes right away, without closing and reopening Tasso
+   - Safer Boost: only settings documented by Microsoft ("Priority to games" and
+     "Low-latency network" no longer turn on, but you can still turn them off)
+   - Lots of fixes: Health and Fix a problem tell the truth, updates only with a check
+     mark, "Privacy: restore" puts back the values you had before, cleanup every 2 weeks
+     described correctly
+
+WHAT'S NEW IN 3.1.1
+   - Cleanup: "Update Windows too" (last) and "When it's done": Leave on, Restart or
+     Shut down (60-second warning); PC kept awake until the end; battery warning
+   - Windows updates with real progress; "Welcome back" after the restart
+   - Fixed: "Restart now" that sometimes did not restart the PC
+
+WHAT'S NEW IN 3.1
+   - New menu: Home, Games, Clean & fix, Settings; Gaming or Office at the top
+   - Tasso Translate: games translated on screen (F7), same place, size and colour as
+     the game; F9 area, F10 translate again, F11 automatic, F8 history, Ctrl+Alt+I English;
+     AI on your PC (Automatic, Small, Medium, Large, Off); other players' chat translated;
+     in games with anti-cheat the screen (inside the files only if you choose it)
+   - Games page: library, a page for every game, "Prepare the game" guide
+   - Honest Boost with real measured FPS and "Restore original"
+   - Refresh rates up to 1000 Hz, only the ones your monitor declares
+   - Graphics card drivers: NVIDIA from the NVIDIA site (signature checked), AMD from
+     Windows Update, restore point first, back to the previous driver
+   - Live hardware with part names and CPU temperature
+   - In-game overlay your way (what to show, 4 corners)
+   - 14 more game problems
+   - Office: Ready for the video call?, Meeting mode, Who used the webcam and microphone,
+     Lock the PC when you get up
+   - Update Tasso by itself (never while a game is open)
+   - Turbo is gone: the Boost closes background programs now
 
 WHAT'S NEW IN 2.6
    - Detect problems (at the top of the menu with Fix problems, and as a button in Home):
@@ -212,7 +288,7 @@ WHAT'S NEW IN 2.6
    - Two modes: Gaming (everything, including games, FPS and ping) and Office (simpler and
      calmer, with a cuter badger). You choose it the first time you open Tasso and can
      switch whenever you want
-   - The 100 most common office problems in Fix problems (also Word, Excel, Adobe,
+   - The 109 most common office problems in Fix problems (also Word, Excel, Adobe,
      zip files, mouse and keyboard, accounts and BitLocker)
    - Fix problems split into sections (Office, Gaming, Windows) with a single search
    - 3 new game problems: mouse aim, game that minimizes by itself, slow downloads
@@ -290,7 +366,6 @@ WHAT TASSO DOESN'T DO, ON PURPOSE
    - Overclocking and automatic BIOS updates: too risky
 
 COMING SOON
-   - Digital signature (it needs a paid certificate)
    - Video and music player with subtitles, file converters
    - Recorder for the last 30 seconds of gameplay, stats on hours played
-   - Ad blocking, webcam and microphone control
+   - Ad blocking

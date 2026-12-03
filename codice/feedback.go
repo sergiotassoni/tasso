@@ -24,6 +24,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"tasso/fotopulita"
 )
 
 // cassettaURL: indirizzo della cassetta di Tasso (senza / finale), es. https://tasso-cassetta.NOME.workers.dev
@@ -73,13 +75,19 @@ func readPhoto(p string) ([]byte, string, error) {
 	if t == "" {
 		return nil, "", fmt.Errorf("Questo file non è una foto (PNG, JPG, GIF, WEBP o BMP).")
 	}
+	// via i dati nascosti (EXIF: posizione GPS, telefono, data; XMP, commenti): si manda solo
+	// l'immagine. Una foto che non si riesce a pulire non parte.
+	b, err = fotopulita.Pulisci(b, t)
+	if err != nil {
+		return nil, "", fmt.Errorf("Questo file non è una foto (PNG, JPG, GIF, WEBP o BMP).")
+	}
 	return b, t, nil
 }
 
 // pickFeedbackPhoto: finestra di Windows per scegliere una foto da allegare.
 func pickFeedbackPhoto() map[string]interface{} {
 	buf := make([]uint16, 4096)
-	filter := utf16.Encode([]rune("Immagini\x00*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp\x00\x00"))
+	filter := utf16.Encode([]rune(trGo("Immagini") + "\x00*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp\x00\x00")) // F14-17: tradotto
 	title, _ := windows.UTF16PtrFromString(trGo("Scegli una foto da allegare"))
 	var hwnd uintptr
 	if wv != nil {
@@ -239,10 +247,10 @@ func sendFeedback(kind, text, contact, pc string, photos []string, stars int, pu
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("User-Agent", "Tasso/"+appVersion)
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 45 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		done(false, true, "Internet non risponde: controlla la connessione, oppure mandalo per email.")
+		done(false, true, msgSenzaRete("Internet non risponde: controlla la connessione, oppure mandalo per email.", err))
 		return
 	}
 	defer resp.Body.Close()
@@ -259,7 +267,7 @@ func sendFeedback(kind, text, contact, pc string, photos []string, stars int, pu
 	done(true, false, "Messaggio mandato. Grazie, lo leggo davvero!")
 }
 
-// feedbackMail apre l'email già scritta (le foto si allegano a mano).
+// feedbackMailOpen apre l'email già scritta (le foto si allegano a mano).
 func feedbackMailOpen(kind, text, pc string) string {
 	kind, text, _, pc, err := fbCheck(kind, text, "", pc, nil)
 	if err != nil {

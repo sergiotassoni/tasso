@@ -2,7 +2,7 @@
 
 **Pulisce, ripara e spinge il tuo PC. In un clic.**
 
-Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). È leggero e non va installato. Parla **italiano e inglese**: la lingua si sceglie alla prima apertura o in Impostazioni.
+Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). Si installa con un solo file, **TassoSetup.exe**, che può mettere anche **Tasso Zip** e **Tasso PDF**. Parla **italiano, inglese, spagnolo, francese e tedesco**: la lingua si sceglie nell'installatore o in Impostazioni.
 
 🇬🇧 *English below.*
 
@@ -10,14 +10,17 @@ Alla prima apertura scegli come lo vuoi: **🎮 Gaming** (tutto Tasso, con gioch
 
 ## 📥 Scarica
 
-👉 **[Scarica Tasso (ultima versione)](https://github.com/sergiotassoni/tasso/releases/latest/download/Tasso.exe)**
+👉 **[Scarica Tasso dal sito](https://sergiotassoni.github.io/tasso/#scarica)** (oppure dalla pagina delle [versioni su GitHub](https://github.com/sergiotassoni/tasso/releases))
 
-Non serve un account: clicca e parte il download.
+Non serve un account.
 
-## Come si apre
+## Come si installa
 
-1. Doppio clic su **Tasso.exe** e rispondi **Sì** alla richiesta di Windows: Tasso ha bisogno dei permessi di amministratore per pulire e riparare.
-2. Se compare la schermata blu "PC protetto da Windows", clicca **Ulteriori informazioni** e poi **Esegui comunque**. Tasso ha la firma digitale, ma Windows può mostrare l'avviso finché un programma è nuovo.
+1. Apri **TassoSetup.exe**. Windows chiede il permesso: controlla che come editore ci sia **Open Source Developer Sergio Tassoni** e rispondi **Sì**. Tasso ha bisogno dei permessi di amministratore per pulire e riparare.
+2. Scegli la lingua e i programmi (Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF) e premi **Installa**.
+3. Se Windows mostra un avviso con scritto "Editore sconosciuto", non aprire il file e riscarica Tasso dal sito.
+
+Per gli uffici: `TassoSetup.exe /S` installa senza finestre e `"Disinstalla Tasso.exe" /S` lo toglie.
 
 Sito: https://sergiotassoni.github.io/tasso/
 
@@ -27,24 +30,30 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 
 ## Cosa fa
 
-- 🔎 **Rileva i problemi**: un clic e Tasso controlla 58 cose in circa un minuto (stampanti, internet, Word, Excel, Outlook, OneDrive, periferiche, Windows e giochi). Non cambia niente: ti mostra solo i problemi trovati davvero, ognuno con il suo **Risolvi**.
-- 💼 **100 problemi dell'ufficio** risolti con un pulsante, divisi in gruppi e con la ricerca: stampanti, Wi-Fi, VPN, Word, Excel, Outlook, Teams, riunioni, OneDrive, tastiera, schermo…
+- 🏝️ **Tasso Island** (3.3): una piccola isola sul bordo dello schermo con numeri veri del PC, musica, notifiche e i tuoi pannelli. Si apre passandoci sopra con il mouse o con Ctrl+Alt+B. Notifiche, giochi gratis e offerte sono spenti all'inizio.
+- 🗜️ **Tasso Zip** e 📄 **Tasso PDF**: comprimere ed estrarre file; aprire, modificare, unire e firmare i PDF (con l'immagine della tua firma, non con la firma digitale).
+- 🔎 **Rileva i problemi**: un clic e Tasso controlla il PC in circa un minuto (stampanti, internet, Word, Excel, Outlook, OneDrive, periferiche, Windows e giochi: solo le cose della modalità che usi). Non cambia niente: ti mostra solo i problemi trovati davvero, ognuno con il suo **Risolvi**.
+- 💼 **109 problemi dell'ufficio** risolti con un pulsante, divisi in gruppi e con la ricerca: stampanti, Wi-Fi, VPN, Word, Excel, Outlook, Teams, riunioni, OneDrive, tastiera, schermo…
 - ⬆️ **Aggiorna con un clic**: quando esce una versione nuova, Tasso te lo dice e si aggiorna da solo.
 - 🧹 **Pulizia a 5 livelli**: Classica, Normale, Media, Profonda, Eccezionale, con **pulizia programmata** ogni 1 o 2 settimane (anche Profonda o Eccezionale, se le vuoi) e **voto al PC** da 1 a 100 prima e dopo.
 - 🎮 **Giochi**: **profilo gioco** con un interruttore che resta acceso anche dopo il riavvio, **potenza per ogni gioco**, **ping ai server dei giochi**, Regola con Tasso, comandi gaming spiegati in parole semplici, pannellino in gioco, autoclick, libreria Steam/Epic/Riot.
-- 🔧 **Risolvi problemi**: audio, internet, Windows Update, stampante e **13 problemi dei giocatori** con un pulsante (scatti, pochi FPS, ping alto, gioco che non parte, Steam/Epic, schermo nero, controller e cuffie, Xbox e Game Pass, anti-cheat, Discord).
+- 🔧 **Risolvi problemi**: audio, internet, Windows Update, stampante e **27 problemi dei giocatori** con un pulsante (scatti, pochi FPS, ping alto, gioco che non parte, Steam/Epic, schermo nero, controller e cuffie, Xbox e Game Pass, anti-cheat, Discord).
 - 🔌 **Driver di tutto il PC**: scheda video AMD Radeon, NVIDIA o Intel, audio, mouse, tastiera, rete… da Windows Update e dai siti ufficiali.
 - 📦 **Programmi**: aggiornamento con winget, disinstallazione completa, app preinstallate, icone vere.
 - 📂 **File**: doppi e grandi anche su altri dischi, distruggi file.
 - 🔑 **Portachiavi**: password cifrate solo sul PC, con PIN da 4 a 12 numeri o senza PIN.
 - ↩️ **Torna indietro**: tutto quello che Tasso cambia resta anche dopo il riavvio, e torna com'era solo quando lo decidi tu.
-- 🌐 **La tua connessione** con consigli utili (rete a 5 GHz, segnale, cavo), 🩺 **Salute del PC**, 💬 **Stato del PC su Discord**, 🎨 **14 temi** (8 per il Gaming e 8 per l'Ufficio).
+- 🌐 **La tua connessione** con consigli utili (rete a 5 GHz, segnale, cavo), 🩺 **Salute del PC**, 💬 **Stato del PC su Discord**, 🎨 **20 temi** (11 per il Gaming e 9 per l'Ufficio).
 
 ## Versioni
 
 | Versione | Novità |
 |---|---|
-| **3.0** | **Scrivici** (idee, problemi e commenti con foto), **numeri anonimi** solo se dici sì, più sicurezza, stemma nuovo in Ufficio. |
+| **3.3** | **Tasso Island** sul bordo dello schermo. Traduttore dei giochi (Beta) migliorato e spento finché non lo scegli. Giochi gratis e in offerta (Epic Games, Steam, GOG). Temperatura del processore da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor. Sospensione ed energia nelle Impostazioni. Un solo installatore con **Tasso Zip 1.3.3** e **Tasso PDF 1.1.3**. Alla prima apertura Tasso chiede **una volta** se vuoi che si apra subito, senza la domanda di Windows ogni volta (si cambia poi nelle Impostazioni; l'installatore non lo decide da solo). **Tolto il bot di Discord** (il comando `!stato`): il report su Discord con l'indirizzo (webhook) del tuo canale resta, in Impostazioni. |
+| 3.2 | **Ottimizza tutto** con la misura prima e dopo, biglietto con il risultato, Tasso ti chiama per nome, Modalità riunione sulla Home, sfondi abbinati al tema, nuovo Voto al PC, Fai aiutare un amico. |
+| 3.1.1 | Pulizia "un clic e esci di casa" (aggiorna Windows e poi riavvia o spegne), aggiornamenti di Windows con l'avanzamento vero. |
+| 3.1 | Menu nuovo (Home, Giochi, Pulisci e ripara, Impostazioni), traduzione dei giochi, pagina Giochi, Boost più onesto, driver della scheda video dentro Tasso. |
+| 3.0 | **Scrivici** (idee, problemi e commenti con foto), **numeri anonimi** solo se dici sì, più sicurezza, stemma nuovo in Ufficio. |
 | 2.6.2 | **Tasso in inglese**: scegli la lingua alla prima apertura o in Impostazioni (manuale e guide anche in inglese). Modalità Normale che rimette davvero le tue impostazioni di prima, pulizia programmata che non parte a batteria per i lavori lunghi, controllo che blocca l'autoclick con i giochi con anti-cheat, Prestazioni+ più preciso per ogni processore e scheda video, tante piccole correzioni. |
 | 2.6.1 | Aggiornamenti di Tasso in Impostazioni, con una scheda tutta loro: quando esce una versione nuova, in Home compare un avviso che ti porta lì. |
 | 2.6 | Due modalità, **Gaming** e **Ufficio**. **Rileva i problemi** (58 controlli in un minuto, ti mostra solo quelli trovati). **100 problemi dell'ufficio** con gruppi e ricerca. **Aggiorna con un clic**. Home più semplice e menu in ordine. 3 nuovi problemi da gioco (mira del mouse, gioco che si riduce a icona, download lenti), libreria in cima a Giochi, Prestazioni+ riordinata, voto al PC da 1 a 100. Al posto del consumo di internet c'è "La tua connessione" con consigli utili. Pulizia programmata anche Profonda o Eccezionale. 6 temi nuovi per l'Ufficio. |
@@ -62,12 +71,17 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 
 **Cleans, repairs and boosts your PC. In one click.**
 
-Tasso is a free program for **Windows 10 and 11** (64-bit). It's lightweight and doesn't need installing. It speaks **English and Italian**: pick the language the first time you open it, or in Settings.
+Tasso is a free program for **Windows 10 and 11** (64-bit). It installs with a single file, **TassoSetup.exe**, which can also add **Tasso Zip** and **Tasso PDF**. It speaks **English, Italian, Spanish, French and German**: pick the language in the installer or in Settings.
 
-👉 **[Download Tasso (latest version)](https://github.com/sergiotassoni/tasso/releases/latest/download/Tasso.exe)**
+👉 **[Download Tasso from the website](https://sergiotassoni.github.io/tasso/en/#scarica)** (or from the [releases page on GitHub](https://github.com/sergiotassoni/tasso/releases))
 
-1. Double-click **Tasso.exe** and answer **Yes** to Windows: Tasso needs administrator rights to clean and repair.
-2. If the blue "Windows protected your PC" screen appears, click **More info** and then **Run anyway**. Tasso is digitally signed, but Windows may still show this while a program is new.
+1. Open **TassoSetup.exe**. Windows asks for permission: check that the publisher is **Open Source Developer Sergio Tassoni** and click **Yes**. Tasso needs administrator rights to clean and repair.
+2. Choose the language and the programs (Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF) and click **Install**.
+3. If Windows shows a warning saying "Unknown publisher", don't open the file: download Tasso again from the website.
+
+For offices: `TassoSetup.exe /S` installs with no windows and `"Disinstalla Tasso.exe" /S` removes it.
+
+**New in 3.3:** Tasso Island on the edge of the screen; a better in-game translator (Beta), off until you choose it; free games and deals; processor temperature from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor; Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer. The first time you open Tasso, it asks you once whether it should open straight away, without the Windows prompt every time (you can change it in Settings). The Discord bot (the `!stato` command) is gone: the Discord report with your channel's webhook stays, in Settings.
 
 Website: https://sergiotassoni.github.io/tasso/en/
 

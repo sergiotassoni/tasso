@@ -1,19 +1,23 @@
-TASSO 3.0
+TASSO 3.3
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
-COME SI APRE
-1. Estrai la cartella dallo zip (tasto destro > Estrai tutto).
-   Puoi anche copiarla su una chiavetta USB: Tasso funziona da lì senza installarlo.
-   (Solo se accendi la pulizia programmata o il profilo gioco, Tasso mette una sua
-   copia in Programmi\Tasso, perché Windows possa avviarla da solo.)
-2. Doppio clic su Tasso.exe e rispondi "Sì" alla richiesta di Windows:
-   Tasso ha bisogno dei permessi di amministratore per pulire e riparare.
-   Se sul PC non sei amministratore, Windows ti chiede la password di un amministratore.
-3. Se compare la schermata blu "PC protetto da Windows":
-   clicca "Ulteriori informazioni" e poi "Esegui comunque".
-   Questa versione non ha ancora la firma digitale, e Windows mostra questo
-   avviso con i programmi nuovi senza firma. Non vuol dire che Tasso sia un virus.
+COME SI INSTALLA
+1. Scarica TassoSetup.exe dal sito: https://sergiotassoni.github.io/tasso/
+2. Aprilo. Windows chiede il permesso: controlla che come editore ci sia
+   "Open Source Developer Sergio Tassoni" e rispondi "Sì".
+   Se c'è scritto "Editore sconosciuto", non aprirlo e riscarica Tasso dal sito.
+   Serve un account amministratore: Tasso usa questi permessi per pulire e riparare.
+3. Scegli la lingua, i programmi (Tasso Gaming, Tasso Ufficio, Tasso Zip,
+   Tasso PDF) e la cartella, poi premi "Installa".
+4. Dopo trovi Tasso nel menu Start. Alla prima apertura Tasso ti chiede una volta
+   se vuoi che si apra senza la domanda di Windows: lo cambi poi nelle Impostazioni.
+
+SE HAI GIÀ TASSO 3.0
+Quando c'è la versione nuova, Tasso te lo dice nella Home: vai in Impostazioni >
+Aggiornamenti di Tasso e premi "Aggiorna ora". Oppure scarica Tasso.zip
+(https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip), estrai la cartella
+(tasto destro > Estrai tutto) e apri Tasso.exe al posto di quello vecchio.
 
 SERVE
 - Windows 10 o Windows 11 a 64 bit.
@@ -28,7 +32,8 @@ cambiate da Tasso tornano come prima) oppure "lascia tutto così".
 Ricliccalo per riaccenderlo.
 
 SCARICARE L'ULTIMA VERSIONE
-Sempre allo stesso link: https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip
+Dal sito: https://sergiotassoni.github.io/tasso/ (TassoSetup.exe).
+Tasso controlla da solo se c'è una versione nuova (Impostazioni > Aggiornamenti di Tasso).
 
 DOVE SALVA LE SUE COSE
 %LOCALAPPDATA%\Tasso  (impostazioni, registri di ogni pulizia e portachiavi cifrato)
@@ -38,12 +43,168 @@ L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
 
 ------------------------------------------------------------
+NOVITÀ DELLA 3.3
+------------------------------------------------------------
+- Tasso Island: una piccola isola sul bordo dello schermo con numeri veri
+  del PC, musica, notifiche e i tuoi pannelli. Si apre passandoci sopra con
+  il mouse o con Ctrl+Alt+B e si cambia nella pagina Tasso Island. Se non la
+  vuoi, la nascondi dal menu dell'icona vicino all'orologio. Notifiche dei
+  messaggi, giochi gratis e offerte sono spenti all'inizio.
+- Apertura senza la domanda di Windows: alla prima apertura Tasso ti chiede
+  UNA volta "Vuoi che Tasso si apra subito, senza la domanda di Windows ogni
+  volta?". Sì: Tasso prepara un'attività di Windows che lo apre da
+  amministratore senza chiedere. No: Windows chiede il permesso a ogni
+  apertura. Cambi idea quando vuoi in Impostazioni ("Apri Tasso senza la
+  domanda di Windows"). L'installatore non lo decide più da solo.
+- Tolto il bot di Discord (il comando !stato). Il report su Discord con
+  l'indirizzo (webhook) del tuo canale resta, in Impostazioni.
+- Tasso Zip 1.3.3 e Tasso PDF 1.1.3 nello stesso installatore, con le
+  ultime correzioni.
+- Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano:
+  la traduzione si scrive sopra il testo del gioco, al suo posto, e il
+  riquadro scuro torna solo sugli sfondi difficili. C'è un glossario per ogni
+  tipo di gioco (sparatutto, GdR, strategia, sopravvivenza, corse, sport,
+  simulazione), scelto da solo dal nome del gioco o dai menu: "Gear" è la
+  marcia nelle corse e l'equipaggiamento nei GdR. La stessa voce si traduce
+  sempre allo stesso modo, comandi e obiettivi sono più naturali e al tu
+  ("Premi", "Raggiungi", "Goditi"), i cartelli su due righe si traducono
+  interi, niente più frasi a metà. Ed è più veloce: prima sottotitoli e
+  dialoghi, e le schermate già viste (menu di pausa, inventario) si
+  traducono subito.
+- Temperatura del processore: Tasso la legge da HWiNFO (con Memoria condivisa
+  attiva), LibreHardwareMonitor o OpenHardwareMonitor, senza installare
+  niente; se non ci sono, mostra una stima di Windows ("zona termica").
+  La vedi sulla Home, in Hardware e nella pagina di ogni gioco, con la fonte
+  scritta in piccolo: verde fino a 80 °C, gialla fino a 90, rossa sopra.
+  L'avviso "Temperatura alta" arriva sopra i 90 °C, mai dalla stima.
+- Correzioni dopo la prova su Hytale: il traduttore riconosce i giochi che
+  partono da un launcher, non traduce mai le finestre di Tasso né le pagine
+  del browser, lascia stare i nomi e le righe lette male; il riquadro è pieno
+  e ben leggibile, con la X per chiuderlo, e F7 lo spegne. In libreria i
+  launcher aggiunti a mano si vedono senza la parola "Launcher".
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.2
+------------------------------------------------------------
+- Ottimizza tutto, sulla Home: un pulsante solo. Tasso misura il PC,
+  sistema Windows e ti mostra la differenza, prima e dopo.
+  In Gaming lo prepara per giocare (Modalità Gioco, scheda video, notifiche
+  in pausa mentre giochi e altro). In Ufficio lo prepara per lavorare (meno
+  animazioni, niente consigli di Windows, batteria che dura di più).
+  Ogni modifica si rimette com'era, una alla volta o tutte insieme,
+  anche con "Rimetti tutto com'era prima di Tasso" e quando togli Tasso.
+- Biglietto tesserino: alla fine di Ottimizza tutto e del Voto al PC c'è
+  il tuo biglietto con il risultato, nei colori del tema, quadrato o
+  verticale, da copiare o salvare come immagine.
+- Tasso ti chiama per nome: scrivi il tuo nome nell'installatore o nelle
+  Impostazioni ("Il tuo nome") e Tasso ti saluta. Lo usano anche Tasso Zip
+  e Tasso PDF e, se vuoi, compare sul tuo biglietto. Resta solo sul tuo PC
+  e non va mai su internet. Vanno bene i nomi in tutte le lingue del mondo.
+- Modalità riunione sulla Home (Ufficio): un tasto accanto a PULISCI,
+  prima della chiamata.
+- Sfondi del desktop abbinati al tema: quando scegli un tema (per esempio
+  Oro o Neon RGB) Tasso ti chiede se vuoi anche lo sfondo uguale, nitido anche
+  sugli schermi 4K. È facoltativo: puoi dire di no, e con "Rimetti il mio"
+  torna il tuo sfondo di prima. Vale per Tasso installato con l'installatore.
+- Nuovo Voto al PC: conta anche la scheda video, la memoria RAM completa e,
+  se si può, il raffreddamento. Alla fine c'è il tuo "biglietto da visita"
+  con il voto, da copiare o salvare come immagine.
+- Fai aiutare un amico: in Risolvi un problema trovi una guida semplice per
+  farti aiutare a distanza con Assistenza rapida di Windows (o per aiutare
+  qualcuno), con gli avvisi contro le truffe.
+- Più equilibrio tra Gaming e Ufficio. In Gaming, in Risolvi un problema,
+  ci sono i "Problemi di tutti i giorni" (Wi-Fi, file zip, schermi,
+  tastiera, batteria, ora sbagliata...), "Prova microfono e cuffie" e "Chi
+  usa webcam e microfono", e gli avvisi intelligenti arrivano anche in
+  Gaming (mentre giochi con il Boost solo quelli di temperatura e dischi).
+  Scegliere Gaming la prima volta non cambia niente nel PC. In Ufficio, in
+  Risolvi un problema, ci sono anche "Il PC si scalda", "Un
+  programma non parte (manca un file .dll)", "Il PC si blocca con file
+  grandi", "L'audio gracchia nelle chiamate" e "Lo schermo diventa nero".
+- Più sicurezza dietro le quinte: le copie dei giochi tradotti e i file di
+  Tasso sono più protetti, e togliendo Tasso le copie dei giochi non si
+  perdono mai.
+- Pulizia programmata: aspetta che chiudi il gioco.
+- Backup dei file: Tasso ti avvisa se scegli una cartella sbagliata (una di
+  quelle che stai copiando).
+- Ufficio: la Modalità riunione è separata per ogni utente del PC.
+- Ufficio: 5 temi scuri nuovi e riposanti in Impostazioni > Aspetto: Grafite,
+  Bosco, Prugna, Petrolio e Tortora (con le loro icone). Salvia e Lavanda non
+  ci sono più: chi le usava passa da solo a Carta e Perla.
+- La lingua cambia subito: nelle Impostazioni scegli la lingua e Tasso
+  cambia all'istante, senza chiudersi e riaprirsi.
+- Boost più sicuro: Tasso usa solo impostazioni documentate da Microsoft.
+  "Priorità ai giochi" e "Rete a bassa latenza" non si accendono più; se li
+  avevi accesi, puoi spegnerli e tornano come prima.
+- Tante correzioni: Salute e problemi e Risolvi un problema dicono quello
+  che trovano davvero; gli aggiornamenti dei programmi chiedono prima e
+  toccano solo quelli con la spunta; "Privacy: ripristina" rimette i
+  valori di prima; la pulizia ogni 2 settimane è descritta bene in tutte
+  le lingue; e tante piccole cose (traduzione, giochi, Ufficio).
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.1.1
+------------------------------------------------------------
+- Pulizia "un clic e esci di casa": nella finestra della pulizia scegli
+  "Aggiorna anche Windows" (lo fa per ultimo, dopo tutta la pulizia) e
+  "Quando ha finito": Lascia acceso, Riavvia o Spegni. Prima di riavviare o
+  spegnere Tasso avvisa per 60 secondi e puoi annullare.
+- Durante la pulizia il PC non va in sospensione; se il portatile è a batteria
+  Tasso te lo dice prima di partire.
+- Aggiornamenti di Windows con l'avanzamento vero ("Installo 3 aggiornamenti:
+  2 di 3 fatti"); se Windows aspetta già un riavvio il passaggio si salta.
+- Al ritorno, dopo il riavvio: "Bentornato! È tutto fatto" con lo spazio
+  liberato, gli aggiornamenti installati e i passaggi saltati.
+- Corretto: su alcuni PC "Riavvia ora" mostrava il conto alla rovescia ma il PC
+  non si riavviava. Ora Tasso controlla che Windows abbia accettato e, se no,
+  te lo dice e riprova.
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.1
+------------------------------------------------------------
+- Menu nuovo e più semplice: Home, Giochi, Pulisci e ripara, Impostazioni.
+  In alto scegli Gaming o Ufficio: ognuno mostra solo quello che serve.
+- TASSO TRADUCE: i giochi in inglese tradotti in italiano sullo schermo.
+  Premi F7 nel gioco: le scritte inglesi vengono coperte dalla traduzione, con lo
+  stesso posto, la stessa grandezza e lo stesso colore del gioco.
+  Tasti: F7 accende e spegne, F9 sceglie una zona, F10 ritraduce, F11 automatico,
+  F8 cronologia, Ctrl+Alt+I mostra l'inglese. I tasti non arrivano al gioco.
+  Sono i tasti di base: li cambi in Giochi > Impostazioni > Tasti rapidi.
+  Funziona sul tuo PC, senza abbonamento: un'IA sulla tua scheda video corregge
+  la traduzione (livello automatico, oppure Piccola, Media, Grande o Spenta).
+  Tradotta anche la chat degli altri giocatori, accanto a quella del gioco.
+  Nei giochi con anti-cheat Tasso traduce lo schermo; la traduzione dentro i file del
+  gioco è spenta e si accende solo se la scegli tu, gioco per gioco, dopo l'avviso
+  sul rischio di ban.
+- Pagina Giochi: la tua libreria, la pagina di ogni gioco e "Prepara il gioco",
+  una procedura a passi che regola il gioco e la traduzione.
+- Boost più onesto: dice cosa fa davvero, misura gli FPS veri e con
+  "Rimetti com'era" torna tutto come prima.
+- Frequenza dello schermo: Tasso propone solo quelle che il monitor dichiara
+  (fino a 1000 Hz) e se non confermi entro 15 secondi torna indietro da solo.
+- Driver della scheda video dentro Tasso: NVIDIA scaricato solo dal sito NVIDIA e con la
+  firma di NVIDIA controllata, AMD da Windows Update; prima Tasso prova a fare un punto di
+  ripristino (se non ci riesce te lo dice e decidi tu), e puoi tornare al driver di prima.
+- Hardware dal vivo: nome dei pezzi e temperatura del processore.
+- Pannellino in gioco a scelta: cosa mostrare e in quale angolo.
+- 14 problemi dei giochi in più in Risolvi un problema.
+- UFFICIO, novità in Pulisci e ripara > Risolvi un problema:
+  "Pronto per la videochiamata?" prova webcam, microfono, casse e internet;
+  "Modalità riunione" spegne notifiche, OneDrive e aggiornamenti durante la
+  chiamata e rimette tutto com'era alla fine; "Chi ha usato webcam e microfono";
+  "Blocca il PC quando ti alzi".
+- Temi chiari e morbidi per l'Ufficio (Impostazioni > Aspetto).
+- "Aggiorna Tasso da solo": quando esce una versione nuova Tasso avvisa e si
+  aggiorna, mai con un gioco aperto.
+- Tante correzioni dai controlli severi: sicurezza, inglese, accessibilità.
+
+------------------------------------------------------------
 NOVITÀ DELLA 3.0
 ------------------------------------------------------------
 - Più sicuro: i programmi di Windows che Tasso usa partono sempre dalla cartella
   di sistema.
 - Se Tasso si chiudesse per un errore grave, il motivo resta scritto in
-  %LOCALAPPDATA%\Tasso\logs\crash.txt: mandalo su Discord e lo correggo.
+  %LOCALAPPDATA%\Tasso\logs\crash.txt: mandalo a tasso.services@proton.me e lo correggo.
 - Scrivici (Impostazioni e Info): mandi un'idea, un problema o un commento,
   con fino a 2 foto. Li leggo tutti.
 - Se vuoi, numeri anonimi per migliorare Tasso: lo chiede una volta, e puoi

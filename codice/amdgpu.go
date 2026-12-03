@@ -6,7 +6,6 @@ package main
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -57,13 +56,10 @@ type adlPMLogOut struct {
 
 // Posizioni dei sensori nella lista di ADL (ADL_PMLOG_SENSORS).
 const (
-	adlFanPct    = 15
-	adlTempEdge  = 8
-	adlActGfx    = 19
-	adlTempHot   = 27
-	adlTempMem   = 9
-	adlFanRPM    = 14
-	adlAsicPower = 23
+	adlFanPct   = 15
+	adlTempEdge = 8
+	adlActGfx   = 19
+	adlTempHot  = 27
 )
 
 func adlInit() bool {
@@ -123,7 +119,7 @@ func adlDump(out *adlPMLogOut) {
 			sb.WriteString(fmt.Sprintf("%d = %d\r\n", i, out.Sensors[i].Value))
 		}
 	}
-	_ = os.WriteFile(filepath.Join(appDir, "logs", "sensori_amd.txt"), []byte(sb.String()), 0o644)
+	_ = scriviFileApp(filepath.Join(appDir, "logs", "sensori_amd.txt"), []byte(sb.String()), 0o644) // F20-6
 }
 
 // sampleAMD legge temperatura, uso e ventola. Restituisce false se non c'è una Radeon leggibile.

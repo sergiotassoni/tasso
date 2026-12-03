@@ -1,14 +1,18 @@
 package main
 
 // Autoclick: clicca da solo ogni tot tempo, quante volte vuoi, dove sta il mouse o in un punto
-// fisso, con piccoli movimenti facoltativi che restano dentro la finestra del gioco.
+// fisso. Clicca esattamente dove gli dici: niente movimenti casuali del mouse per "sembrare umano"
+// (3.1, collaudo finale: un autoclick onesto non si nasconde).
 // Si avvia e si ferma con un tasto a scelta (di base F6) anche da dentro il gioco.
 
 import (
-	"math/rand"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
+
+	"tasso/traduce"
 )
 
 var (
@@ -27,7 +31,6 @@ type acConfig struct {
 	Fixed      bool   `json:"fixed"` // punto fisso invece della posizione del mouse
 	X          int32  `json:"x"`
 	Y          int32  `json:"y"`
-	Jiggle     int32  `json:"jiggle"`   // pixel di movimento casuale (0 = fermo)
 	DelaySec   int    `json:"delaySec"` // attesa prima di partire (per andare nel gioco)
 }
 
@@ -62,12 +65,6 @@ func autoClickSet(c acConfig) string {
 	if c.Count < 0 {
 		c.Count = 0
 	}
-	if c.Jiggle < 0 {
-		c.Jiggle = 0
-	}
-	if c.Jiggle > 50 {
-		c.Jiggle = 50
-	}
 	if c.DelaySec < 0 || c.DelaySec > 30 {
 		c.DelaySec = 3
 	}
@@ -97,11 +94,32 @@ func autoClickPick() {
 }
 
 // Giochi con anti-cheat: un autoclick lì può far bannare l'account, quindi non parte.
-var antiCheatExes = []string{"VALORANT-Win64-Shipping.exe", "EasyAntiCheat.exe", "EasyAntiCheat_EOS.exe", "BEService.exe", "BEService_x64.exe", "FortniteClient-Win64-Shipping.exe", "r5apex.exe", "r5apex_dx12.exe", "League of Legends.exe", "EAAntiCheat.GameService.exe", "cod.exe"}
+// L'elenco fisso vale per i processi sempre aperti degli anti-cheat; per il gioco in primo piano uso anche
+// il riconoscimento di Tasso Traduce (traduce.ConAntiCheat), lo stesso di "Regola con Tasso".
+var antiCheatExes = []string{"VALORANT-Win64-Shipping.exe", "vgc.exe", "vgtray.exe", "EasyAntiCheat.exe", "EasyAntiCheat_EOS.exe",
+	"BEService.exe", "BEService_x64.exe", "FortniteClient-Win64-Shipping.exe", "r5apex.exe", "r5apex_dx12.exe", "League of Legends.exe",
+	"EAAntiCheat.GameService.exe", "EAAntiCheat.GameServiceLauncher.exe", "cod.exe", "cs2.exe", "faceit.exe", "FACEITService.exe",
+	"FaceitClient.exe", "esea.exe", "eseaclient.exe", "Overwatch.exe", "ACE-Tray.exe", "ACE-Guard Client.exe", "SGuard64.exe", "SGuardSvc64.exe",
+	"GameMon.des", "GameMon64.des", "xigncode.exe", "xxd-0.xem", "mhyprot2.sys", "GenshinImpact.exe", "StarRail.exe", "ZenlessZoneZero.exe",
+	"PUBG.exe", "TslGame.exe", "RainbowSix.exe", "RainbowSix_BE.exe", "Marvel-Win64-Shipping.exe", "DeltaForceClient-Win64-Shipping.exe"}
 
 const antiCheatMsg = "È aperto un gioco con anti-cheat (per esempio Valorant, League of Legends, Fortnite, Apex, Call of Duty o i giochi con BattlEye): lì l'autoclick può farti bannare l'account, quindi non lo uso."
 
-func antiCheatRunning() bool { return exeRunning(antiCheatExes) }
+func antiCheatRunning() bool { return exeRunning(antiCheatExes) || primoPianoConAntiCheat() }
+
+// primoPianoConAntiCheat: il programma davanti è un gioco che Tasso Traduce riconosce con anti-cheat.
+func primoPianoConAntiCheat() bool {
+	exe := processPath(foregroundPid())
+	if exe == "" {
+		return false
+	}
+	return traduce.ConAntiCheat(traduce.GiocoRiconosciuto{Nome: strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe)), Cartella: filepath.Dir(exe)})
+}
+
+const cambioFinestraMsg = "Autoclick fermato: è cambiata la finestra davanti (non clicco dentro altri programmi)."
+
+// acFinestraCambiata: l'autoclick clicca solo nella finestra che era davanti quando è partito.
+func acFinestraCambiata(partenza, adesso uintptr) bool { return partenza != 0 && adesso != partenza }
 
 func autoClickStart(fromHotkey bool) string {
 	if antiCheatRunning() {
@@ -111,10 +129,13 @@ func autoClickStart(fromHotkey bool) string {
 		return antiCheatMsg
 	}
 	setMu.Lock()
-	paused := settings.Paused
+	paused, office := settings.Paused, settings.Profile == "ufficio"
 	setMu.Unlock()
 	if paused {
 		return "Tasso è spento: riaccendilo per usare l'autoclick."
+	}
+	if office {
+		return "L'autoclick c'è solo in modalità Gaming."
 	}
 	acMu.Lock()
 	if acRunning {
@@ -171,6 +192,7 @@ func autoClickStart(fromHotkey bool) string {
 			}
 		}()
 		emit("onAutoClick", map[string]interface{}{"running": true, "done": 0})
+		fgStart, _, _ := pGetFgWindow.Call() // la finestra del gioco: se cambia (Alt+Tab, una finestra di Windows) mi fermo
 		t := time.NewTicker(time.Duration(cfg.IntervalMs) * time.Millisecond)
 		defer t.Stop()
 		lastEmit := time.Now()
@@ -182,6 +204,10 @@ func autoClickStart(fromHotkey bool) string {
 					emit("onAutoClick", map[string]interface{}{"running": false, "msg": antiCheatMsg})
 					return
 				}
+			}
+			if fg, _, _ := pGetFgWindow.Call(); acFinestraCambiata(fgStart, fg) {
+				emit("onAutoClick", map[string]interface{}{"running": false, "msg": cambioFinestraMsg})
+				return
 			}
 			acClickOnce(cfg)
 			acMu.Lock()
@@ -221,26 +247,6 @@ func acClickOnce(cfg acConfig) {
 	if cfg.Fixed {
 		pSetCursorPos.Call(uintptr(cfg.X), uintptr(cfg.Y))
 	}
-	if cfg.Jiggle > 0 {
-		var p point
-		pGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
-		bx, by := p.X, p.Y
-		if cfg.Fixed {
-			bx, by = cfg.X, cfg.Y
-		}
-		nx := bx + rand.Int31n(2*cfg.Jiggle+1) - cfg.Jiggle
-		ny := by + rand.Int31n(2*cfg.Jiggle+1) - cfg.Jiggle
-		// Resto dentro la finestra in primo piano (il gioco), con un margine di 8 pixel.
-		if fg, _, _ := pGetFgWindow.Call(); fg != 0 {
-			var r rect
-			pGetWindowRect.Call(fg, uintptr(unsafe.Pointer(&r)))
-			if r.Right-r.Left > 40 && r.Bottom-r.Top > 40 {
-				nx = clamp32(nx, r.Left+8, r.Right-8)
-				ny = clamp32(ny, r.Top+8, r.Bottom-8)
-			}
-		}
-		pSetCursorPos.Call(uintptr(nx), uintptr(ny))
-	}
 	down, up := uint32(0x0002), uint32(0x0004)
 	switch cfg.Button {
 	case "dx":
@@ -259,14 +265,4 @@ func acClickOnce(cfg acConfig) {
 			time.Sleep(40 * time.Millisecond)
 		}
 	}
-}
-
-func clamp32(v, lo, hi int32) int32 {
-	if v < lo {
-		return lo
-	}
-	if v > hi {
-		return hi
-	}
-	return v
 }

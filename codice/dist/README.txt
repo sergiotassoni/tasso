@@ -1,19 +1,23 @@
-TASSO 3.0
+TASSO 3.3
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
-HOW TO OPEN IT
-1. Extract the folder from the zip (right-click > Extract All).
-   You can also copy it to a USB stick: Tasso runs from there without installing it.
-   (Only if you turn on scheduled cleanup or the game profile, Tasso puts a copy of
-   itself in Program Files\Tasso, so Windows can start it on its own.)
-2. Double-click Tasso.exe and click "Yes" when Windows asks:
-   Tasso needs administrator rights to clean and repair.
-   If you're not an administrator on this PC, Windows asks for an administrator's password.
-3. If the blue "Windows protected your PC" screen shows up:
-   click "More info" and then "Run anyway".
-   This version doesn't have a digital signature yet, and Windows shows this
-   warning for new unsigned programs. It doesn't mean Tasso is a virus.
+HOW TO INSTALL IT
+1. Download TassoSetup.exe from the website: https://sergiotassoni.github.io/tasso/en/
+2. Open it. Windows asks for permission: check that the publisher is
+   "Open Source Developer Sergio Tassoni" and click "Yes".
+   If it says "Unknown publisher", don't open it: download Tasso again from the website.
+   You need an administrator account: Tasso uses these rights to clean and repair.
+3. Choose the language, the programs (Tasso Gaming, Tasso Ufficio, Tasso Zip,
+   Tasso PDF) and the folder, then click "Install".
+4. Then you find Tasso in the Start menu. The first time you open Tasso, it asks
+   you once whether it should open without the Windows prompt: change it later in Settings.
+
+IF YOU ALREADY HAVE TASSO 3.0
+When the new version is out, Tasso tells you on the Home page: go to Settings >
+Tasso updates and click "Update now". Or download Tasso.zip
+(https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip), extract the folder
+(right-click > Extract All) and open Tasso.exe instead of the old one.
 
 WHAT YOU NEED
 - 64-bit Windows 10 or Windows 11.
@@ -30,7 +34,8 @@ everything as it is".
 Click it again to turn Tasso back on.
 
 GETTING THE LATEST VERSION
-Always at the same link: https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip
+From the website: https://sergiotassoni.github.io/tasso/en/ (TassoSetup.exe).
+Tasso checks by itself whether a new version is out (Settings > Tasso updates).
 
 WHERE IT SAVES ITS STUFF
 %LOCALAPPDATA%\Tasso  (settings, logs of every cleanup and the encrypted vault)
@@ -40,14 +45,172 @@ The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
 
 ------------------------------------------------------------
+WHAT'S NEW IN 3.3
+------------------------------------------------------------
+- Tasso Island: a small island on the edge of the screen with your PC's
+  real numbers, music, notifications and your panels. It opens when you
+  move the mouse over it or with Ctrl+Alt+B, and you change it on the Tasso
+  Island page. If you don't want it, hide it from the menu of the icon next
+  to the clock. Message notifications, free games and deals start off.
+- Opening without the Windows prompt: the first time you open Tasso, it asks
+  you ONCE whether it should open straight away, without the Windows prompt
+  every time. Yes: Tasso prepares a Windows task that opens it as
+  administrator without asking. No: Windows asks for permission every time.
+  Change your mind any time in Settings ("Open Tasso without the Windows
+  prompt"). The installer no longer decides this on its own.
+- The Discord bot (the !stato command) is gone. The Discord report with your
+  channel's address (webhook) stays, in Settings.
+- Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer, with the
+  latest fixes.
+- Better game translator, as if the game had been made in your language:
+  the translation is written over the game's text, in its place, and the
+  dark box comes back only on difficult backgrounds. There is a glossary for
+  each kind of game (shooter, RPG, strategy, survival, racing, sports,
+  simulation), picked automatically from the game's name or its menus (for
+  now for Italian). The same item is always translated the same way,
+  commands and objectives sound more natural, signs on two lines are
+  translated whole, no more half-translated sentences. And it's faster:
+  subtitles and dialogue come first, and screens you have already seen
+  (pause menu, inventory) are translated right away.
+- Processor temperature: Tasso reads it from HWiNFO (with Shared Memory
+  Support turned on), LibreHardwareMonitor or OpenHardwareMonitor, without
+  installing anything; if none of them is open, it shows an estimate from
+  Windows ("thermal zone"). You see it on the Home page, in Hardware and on
+  each game's page, with the source in small print: green up to 80 C,
+  yellow up to 90, red above. The "High temperature" alert comes above
+  90 C, never from the estimate.
+- Fixes after the Hytale test: the translator recognizes games started from
+  a launcher, never translates Tasso's windows or browser pages, leaves
+  names and badly read lines alone; the box is solid and easy to read, with
+  an X to close it, and F7 turns it off. In the library, launchers added by
+  hand show up without the word "Launcher".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.2
+------------------------------------------------------------
+- Optimize everything, on the Home page: just one button. Tasso measures
+  the PC, sets up Windows and shows you the difference, before and after.
+  In Gaming it gets the PC ready for playing (Game Mode, graphics card,
+  notifications paused while you play and more). In Office it gets it
+  ready for work (fewer animations, no Windows tips, longer battery
+  life). Every change can be put back as it was, one at a time or all
+  together, also with "Put everything back as it was before Tasso" and
+  when you remove Tasso.
+- Badge card: at the end of Optimize everything and of the PC score you
+  get your card with the result, in the colors of your theme, square or
+  vertical, to copy or save as a picture.
+- Tasso calls you by name: type your name in the installer or in Settings
+  ("Your name") and Tasso greets you. Tasso Zip and Tasso PDF use it too
+  and, if you like, it appears on your card. It stays only on your PC and
+  never goes on the internet. Names in every language of the world are fine.
+- Meeting mode on the Home page (Office): one button next to CLEAN UP,
+  before the call.
+- Desktop backgrounds that match the theme: when you choose a theme (for
+  example Gold or Neon RGB) Tasso asks whether you want the matching
+  background too, sharp even on 4K screens. It is optional: you can say no,
+  and "Put mine back" brings back your previous background. Only for Tasso
+  installed with the installer.
+- PC score, renewed: it also counts the graphics card, the full RAM picture and,
+  when possible, the cooling. At the end you get your "business card" with
+  the score, to copy or save as a picture.
+- Get help from a friend: in Fix a problem there is a simple guide to get
+  remote help with Windows Quick Assist (or to help someone), with warnings
+  against scams.
+- Better balance between Gaming and Office. In Gaming, in Fix a problem,
+  there are the "Everyday problems" (Wi-Fi, zip files, screens, keyboard,
+  battery, wrong time...), "Test microphone and headset" and "Who is using
+  the webcam and microphone", and smart alerts now also come in Gaming
+  (while you play with the Boost only the temperature and disk ones).
+  Choosing Gaming the first time doesn't change anything on the PC. In
+  Office, in Fix a problem, there are also "The PC gets hot", "A
+  program won't start (a .dll file is missing)", "The PC freezes with big
+  files", "The sound crackles in calls" and "The screen goes black".
+- More security behind the scenes: the copies of translated games and Tasso's
+  files are better protected, and when you remove Tasso the game copies are
+  never lost.
+- Scheduled cleanup: it waits until you close the game.
+- File backup: Tasso warns you if you choose the wrong folder (one of those
+  you are copying).
+- Office: Meeting mode is separate for each user of the PC.
+- Office: 5 new restful dark themes in Settings > Appearance: Graphite,
+  Forest, Plum, Teal and Taupe (with their own icons). Sage and Lavender are
+  gone: if you used them, Tasso switches you to Paper and Pearl.
+- Language changes right away: choose the language in Settings and Tasso
+  switches instantly, without closing and reopening.
+- Safer Boost: Tasso only uses settings documented by Microsoft. "Priority
+  to games" and "Low-latency network" no longer turn on; if you had them on,
+  you can turn them off and they go back to how they were.
+- Lots of fixes: Health & problems and Fix a problem tell you what they
+  really find; program updates ask first and only touch the ones with a
+  check mark; "Privacy: restore" puts back the values you had before; the
+  cleanup every 2 weeks is described correctly in every language; and lots
+  of small things (translation, games, Office).
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.1.1
+------------------------------------------------------------
+- "One click and leave the house" cleanup: in the cleanup window choose
+  "Update Windows too" (done last, after the whole cleanup) and
+  "When it's done": Leave on, Restart or Shut down. Before restarting or
+  shutting down Tasso warns you for 60 seconds and you can cancel.
+- During the cleanup the PC does not go to sleep; if the laptop is on battery
+  Tasso tells you before starting.
+- Windows updates with real progress ("Installing 3 updates: 2 of 3 done");
+  if Windows is already waiting for a restart the step is skipped.
+- When you come back, after the restart: "Welcome back! Everything is done"
+  with the space freed, the updates installed and any skipped steps.
+- Fixed: on some PCs "Restart now" showed the countdown but the PC did not
+  restart. Now Tasso checks that Windows accepted it and, if not, tells you
+  and tries again.
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.1
+------------------------------------------------------------
+- New, simpler menu: Home, Games, Clean & fix, Settings.
+  At the top you pick Gaming or Office: each one shows only what you need.
+- TASSO TRANSLATE: games translated on screen.
+  Press F7 in the game: the English text is covered by the translation, in the
+  same place, with the same size and colour as the game.
+  Keys: F7 on/off, F9 pick an area, F10 translate again, F11 automatic,
+  F8 history, Ctrl+Alt+I show the English. The keys never reach the game.
+  These are the default keys: change them in Games > Settings > Shortcut keys.
+  It runs on your PC, no subscription: an AI on your graphics card polishes the
+  translation (automatic level, or Small, Medium, Large or Off).
+  Other players' chat is translated too, next to the game's chat.
+  In games with anti-cheat Tasso translates the screen; translating inside the game's
+  files is off and only turns on if you choose it, game by game, after the warning
+  about the risk of a ban.
+- Games page: your library, a page for every game and "Prepare the game",
+  a step-by-step guide that tunes the game and the translation.
+- A more honest Boost: it says what it really does, measures real FPS, and
+  "Restore original" puts back everything.
+- Refresh rate: Tasso only offers the rates your monitor declares (up to
+  1000 Hz) and goes back on its own if you don't confirm within 15 seconds.
+- Graphics card drivers inside Tasso: NVIDIA downloaded only from the NVIDIA site with
+  NVIDIA's signature checked, AMD from Windows Update; Tasso first tries to create a restore
+  point (if it can't, it tells you and you decide), and you can go back to the previous driver.
+- Live hardware: part names and CPU temperature.
+- In-game overlay your way: what to show and in which corner.
+- 14 more game problems in Fix a problem.
+- OFFICE, new in Clean & fix > Fix a problem:
+  "Ready for the video call?" tests webcam, microphone, speakers and internet;
+  "Meeting mode" turns off notifications, OneDrive and updates during the call
+  and puts everything back afterwards; "Who used the webcam and microphone";
+  "Lock the PC when you get up".
+- Light, soft themes for Office (Settings > Appearance).
+- "Update Tasso by itself": when a new version is out Tasso tells you and
+  updates, never while a game is open.
+- Lots of fixes from strict reviews: security, English, accessibility.
+
+------------------------------------------------------------
 WHAT'S NEW IN 3.0
 ------------------------------------------------------------
 - Safer: the Windows programs Tasso uses always start from the system folder.
 - If Tasso ever closes because of a serious error, the reason is saved in
-  %LOCALAPPDATA%\Tasso\logs\crash.txt: send it on Discord and I'll fix it.
+  %LOCALAPPDATA%\Tasso\logs\crash.txt: send it to tasso.services@proton.me and I'll fix it.
 - Write to us (Settings and Info): send an idea, a problem or a comment, with
   up to 2 photos. I read them all.
-- If you like, anonymous numbers to help improve Tasso: it asks once, and you
+- If you like, anonymous statistics to help improve Tasso: it asks once, and you
   can change your mind in Settings. Never your name, files or IP address.
 - "Open any file" is not in this version: it comes back, better, in one of
   the next versions.

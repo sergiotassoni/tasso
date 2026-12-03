@@ -8,8 +8,11 @@ package main
 
 import (
 	"regexp"
+	"strings"
 	"time"
+	"unsafe"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -46,6 +49,44 @@ var vendorPages = map[string][2]string{
 	"sony":        {"Controller PlayStation su PC (DualSense)", "https://www.playstation.com/it-it/support/hardware/pair-dualsense-controller-bluetooth/"},
 }
 
+// sitiInLingua (3.2): l'inizio degli indirizzi di vendorPages (e del pannello della scheda video) in
+// it, en, es, fr, de. I siti dei produttori si aprono nella lingua di Tasso, come la guida Microsoft
+// (B25); gli indirizzi senza lingua (Razer, SteelSeries…) restano uguali.
+var sitiInLingua = [][5]string{
+	{"https://www.nvidia.com/it-it/", "https://www.nvidia.com/en-us/", "https://www.nvidia.com/es-es/", "https://www.nvidia.com/fr-fr/", "https://www.nvidia.com/de-de/"},
+	{"https://www.amd.com/it/", "https://www.amd.com/en/", "https://www.amd.com/es/", "https://www.amd.com/fr/", "https://www.amd.com/de/"},
+	{"https://www.intel.it/content/www/it/it/", "https://www.intel.com/content/www/us/en/", "https://www.intel.es/content/www/es/es/", "https://www.intel.fr/content/www/fr/fr/", "https://www.intel.de/content/www/de/de/"},
+	{"https://www.logitechg.com/it-it/", "https://www.logitechg.com/en-us/", "https://www.logitechg.com/es-es/", "https://www.logitechg.com/fr-fr/", "https://www.logitechg.com/de-de/"},
+	{"https://www.logitech.com/it-it/", "https://www.logitech.com/en-us/", "https://www.logitech.com/es-es/", "https://www.logitech.com/fr-fr/", "https://www.logitech.com/de-de/"},
+	{"https://www.corsair.com/it/it/", "https://www.corsair.com/us/en/", "https://www.corsair.com/es/es/", "https://www.corsair.com/fr/fr/", "https://www.corsair.com/de/de/"},
+	{"https://www.asus.com/it/", "https://www.asus.com/", "https://www.asus.com/es/", "https://www.asus.com/fr/", "https://www.asus.com/de/"},
+	{"https://it.msi.com/", "https://www.msi.com/", "https://es.msi.com/", "https://fr.msi.com/", "https://de.msi.com/"},
+	{"https://www.gigabyte.com/it/", "https://www.gigabyte.com/", "https://www.gigabyte.com/es/", "https://www.gigabyte.com/fr/", "https://www.gigabyte.com/de/"},
+	{"https://www.asrock.com/support/index.it.asp", "https://www.asrock.com/support/index.asp", "https://www.asrock.com/support/index.es.asp", "https://www.asrock.com/support/index.fr.asp", "https://www.asrock.com/support/index.de.asp"},
+	{"https://pcsupport.lenovo.com/it/it", "https://pcsupport.lenovo.com/us/en", "https://pcsupport.lenovo.com/es/es", "https://pcsupport.lenovo.com/fr/fr", "https://pcsupport.lenovo.com/de/de"},
+	{"https://support.hp.com/it-it/", "https://support.hp.com/us-en/", "https://support.hp.com/es-es/", "https://support.hp.com/fr-fr/", "https://support.hp.com/de-de/"},
+	{"https://www.dell.com/support/home/it-it", "https://www.dell.com/support/home/en-us", "https://www.dell.com/support/home/es-es", "https://www.dell.com/support/home/fr-fr", "https://www.dell.com/support/home/de-de"},
+	{"https://www.acer.com/it-it/", "https://www.acer.com/us-en/", "https://www.acer.com/es-es/", "https://www.acer.com/fr-fr/", "https://www.acer.com/de-de/"},
+	{"https://www.elgato.com/it/it/", "https://www.elgato.com/us/en/", "https://www.elgato.com/es/es/", "https://www.elgato.com/fr/fr/", "https://www.elgato.com/de/de/"},
+	{"https://www.playstation.com/it-it/", "https://www.playstation.com/en-us/", "https://www.playstation.com/es-es/", "https://www.playstation.com/fr-fr/", "https://www.playstation.com/de-de/"},
+}
+
+// sitoInLingua: l'indirizzo nella lingua di Tasso.
+func sitoInLingua(u string) string { return sitoInLinguaL(u, curLang()) }
+
+func sitoInLinguaL(u, l string) string {
+	i, ok := map[string]int{"it": 0, "en": 1, "es": 2, "fr": 3, "de": 4}[l]
+	if !ok {
+		i = 1 // le altre lingue: inglese, come il resto di Tasso
+	}
+	for _, s := range sitiInLingua {
+		if strings.HasPrefix(u, s[0]) {
+			return s[i] + u[len(s[0]):]
+		}
+	}
+	return u
+}
+
 func driversScan() {
 	r := runPS(driversScanScript, 4*time.Minute, func(m string) { emit("onDriversProgress", m) })
 	res, _ := decodeJSON(r.JSON).(map[string]interface{})
@@ -61,7 +102,7 @@ func driversCheck() {
 	r := runPS(driversCheckScript, 10*time.Minute, func(m string) { emit("onDriversProgress", m) })
 	res, _ := decodeJSON(r.JSON).(map[string]interface{})
 	if res == nil {
-		res = map[string]interface{}{"ok": false, "error": "Windows Update non ha risposto. Riprova tra poco (o usa Risolvi problemi → Windows Update bloccato)."}
+		res = map[string]interface{}{"ok": false, "error": "Windows Update non ha risposto. Riprova tra poco (o usa Risolvi un problema → Windows Update bloccato)."}
 	}
 	emit("onDriversUpdates", res)
 }
@@ -79,6 +120,18 @@ func driversInstall(ids []string) {
 	var msgs []string
 	reboot := false
 	if all || len(ok) > 0 {
+		// Prima un punto di ripristino (come per i driver della scheda video): un driver di rete o audio
+		// sbagliato può lasciare il PC senza internet o senza suono. Senza, non installo.
+		emit("onDriversProgress", "Creo il punto di ripristino…")
+		rp, nota := gdRestorePointNota("di Windows Update") // "Tasso - prima del driver di Windows Update"
+		if nota != "" {                                     // Protezione sistema accesa da Tasso: lo dico (nell'avanzamento e alla fine)
+			msgs = append(msgs, strings.TrimSpace(nota))
+			emit("onDriversProgress", strings.TrimSpace(nota))
+		}
+		if rp == "none" {
+			emit("onDriversDone", map[string]interface{}{"msgs": []string{"Non sono riuscito a creare un punto di ripristino: per sicurezza non installo i driver adesso. Controlla che \"Protezione sistema\" sia attiva (Pannello di controllo > Sistema > Protezione sistema) e riprova."}, "reboot": false})
+			return
+		}
 		r := runPSArgs(driversInstallScript, map[string]interface{}{"all": all, "ids": ok}, 120*time.Minute, func(m string) {
 			msgs = append(msgs, m)
 			emit("onDriversProgress", m)
@@ -103,7 +156,7 @@ func driverFix(id string) {
 
 func openVendorPage(id string) string {
 	if p, ok := vendorPages[id]; ok {
-		openURL(p[1])
+		openURL(sitoInLingua(p[1]))
 		return "ok"
 	}
 	return "no"
@@ -113,7 +166,15 @@ const (
 	drvSearchKey = `SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching`
 	drvPolicyKey = `SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate`
 	drvMetaKey   = `SOFTWARE\Microsoft\Windows\CurrentVersion\Device Metadata`
+	// Intune (MDM, anche senza dominio) scrive la regola dei driver qui, non in SOFTWARE\Policies
+	drvMDMKey = `SOFTWARE\Microsoft\PolicyManager\current\device\Update`
 )
+
+// drvRegolaMDM: chi gestisce il PC con Intune ha escluso i driver da Windows Update.
+func drvRegolaMDM() bool {
+	v, ok := regDword(registry.LOCAL_MACHINE, drvMDMKey, "ExcludeWUDriversInQualityUpdate")
+	return ok && v == 1
+}
 
 // driversAutoState: Windows scarica da solo driver e icone delle periferiche?
 func driversAutoState() bool {
@@ -124,12 +185,32 @@ func driversAutoState() bool {
 	if ex, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate"); ok && ex == 1 {
 		return false
 	}
+	if drvRegolaMDM() {
+		return false
+	}
 	return true
+}
+
+// drvSegnoTasso: in HKLM\SOFTWARE\Tasso (scrivono solo gli amministratori) il segno che la regola
+// ExcludeWUDriversInQualityUpdate l'ha scritta Tasso. Senza il segno la regola è dell'azienda (criterio
+// di gruppo): Tasso non la cancella (tornerebbe dopo 90 minuti e la scritta sarebbe falsa).
+const drvSegnoTasso = "RegolaDriverTasso"
+
+func drvRegolaDiTasso() bool {
+	v, ok := regDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso)
+	return ok && v == 1
 }
 
 // setDriversAuto accende o spegne il download automatico dei driver di Windows (è un'impostazione
 // di Windows, resta anche dopo il riavvio).
 func setDriversAuto(on bool) string {
+	ex, haRegola := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate")
+	// La regola senza il segno di Tasso è "dell'azienda" solo su un PC gestito: su un PC di casa l'ha
+	// messa una versione di Tasso di prima della 3.3 (che non scriveva il segno), e si può togliere.
+	regolaAzienda := haRegola && ex == 1 && !drvRegolaDiTasso() && pcGestito()
+	if on && (regolaAzienda || drvRegolaMDM()) {
+		return "Lo ha deciso chi gestisce il PC (criterio dell'azienda): Tasso non lo cambia."
+	}
 	v := uint32(0)
 	if on {
 		v = 1
@@ -139,15 +220,81 @@ func setDriversAuto(on bool) string {
 	}
 	_ = setDword(registry.LOCAL_MACHINE, drvMetaKey, "PreventDeviceMetadataFromNetwork", 1-v)
 	if on {
-		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvPolicyKey, registry.SET_VALUE); err == nil {
-			_ = k.DeleteValue("ExcludeWUDriversInQualityUpdate")
-			k.Close()
+		if haRegola && ex == 1 && !drvRegolaDiTasso() && !pcGestito() {
+			// regola scritta dalla 3.2 (senza segno) su un PC di casa: è di Tasso, la segno e la tolgo
+			_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
 		}
-	} else {
+		togliRegolaDriverTasso()
+	} else if !haRegola || ex != 1 {
 		// Senza questa regola Windows Update continuerebbe a mandare driver insieme agli aggiornamenti.
-		_ = setDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate", 1)
+		if setDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate", 1) == nil {
+			_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
+		}
 	}
 	return "ok"
+}
+
+// pcGestito: il PC è in un dominio, oppure Windows Update ha criteri dell'azienda (server WSUS,
+// rinvii di Windows Update for Business, regola dei driver messa da Intune).
+func pcGestito() bool {
+	if drvRegolaMDM() {
+		return true
+	}
+	var nome *uint16
+	var tipo uint32
+	if windows.NetGetJoinInformation(nil, &nome, &tipo) == nil {
+		if nome != nil {
+			windows.NetApiBufferFree((*byte)(unsafe.Pointer(nome)))
+		}
+		if tipo == windows.NetSetupDomainName {
+			return true
+		}
+	}
+	if v, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey+`\AU`, "UseWUServer"); ok && v == 1 {
+		return true
+	}
+	for _, n := range []string{"DeferQualityUpdates", "DeferFeatureUpdates", "SetDisablePauseUXAccess"} {
+		if _, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, n); ok {
+			return true
+		}
+	}
+	return false
+}
+
+// togliRegolaDriverTasso: toglie la regola dei driver solo se l'ha scritta Tasso (anche da "Togli
+// Tasso dal PC": prima restava per sempre dopo la disinstallazione).
+func togliRegolaDriverTasso() {
+	if !drvRegolaDiTasso() {
+		return
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvPolicyKey, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue("ExcludeWUDriversInQualityUpdate")
+		k.Close()
+	}
+	// anche gli altri due valori del tasto tornano come di base in Windows (cerca i driver, scarica le icone)
+	_ = setDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig", 1)
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvMetaKey, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue("PreventDeviceMetadataFromNetwork")
+		k.Close()
+	}
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue(drvSegnoTasso)
+		k.Close()
+	}
+}
+
+// adottaRegolaDriver32: "Togli Tasso" su un PC aggiornato dalla 3.2, che scriveva la regola senza il
+// segno. Solo su un PC non gestito e con SearchOrderConfig=0, il valore gemello che scrive solo il
+// tasto di Tasso: allora la regola è di Tasso e si toglie come le altre.
+func adottaRegolaDriver32() {
+	if drvRegolaDiTasso() || pcGestito() {
+		return
+	}
+	ex, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate")
+	so, ok2 := regDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig")
+	if ok && ex == 1 && ok2 && so == 0 {
+		_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
+	}
 }
 
 const driversScanScript = `
@@ -165,6 +312,8 @@ foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyCont
   $cat = $catOf[$cls]
   $e = $ent[$d.DeviceID]
   $err = 0; if ($e) { $err = [int]$e.ConfigManagerErrorCode }
+  # Codice 24 con la periferica che non c'è (Present falso) = non collegata, come il 45. Con la periferica presente è un problema vero.
+  if ($err -eq 24 -and $e.Present -eq $false) { $err = 45 }
   if (-not $cat) { if ($err -ne 0 -and $err -ne 22 -and $err -ne 45) { $cat = 'Altro' } else { continue } }
   # Le voci di sistema sono centinaia: tengo solo il chipset vero (AMD, Intel) e quelle con problemi.
   if ($cls -eq 'SYSTEM' -and $err -eq 0 -and ([string]$d.Manufacturer + ' ' + $d.DeviceName) -notmatch 'AMD|Intel|NVIDIA|chipset|SMBus|PSP|Management Engine|GPIO|Serial IO|Thermal') { continue }
@@ -182,6 +331,7 @@ foreach ($d in @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyCont
 # Periferiche senza nessun driver (codice 28) non compaiono tra i driver firmati.
 foreach ($e in $ent.Values) {
   $c = [int]$e.ConfigManagerErrorCode
+  if ($c -eq 24 -and $e.Present -eq $false) { $c = 45 }
   if ($c -eq 0 -or $c -eq 22 -or $c -eq 45) { continue }
   if (@($list | Where-Object { $_.id -eq $e.PNPDeviceID }).Count) { continue }
   $vid = ''; if ($e.PNPDeviceID -match 'VID_([0-9A-Fa-f]{4})') { $vid = $Matches[1].ToUpper() } elseif ($e.PNPDeviceID -match 'VEN_([0-9A-Fa-f]{4})') { $vid = $Matches[1].ToUpper() }
@@ -209,13 +359,17 @@ try {
   try { $se.ServerSelection = 2 } catch {}
   $res = $se.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
   $out = New-Object System.Collections.ArrayList
+  $video = 0
   foreach ($u in $res.Updates) {
+    # I driver della scheda video non passano da qui: hanno il loro percorso (punto di ripristino,
+    # controllo di AMD Software) nel riquadro "Schede video".
+    if ([string]$u.DriverClass -eq 'Display') { $video++; continue }
     $d = ''; try { if ($u.DriverVerDate) { $d = ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd') } } catch {}
     $mb = 0; try { $mb = [math]::Round([double]$u.MaxDownloadSize / 1MB, 1) } catch {}
     [void]$out.Add([ordered]@{ id = [string]$u.Identity.UpdateID; title = [string]$u.Title; cls = [string]$u.DriverClass; model = [string]$u.DriverModel; maker = [string]$u.DriverManufacturer; date = $d; mb = $mb; optional = [bool]$u.BrowseOnly })
   }
   Say ('Driver nuovi trovati: ' + $out.Count)
-  [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; items = @($out) }) -Compress -Depth 4))
+  [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; items = @($out); video = $video }) -Compress -Depth 4))
 } catch {
   [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = ('Windows Update non ha risposto: ' + $_.Exception.Message) }) -Compress))
 }
@@ -231,6 +385,7 @@ try {
   $want = @{}; foreach ($i in @($A.ids)) { $want[[string]$i] = 1 }
   $coll = New-Object -ComObject Microsoft.Update.UpdateColl
   foreach ($u in $res.Updates) {
+    if ([string]$u.DriverClass -eq 'Display') { continue } # scheda video: solo dal suo riquadro
     if (($A.all -and -not $u.BrowseOnly) -or $want[[string]$u.Identity.UpdateID]) {
       if (-not $u.EulaAccepted) { $u.AcceptEula() }
       [void]$coll.Add($u)

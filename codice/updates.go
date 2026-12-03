@@ -5,10 +5,19 @@ package main
 
 import (
 	"regexp"
+	"strings"
+	"sync"
 	"time"
 )
 
 var wingetIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{1,127}$`)
+
+// nomiAggiornamenti: id di winget → nome del programma, dall'ultimo elenco letto. Nei messaggi
+// dell'aggiornamento si legge "Aggiornato: Mozilla Firefox", non "Aggiornato: Mozilla.Firefox".
+var (
+	nomiAggMu         sync.Mutex
+	nomiAggiornamenti = map[string]string{}
+)
 
 func updatesList() {
 	r := runPS(updatesListScript, 5*time.Minute, func(m string) { emit("onUpdatesProgress", m) })
@@ -16,35 +25,80 @@ func updatesList() {
 	if res == nil {
 		res = map[string]interface{}{"ok": false, "error": "Non sono riuscito a leggere gli aggiornamenti."}
 	}
+	if m, ok := res.(map[string]interface{}); ok {
+		nomi := map[string]string{}
+		if it, ok := m["items"].([]interface{}); ok {
+			for _, x := range it {
+				if v, ok := x.(map[string]interface{}); ok {
+					id, _ := v["id"].(string)
+					n, _ := v["name"].(string)
+					if id != "" && nomeWingetValido(n) {
+						nomi[id] = n
+					}
+				}
+			}
+		}
+		nomiAggMu.Lock()
+		nomiAggiornamenti = nomi
+		nomiAggMu.Unlock()
+	}
 	emit("onUpdates", res)
+	// La lista è già sullo schermo: le icone vere dei programmi arrivano dopo (icone_programmi.go).
+	if m, ok := res.(map[string]interface{}); ok {
+		iconeAggiornamenti(m)
+	}
 }
 
-// updatesApply aggiorna i programmi scelti (id winget) oppure tutti ("*").
+// updatesApply aggiorna solo i programmi scelti: id di winget, oppure "n:" e il nome esatto per quelli
+// che winget mostra senza id. Mai "upgrade --all": aggiornerebbe anche quelli senza spunta.
 func updatesApply(ids []string) {
-	var ok []string
-	all := false
+	var ok, nomi []string
 	for _, id := range ids {
-		if id == "*" {
-			all = true
-			break
+		if n, isNome := strings.CutPrefix(id, "n:"); isNome {
+			if nomeWingetValido(n) {
+				nomi = append(nomi, n)
+			}
+			continue
 		}
 		if wingetIDRe.MatchString(id) {
 			ok = append(ok, id)
 		}
 	}
 	var msgs []string
-	if !all && len(ok) == 0 {
+	if len(ok) == 0 && len(nomi) == 0 {
 		msgs = append(msgs, "Niente da aggiornare.")
 	} else {
-		args := map[string]interface{}{"all": all, "ids": ok}
+		etichette := map[string]string{}
+		nomiAggMu.Lock()
+		for _, id := range ok {
+			if n := nomiAggiornamenti[id]; n != "" {
+				etichette[id] = n
+			}
+		}
+		nomiAggMu.Unlock()
+		args := map[string]interface{}{"ids": ok, "names": nomi, "labels": etichette}
 		runPSArgs(updatesApplyScript, args, 90*time.Minute, func(m string) { msgs = append(msgs, m); emit("onUpdatesProgress", m) })
 	}
 	emit("onUpdatesDone", map[string]interface{}{"msgs": msgs})
 	updatesList()
 }
 
+// nomeWingetValido: un nome di programma che si può passare a "winget upgrade --name ... --exact".
+// No nomi accorciati da winget (…), virgolette, a capo o caratteri di controllo.
+func nomeWingetValido(n string) bool {
+	if n == "" || n != strings.TrimSpace(n) || len(n) > 200 || strings.ContainsAny(n, "\"\u2026`") {
+		return false
+	}
+	for _, r := range n {
+		if r < 32 || r == 127 {
+			return false
+		}
+	}
+	return true
+}
+
 const updatesListScript = `
-$wg = Get-Command winget.exe -ErrorAction SilentlyContinue
+$wg = Get-Winget
 if (-not $wg) { [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = 'winget non c''è su questo PC. Si installa gratis dal Microsoft Store: cerca "Programma di installazione app".' }) -Compress)); return }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $OutputEncoding = [Text.Encoding]::UTF8
@@ -53,13 +107,13 @@ Say 'Chiedo a winget quali programmi hanno una versione nuova...'
 $full = @()
 $tmp = Join-Path $env:TEMP ('tasso-winget-' + [guid]::NewGuid().ToString('N') + '.json')
 try {
-  & $wg.Source export -o $tmp --accept-source-agreements --disable-interactivity 2>$null | Out-Null
+  & $wg export -o $tmp --accept-source-agreements --disable-interactivity 2>$null | Out-Null
   if (Test-Path -LiteralPath $tmp) {
     $j = Get-Content -LiteralPath $tmp -Raw -Encoding UTF8 | ConvertFrom-Json
     foreach ($s in @($j.Sources)) { foreach ($p in @($s.Packages)) { if ($p.PackageIdentifier) { $full += [string]$p.PackageIdentifier } } }
   }
 } catch {} finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
-$lines = @(& $wg.Source upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { ([string]$_) -replace '^.*\r', '' })
+$lines = @(& $wg upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { ([string]$_) -replace '^.*\r', '' })
 $hi = -1
 for ($i = 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^-{10,}\s*$') { $hi = $i - 1; break } }
 $items = New-Object System.Collections.ArrayList
@@ -91,22 +145,55 @@ Say ('Programmi da aggiornare: ' + $items.Count)
 `
 
 const updatesApplyScript = `
-$wg = Get-Command winget.exe -ErrorAction SilentlyContinue
+$wg = Get-Winget
 if (-not $wg) { Say 'winget non c''è su questo PC.'; return }
 $common = '--silent --accept-source-agreements --accept-package-agreements --disable-interactivity'
-if ($A.all) {
-  Say 'Aggiorno tutti i programmi (può volerci qualche minuto)...'
-  $code = Run-Hidden $wg.Source ('upgrade --all ' + $common)
-  if (@(0, -1978335189, -1978335135, -1978334963, -1978334967) -contains $code) { Say 'Tutti i programmi sono aggiornati.' } else { Say 'Fatto. Qualche programma va aggiornato a mano (di solito perché è aperto: chiudilo e riprova).' }
-  return
+Say 'Aggiornando accetti le licenze dei programmi e i termini di winget e del Microsoft Store.'
+# Codici di winget: 0 fatto; 0x8A150109 fatto ma serve un riavvio; 0x8A150061 / 0x8A15010D il
+# programma è già alla versione nuova; 0x8A15002B winget non ha un aggiornamento che può installare
+# (di solito il programma si aggiorna da solo o va aggiornato dal suo sito). Solo 0 e 0x8A150109
+# vogliono dire "aggiornato davvero".
+function Esito-Winget([int]$c) {
+  switch ($c) {
+    0 { return 'ok' }
+    -1978334967 { return 'riavvio' }
+    -1978335135 { return 'gia' }
+    -1978334963 { return 'gia' }
+    -1978335189 { return 'nonapplicabile' }
+    default { return 'no' }
+  }
 }
-$ok = 0; $ko = 0
+$ok = 0; $ko = 0; $na = 0
+$nomiNa = @(); $nomiKo = @()
+# Un programma alla volta: $sel è l'argomento per winget (--id o --name, sempre --exact), $nome quello da mostrare.
+function Aggiorna-Uno([string]$sel, [string]$nome) {
+  Say ('Aggiorno ' + $nome + '...')
+  $code = Run-Hidden $wg ('upgrade ' + $sel + ' --exact ' + $common)
+  switch (Esito-Winget $code) {
+    'ok' { $script:ok++; Say ('Aggiornato: ' + $nome) }
+    'riavvio' { $script:ok++; Say ('Aggiornato: ' + $nome + ' (per finire serve un riavvio)'); [Console]::Out.WriteLine('REBOOT') }
+    'gia' { $script:ok++; Say ('Già alla versione nuova: ' + $nome) }
+    'nonapplicabile' { $script:na++; $script:nomiNa += $nome; Say ('Non aggiornato: ' + $nome + ' (winget non ha un aggiornamento che può installare: aggiornalo dal programma stesso o dal suo sito)') }
+    default { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (se è aperto, chiudilo e riprova)') }
+  }
+}
 foreach ($id in @($A.ids)) {
   $id = [string]$id
   if ($id -notmatch '^[A-Za-z0-9][A-Za-z0-9._+\-]{1,127}$') { continue }
-  Say ('Aggiorno ' + $id + '...')
-  $code = Run-Hidden $wg.Source ('upgrade --id "' + $id + '" --exact ' + $common)
-  if (@(0, -1978335189, -1978335135, -1978334963, -1978334967) -contains $code) { $ok++; Say ('Aggiornato: ' + $id) } else { $ko++; Say ('Non aggiornato: ' + $id + ' (se è aperto, chiudilo e riprova)') }
+  # il nome dell'elenco (se c'è) nei messaggi, l'id solo per winget
+  $nome = $id
+  if ($A.labels) { $l = $A.labels.PSObject.Properties[$id]; if ($l -and [string]$l.Value -and [string]$l.Value -notmatch '[\r\n]') { $nome = [string]$l.Value } }
+  Aggiorna-Uno ('--id "' + $id + '"') $nome
 }
-Say ('Aggiornati ' + $ok + ' programmi' + $(if ($ko) { ', ' + $ko + ' da riprovare.' } else { '.' }))
+# Programmi che winget mostra senza id: per nome esatto (se il nome vale per più programmi winget non fa niente).
+foreach ($n in @($A.names)) {
+  $n = [string]$n
+  if (-not $n -or $n -match '["\r\n]' -or $n.Contains([string][char]0x2026)) { continue }
+  Aggiorna-Uno ('--name "' + $n + '"') $n
+}
+# Riga finale con il numero a parte (niente singolare e plurale) e i nomi di tutti quelli non aggiornati.
+$fine = 'Programmi aggiornati: ' + $ok + '.'
+if ($na) { $fine += ' Da aggiornare dal programma stesso: ' + $na + ' (' + ($nomiNa -join ', ') + ').' }
+if ($ko) { $fine += ' Da riprovare: ' + $ko + ' (' + ($nomiKo -join ', ') + ').' }
+Say $fine
 `

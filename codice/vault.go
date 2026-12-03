@@ -7,6 +7,7 @@ package main
 // non si possono recuperare (è il prezzo della sicurezza vera).
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/pbkdf2"
@@ -31,6 +32,9 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+
+	"tasso/autotipo"
 )
 
 type vaultEntry struct {
@@ -40,6 +44,12 @@ type vaultEntry struct {
 	Pw      string `json:"pw"`
 	Note    string `json:"note"`
 	Changed string `json:"changed"`
+	// Compila (vault_compila.go): indirizzi o programmi (es. "accounts.google.com steam.exe"),
+	// titolo della finestra facoltativo, sequenza dei tasti e "scrivi lettera per lettera".
+	Web  string `json:"web,omitempty"`
+	Win  string `json:"win,omitempty"`
+	Seq  string `json:"seq,omitempty"`
+	Keys bool   `json:"keys,omitempty"`
 }
 
 type vaultFile struct {
@@ -71,7 +81,7 @@ func vaultExists() bool {
 		return true
 	}
 	if fileExists(vaultPath() + ".bak") {
-		return os.Rename(vaultPath()+".bak", vaultPath()) == nil
+		return rinominaApp(vaultPath()+".bak", vaultPath()) == nil // F20-6: niente giunzioni nel percorso
 	}
 	return false
 }
@@ -84,36 +94,96 @@ type vaultGuard struct {
 
 func guardPath() string { return filepath.Join(appDir, "portachiavi.tentativi") }
 
+// guardChiave: una copia del conto dei tentativi in HKLM (una voce per utente). Lì scrive solo un
+// amministratore: un programma qualsiasi dell'utente (o chi è davanti al PC) può cancellare il file
+// in AppData, ma non questa copia, quindi i tentativi non ripartono da zero. Se Tasso non ha i
+// permessi per scriverla, resta solo il file (come prima): niente si rompe.
+const guardChiave = `SOFTWARE\Tasso\Portachiavi`
+
+func guardLeggiReg() (vaultGuard, bool) {
+	var g vaultGuard
+	sid := sidUtente()
+	if sid == "" {
+		return g, false
+	}
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, guardChiave, registry.QUERY_VALUE)
+	if err != nil {
+		return g, false
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(sid)
+	if err != nil || len(v) > 200 || json.Unmarshal([]byte(v), &g) != nil {
+		return vaultGuard{}, false
+	}
+	return g, true
+}
+
+func guardScriviReg(g vaultGuard) {
+	sid := sidUtente()
+	if sid == "" {
+		return
+	}
+	if g.Fails == 0 {
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, guardChiave, registry.SET_VALUE); err == nil {
+			_ = k.DeleteValue(sid)
+			k.Close()
+		}
+		return
+	}
+	k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, guardChiave, registry.SET_VALUE)
+	if err != nil {
+		return // Tasso senza permessi da amministratore: resta il file
+	}
+	defer k.Close()
+	raw, _ := json.Marshal(g)
+	_ = k.SetStringValue(sid, string(raw))
+}
+
 func loadGuard() vaultGuard {
 	var g vaultGuard
-	if b, err := os.ReadFile(guardPath()); err == nil {
+	if b, err := leggiFileApp(guardPath()); err == nil {
 		if raw, err := unprotect(b); err == nil {
 			_ = json.Unmarshal(raw, &g)
 		}
+	}
+	// vale la copia più severa: il file si può cancellare o rimettere vecchio, la voce in HKLM no
+	if r, ok := guardLeggiReg(); ok {
+		if r.Fails > g.Fails {
+			g.Fails = r.Fails
+		}
+		if r.Until.After(g.Until) {
+			g.Until = r.Until
+		}
+	}
+	// un orario d'attesa assurdo (orologio spostato molto avanti) non blocca per sempre
+	if max := time.Now().Add(time.Hour + time.Minute); g.Until.After(max) {
+		g.Until = max
 	}
 	return g
 }
 
 func saveGuard(g vaultGuard) {
+	guardScriviReg(g)
 	if g.Fails == 0 {
-		_ = os.Remove(guardPath())
+		_ = togliFileApp(guardPath())
 		return
 	}
 	raw, _ := json.Marshal(g)
 	if enc, err := protect(raw); err == nil {
-		_ = os.WriteFile(guardPath(), enc, 0o600)
+		_ = scriviFileApp(guardPath(), enc, 0o600) // F20-6
 	}
 }
 
 // checkPIN prova il PIN contando i tentativi sbagliati (va chiamata con vaultMu preso).
-func checkPIN(pin string) ([]vaultEntry, []byte, []byte, string) {
+// sbagliato è vero solo quando il PIN è davvero sbagliato (non per file mancante, rovinato o attesa).
+func checkPIN(pin string) (items []vaultEntry, key, salt []byte, msg string, sbagliato bool) {
 	g := loadGuard()
 	if time.Now().Before(g.Until) {
-		return nil, nil, nil, fmt.Sprintf("Troppi tentativi: aspetta %d secondi.", int(time.Until(g.Until).Seconds())+1)
+		return nil, nil, nil, fmt.Sprintf(trGo("Troppi tentativi: aspetta %d secondi."), int(time.Until(g.Until).Seconds())+1), false
 	}
 	items, key, salt, err := vaultRead(pin)
 	if err != nil {
-		if err == errWrongPIN {
+		if errors.Is(err, errWrongPIN) {
 			g.Fails++
 			msg := err.Error()
 			if g.Fails >= 5 {
@@ -122,15 +192,17 @@ func checkPIN(pin string) ([]vaultEntry, []byte, []byte, string) {
 					wait = 3600
 				}
 				g.Until = time.Now().Add(time.Duration(wait) * time.Second)
-				msg = fmt.Sprintf("PIN sbagliato %d volte: aspetta %d secondi.", g.Fails, wait)
+				// senza il numero di tentativi: il conto in HKLM può essere vecchio (Tasso senza permessi
+				// non lo può pulire), il numero non sarebbe sempre vero
+				msg = fmt.Sprintf(trGo("PIN sbagliato. Troppi tentativi di recente: aspetta %d secondi."), wait)
 			}
 			saveGuard(g)
-			return nil, nil, nil, msg
+			return nil, nil, nil, msg, true
 		}
-		return nil, nil, nil, err.Error()
+		return nil, nil, nil, err.Error(), false
 	}
 	saveGuard(vaultGuard{})
-	return items, key, salt, ""
+	return items, key, salt, "", false
 }
 
 // Il PIN può essere da 4 a 12 numeri, oppure vuoto (portachiavi senza PIN, protetto solo
@@ -183,25 +255,41 @@ func vaultWrite(items []vaultEntry, salt, key []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp := vaultPath() + ".tmp"
-	if err := os.WriteFile(tmp, enc, 0o600); err != nil {
-		return err
-	}
-	// Su Windows os.Rename sostituisce il file in un colpo solo (MoveFileEx): niente file a metà.
-	if err := os.Rename(tmp, vaultPath()); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	// Come boost.json: file a parte scritto e forzato sul disco (Sync), poi la versione di prima
+	// diventa portachiavi.dat.bak e solo dopo il file nuovo prende il suo nome. Prima mancava il Sync
+	// e nessuno scriveva mai la copia .bak: un blackout subito dopo un salvataggio poteva lasciare il
+	// file vuoto e far perdere tutte le password. scriviBoostSicuro non segue collegamenti né
+	// giunzioni (F20-6: Tasso è amministratore e la cartella è dell'utente).
+	return scriviBoostSicuro(vaultPath(), enc)
 }
 
+// vaultRead: il portachiavi; se il file è rovinato (o vuoto dopo un blackout) prova la copia di
+// prima (portachiavi.dat.bak), che ha lo stesso PIN. Con il PIN sbagliato non prova la copia.
 func vaultRead(pin string) ([]vaultEntry, []byte, []byte, error) {
-	enc, err := os.ReadFile(vaultPath())
+	items, key, salt, err := vaultReadFile(vaultPath(), pin)
+	if err == nil || errors.Is(err, errWrongPIN) || !fileExists(vaultPath()+".bak") {
+		return items, key, salt, err
+	}
+	if i2, k2, s2, err2 := vaultReadFile(vaultPath()+".bak", pin); err2 == nil {
+		scriviAvvio("portachiavi: file rovinato, aperta la copia di prima (.bak)")
+		return i2, k2, s2, nil
+	} else if errors.Is(err2, errWrongPIN) {
+		return nil, nil, nil, err2
+	}
+	return items, key, salt, err
+}
+
+func vaultReadFile(path, pin string) ([]vaultEntry, []byte, []byte, error) {
+	enc, err := leggiFileApp(path)
 	if err != nil {
 		return nil, nil, nil, errors.New("Portachiavi non trovato.")
 	}
 	raw, err := unprotect(enc)
 	if err != nil {
+		// file vuoto o dati che Windows non riconosce (ERROR_INVALID_DATA): è rovinato, non è di un altro account
+		if len(bytes.Trim(enc, "\x00 \r\n\t")) == 0 || errors.Is(err, windows.ERROR_INVALID_DATA) {
+			return nil, nil, nil, errors.New("Il file del portachiavi è rovinato.")
+		}
 		return nil, nil, nil, errors.New("Questo portachiavi è stato creato con un altro account Windows o su un altro PC: da qui non si apre.")
 	}
 	var vf vaultFile
@@ -282,9 +370,9 @@ func vaultNoPin() bool {
 
 func setNoPin(on bool) {
 	if on {
-		_ = os.WriteFile(noPinPath(), []byte("Portachiavi senza PIN: si apre da solo con il tuo account di Windows.\r\n"), 0o600)
+		_ = scriviFileApp(noPinPath(), []byte("Portachiavi senza PIN: si apre da solo con il tuo account di Windows.\r\n"), 0o600) // F20-6
 	} else {
-		_ = os.Remove(noPinPath())
+		_ = togliFileApp(noPinPath())
 	}
 }
 
@@ -315,22 +403,25 @@ func vaultCreate(pin string) string {
 	setNoPin(pin == "")
 	vaultSalt, vaultKey, vaultItems = salt, key, []vaultEntry{}
 	vaultTouch()
+	startVaultFill() // la proposta sotto i campi funziona subito, senza riaprire Tasso
 	return "ok"
 }
 
 func vaultUnlock(pin string) string {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
-	items, key, salt, msg := checkPIN(pin)
+	items, key, salt, msg, sbagliato := checkPIN(pin)
 	if msg != "" {
-		if pin == "" && vaultNoPin() {
+		if pin == "" && sbagliato && vaultNoPin() {
 			// Il segno "senza PIN" è rimasto ma il portachiavi ha un PIN: lo tolgo e chiedo il PIN.
+			// Solo con il PIN davvero sbagliato: un file occupato o rovinato non cancella il segno.
 			setNoPin(false)
 		}
 		return msg
 	}
 	vaultItems, vaultKey, vaultSalt = items, key, salt
 	vaultTouch()
+	startVaultFill() // se il file è arrivato dopo l'avvio (copia rimessa a posto): la proposta parte adesso
 	return "ok"
 }
 
@@ -389,8 +480,10 @@ func vaultList() map[string]interface{} {
 		list = append(list, map[string]interface{}{
 			"id": e.ID, "site": e.Site, "user": e.User, "note": e.Note, "changed": e.Changed,
 			"strength": pwStrength(e.Pw), "reused": seen[e.Pw] > 1, "len": len([]rune(e.Pw)),
+			"web": e.Web, "win": e.Win, "seq": e.Seq, "keys": e.Keys,
 		})
 	}
+	vtMetaDa(vaultItems)
 	sort.Slice(list, func(i, j int) bool {
 		return strings.ToLower(fmt.Sprint(list[i]["site"])) < strings.ToLower(fmt.Sprint(list[j]["site"]))
 	})
@@ -408,11 +501,18 @@ func vaultFind(id string) int {
 
 func vaultSave(e vaultEntry) string {
 	e.Site, e.User, e.Note = strings.TrimSpace(e.Site), strings.TrimSpace(e.User), strings.TrimSpace(e.Note)
+	e.Web, e.Win, e.Seq = strings.TrimSpace(e.Web), strings.TrimSpace(e.Win), strings.TrimSpace(e.Seq)
 	if e.Site == "" {
 		return "Scrivi almeno il nome del sito o del programma."
 	}
-	if len(e.Site) > 200 || len(e.User) > 200 || len(e.Pw) > 500 || len(e.Note) > 2000 {
+	if len(e.Site) > 200 || len(e.User) > 200 || len(e.Pw) > 500 || len(e.Note) > 2000 || len(e.Web) > 500 || len(e.Win) > 200 || len(e.Seq) > 300 {
 		return "Testo troppo lungo."
+	}
+	if strings.ToUpper(strings.ReplaceAll(e.Seq, " ", "")) == autotipo.SequenzaBase {
+		e.Seq = "" // quella di base non la salvo: se un giorno cambia, vale anche per questa voce
+	}
+	if _, err := autotipo.LeggiSequenza(e.Seq); err != nil {
+		return err.Error()
 	}
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
@@ -471,8 +571,8 @@ func vaultReveal(id string) string {
 	return ""
 }
 
-// vaultCopy copia utente o password negli appunti, fuori dalla cronologia di Win+V,
-// e la password si cancella da sola dopo 30 secondi (se nel frattempo non hai copiato altro).
+// vaultCopy copia utente o password negli appunti, fuori dalla cronologia di Win+V e dal cloud,
+// e si cancellano da soli dopo 20 secondi (se nel frattempo non hai copiato altro).
 func vaultCopy(id, what string) string {
 	vaultMu.Lock()
 	if vaultLocked() {
@@ -492,7 +592,9 @@ func vaultCopy(id, what string) string {
 	if txt == "" {
 		return "Vuoto."
 	}
-	return copySecret(txt, what == "pw")
+	// Nome utente e password restano negli appunti 20 secondi, poi si cancellano (se nel frattempo
+	// non hai copiato altro). Mai nella cronologia di Win+V né negli appunti sul cloud.
+	return copySecretFor(txt, 20*time.Second)
 }
 
 // copySecret copia fuori dalla cronologia di Win+V; con autoClear si cancella dopo 30 secondi
@@ -526,7 +628,7 @@ func vaultChangePIN(oldPin, newPin string) string {
 	if vaultLocked() {
 		return "locked"
 	}
-	items, _, _, msg := checkPIN(oldPin)
+	items, _, _, msg, _ := checkPIN(oldPin)
 	if msg != "" {
 		return msg
 	}
@@ -537,6 +639,12 @@ func vaultChangePIN(oldPin, newPin string) string {
 	key := deriveKey(newPin, salt, vaultIter)
 	if err := vaultWrite(items, salt, key); err != nil {
 		return "Non riesco a salvare: il PIN resta quello di prima."
+	}
+	// Una seconda volta: così anche la copia .bak ha il PIN nuovo (con il PIN vecchio non si apre
+	// più niente, neanche la copia, se il file venisse rovinato apposta).
+	// .bak si toglie solo se il file vero c'è: se no la copia è l'unica rimasta e va tenuta.
+	if vaultWrite(items, salt, key) != nil && fileExists(vaultPath()) {
+		_ = togliFileApp(vaultPath() + ".bak")
 	}
 	setNoPin(newPin == "")
 	vaultLockNow()
@@ -550,12 +658,13 @@ func vaultReset() string {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
 	vaultLockNow()
-	if err := os.Remove(vaultPath()); err != nil && !os.IsNotExist(err) {
+	if err := togliFileApp(vaultPath()); err != nil && !os.IsNotExist(err) {
 		return "Non riesco a cancellarlo."
 	}
-	_ = os.Remove(vaultPath() + ".bak")
-	_ = os.Remove(vaultPath() + ".tmp")
-	_ = os.Remove(guardPath())
+	_ = togliFileApp(vaultPath() + ".bak")
+	_ = togliFileApp(vaultPath() + ".tmp")
+	_ = togliFileApp(guardPath())
+	guardScriviReg(vaultGuard{}) // portachiavi nuovo: si riparte da zero anche nella copia in HKLM
 	setNoPin(false)
 	return "ok"
 }
@@ -610,14 +719,14 @@ func pwnedCount(pw string) map[string]interface{} {
 	req, _ := http.NewRequest("GET", "https://api.pwnedpasswords.com/range/"+h[:5], nil)
 	req.Header.Set("Add-Padding", "true")
 	req.Header.Set("User-Agent", "Tasso")
-	client := &http.Client{Timeout: 15 * time.Second}
+	client := clientInternet(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
-		return map[string]interface{}{"ok": false, "error": "Il servizio di controllo non risponde: controlla la connessione."}
+		return map[string]interface{}{"ok": false, "error": msgSenzaRete("Il servizio di controllo non risponde: controlla la connessione.", err)}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		return map[string]interface{}{"ok": false, "error": fmt.Sprintf("Il servizio di controllo ha risposto con un errore (%d).", resp.StatusCode)}
+		return map[string]interface{}{"ok": false, "error": fmt.Sprintf(trGo("Il servizio di controllo ha risposto con un errore (%d)."), resp.StatusCode)}
 	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	count := 0
@@ -665,7 +774,7 @@ func globalBytes(b []byte) uintptr {
 		pGlobalFree.Call(h)
 		return 0
 	}
-	copy(unsafe.Slice((*byte)(unsafe.Pointer(p)), len(b)), b)
+	copy(unsafe.Slice((*byte)(puntatore(p)), len(b)), b)
 	pGlobalUnlock.Call(h)
 	return h
 }
