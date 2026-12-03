@@ -105,7 +105,7 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 			case ann:
 				t = trGo("Pulizia fermata")
 			case lib > 0:
-				t = trGo("Pulizia finita") + ": " + trGo("liberati") + " " + fmtBytesLang(lib)
+				t = trGo("Pulizia finita") + ": " + trGo("liberati") + " " + fmtBytes(lib)
 			}
 			// come nell'isola: si dice anche se qualche passaggio non è andato
 			if !errore && !ann && prob > 0 {

@@ -62,6 +62,17 @@ func TestRadiceAccettabile(t *testing.T) {
 			t.Errorf("radice che porta a %q accettata", f)
 		}
 	}
+	// grande-1 M2: le cartelle dei driver in C:\ (un utente normale le può creare) non si seguono mai
+	for _, r := range []string{`C:\NVIDIA`, `C:\AMD`, `c:\nvidia`, `C:\Intel\Logs`, `C:\Intel\ExtremeGraphics`, `C:\EFSTMPWP`} {
+		for _, f := range []string{`C:\Recovery`, `D:\Archivio`, `C:\Temp\prova`} {
+			if radiceAccettabile(r, f) == nil {
+				t.Errorf("%s come giunzione verso %s accettata", r, f)
+			}
+		}
+	}
+	if radiceAccettabile(`C:\NVIDIA`, `C:\NVIDIA`) != nil || radiceAccettabile(`C:\Intel\Logs`, `C:\Intel\Logs`) != nil {
+		t.Error("cartella dei driver vera (senza giunzione) rifiutata")
+	}
 }
 
 // F18-9: il motivo di un rifiuto (tra parentesi nei messaggi di Teams e di Office) è nella lingua di

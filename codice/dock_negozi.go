@@ -8,7 +8,6 @@ package main
 // Se una fonte non risponde quel pezzo non si vede: niente numeri inventati.
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
@@ -717,6 +717,8 @@ func dockApriOfferta(u string) string {
 // non lascia vedere Outlook: lo script parte come utente normale (lo avvia la shell del desktop,
 // vedi avviaDaUtente, senza finestra) e scrive il risultato in un file di Tasso.
 const psAgenda = `
+# AppLocker (modalità linguaggio limitato): niente funziona, lo si dice a Tasso (psLimitato)
+if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Set-Content -LiteralPath (Join-Path $PSScriptRoot 'agenda.json') -Value 'LIMITATO'; exit 3 }
 $ErrorActionPreference = 'Stop'
 # un solo script alla volta: il file resta bloccato finché questo PowerShell è vivo (se Outlook
 # non risponde, Tasso lo vede e non ne avvia un altro)
@@ -881,9 +883,17 @@ func dockAgendaLoop() {
 			}
 		}
 		fzAgMu.Unlock()
-		if prossimo != nil && im.Fa("agenda") {
-			if !dockEventoMostra("agenda", *prossimo, 15*time.Second, false) {
-				trayAvvisoTesto("Tra poco", prossimo.Titolo) // il titolo è dell'utente: non si traduce
+		if prossimo != nil && im.Fa("agenda") && !tassoSpento() { // Tasso spento: niente avvisi
+			ap := *prossimo
+			if dockAvvisoMeglioDiNo() { // diretta, Non disturbare, presentazione: solo l'ora, niente titolo e luogo
+				ap.Titolo, ap.Luogo = "", ""
+			}
+			if !dockEventoMostra("agenda", ap, 15*time.Second, false) {
+				t := ap.Titolo // il titolo è dell'utente: non si traduce
+				if t == "" {
+					t = trGo("Appuntamento")
+				}
+				trayAvvisoTesto("Tra poco", t)
 			}
 		}
 		// il controllo dei 10 minuti ogni minuto (la lettura di Outlook al massimo ogni 5)
@@ -910,7 +920,7 @@ func dockAgendaLeggi(dir string) {
 	if err := scriviFileApp(ps, append([]byte{0xEF, 0xBB, 0xBF}, []byte(psAgenda)...), 0o644); err != nil {
 		return
 	}
-	_ = os.Remove(filepath.Join(dir, "agenda.lnk")) // della versione di prova: non serve più
+	_ = togliFileApp(filepath.Join(dir, "agenda.lnk")) // della versione di prova: non serve più
 	togliDaApp(filepath.Join("agenda", "agenda.json"))
 	togliDaApp(filepath.Join("agenda", "agenda.json.tmp"))
 	// la lettura non è riuscita: se non ci sono dati buoni da poco, l'isola lo dice invece di
@@ -929,10 +939,18 @@ func dockAgendaLeggi(dir string) {
 		fallita("errore")
 		return
 	}
+	if dkScriptBloccati() {
+		fallita("bloccati") // l'ufficio blocca gli script: si dice questo, non "non riesco a leggere"
+		return
+	}
 	partito := time.Now().Unix()
 	args := `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "` + ps + `"`
-	if avviaDaUtente(sysExe("powershell.exe"), args, dir, true) != nil {
-		fallita("lettura")
+	if err := avviaDaUtente(sysExe("powershell.exe"), args, dir, true); err != nil {
+		if errors.Is(err, windows.ERROR_ACCESS_DISABLED_BY_POLICY) {
+			fallita("bloccati") // AppLocker vieta powershell.exe: è il blocco dell'ufficio
+		} else {
+			fallita("lettura")
+		}
 		return
 	}
 	// aspetto il file nuovo (di solito arriva in pochi secondi; al massimo un minuto)
@@ -950,6 +968,12 @@ func dockAgendaLeggi(dir string) {
 			continue
 		}
 		b = []byte(strings.TrimPrefix(string(b), "\ufeff"))
+		if strings.TrimSpace(string(b)) == "LIMITATO" {
+			// AppLocker: lo script gira in modalità linguaggio limitato e non legge Outlook
+			togliDaApp(filepath.Join("agenda", "agenda.json"))
+			fallita("bloccati")
+			return
+		}
 		r.Lista = nil
 		if json.Unmarshal(b, &r) == nil && r.T >= partito-1 {
 			trovato = true
@@ -1045,18 +1069,75 @@ func togliDaApp(rel string) {
 
 // ------------------------------------------------------------------ cuffie Bluetooth
 
-const psCuffie = `
-$ErrorActionPreference = 'SilentlyContinue'
-$l = @()
-foreach ($d in (Get-PnpDevice -Class Bluetooth -Status OK)) {
-  # cuffie accoppiate ma spente: Windows tiene l'ultima batteria letta, che non è più vera
-  $c = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{83DA6326-97A6-4088-9453-A1923F573B29} 15'
-  if ($c -and $c.Data -is [bool] -and -not $c.Data) { continue }
-  $p = Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName '{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2'
-  if ($p -and $p.Data -ne $null -and [int]$p.Data -ge 0 -and [int]$p.Data -le 100) { $l += [ordered]@{ nome = [string]$d.FriendlyName; perc = [int]$p.Data } }
+// Batteria delle cuffie Bluetooth: la stessa cosa che mostra Impostazioni → Bluetooth, letta in Go
+// da Gestione dispositivi di Windows (SetupAPI). Fino al 2 dicembre 2026 era un PowerShell
+// (Get-PnpDevice) che partiva da solo ogni 3 minuti con l'isola aperta: adesso non c'è più.
+var (
+	dkSetupapi         = windows.NewLazySystemDLL("setupapi.dll")
+	pSetupDiGetDevProp = dkSetupapi.NewProc("SetupDiGetDevicePropertyW")
+	pkeyBatteriaBT     = windows.DEVPROPKEY{FmtID: windows.DEVPROPGUID{Data1: 0x104EA319, Data2: 0x6EE2, Data3: 0x4701, Data4: [8]byte{0xBD, 0x47, 0x8D, 0xDB, 0xF4, 0x25, 0xBB, 0xE5}}, PID: 2}
+	pkeyCollegatoBT    = windows.DEVPROPKEY{FmtID: windows.DEVPROPGUID{Data1: 0x83DA6326, Data2: 0x97A6, Data3: 0x4088, Data4: [8]byte{0x94, 0x53, 0xA1, 0x92, 0x3F, 0x57, 0x3B, 0x29}}, PID: 15}
+)
+
+// proprietaDispositivo: il valore (byte) e il tipo di una proprietà di un dispositivo, o ok=false.
+func proprietaDispositivo(set windows.DevInfo, d *windows.DevInfoData, k *windows.DEVPROPKEY) (val byte, tipo windows.DEVPROPTYPE, ok bool) {
+	var buf [8]byte
+	var serve uint32
+	r, _, _ := pSetupDiGetDevProp.Call(uintptr(set), uintptr(unsafe.Pointer(d)), uintptr(unsafe.Pointer(k)),
+		uintptr(unsafe.Pointer(&tipo)), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&serve)), 0)
+	if r == 0 || serve == 0 {
+		return 0, 0, false
+	}
+	return buf[0], tipo, true
 }
-[Console]::Out.WriteLine('INFO ' + (ConvertTo-Json -Compress -InputObject @($l)))
-`
+
+type cuffiaBT struct {
+	Nome string
+	Perc int
+}
+
+// cuffieBluetooth: i dispositivi Bluetooth funzionanti (come Get-PnpDevice -Class Bluetooth
+// -Status OK) che dicono la batteria, tranne quelli accoppiati ma spenti (Windows tiene l'ultima
+// batteria letta, che non è più vera).
+func cuffieBluetooth() []cuffiaBT {
+	set, err := windows.SetupDiGetClassDevsEx(nil, "", 0, windows.DIGCF_ALLCLASSES|windows.DIGCF_PRESENT, 0, "")
+	if err != nil {
+		return nil
+	}
+	defer set.Close()
+	var l []cuffiaBT
+	for i := 0; i < 4096; i++ {
+		d, err := set.EnumDeviceInfo(i)
+		if err == windows.ERROR_NO_MORE_ITEMS {
+			break
+		}
+		if err != nil {
+			continue
+		}
+		if c, _ := set.DeviceRegistryProperty(d, windows.SPDRP_CLASS); c != "Bluetooth" {
+			continue
+		}
+		var st, prob uint32
+		if windows.CM_Get_DevNode_Status(&st, &prob, d.DevInst, 0) != nil || prob != 0 || st&windows.DN_HAS_PROBLEM != 0 {
+			continue
+		}
+		if v, t, ok := proprietaDispositivo(set, d, &pkeyCollegatoBT); ok && t == windows.DEVPROP_TYPE_BOOLEAN && v == 0 {
+			continue
+		}
+		v, t, ok := proprietaDispositivo(set, d, &pkeyBatteriaBT)
+		if !ok || t != windows.DEVPROP_TYPE_BYTE || v > 100 {
+			continue
+		}
+		nome, _ := set.DeviceRegistryProperty(d, windows.SPDRP_FRIENDLYNAME)
+		n, _ := nome.(string)
+		if n == "" {
+			desc, _ := set.DeviceRegistryProperty(d, windows.SPDRP_DEVICEDESC)
+			n, _ = desc.(string)
+		}
+		l = append(l, cuffiaBT{Nome: n, Perc: int(v)})
+	}
+	return l
+}
 
 var (
 	fzCufMu sync.Mutex
@@ -1081,13 +1162,7 @@ func dockCuffieLoop() {
 		// solo quando l'isola è aperta (lì si vede), al massimo ogni 3 minuti, mai col gioco davanti
 		if dockGuarda() && time.Since(ultima) >= 3*time.Minute && !gameInFront() && dockImp().Fa("batteria") {
 			ultima = time.Now()
-			var l []struct {
-				Nome string `json:"nome"`
-				Perc int    `json:"perc"`
-			}
-			runPSInfo(context.Background(), psCuffie, time.Minute, nil, nil, func(s string) {
-				_ = json.Unmarshal([]byte(strings.TrimSpace(s)), &l)
-			}, false)
+			l := cuffieBluetooth()
 			// la stessa cuffia compare più volte ("Cuffie", "Cuffie Hands-Free"): una sola
 			visti := map[string]bool{}
 			var out []map[string]interface{}

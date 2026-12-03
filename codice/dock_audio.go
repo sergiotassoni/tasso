@@ -1,519 +1,668 @@
+//go:build amd64
+
 package main
 
-// Tasso Dock: volume per app (gioco, Discord, Spotify…) e microfono muto al volo.
+// Tasso Dock: volume per app (gioco, Discord, Spotify…), microfono muto al volo e uscita audio
+// (cuffie o casse).
 //
-// Lo fa Windows stesso (Core Audio, le stesse cose del "Mixer volume"): un piccolo PowerShell
-// resta aperto mentre l'isola è sullo schermo e riceve i comandi una riga alla volta. Tasso
-// non tocca l'audio dei programmi in altro modo e non registra niente.
+// Lo fa Windows stesso (Core Audio, le stesse cose del "Mixer volume"), chiamato direttamente da
+// Tasso con le interfacce COM di Windows. Fino al 2 dicembre 2026 lo faceva un PowerShell nascosto
+// che compilava codice C# al volo (Add-Type): gli antivirus lo guardano con sospetto, e adesso non
+// c'è più. Tasso non tocca l'audio dei programmi in altro modo e non registra niente.
 
 import (
-	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"io"
-	"os"
-	"os/exec"
+	"math"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"tasso/dock"
 )
 
-const psAudio = `
-$ErrorActionPreference = 'Stop'
-try {
-Add-Type -Language CSharp -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Diagnostics;
-using System.Runtime.InteropServices;
-namespace TassoAudio {
-  [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] class MMDeviceEnumerator {}
-  [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IMMDeviceEnumerator {
-    int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
-    int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice endpoint);
-  }
-  [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IMMDeviceCollection {
-    int GetCount(out uint n);
-    int Item(uint i, out IMMDevice d);
-  }
-  [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IMMDevice {
-    int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object o);
-    int OpenPropertyStore(int access, out IPropertyStore ps);
-    int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-  }
-  [StructLayout(LayoutKind.Sequential)] struct PKey { public Guid fmtid; public int pid; }
-  [StructLayout(LayoutKind.Explicit, Size = 24)] struct PVar { [FieldOffset(0)] public short vt; [FieldOffset(8)] public IntPtr p; }
-  [Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IPropertyStore {
-    int GetCount(out int n);
-    int GetAt(int i, out PKey k);
-    int GetValue(ref PKey k, out PVar v);
-  }
-  // "Uscita predefinita" come nelle Impostazioni audio di Windows (lo stesso che usano SoundSwitch,
-  // EarTrumpet e il modulo AudioDeviceCmdlets): IPolicyConfig del servizio audio di Windows
-  [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")] class PolicyConfigClient {}
-  [Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IPolicyConfig {
-    int GetMixFormat(IntPtr a, IntPtr b); int GetDeviceFormat(IntPtr a, int b, IntPtr c); int ResetDeviceFormat(IntPtr a);
-    int SetDeviceFormat(IntPtr a, IntPtr b, IntPtr c); int GetProcessingPeriod(IntPtr a, int b, IntPtr c, IntPtr d);
-    int SetProcessingPeriod(IntPtr a, IntPtr b); int GetShareMode(IntPtr a, IntPtr b); int SetShareMode(IntPtr a, IntPtr b);
-    int GetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d); int SetPropertyValue(IntPtr a, int b, IntPtr c, IntPtr d);
-    int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string id, int role);
-  }
-  public class Uscita { public string Id; public string Nome; public bool Pred; }
-  [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IAudioSessionManager2 {
-    int GetAudioSessionControl(IntPtr a, int b, out IntPtr c);
-    int GetSimpleAudioVolume(IntPtr a, int b, out IntPtr c);
-    int GetSessionEnumerator(out IAudioSessionEnumerator e);
-  }
-  [Guid("E2F5BB11-0570-40CA-ACDD-3AA01277DEE8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IAudioSessionEnumerator {
-    int GetCount(out int n);
-    int GetSession(int i, out IAudioSessionControl2 s);
-  }
-  [Guid("bfb7ff88-7239-4fc9-8fa2-07c950be9c6d"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IAudioSessionControl2 {
-    int GetState(out int state);
-    int GetDisplayName(out IntPtr name);
-    int SetDisplayName(string v, ref Guid ctx);
-    int GetIconPath(out IntPtr p);
-    int SetIconPath(string v, ref Guid ctx);
-    int GetGroupingParam(out Guid g);
-    int SetGroupingParam(ref Guid g, ref Guid ctx);
-    int RegisterAudioSessionNotification(IntPtr n);
-    int UnregisterAudioSessionNotification(IntPtr n);
-    int GetSessionIdentifier(out IntPtr id);
-    int GetSessionInstanceIdentifier(out IntPtr id);
-    int GetProcessId(out uint pid);
-    int IsSystemSoundsSession();
-    int SetDuckingPreference(bool v);
-  }
-  [Guid("87CE5498-68D6-44E5-9215-6DA47EF883D8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface ISimpleAudioVolume {
-    int SetMasterVolume(float level, ref Guid ctx);
-    int GetMasterVolume(out float level);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
-    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
-  }
-  [Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-  interface IAudioEndpointVolume {
-    int RegisterControlChangeNotify(IntPtr n);
-    int UnregisterControlChangeNotify(IntPtr n);
-    int GetChannelCount(out int n);
-    int SetMasterVolumeLevel(float db, ref Guid ctx);
-    int SetMasterVolumeLevelScalar(float v, ref Guid ctx);
-    int GetMasterVolumeLevel(out float db);
-    int GetMasterVolumeLevelScalar(out float v);
-    int SetChannelVolumeLevel(uint c, float db, ref Guid ctx);
-    int SetChannelVolumeLevelScalar(uint c, float v, ref Guid ctx);
-    int GetChannelVolumeLevel(uint c, out float db);
-    int GetChannelVolumeLevelScalar(uint c, out float v);
-    int SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid ctx);
-    int GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute);
-  }
-  public class Sessione { public uint Pid; public string Nome; public float Vol; public bool Muto; }
-  public static class Mixer {
-    static Guid ctx = Guid.Empty;
-    [DllImport("ole32.dll")] static extern int PropVariantClear(ref PVar v);
-    static string NomeDi(IMMDevice d) {
-      IPropertyStore ps; if (d.OpenPropertyStore(0, out ps) != 0 || ps == null) return "";
-      var k = new PKey { fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"), pid = 14 }; // PKEY_Device_FriendlyName
-      PVar v; if (ps.GetValue(ref k, out v) != 0) return "";
-      string n = v.vt == 31 ? Marshal.PtrToStringUni(v.p) : "";
-      PropVariantClear(ref v);
-      return n ?? "";
-    }
-    // le uscite audio accese (casse, cuffie, monitor…) e quale è quella di adesso
-    public static List<Uscita> Uscite() {
-      var l = new List<Uscita>();
-      var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-      string pred = "";
-      try { IMMDevice dp; if (e.GetDefaultAudioEndpoint(0, 1, out dp) == 0) dp.GetId(out pred); } catch { }
-      IMMDeviceCollection c;
-      Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0, 1, out c)); // eRender, DEVICE_STATE_ACTIVE
-      uint n; Marshal.ThrowExceptionForHR(c.GetCount(out n));
-      for (uint i = 0; i < n && i < 12; i++) {
-        try { IMMDevice d; Marshal.ThrowExceptionForHR(c.Item(i, out d)); string id; Marshal.ThrowExceptionForHR(d.GetId(out id));
-          l.Add(new Uscita { Id = id, Nome = NomeDi(d), Pred = id == pred }); } catch { }
-      }
-      return l;
-    }
-    // la rende predefinita per tutto (console, multimedia, comunicazioni), poi ricontrolla
-    public static bool ScegliUscita(string id) {
-      bool c = false; foreach (var u in Uscite()) c = c || u.Id == id;
-      if (!c) return false; // solo un'uscita che c'è davvero
-      var pc = (IPolicyConfig)(new PolicyConfigClient());
-      for (int r = 0; r < 3; r++) Marshal.ThrowExceptionForHR(pc.SetDefaultEndpoint(id, r));
-      foreach (var u in Uscite()) if (u.Id == id) return u.Pred;
-      return false;
-    }
-    static IMMDevice Dispositivo(int flow, int role) {
-      var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-      IMMDevice d; Marshal.ThrowExceptionForHR(e.GetDefaultAudioEndpoint(flow, role, out d));
-      return d;
-    }
-    static IAudioSessionManager2 Manager(IMMDevice d) {
-      Guid iid = typeof(IAudioSessionManager2).GUID; object o;
-      Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
-      return (IAudioSessionManager2)o;
-    }
-    // tutte le uscite attive (casse, cuffie…): Discord sulle cuffie e il gioco sulle casse
-    static List<IAudioSessionManager2> Managers() {
-      var l = new List<IAudioSessionManager2>();
-      try {
-        var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-        IMMDeviceCollection c;
-        Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(0, 1, out c)); // eRender, DEVICE_STATE_ACTIVE
-        uint n; Marshal.ThrowExceptionForHR(c.GetCount(out n));
-        for (uint i = 0; i < n; i++) {
-          try { IMMDevice d; Marshal.ThrowExceptionForHR(c.Item(i, out d)); l.Add(Manager(d)); } catch { }
-        }
-      } catch { }
-      if (l.Count == 0) l.Add(Manager(Dispositivo(0, 1))); // riserva: l'uscita predefinita
-      return l;
-    }
-    // tutti i microfoni attivi (webcam, cuffie USB…): Discord o Teams possono usarne uno che non è
-    // il predefinito, e "Microfono spento" deve essere vero per tutti
-    static List<IAudioEndpointVolume> Microfoni() {
-      var l = new List<IAudioEndpointVolume>();
-      var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
-      IMMDeviceCollection c;
-      Marshal.ThrowExceptionForHR(e.EnumAudioEndpoints(1, 1, out c)); // eCapture, DEVICE_STATE_ACTIVE
-      uint n; Marshal.ThrowExceptionForHR(c.GetCount(out n));
-      for (uint i = 0; i < n; i++) {
-        IMMDevice d; Marshal.ThrowExceptionForHR(c.Item(i, out d));
-        Guid iid = typeof(IAudioEndpointVolume).GUID; object o;
-        Marshal.ThrowExceptionForHR(d.Activate(ref iid, 23, IntPtr.Zero, out o));
-        l.Add((IAudioEndpointVolume)o);
-      }
-      if (l.Count == 0) Marshal.ThrowExceptionForHR(unchecked((int)0x80070490)); // nessun microfono
-      return l;
-    }
-    public static List<Sessione> Elenco() {
-      var l = new List<Sessione>();
-      foreach (var m in Managers()) {
-        IAudioSessionEnumerator en; if (m.GetSessionEnumerator(out en) != 0 || en == null) continue;
-        int n; en.GetCount(out n);
-        for (int i = 0; i < n; i++) {
-          IAudioSessionControl2 s; en.GetSession(i, out s);
-          uint pid; s.GetProcessId(out pid);
-          int st; s.GetState(out st);
-          if (pid == 0 || st == 2) continue; // suoni di sistema, sessioni scadute
-          var v = (ISimpleAudioVolume)s; float vol; bool muto;
-          v.GetMasterVolume(out vol); v.GetMute(out muto);
-          string nome = "";
-          try { nome = Process.GetProcessById((int)pid).ProcessName; } catch { continue; }
-          l.Add(new Sessione { Pid = pid, Nome = nome, Vol = vol, Muto = muto });
-        }
-      }
-      return l;
-    }
-    public static bool Imposta(uint pid, float vol) {
-      bool fatto = false, trovata = false;
-      foreach (var m in Managers()) {
-        IAudioSessionEnumerator en; if (m.GetSessionEnumerator(out en) != 0 || en == null) continue;
-        int n; en.GetCount(out n);
-        for (int i = 0; i < n; i++) {
-          IAudioSessionControl2 s; en.GetSession(i, out s);
-          uint p; s.GetProcessId(out p);
-          if (p != pid) continue;
-          var v = (ISimpleAudioVolume)s;
-          trovata = true;
-          // conta solo se Windows ha accettato davvero (sessione scaduta, cuffie staccate: errore)
-          if (v.SetMasterVolume(Math.Max(0f, Math.Min(1f, vol)), ref ctx) != 0) continue;
-          if (vol > 0 && v.SetMute(false, ref ctx) != 0) continue;
-          fatto = true;
-        }
-      }
-      if (trovata && !fatto) throw new Exception("Windows non ha accettato il volume");
-      return fatto;
-    }
-    // muto solo se lo sono tutti i microfoni attivi
-    public static bool MicMuto() {
-      foreach (var v in Microfoni()) { bool m; Marshal.ThrowExceptionForHR(v.GetMute(out m)); if (!m) return false; }
-      return true;
-    }
-    public static bool MicImposta(bool m) {
-      foreach (var v in Microfoni()) Marshal.ThrowExceptionForHR(v.SetMute(m, ref ctx));
-      return MicMuto();
-    }
-  }
-}
-'@
-} catch { [Console]::Out.WriteLine('ERR avvio ' + $_.Exception.Message); [Console]::Out.Flush(); exit 2 }
-[Console]::Out.WriteLine('PRONTO'); [Console]::Out.Flush()
-while ($true) {
-  $r = [Console]::In.ReadLine()
-  if ($r -eq $null) { break }
-  $p = $r.Split(' ')
-  try {
-    switch ($p[0]) {
-      'LISTA' {
-        $l = @([TassoAudio.Mixer]::Elenco() | ForEach-Object { [ordered]@{ pid = $_.Pid; nome = $_.Nome; vol = [math]::Round($_.Vol, 3); muto = $_.Muto } })
-        [Console]::Out.WriteLine('VOL ' + (ConvertTo-Json -Compress -InputObject $l))
-      }
-      'SET' {
-        $ok = [TassoAudio.Mixer]::Imposta([uint32]$p[1], [single]::Parse($p[2], [Globalization.CultureInfo]::InvariantCulture))
-        [Console]::Out.WriteLine('SET ' + $ok)
-      }
-      'USCITE' {
-        $l = @([TassoAudio.Mixer]::Uscite() | ForEach-Object { [ordered]@{ id = $_.Id; nome = $_.Nome; pred = $_.Pred } })
-        [Console]::Out.WriteLine('USC ' + (ConvertTo-Json -Compress -InputObject $l))
-      }
-      'USCITA' {
-        [Console]::Out.WriteLine('USCOK ' + [TassoAudio.Mixer]::ScegliUscita($p[1]))
-      }
-      'MIC' {
-        [Console]::Out.WriteLine('MIC ' + [TassoAudio.Mixer]::MicMuto())
-      }
-      'MICMUTO' {
-        [Console]::Out.WriteLine('MIC ' + [TassoAudio.Mixer]::MicImposta($p[1] -eq '1'))
-      }
-    }
-  } catch { [Console]::Out.WriteLine('ERR ' + $p[0] + ' ' + $_.Exception.Message) }
-  [Console]::Out.Flush()
-}
-`
+var (
+	clsidMMDeviceEnumerator = windows.GUID{Data1: 0xBCDE0395, Data2: 0xE52F, Data3: 0x467C, Data4: [8]byte{0x8E, 0x3D, 0xC4, 0x57, 0x92, 0x91, 0x69, 0x2E}}
+	iidIMMDeviceEnumerator  = windows.GUID{Data1: 0xA95664D2, Data2: 0x9614, Data3: 0x4F35, Data4: [8]byte{0xA7, 0x46, 0xDE, 0x8D, 0xB6, 0x36, 0x17, 0xE6}}
+	iidIAudioSessionMgr2    = windows.GUID{Data1: 0x77AA99A0, Data2: 0x1BD6, Data3: 0x484F, Data4: [8]byte{0x8B, 0xC7, 0x2C, 0x65, 0x4C, 0x9A, 0x9B, 0x6F}}
+	iidIAudioSessionCtl2    = windows.GUID{Data1: 0xBFB7FF88, Data2: 0x7239, Data3: 0x4FC9, Data4: [8]byte{0x8F, 0xA2, 0x07, 0xC9, 0x50, 0xBE, 0x9C, 0x6D}}
+	iidISimpleAudioVolume   = windows.GUID{Data1: 0x87CE5498, Data2: 0x68D6, Data3: 0x44E5, Data4: [8]byte{0x92, 0x15, 0x6D, 0xA4, 0x7E, 0xF8, 0x83, 0xD8}}
+	iidIAudioEndpointVolume = windows.GUID{Data1: 0x5CDF2C82, Data2: 0x841E, Data3: 0x4546, Data4: [8]byte{0x97, 0x22, 0x0C, 0xF7, 0x40, 0x78, 0x22, 0x9A}}
+	// "Uscita predefinita" come nelle Impostazioni audio di Windows (lo stesso che usano SoundSwitch,
+	// EarTrumpet e il modulo AudioDeviceCmdlets): IPolicyConfig del servizio audio di Windows
+	clsidPolicyConfigClient = windows.GUID{Data1: 0x870AF99C, Data2: 0x171D, Data3: 0x4F9E, Data4: [8]byte{0xAF, 0x0D, 0xE6, 0x3D, 0xF4, 0x0C, 0x2B, 0xC9}}
+	iidIPolicyConfig        = windows.GUID{Data1: 0xF8679F50, Data2: 0x850A, Data3: 0x41CF, Data4: [8]byte{0x9C, 0x72, 0x43, 0x0F, 0x29, 0x02, 0x90, 0xC8}}
+	// PKEY_Device_FriendlyName
+	pkeyNomeDispositivo = struct {
+		fmtid windows.GUID
+		pid   uint32
+	}{windows.GUID{Data1: 0xA45C254E, Data2: 0xDF1C, Data3: 0x4EFD, Data4: [8]byte{0x80, 0x20, 0x67, 0xD1, 0x46, 0xA8, 0x50, 0xE0}}, 14}
 
-type dkAudio struct {
-	mu            sync.Mutex
-	in            io.WriteCloser
-	risp          chan string
-	vivo          bool
-	errore        string
-	falliti       int
-	ultimoFallito time.Time // dopo 3 avvii falliti si riprova una volta ogni 2 minuti
-	usato         time.Time
-	proc          *os.Process
-	chiedi        sync.Mutex // un comando alla volta: la risposta è sempre quella del comando giusto
-}
+	pAudioCoUninit      = ole32.NewProc("CoUninitialize")
+	pAudioTaskMemFree   = ole32.NewProc("CoTaskMemFree")
+	pAudioPropVarClear  = ole32.NewProc("PropVariantClear")
+	errAudioNessunMic   = errors.New("nessun microfono acceso")
+	errAudioNonRisponde = errors.New("Windows non risponde")
+)
 
-var dka = &dkAudio{}
+// Tabelle delle funzioni (0-2 sono di IUnknown):
+//   IMMDeviceEnumerator:     3 EnumAudioEndpoints, 4 GetDefaultAudioEndpoint
+//   IMMDeviceCollection:     3 GetCount, 4 Item
+//   IMMDevice:               3 Activate, 4 OpenPropertyStore, 5 GetId
+//   IPropertyStore:          5 GetValue
+//   IAudioSessionManager2:   5 GetSessionEnumerator
+//   IAudioSessionEnumerator: 3 GetCount, 4 GetSession
+//   IAudioSessionControl2:   3 GetState, 14 GetProcessId
+//   ISimpleAudioVolume:      3 SetMasterVolume, 4 GetMasterVolume, 5 SetMute, 6 GetMute
+//   IAudioEndpointVolume:    14 SetMute, 15 GetMute
+//   IPolicyConfig:           13 SetDefaultEndpoint
+// I float passano nei registri come gli interi: Go li copia anche nei registri XMM (x64).
 
-// audioChiedi manda un comando e aspetta la sua risposta (una riga).
-func audioChiedi(cmd string, timeout time.Duration) (string, error) {
-	if err := audioAvvia(); err != nil {
-		return "", err
-	}
-	dka.chiedi.Lock()
-	defer dka.chiedi.Unlock()
-	pref := strings.Fields(cmd)[0]
-	// ogni comando ha la sua parola di risposta (vedi psAudio): se non combaciano, la risposta
-	// giusta verrebbe scartata come "vecchia" e dopo l'attesa PowerShell si chiuderebbe
-	// (foto di Sergio, 1 dic: "Windows non ha dato le uscite audio")
-	pref = audioRisposta(pref)
-	dka.mu.Lock()
-	in, risp, proc := dka.in, dka.risp, dka.proc
-	dka.usato = time.Now()
-	dka.mu.Unlock()
-	// svuoto risposte vecchie rimaste (un comando andato oltre il tempo)
-	for {
-		select {
-		case _, ok := <-risp:
-			if !ok {
-				// il lettore ha chiuso il canale: PowerShell è morto, al prossimo comando riparte
-				dka.mu.Lock()
-				if dka.proc == proc {
-					dka.vivo = false
-				}
-				dka.mu.Unlock()
-				return "", fmt.Errorf("audio chiuso")
-			}
-			continue
-		default:
-		}
-		break
-	}
-	if _, err := io.WriteString(in, cmd+"\n"); err != nil {
-		return "", err
-	}
-	scade := time.After(timeout)
-	for {
-		select {
-		case r, ok := <-risp:
-			if !ok {
-				return "", fmt.Errorf("audio chiuso")
-			}
-			if strings.HasPrefix(r, "ERR ") {
-				return "", fmt.Errorf("%s", strings.TrimPrefix(r, "ERR "+strings.Fields(cmd)[0]+" "))
-			}
-			if !strings.HasPrefix(r, pref+" ") {
-				continue // risposta di un comando vecchio
-			}
-			return r, nil
-		case <-scade:
-			// bloccato: lo chiudo, al prossimo comando riparte pulito
-			dka.mu.Lock()
-			if dka.proc == proc && proc != nil {
-				_ = proc.Kill()
-				dka.vivo = false
-			}
-			dka.mu.Unlock()
-			return "", fmt.Errorf("Windows non risponde")
-		}
-	}
-}
+const (
+	eRender        = 0
+	eCapture       = 1
+	statoAttivo    = 1  // DEVICE_STATE_ACTIVE
+	clsctxTutti    = 23 // CLSCTX_ALL
+	sessScaduta    = 2  // AudioSessionStateExpired
+	audioMaxUscite = 12
+)
 
-// audioRisposta: la parola con cui PowerShell risponde a ogni comando.
-func audioRisposta(cmd string) string {
-	switch cmd {
-	case "LISTA":
-		return "VOL"
-	case "MICMUTO":
-		return "MIC"
-	case "USCITE":
-		return "USC"
-	case "USCITA":
-		return "USCOK"
-	}
-	return cmd
-}
+// audioUnoAllaVolta: un comando alla volta, così due tocchi veloci non si accavallano.
+var audioUnoAllaVolta = make(chan struct{}, 1)
 
-var dkAudioAvvioMu sync.Mutex
+// audioFiliPersi: i fili COM rimasti bloccati dentro Windows (servizio audio che si riavvia, driver
+// delle cuffie piantato). Allo scadere del tempo il filo bloccato si lascia andare e il gettone torna
+// libero, così il comando dopo apre un filo nuovo con un COM nuovo (prima l'audio dell'isola restava
+// "Windows non risponde" fino al riavvio di Tasso). Al massimo audioMaxFiliPersi fili persi insieme:
+// oltre, si aspetta che uno finisca (niente fili che si accumulano per sempre).
+var audioFiliPersi atomic.Int32
 
-func audioAvvia() error {
-	dkAudioAvvioMu.Lock()
-	defer dkAudioAvvioMu.Unlock()
-	dka.mu.Lock()
-	if dka.vivo {
-		dka.mu.Unlock()
-		return nil
+const audioMaxFiliPersi = 3
+
+// conAudio fa f in un filo del sistema con COM acceso, e aspetta al massimo "attesa": se Windows non
+// risponde (servizio audio bloccato) l'isola non si ferma, dice "Windows non risponde".
+// Il risultato passa solo dal canale: se il tempo scade, quello che f scrive dopo non lo legge
+// nessuno (niente due fili sulla stessa variabile).
+func conAudio[T any](attesa time.Duration, f func() (T, error)) (T, error) {
+	var zero T
+	select {
+	case audioUnoAllaVolta <- struct{}{}:
+	case <-time.After(attesa):
+		return zero, errAudioNonRisponde // il comando di prima è ancora bloccato
 	}
-	if dka.falliti >= 3 {
-		if time.Since(dka.ultimoFallito) < 2*time.Minute {
-			e := dka.errore
-			dka.mu.Unlock()
-			return fmt.Errorf("audio non disponibile: %s", e)
-		}
-		// un intoppo passeggero (antivirus all'avvio del PC) si sistema da solo: riprovo una volta
-		dka.falliti = 2
+	type esito struct {
+		v   T
+		err error
 	}
-	dka.mu.Unlock()
-	path, err := writeScript(psAudio)
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", path)
-	cmd.Dir = sistema32()
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
-	in, err1 := cmd.StdinPipe()
-	out, err2 := cmd.StdoutPipe()
-	if err1 != nil || err2 != nil {
-		togliScript(path)
-		return fmt.Errorf("PowerShell")
-	}
-	if err := cmd.Start(); err != nil {
-		togliScript(path)
-		dka.mu.Lock()
-		dka.falliti++
-		dka.ultimoFallito = time.Now()
-		dka.errore = err.Error()
-		dka.mu.Unlock()
-		return err
-	}
-	job := jobCheMuore(cmd.Process.Pid)
-	risp := make(chan string, 8)
-	pronto := make(chan string, 1)
+	fatto := make(chan esito, 1)
+	// chi libera il gettone: il filo quando finisce, oppure chi aspetta allo scadere (filo perso)
+	var mu sync.Mutex
+	finito, perso := false, false
 	go func() {
-		defer guard("dock:audio")
-		sc := bufio.NewScanner(out)
-		sc.Buffer(make([]byte, 64*1024), 1<<20)
-		primo := true
-		for sc.Scan() {
-			r := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "\ufeff")
-			if r == "" {
-				continue
+		defer func() {
+			mu.Lock()
+			finito = true
+			p := perso
+			mu.Unlock()
+			if p {
+				audioFiliPersi.Add(-1) // il gettone l'ha già liberato chi aspettava
+			} else {
+				<-audioUnoAllaVolta
 			}
-			if primo {
-				primo = false
-				pronto <- r
-				continue
+		}()
+		defer func() {
+			if r := recover(); r != nil {
+				scriviAvvio(fmt.Sprintf("Tasso Dock, audio: errore interno %v", r))
+				fatto <- esito{zero, fmt.Errorf("errore interno")}
 			}
-			select {
-			case risp <- r:
-			default:
-			}
+		}()
+		runtime.LockOSThread()
+		defer runtime.UnlockOSThread()
+		// COINIT_MULTITHREADED. Se il filo era già acceso in un altro modo (RPC_E_CHANGED_MODE) le
+		// chiamate funzionano lo stesso, ma CoUninitialize non va fatto.
+		hr, _, _ := pCoInitializeEx.Call(0, 0)
+		if hrOK(hr) {
+			defer pAudioCoUninit.Call()
 		}
-		if primo {
-			pronto <- "ERR avvio PowerShell si è chiuso subito"
-		}
-		_ = cmd.Wait()
-		job.close()
-		togliScript(path)
-		dka.mu.Lock()
-		if dka.risp == risp { // solo se sono ancora io: non spengo un lettore nuovo già partito
-			dka.vivo = false
-		}
-		dka.mu.Unlock()
-		close(risp)
+		v, err := f()
+		fatto <- esito{v, err}
 	}()
 	select {
-	case r := <-pronto:
-		if r != "PRONTO" {
-			_ = cmd.Process.Kill()
-			dka.mu.Lock()
-			dka.falliti++
-			dka.ultimoFallito = time.Now()
-			dka.errore = strings.TrimPrefix(r, "ERR avvio ")
-			dka.mu.Unlock()
-			scriviAvvio("Tasso Dock, audio: " + r)
-			return fmt.Errorf("audio non disponibile")
+	case e := <-fatto:
+		return e.v, e.err
+	case <-time.After(attesa):
+		mu.Lock()
+		if !finito && audioFiliPersi.Load() < audioMaxFiliPersi {
+			perso = true
+			audioFiliPersi.Add(1)
+			<-audioUnoAllaVolta // il gettone è di questo comando: torna libero subito
+			scriviAvvio("Tasso Dock, audio: Windows non ha risposto in tempo, il prossimo comando riparte da capo")
 		}
-	case <-time.After(25 * time.Second):
-		_ = cmd.Process.Kill()
-		dka.mu.Lock()
-		dka.falliti++
-		dka.ultimoFallito = time.Now()
-		dka.errore = "troppo lento"
-		dka.mu.Unlock()
-		return fmt.Errorf("audio non disponibile")
+		mu.Unlock()
+		return zero, errAudioNonRisponde
 	}
-	dka.mu.Lock()
-	dka.in, dka.risp, dka.vivo, dka.usato, dka.proc = in, risp, true, time.Now(), cmd.Process
-	dka.falliti, dka.errore = 0, "" // partito: gli intoppi di prima non contano più
-	dka.mu.Unlock()
-	// si chiude da solo dopo 3 minuti senza comandi (l'isola chiusa non lo usa)
-	go func() {
-		defer guard("dock:audio-fine")
-		for {
-			time.Sleep(30 * time.Second)
-			dka.mu.Lock()
-			vivo, fermo := dka.vivo, time.Since(dka.usato) > 3*time.Minute
-			if vivo && fermo {
-				_ = dka.in.Close()
-				dka.vivo = false
-			}
-			dka.mu.Unlock()
-			if !vivo || fermo {
-				return
-			}
+}
+
+func erroreHR(cosa string, hr uintptr) error {
+	return fmt.Errorf("%s (0x%08X)", cosa, uint32(hr))
+}
+
+func audioEnumeratore() (comObj, error) {
+	var e comObj
+	hr, _, _ := pCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidMMDeviceEnumerator)), 0, clsctxTutti,
+		uintptr(unsafe.Pointer(&iidIMMDeviceEnumerator)), uintptr(unsafe.Pointer(&e)))
+	if !hrOK(hr) || e == 0 {
+		return 0, erroreHR("audio di Windows non raggiungibile", hr)
+	}
+	return e, nil
+}
+
+// audioDispositivi: i dispositivi accesi (flow = eRender casse/cuffie, eCapture microfoni), da
+// rilasciare uno per uno.
+func audioDispositivi(e comObj, flow uintptr) ([]comObj, error) {
+	var c comObj
+	hr, _, _ := syscall.SyscallN(metodo(e, 3), uintptr(e), flow, statoAttivo, uintptr(unsafe.Pointer(&c)))
+	if !hrOK(hr) || c == 0 {
+		return nil, erroreHR("Windows non ha dato i dispositivi audio", hr)
+	}
+	defer c.release()
+	var n uint32
+	if hr, _, _ = syscall.SyscallN(metodo(c, 3), uintptr(c), uintptr(unsafe.Pointer(&n))); !hrOK(hr) {
+		return nil, erroreHR("Windows non ha dato i dispositivi audio", hr)
+	}
+	out := []comObj{}
+	for i := uint32(0); i < n && i < 32; i++ {
+		var d comObj
+		if hr, _, _ = syscall.SyscallN(metodo(c, 4), uintptr(c), uintptr(i), uintptr(unsafe.Pointer(&d))); hrOK(hr) && d != 0 {
+			out = append(out, d)
 		}
-	}()
-	return nil
+	}
+	return out, nil
+}
+
+func rilasciaTutti(l []comObj) {
+	for _, o := range l {
+		o.release()
+	}
+}
+
+// audioAttiva: IMMDevice::Activate (da rilasciare), o 0.
+func audioAttiva(d comObj, iid *windows.GUID) comObj {
+	var o comObj
+	if hr, _, _ := syscall.SyscallN(metodo(d, 3), uintptr(d), uintptr(unsafe.Pointer(iid)), clsctxTutti, 0, uintptr(unsafe.Pointer(&o))); !hrOK(hr) {
+		return 0
+	}
+	return o
+}
+
+// stringaCOM: legge e libera una stringa data da Windows (CoTaskMemAlloc).
+func stringaCOM(p uintptr) string {
+	if p == 0 {
+		return ""
+	}
+	s := windows.UTF16PtrToString((*uint16)(puntatore(p)))
+	pAudioTaskMemFree.Call(p)
+	return s
+}
+
+func audioIDDi(d comObj) string {
+	var p uintptr
+	if hr, _, _ := syscall.SyscallN(metodo(d, 5), uintptr(d), uintptr(unsafe.Pointer(&p))); !hrOK(hr) {
+		return ""
+	}
+	return stringaCOM(p)
+}
+
+// propVariant: PROPVARIANT di 24 byte (x64).
+type propVariant struct {
+	vt  uint16
+	_   [3]uint16
+	val uintptr
+	_   uintptr
+}
+
+func audioNomeDi(d comObj) string {
+	var ps comObj
+	if hr, _, _ := syscall.SyscallN(metodo(d, 4), uintptr(d), 0, uintptr(unsafe.Pointer(&ps))); !hrOK(hr) || ps == 0 { // STGM_READ
+		return ""
+	}
+	defer ps.release()
+	var v propVariant
+	if hr, _, _ := syscall.SyscallN(metodo(ps, 5), uintptr(ps), uintptr(unsafe.Pointer(&pkeyNomeDispositivo)), uintptr(unsafe.Pointer(&v))); !hrOK(hr) {
+		return ""
+	}
+	n := ""
+	if v.vt == 31 && v.val != 0 { // VT_LPWSTR
+		n = windows.UTF16PtrToString((*uint16)(puntatore(v.val)))
+	}
+	pAudioPropVarClear.Call(uintptr(unsafe.Pointer(&v)))
+	return n
+}
+
+func audioPredefinito(e comObj, flow, ruolo uintptr) string {
+	var d comObj
+	if hr, _, _ := syscall.SyscallN(metodo(e, 4), uintptr(e), flow, ruolo, uintptr(unsafe.Pointer(&d))); !hrOK(hr) || d == 0 {
+		return ""
+	}
+	defer d.release()
+	return audioIDDi(d)
+}
+
+// nomeProcesso: il nome del programma (senza .exe), come il "Nome" di Gestione attività.
+func nomeProcesso(pid uint32) string {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return ""
+	}
+	defer windows.CloseHandle(h)
+	buf := make([]uint16, windows.MAX_PATH*2)
+	n := uint32(len(buf))
+	if windows.QueryFullProcessImageName(h, 0, &buf[0], &n) != nil {
+		return ""
+	}
+	b := filepath.Base(windows.UTF16ToString(buf[:n]))
+	return strings.TrimSuffix(b, filepath.Ext(b))
 }
 
 type dkSessione struct {
-	Pid  uint32  `json:"pid"`
-	Nome string  `json:"nome"`
-	Vol  float64 `json:"vol"`
-	Muto bool    `json:"muto"`
+	Pid  uint32
+	Nome string
+	Vol  float64
+	Muto bool
+}
+
+// audioSessioni passa ogni sessione audio viva di ogni uscita accesa (Discord sulle cuffie e il
+// gioco sulle casse) a f, con il suo volume (ISimpleAudioVolume) e il programma.
+func audioSessioni(f func(pid uint32, vol comObj)) error {
+	e, err := audioEnumeratore()
+	if err != nil {
+		return err
+	}
+	defer e.release()
+	usc, err := audioDispositivi(e, eRender)
+	if err != nil {
+		return err
+	}
+	defer rilasciaTutti(usc)
+	for _, d := range usc {
+		m := audioAttiva(d, &iidIAudioSessionMgr2)
+		if m == 0 {
+			continue
+		}
+		var en comObj
+		if hr, _, _ := syscall.SyscallN(metodo(m, 5), uintptr(m), uintptr(unsafe.Pointer(&en))); !hrOK(hr) || en == 0 {
+			m.release()
+			continue
+		}
+		var n int32
+		syscall.SyscallN(metodo(en, 3), uintptr(en), uintptr(unsafe.Pointer(&n)))
+		for i := int32(0); i < n && i < 128; i++ {
+			var s comObj
+			if hr, _, _ := syscall.SyscallN(metodo(en, 4), uintptr(en), uintptr(i), uintptr(unsafe.Pointer(&s))); !hrOK(hr) || s == 0 {
+				continue
+			}
+			s2 := interfaccia(s, &iidIAudioSessionCtl2)
+			s.release()
+			if s2 == 0 {
+				continue
+			}
+			var pid uint32
+			var st int32
+			syscall.SyscallN(metodo(s2, 14), uintptr(s2), uintptr(unsafe.Pointer(&pid)))
+			syscall.SyscallN(metodo(s2, 3), uintptr(s2), uintptr(unsafe.Pointer(&st)))
+			if pid != 0 && st != sessScaduta { // suoni di sistema, sessioni scadute
+				if v := interfaccia(s2, &iidISimpleAudioVolume); v != 0 {
+					f(pid, v)
+					v.release()
+				}
+			}
+			s2.release()
+		}
+		en.release()
+		m.release()
+	}
+	return nil
+}
+
+func audioElenco() ([]dkSessione, error) {
+	return conAudio(8*time.Second, func() ([]dkSessione, error) {
+		var l []dkSessione
+		err := audioSessioni(func(pid uint32, v comObj) {
+			nome := nomeProcesso(pid)
+			if nome == "" {
+				return // programma già chiuso
+			}
+			var vol float32
+			var muto int32
+			syscall.SyscallN(metodo(v, 4), uintptr(v), uintptr(unsafe.Pointer(&vol)))
+			syscall.SyscallN(metodo(v, 6), uintptr(v), uintptr(unsafe.Pointer(&muto)))
+			l = append(l, dkSessione{Pid: pid, Nome: nome, Vol: math.Round(float64(vol)*1000) / 1000, Muto: muto != 0})
+		})
+		return l, err
+	})
+}
+
+// audioImposta: volume di tutte le sessioni di un programma. Conta solo se Windows ha accettato
+// davvero (sessione scaduta, cuffie staccate: errore).
+func audioImposta(pid uint32, vol float64) (bool, error) {
+	livello := uintptr(math.Float32bits(float32(math.Max(0, math.Min(1, vol))))) // va in XMM1
+	return conAudio(5*time.Second, func() (bool, error) {
+		fatto, trovata := false, false
+		var ctx windows.GUID // GUID_NULL: nessun evento "chi ha cambiato"
+		err := audioSessioni(func(p uint32, v comObj) {
+			if p != pid {
+				return
+			}
+			trovata = true
+			if hr, _, _ := syscall.SyscallN(metodo(v, 3), uintptr(v), livello, uintptr(unsafe.Pointer(&ctx))); !hrOK(hr) {
+				return
+			}
+			if vol > 0 {
+				if hr, _, _ := syscall.SyscallN(metodo(v, 5), uintptr(v), 0, uintptr(unsafe.Pointer(&ctx))); !hrOK(hr) {
+					return
+				}
+			}
+			fatto = true
+		})
+		if err != nil {
+			return false, err
+		}
+		if trovata && !fatto {
+			return false, fmt.Errorf("Windows non ha accettato il volume")
+		}
+		return fatto, nil
+	})
+}
+
+// micMutiDaTasso: gli ID dei microfoni che "Spegni il microfono" ha messo muti (erano accesi).
+// "Microfono" toglie il muto solo a questi: un microfono che avevi messo muto tu (la webcam, il
+// Missaggio stereo) resta muto. Solo in memoria: se Tasso riparte, si riaccende il microfono
+// predefinito di Windows.
+var (
+	micMuMuti      sync.Mutex
+	micMutiDaTasso map[string]bool
+	errMicSparito  = errors.New("microfono staccato")
+)
+
+// micSparito: Windows dice che il dispositivo non c'è più (staccato proprio adesso):
+// AUDCLNT_E_DEVICE_INVALIDATED o ERROR_NOT_FOUND. Non è un errore: quel microfono si salta.
+func micSparito(hr uintptr) bool {
+	return uint32(hr) == 0x88890004 || uint32(hr) == 0x80070490
+}
+
+type micVol struct {
+	id string
+	v  comObj
+}
+
+// micStato: true = muto. errMicSparito se il microfono non c'è più.
+func micStato(v comObj) (bool, error) {
+	var m int32
+	if hr, _, _ := syscall.SyscallN(metodo(v, 15), uintptr(v), uintptr(unsafe.Pointer(&m))); !hrOK(hr) {
+		if micSparito(hr) {
+			return false, errMicSparito
+		}
+		return false, erroreHR("Windows non ha dato il microfono", hr)
+	}
+	return m != 0, nil
+}
+
+// audioMic: tutti i microfoni accesi (webcam, cuffie USB…): Discord o Teams possono usarne uno che
+// non è il predefinito, e "Microfono spento" deve essere vero per tutti. imposta < 0 = solo legge,
+// 1 = muto (solo quelli accesi, e si ricorda quali), 0 = riaccende solo quelli messi muti da Tasso.
+// Muto solo se lo sono tutti.
+func audioMic(imposta int) (bool, error) {
+	return conAudio(6*time.Second, func() (bool, error) {
+		e, err := audioEnumeratore()
+		if err != nil {
+			return false, err
+		}
+		defer e.release()
+		mic, err := audioDispositivi(e, eCapture)
+		if err != nil {
+			return false, err
+		}
+		defer rilasciaTutti(mic)
+		var ctx windows.GUID
+		var vols []micVol
+		// Missaggio stereo e cavi virtuali non sono microfoni (dock.MicNonVoce): si saltano, tranne
+		// quello scelto come microfono di Windows (predefinito o per le comunicazioni).
+		pred := map[string]bool{}
+		for _, r := range []uintptr{0, 2} { // eConsole, eCommunications
+			if id := audioPredefinito(e, eCapture, r); id != "" {
+				pred[id] = true
+			}
+		}
+		for _, d := range mic {
+			id := audioIDDi(d)
+			if dock.MicNonVoce(audioNomeDi(d), pred[id]) {
+				continue
+			}
+			if v := audioAttiva(d, &iidIAudioEndpointVolume); v != 0 {
+				vols = append(vols, micVol{id: id, v: v})
+			}
+		}
+		defer func() {
+			for _, m := range vols {
+				m.v.release()
+			}
+		}()
+		metti := func(v comObj, muto int) uintptr {
+			hr, _, _ := syscall.SyscallN(metodo(v, 14), uintptr(v), uintptr(muto), uintptr(unsafe.Pointer(&ctx)))
+			return hr
+		}
+		switch imposta {
+		case 1:
+			// solo quelli accesi; se Windows ne rifiuta uno, quelli già cambiati tornano accesi: mai mezzi muti
+			var cambiati []micVol
+			for _, m := range vols {
+				muto, err := micStato(m.v)
+				if errors.Is(err, errMicSparito) {
+					continue // staccato proprio adesso
+				}
+				if err != nil {
+					// non so com'era: mi fermo prima di cambiarlo, e rimetto gli altri
+					for _, c := range cambiati {
+						metti(c.v, 0)
+					}
+					return false, err
+				}
+				if muto {
+					continue // muto già prima: non è di Tasso, "Microfono" non lo riaccende
+				}
+				if hr := metti(m.v, 1); !hrOK(hr) {
+					if micSparito(hr) {
+						continue
+					}
+					for _, c := range cambiati {
+						metti(c.v, 0)
+					}
+					return false, erroreHR("Windows non ha cambiato il microfono", hr)
+				}
+				cambiati = append(cambiati, m)
+			}
+			micMuMuti.Lock()
+			if micMutiDaTasso == nil {
+				micMutiDaTasso = map[string]bool{}
+			}
+			for _, c := range cambiati {
+				if c.id != "" {
+					micMutiDaTasso[c.id] = true
+				}
+			}
+			micMuMuti.Unlock()
+		case 0:
+			micMuMuti.Lock()
+			da := micMutiDaTasso
+			micMutiDaTasso = nil
+			micMuMuti.Unlock()
+			presenti := 0
+			for _, m := range vols {
+				if da[m.id] {
+					presenti++
+				}
+			}
+			if presenti == 0 {
+				// Tasso non ricorda niente (riavviato, muto messo da altri, microfoni di prima staccati):
+				// si riaccende il microfono di Windows
+				da = map[string]bool{}
+				for _, r := range []uintptr{0, 2} { // eConsole, eCommunications
+					if id := audioPredefinito(e, eCapture, r); id != "" {
+						da[id] = true
+					}
+				}
+			}
+			var rifiutato uintptr
+			for _, m := range vols {
+				if !da[m.id] {
+					continue
+				}
+				if hr := metti(m.v, 0); !hrOK(hr) && !micSparito(hr) {
+					rifiutato = hr
+				}
+			}
+			if rifiutato != 0 {
+				return false, erroreHR("Windows non ha cambiato il microfono", rifiutato)
+			}
+		}
+		muti, trovati := true, 0
+		for _, m := range vols {
+			muto, err := micStato(m.v)
+			if errors.Is(err, errMicSparito) {
+				continue
+			}
+			if err != nil {
+				return false, err
+			}
+			trovati++
+			if !muto {
+				muti = false
+			}
+		}
+		if trovati == 0 {
+			return false, errAudioNessunMic
+		}
+		if !muti {
+			// qualcuno ha riacceso un microfono (dal tasto delle cuffie, da Windows): quello non è più
+			// "messo muto da Tasso"
+			micMuMuti.Lock()
+			for _, m := range vols {
+				if muto, err := micStato(m.v); err == nil && !muto {
+					delete(micMutiDaTasso, m.id)
+				}
+			}
+			micMuMuti.Unlock()
+		}
+		return muti, nil
+	})
+}
+
+// audioUscite: le uscite audio accese (casse, cuffie, monitor…) e quale è quella di adesso.
+func audioUscite() ([]dkUscita, error) {
+	return conAudio(8*time.Second, func() ([]dkUscita, error) {
+		l := audioUsciteCOM()
+		if l == nil {
+			return nil, fmt.Errorf("Windows non ha dato le uscite audio")
+		}
+		return l, nil
+	})
+}
+
+// audioUsciteCOM: dentro conAudio. nil = errore.
+func audioUsciteCOM() []dkUscita {
+	e, err := audioEnumeratore()
+	if err != nil {
+		return nil
+	}
+	defer e.release()
+	pred := audioPredefinito(e, eRender, 1) // eMultimedia
+	usc, err := audioDispositivi(e, eRender)
+	if err != nil {
+		return nil
+	}
+	defer rilasciaTutti(usc)
+	l := []dkUscita{}
+	altre := 0
+	for _, d := range usc {
+		id := audioIDDi(d)
+		if id == "" {
+			continue
+		}
+		// al massimo audioMaxUscite, ma quella di adesso c'è sempre (anche se Windows la mette per
+		// tredicesima): se no nessuna riga avrebbe la spunta e il giro partirebbe dalla prima
+		if id != pred {
+			if altre >= audioMaxUscite {
+				continue
+			}
+			altre++
+		}
+		l = append(l, dkUscita{ID: id, Nome: audioNomeDi(d), Pred: id == pred})
+	}
+	if len(l) > audioMaxUscite {
+		// 12 + quella di adesso: si toglie l'ultima delle altre
+		for i := len(l) - 1; i >= 0; i-- {
+			if !l[i].Pred {
+				l = append(l[:i], l[i+1:]...)
+				break
+			}
+		}
+	}
+	return l
+}
+
+// audioScegliUscita la rende predefinita per giochi, musica e video (console e multimedia), poi
+// ricontrolla: dice "fatto" solo se Windows la mostra davvero come quella di adesso.
+// Il "dispositivo di comunicazione" (Discord, Teams, chiamate) resta quello scelto in Windows: chi
+// ha le cuffie per le chiamate e un mixer per il resto non si trova Discord spostato sulle casse.
+func audioScegliUscita(id string) (bool, error) {
+	return conAudio(6*time.Second, func() (bool, error) {
+		c := false
+		for _, u := range audioUsciteCOM() {
+			c = c || u.ID == id
+		}
+		if !c {
+			return false, nil // solo un'uscita che c'è davvero
+		}
+		p, err := windows.UTF16PtrFromString(id)
+		if err != nil {
+			return false, err
+		}
+		var pc comObj
+		hr, _, _ := pCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidPolicyConfigClient)), 0, clsctxTutti,
+			uintptr(unsafe.Pointer(&iidIPolicyConfig)), uintptr(unsafe.Pointer(&pc)))
+		if !hrOK(hr) || pc == 0 {
+			return false, erroreHR("Windows non ha cambiato l'uscita audio", hr)
+		}
+		defer pc.release()
+		for r := uintptr(0); r < 2; r++ { // eConsole, eMultimedia (non eCommunications)
+			if hr, _, _ := syscall.SyscallN(metodo(pc, 13), uintptr(pc), uintptr(unsafe.Pointer(p)), r); !hrOK(hr) {
+				return false, erroreHR("Windows non ha cambiato l'uscita audio", hr)
+			}
+		}
+		runtime.KeepAlive(p)
+		for _, u := range audioUsciteCOM() {
+			if u.ID == id {
+				return u.Pred, nil
+			}
+		}
+		return false, nil
+	})
 }
 
 // dockVolumi: i programmi che hanno l'audio aperto, con il loro volume (0–1).
 func dockVolumi() ([]map[string]interface{}, error) {
-	r, err := audioChiedi("LISTA", 8*time.Second)
+	l, err := audioElenco()
 	if err != nil {
 		return nil, err
-	}
-	var l []dkSessione
-	if json.Unmarshal([]byte(strings.TrimPrefix(r, "VOL ")), &l) != nil {
-		return nil, fmt.Errorf("risposta strana")
 	}
 	gioco := gamePid.Load()
 	// lo stesso programma con più sessioni (Chrome, Discord): una riga sola
@@ -557,14 +706,60 @@ func nomeBello(n string) string {
 	return n
 }
 
+// audioMutoApp: muto di Windows (ISimpleAudioVolume::SetMute) per tutte le sessioni di un
+// programma, senza toccare il volume: Windows ricorda il livello di prima, anche dopo un riavvio.
+func audioMutoApp(pid uint32, muto bool) (bool, error) {
+	m := uintptr(0)
+	if muto {
+		m = 1
+	}
+	return conAudio(5*time.Second, func() (bool, error) {
+		fatto, trovata := false, false
+		var ctx windows.GUID
+		err := audioSessioni(func(p uint32, v comObj) {
+			if p != pid {
+				return
+			}
+			trovata = true
+			if hr, _, _ := syscall.SyscallN(metodo(v, 5), uintptr(v), m, uintptr(unsafe.Pointer(&ctx))); hrOK(hr) {
+				fatto = true
+			}
+		})
+		if err != nil {
+			return false, err
+		}
+		if trovata && !fatto {
+			return false, fmt.Errorf("Windows non ha accettato il muto")
+		}
+		return fatto, nil
+	})
+}
+
 // dockVolume: cambia il volume di un programma (tutte le sue sessioni). js = {"pids":[...],"vol":0.5}
+// oppure {"pids":[...],"muto":true|false} (muto di Windows, il volume resta com'è).
 func dockVolume(js string) string {
 	var a struct {
 		Pids []uint32 `json:"pids"`
 		Vol  float64  `json:"vol"`
+		Muto *bool    `json:"muto"`
 	}
 	if json.Unmarshal([]byte(js), &a) != nil || len(a.Pids) == 0 || len(a.Pids) > 20 {
 		return "no"
+	}
+	if a.Muto != nil {
+		fatto := false
+		for _, p := range a.Pids {
+			ok, err := audioMutoApp(p, *a.Muto)
+			if err != nil {
+				scriviAvvio("Tasso Dock, muto app: " + err.Error())
+				return "Windows non ha cambiato il volume."
+			}
+			fatto = fatto || ok
+		}
+		if !fatto {
+			return "Questo programma non ha più l'audio aperto."
+		}
+		return "ok"
 	}
 	if a.Vol < 0 {
 		a.Vol = 0
@@ -574,14 +769,12 @@ func dockVolume(js string) string {
 	}
 	fatto := false
 	for _, p := range a.Pids {
-		r, err := audioChiedi(fmt.Sprintf("SET %d %.3f", p, a.Vol), 5*time.Second)
+		ok, err := audioImposta(p, a.Vol)
 		if err != nil {
 			scriviAvvio("Tasso Dock, volume: " + err.Error())
 			return "Windows non ha cambiato il volume."
 		}
-		if strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "SET ")), "True") {
-			fatto = true
-		}
+		fatto = fatto || ok
 	}
 	if !fatto {
 		return "Questo programma non ha più l'audio aperto."
@@ -591,18 +784,14 @@ func dockVolume(js string) string {
 
 // dockMicrofono: "stato" (true = muto) o "muto"/"attivo".
 func dockMicrofono(arg string) (bool, error) {
-	cmd := "MIC"
+	imposta := -1
 	switch arg {
 	case "muto":
-		cmd = "MICMUTO 1"
+		imposta = 1
 	case "attivo":
-		cmd = "MICMUTO 0"
+		imposta = 0
 	}
-	r, err := audioChiedi(cmd, 6*time.Second)
-	if err != nil {
-		return false, err
-	}
-	return strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "MIC ")), "True"), nil
+	return audioMic(imposta)
 }
 
 // ------------------------------------------------------------------ uscita audio (cuffie o casse)
@@ -614,18 +803,14 @@ type dkUscita struct {
 }
 
 // idUscita: com'è fatto l'indirizzo di un'uscita di Windows ({0.0.0.00000000}.{guid}): niente altro
-// arriva al PowerShell
+// arriva a Windows
 var idUscita = regexp.MustCompile(`^\{[0-9.]{1,32}\}\.\{[0-9A-Fa-f-]{36}\}$`)
 
 // dockUscite: le uscite audio accese, con quella di adesso.
 func dockUscite() ([]dkUscita, error) {
-	r, err := audioChiedi("USCITE", 8*time.Second)
+	l, err := audioUscite()
 	if err != nil {
 		return nil, err
-	}
-	var l []dkUscita
-	if !strings.HasPrefix(r, "USC ") || json.Unmarshal([]byte(strings.TrimPrefix(r, "USC ")), &l) != nil {
-		return nil, fmt.Errorf("risposta strana")
 	}
 	out := []dkUscita{}
 	for _, u := range l {
@@ -645,12 +830,12 @@ func dockScegliUscita(id string) string {
 	if !idUscita.MatchString(id) {
 		return "no"
 	}
-	r, err := audioChiedi("USCITA "+id, 6*time.Second)
+	ok, err := audioScegliUscita(id)
 	if err != nil {
 		scriviAvvio("Tasso Dock, uscita audio: " + err.Error())
 		return "Windows non ha cambiato l'uscita audio."
 	}
-	if !strings.EqualFold(strings.TrimSpace(strings.TrimPrefix(r, "USCOK ")), "True") {
+	if !ok {
 		return "Windows non ha cambiato l'uscita audio."
 	}
 	return "ok"

@@ -158,6 +158,10 @@ var (
 
 type comT struct{ vtbl *[32]uintptr }
 
+// uintptrescapes: gli &x passati come uintptr vanno sullo heap (la pila che cresce non li sposta
+// mentre Windows ci scrive), come ComProc.Call di go-webview2.
+//
+//go:uintptrescapes
 func comChiama(o *comT, i int, a ...uintptr) bool {
 	r, _, _ := syscall.SyscallN(o.vtbl[i], append([]uintptr{uintptr(unsafe.Pointer(o))}, a...)...)
 	return int32(r) >= 0

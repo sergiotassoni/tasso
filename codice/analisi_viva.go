@@ -1,32 +1,141 @@
-// "Da liberare" e Salute del PC dal vivo: l'analisi (la stessa del pulsante e dell'avvio) si rifà da sola ogni
-// minuto e mezzo mentre guardi Tasso o l'isola aperta (altrimenti ogni 15 minuti), così se si accumulano altri MB il numero sale da solo, in
-// Tasso e nell'isola. Mai durante una partita, il Boost, una pulizia o Ottimizza tutto: lì il
+// "Da liberare" e Salute del PC dal vivo: l'analisi (la stessa del pulsante e dell'avvio) si rifà da
+// sola ogni minuto e mezzo mentre guardi Tasso o l'isola aperta, così se si accumulano altri MB il
+// numero sale da solo, in Tasso e nell'isola. Quando nessuno guarda (Tasso nascosto vicino
+// all'orologio, isola chiusa o nascosta) non gira niente: niente PowerShell nascosti ogni tanto, che
+// agli antivirus sembrano sospetti. Appena riapri Tasso o l'isola, se l'ultima analisi ha più di
+// 10 minuti si rifà subito. Mai durante una partita, il Boost, una pulizia o Ottimizza tutto: lì il
 // disco serve ad altro (il numero si rifà subito dopo).
+//
+// Tasso partito ridotto a icona (avvio con Windows, attività pianificate): le letture che la pagina
+// chiede all'apertura (analisi, hardware, salute, programmi all'avvio) aspettano che tu apra la
+// finestra. All'accensione del PC non parte nessun PowerShell da solo: l'isola aperta passandoci
+// sopra col mouse non conta, solo la finestra vista o l'isola aperta con un clic o con Ctrl+Alt+B.
 
 package main
 
 import (
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	analisiOgni = 90 * time.Second
-	saluteOgni  = 10 * time.Minute // la Salute del PC pesa di più: ogni 10 minuti
+	analisiOgni     = 90 * time.Second
+	saluteOgni      = 10 * time.Minute // la Salute del PC pesa di più: ogni 10 minuti
+	riapertoOltre   = 10 * time.Minute // riaperto Tasso o l'isola: si rifà subito se è più vecchia
+	giroAppenaFatto = time.Minute      // un giro appena chiesto dalla pagina: non ne parte un altro
 )
+
+// saluteAvviata: quando è partita l'ultima Salute del PC (UnixNano), da chiunque chiesta.
+var saluteAvviata atomic.Int64
+
+// avvioNascosto: Tasso è partito ridotto a icona e la finestra non si è ancora vista.
+var avvioNascosto atomic.Bool
+
+// primaConfig: è aperta la prima configurazione ("Come userai questo PC?"). Finché non premi
+// Continua non parte nessuna lettura (analisi, hardware, salute, programmi all'avvio, energia): un
+// programma appena scaricato che lancia subito PowerShell nascosti è quello che gli antivirus
+// guardano di più. Le letture chieste nel frattempo partono dopo la scelta (finePrimaConfig).
+var primaConfig atomic.Bool
+
+// finePrimaConfig: scelta fatta (setProfile/setLook). Se la finestra si vede, le letture rimandate
+// partono adesso.
+func finePrimaConfig() {
+	if !primaConfig.Swap(false) {
+		return
+	}
+	if !avvioNascosto.Load() {
+		eseguiRimandate()
+	}
+}
+
+var (
+	rimandateMu sync.Mutex
+	rimandate   = map[string]func(){}
+)
+
+// quandoSiVede: f subito, o (Tasso partito ridotto a icona e finestra mai aperta) appena apri la
+// finestra. Una sola volta per nome: la stessa lettura chiesta due volte si fa una volta.
+// true = rimandata.
+func quandoSiVede(nome string, f func()) bool {
+	if avvioNascosto.Load() && tassoVisibile() {
+		eseguiRimandate() // la finestra si vede già (aperta un attimo fa): niente da aspettare
+	}
+	if avvioNascosto.Load() || primaConfig.Load() {
+		rimandateMu.Lock()
+		if avvioNascosto.Load() || primaConfig.Load() {
+			rimandate[nome] = f
+			rimandateMu.Unlock()
+			return true
+		}
+		rimandateMu.Unlock()
+	}
+	f()
+	return false
+}
+
+// eseguiRimandate: la finestra si vede per la prima volta: le letture rimandate partono adesso.
+func eseguiRimandate() {
+	rimandateMu.Lock()
+	avvioNascosto.Store(false)
+	if primaConfig.Load() { // la finestra si vede, ma è la prima configurazione: dopo Continua
+		rimandateMu.Unlock()
+		return
+	}
+	l := rimandate
+	rimandate = map[string]func(){}
+	rimandateMu.Unlock()
+	if len(l) == 0 {
+		return
+	}
+	// Una alla volta, a un secondo e mezzo l'una dall'altra (come la pagina a un'apertura normale),
+	// non quattro PowerShell nello stesso istante: prima quello che si vede in Home.
+	go func() {
+		defer guard("letture rimandate")
+		n := 0
+		for _, nome := range []string{"analisi", "hardware", "salute", "startup"} {
+			if f, ok := l[nome]; ok {
+				delete(l, nome)
+				if n > 0 {
+					time.Sleep(1500 * time.Millisecond)
+				}
+				f()
+				n++
+			}
+		}
+		for _, f := range l {
+			f()
+		}
+	}()
+}
 
 func startAnalisiViva() {
 	go func() {
 		defer guard("analisi viva")
-		ultima, salute := time.Now(), time.Now()
+		var ultima, salute time.Time
+		guardava := false
+		inizio := time.Now()
 		for {
-			time.Sleep(10 * time.Second)
-			// ogni minuto e mezzo se qualcuno guarda il numero (Tasso o l'isola aperti),
-			// altrimenti ogni 15 minuti: l'analisi fa lavorare il disco
-			ogni := analisiOgni
-			if !dockGuarda() && !tassoVisibile() {
-				ogni = 15 * time.Minute
+			time.Sleep(3 * time.Second)
+			finestra := tassoVisibile()
+			if finestra && avvioNascosto.Load() {
+				eseguiRimandate()
 			}
-			if time.Since(ultima) < ogni {
+			// l'isola conta solo se aperta apposta (clic, Ctrl+Alt+B, clic dentro): passarci sopra col
+			// mouse per 0,2 s non fa partire nessun PowerShell (squadra 6), nemmeno dopo l'avvio con --min
+			guarda := finestra || dockApertaApposta()
+			appena := guarda && !guardava
+			guardava = guarda
+			if time.Since(inizio) < 30*time.Second {
+				continue // all'apertura le letture le chiede la pagina: niente doppioni su un PC lento
+			}
+			if !guarda || primaConfig.Load() {
+				continue // nessuno guarda il numero (o è la prima configurazione): niente analisi
+			}
+			if appena && !ultima.IsZero() && time.Since(ultima) < riapertoOltre {
+				ultima = time.Now() // riaperto da poco: il numero di prima vale ancora
+			}
+			if time.Since(ultima) < analisiOgni {
 				continue
 			}
 			if gamePid.Load() != 0 || isRunning() || ottInCorso.Load() {
@@ -36,10 +145,15 @@ func startAnalisiViva() {
 				continue
 			}
 			ultima = time.Now()
-			analyze(false)
+			// la pagina l'ha appena chiesta (apertura, finestra davanti, dopo una pulizia): basta quella
+			if !letturaAnalisi.recente(giroAppenaFatto) {
+				analyze(false)
+			}
 			if time.Since(salute) >= saluteOgni {
 				salute = time.Now()
-				async("health", healthCheck)
+				if time.Since(time.Unix(0, saluteAvviata.Load())) >= giroAppenaFatto {
+					async("health", healthCheck)
+				}
 			}
 		}
 	}()

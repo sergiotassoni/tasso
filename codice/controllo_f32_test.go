@@ -17,8 +17,12 @@ func TestPrimoAvvioMaiGaming(t *testing.T) {
 		{"gioco", "fps", ""},
 		{"gioco", "film", ""},
 		{"gioco", "originale", ""},
-		{"ufficio", "normale", "normale"},
-		{"entrambi", "normale", "normale"},
+		{"ufficio", "normale", ""}, // PC appena installato: niente script Normale (grande-1 M1)
+		{"entrambi", "normale", ""},
+		{"ufficio", "", ""},
+		{"ufficio", "gaming", "normale"}, // Tasso aveva messo una modalità sua: si torna alla Normale
+		{"entrambi", "fps", "normale"},
+		{"ufficio", "boh", ""},
 		{"boh", "normale", ""},
 	}
 	for _, c := range casi {

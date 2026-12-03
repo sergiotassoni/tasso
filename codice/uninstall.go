@@ -414,7 +414,7 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 	// 3. partenza con Windows e attività programmate
 	setAutostart(false)
 	setWeekly(false)
-	_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo, "/F")
+	_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskProfilo(), "/F")
 	// F20-9: poi ricontrollo, e "tolte" lo scrivo solo se in \Tasso\ non è rimasto niente
 	r := runPS(`Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction SilentlyContinue | Unregister-ScheduledTask -Confirm:$false -ErrorAction SilentlyContinue
 try { $s = New-Object -ComObject Schedule.Service; $s.Connect(); $s.GetFolder('\').DeleteFolder('Tasso', 0) } catch {}
@@ -438,12 +438,16 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`)
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelProfilo`)
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\PuntoRipristino`)
+	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\Portachiavi`) // il conto dei PIN sbagliati (vault.go)
+	adottaRegolaDriver32()                                                       // drivers.go: la regola della 3.2 (senza segno) su un PC di casa
+	togliRegolaDriverTasso()                                                     // drivers.go: la regola "niente driver da Windows Update", solo se l'ha messa Tasso
 	if piano.eco {
 		// Software\Tasso è anche dell'installatore (Lingua, Modalita, Cartella...: le leggono Zip,
 		// PDF e il disinstallatore): tolgo solo le cose di Tasso.
 		_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\AudioUSB`)
 		if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Tasso`, registry.SET_VALUE); err == nil {
 			_ = k.DeleteValue("PianoAltoAggiunto") // il segno del piano aggiunto dalle modalità (3.2)
+			_ = k.DeleteValue("OfficeCacheAvviso") // il segno di "Word o Excel non salvano su OneDrive" (steps_office2.go)
 			k.Close()
 		}
 	} else {
@@ -490,6 +494,12 @@ func togliSilenzioso(out io.Writer) int {
 	// "TOGLI-PASSO n": il passo che comincia adesso (0 impostazioni, 1 traduzioni nei giochi, 2
 	// copie di sicurezza). Il disinstallatore lo legge riga per riga e lo mostra (R2).
 	fmt.Fprintln(out, "TOGLI-PASSO 0")
+	// Disinstallazione dell'IT (SCCM, Intune: "Disinstalla Tasso.exe /S" come SYSTEM): settings.json,
+	// HKCU e le copie di "com'era" sono quelle del profilo di sistema, vuote. Quello che gli utenti
+	// hanno cambiato nei loro account non torna: lo dico invece di far credere che sia tutto rimesso.
+	if sidUtente() == "S-1-5-18" {
+		fmt.Fprintln(out, "TOGLI-AVVISO "+unaRiga(trGo("Disinstallato dal sistema (strumento dell'assistenza): le impostazioni cambiate dagli utenti nei loro account non sono state rimesse. Per rimetterle, prima di disinstallare ogni utente usa Impostazioni > Togli Tasso dal PC.")))
+	}
 	ultimo := 0
 	// F20-1: come "Togli Tasso dal PC" con "Rimetti anche le impostazioni di Windows" (acceso di
 	// base): prima le impostazioni tornano com'erano, poi si cancella la memoria di com'erano.
@@ -800,7 +810,7 @@ func togliCollegamentoDesktop() {
 	runPSArgs(`$lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Tasso.lnk'
 if (Test-Path -LiteralPath $lnk) {
   $t = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk).TargetPath
-  if ($t -and $t -ieq [string]$A.exe) { Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue }
+  if ($t -and $t -ieq [string]$A.exe) { [void](Invoke-TassoFile 'togli' @($lnk)) }  # senza seguire giunzioni (file_sicuro.go)
 }`, map[string]interface{}{"exe": exe}, time.Minute, nil)
 }
 

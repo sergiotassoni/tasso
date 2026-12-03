@@ -90,6 +90,11 @@ func async(kind string, f func()) string {
 			if r := recover(); r != nil {
 				logPanic("lavoro "+kind, r, debug.Stack()) // in crash.txt, per capire cosa è successo
 				emit("onBgError", map[string]interface{}{"kind": kind, "msg": "Qualcosa è andato storto. Riprova; se succede ancora, riavvia Tasso."})
+				// anche l'isola lo dice (molti lavori partono anche da lì: pulizia, Boost...);
+				// "Boost e gioca" lo dice già nel suo riquadro. La pagina dell'isola traduce da sola.
+				if kind != "boostgioca" {
+					dockManda("messaggio", "Qualcosa è andato storto. Riprova; se succede ancora, riavvia Tasso.")
+				}
 			}
 		}()
 		f()
@@ -355,7 +360,7 @@ var bloatList = []bloat{
 	{"Microsoft.Getstarted", "Suggerimenti", true},
 	{"Microsoft.WindowsFeedbackHub", "Hub di Feedback", true},
 	{"Microsoft.MixedReality.Portal", "Portale Realtà mista", true},
-	{"Microsoft.People", "Contatti", true},
+	{"Microsoft.People", "Contatti", false}, // su Windows 10 la rubrica di Posta passa da qui: non spuntata di base
 	{"Microsoft.ZuneVideo", "Film e TV", false},
 	{"Microsoft.MicrosoftOfficeHub", "App Microsoft 365", false}, // in Ufficio può servire: niente "pubblicità" nel nome
 	{"Microsoft.549981C3F5F10", "Cortana", true},
@@ -372,7 +377,10 @@ func bloatScan() {
 	r := runPSArgs(bloatListScript, bloatList, 3*time.Minute, nil)
 	list, _ := decodeJSON(r.JSON).([]interface{})
 	if list == nil {
-		list = []interface{}{}
+		// Lo script scrive sempre una lista ("[]" se non c'è niente): nil vuol dire che la lettura
+		// non è riuscita (PowerShell bloccato, tempo scaduto). Prima la pagina diceva "Ottimo!".
+		emit("onBloat", map[string]interface{}{"error": "Non sono riuscito a leggere le app installate: riprova tra poco."})
+		return
 	}
 	emit("onBloat", list)
 	// I loghi delle app arrivano dopo la lista (icone_programmi.go).
@@ -399,7 +407,14 @@ func bloatRemove(ids []string) {
 		// La cartella backup di Tasso: lì va la copia dei dati delle app che li tengono solo sul PC (Sticky Notes).
 		bdir := filepath.Join(appDir, "backup")
 		_ = creaCartellaApp(bdir)
-		runPSArgs(bloatRemoveScript, map[string]interface{}{"ids": sel, "dir": bdir, "names": nomi}, 10*time.Minute, func(m string) { msgs = append(msgs, m) })
+		r := runPSArgs(bloatRemoveScript, map[string]interface{}{"ids": sel, "dir": bdir, "names": nomi}, 10*time.Minute, func(m string) { msgs = append(msgs, m) })
+		if len(msgs) == 0 && r.Err != nil {
+			// PowerShell non è partito (script non scritto, bloccato dall'antivirus o da AppLocker):
+			// niente è stato tolto, quindi niente "Fatto." nella pagina (grande-2 P2)
+			emit("onBloatDone", map[string]interface{}{"msgs": []string{trGo("Non sono riuscito a togliere le app: riprova.")}, "errore": true})
+			bloatScan()
+			return
+		}
 	}
 	emit("onBloatDone", map[string]interface{}{"msgs": msgs})
 	bloatScan()
@@ -524,7 +539,38 @@ func safeUserPath(p string) bool {
 			return true
 		}
 	}
+	// Cartelle spostate su un altro disco (Documenti in D:\Documenti, Immagini...) e cartelle di
+	// OneDrive scelte fuori dal profilo: l'analisi le guarda (sono le cartelle vere di Windows), quindi
+	// anche "Sposta nel Cestino" le deve accettare. Solo quello che sta DENTRO, mai la cartella stessa.
+	for _, r := range cartelleUtenteSpostate() {
+		lr := strings.ToLower(r) + "\\"
+		if strings.HasPrefix(lp, lr) && len(lp) > len(lr) && !noTouchDir(p) {
+			return true
+		}
+	}
 	return false
+}
+
+// cartelleUtenteSpostate: Desktop, Documenti, Immagini, Video, Musica, Download e OneDrive quando
+// stanno fuori dal profilo. Una cartella che è la radice di un disco, o di Windows, dei programmi o
+// dei giochi (noTouchDir) non vale: il percorso lo può cambiare l'utente senza permessi.
+func cartelleUtenteSpostate() []string {
+	var out []string
+	cand := cartelleOneDrive()
+	for _, id := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Documents, windows.FOLDERID_Pictures, windows.FOLDERID_Videos, windows.FOLDERID_Music, windows.FOLDERID_Downloads} {
+		cand = append(cand, cartellaNota(id))
+	}
+	for _, c := range cand {
+		if c == "" || !filepath.IsAbs(c) || strings.HasPrefix(c, `\\`) {
+			continue
+		}
+		c = filepath.Clean(c)
+		if len(c) <= 3 || filepath.Dir(c) == c || noTouchDir(c) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 func recyclePaths(paths []string, kind string) {
@@ -638,16 +684,17 @@ var (
 
 // shredMotivo: perché un file scelto non si può distruggere ("" = si può). Il motivo vero, da dire
 // all'utente (prima tutti i rifiuti finivano in "sono di sistema, aperti in un altro programma o spariti").
-func shredMotivo(p string) string {
-	pickMu.Lock()
-	ok := lastPicked[p]
-	pickMu.Unlock()
-	if !ok {
+// scelti: i file scelti con la finestra e confermati (shredFiles li prende all'inizio del lavoro).
+func shredMotivo(p string, scelti map[string]bool) string {
+	if !scelti[p] {
 		return "non l'hai scelto tu dalla finestra"
 	}
 	lp := strings.ToLower(p)
 	if strings.HasPrefix(lp, `\\?\`) || strings.HasPrefix(lp, `\\.\`) {
 		return "percorso speciale di Windows"
+	}
+	if m := shredDiscoMotivo(p); m != "" {
+		return m
 	}
 	// Nomi corti tipo PROGRA~1: li accetto solo se il nome lungo è proprio quello (i file di
 	// Office come "~$documento.docx" hanno la tilde nel nome vero).
@@ -660,6 +707,9 @@ func shredMotivo(p string) string {
 		return "è un collegamento: non distruggo il file a cui porta"
 	}
 	if real, err := filepath.EvalSymlinks(p); err == nil && !strings.EqualFold(real, p) {
+		if strings.EqualFold(filepath.Base(real), filepath.Base(p)) {
+			return shredNoAltro // il file è vero, è una cartella sopra che porta altrove
+		}
 		return "è un collegamento: non distruggo il file a cui porta"
 	}
 	cl := strings.ToLower(filepath.Clean(p))
@@ -718,16 +768,26 @@ func cartelleOneDrive() []string {
 
 // shredFiles distrugge i file scelti; alla fine chiede agli SSD di cancellare davvero i blocchi liberi (TRIM).
 func shredFiles(paths []string) {
+	// L'elenco scelto si prende e si svuota subito: se intanto si sceglie di nuovo ("Scegli i file…"),
+	// i file già confermati si distruggono lo stesso e i nuovi aspettano il loro "Distruggi".
+	pickMu.Lock()
+	scelti := lastPicked
+	lastPicked = nil
+	pickMu.Unlock()
 	ok := 0
 	var rifiutati []string
 	drives := map[string]bool{}
 	od := cartelleOneDrive()
 	inOneDrive := 0
+	speciali := 0 // compressi, cifrati (EFS) o sparsi: NTFS scrive i dati nuovi altrove
 	for i, p := range paths {
 		// numeri a parte: la pagina decide quando avvisare senza leggere il testo (che è tradotto)
 		emit("onShredProgress", map[string]interface{}{"i": i + 1, "n": len(paths), "msg": fmt.Sprintf(trGo("Distruggo %d di %d: %s"), i+1, len(paths), filepath.Base(p))})
-		if motivo := shredFile(p); motivo == "" {
+		if motivo, speciale := shredFile(p, scelti); motivo == "" {
 			ok++
+			if speciale {
+				speciali++
+			}
 			drives[strings.ToUpper(filepath.VolumeName(p))] = true
 			for _, d := range od {
 				if dentroDi(filepath.Clean(p), d) {
@@ -739,9 +799,6 @@ func shredFiles(paths []string) {
 			rifiutati = append(rifiutati, filepath.Base(p)+" ("+trGo(motivo)+")")
 		}
 	}
-	pickMu.Lock()
-	lastPicked = nil
-	pickMu.Unlock()
 	if ok > 0 {
 		var letters []string
 		for d := range drives {
@@ -758,6 +815,9 @@ func shredFiles(paths []string) {
 	}
 	if ok > 0 {
 		msg += trGo(" Possono restarne copie altrove: nei punti di ripristino e nella Cronologia file di Windows, e sugli SSD in celle che Windows non lascia sovrascrivere (il TRIM aiuta, ma non è una garanzia).")
+	}
+	if speciali > 0 {
+		msg += fmt.Sprintf(trGo(" %d erano compressi o cifrati da Windows: per loro i dati vecchi possono restare nello spazio libero del disco. Usa anche \"Cancella lo spazio libero\"."), speciali)
 	}
 	if inOneDrive > 0 {
 		msg += fmt.Sprintf(trGo(" %d erano in OneDrive: lì restano nella cronologia delle versioni e nel Cestino di OneDrive. Toglili anche da onedrive.com (Cestino e versioni precedenti)."), inOneDrive)
@@ -782,62 +842,246 @@ foreach ($l in @($A)) {
 
 // shredFile sovrascrive il file con dati casuali, lo rinomina e lo cancella. Restituisce "" se è
 // andato tutto bene, altrimenti il motivo (da dire all'utente).
-func shredFile(p string) string {
-	if m := shredMotivo(p); m != "" {
-		return m
+// Il file si apre UNA volta sola (senza seguire un collegamento sul file stesso) e si controlla
+// dove porta davvero quella maniglia: scrittura, nome nuovo e cancellazione si fanno con la stessa
+// maniglia. Così nessuno può scambiare una cartella del percorso con una giunzione (verso Programmi,
+// per esempio) fra il controllo e la distruzione: Tasso gira da amministratore.
+// speciale = il file era compresso, cifrato (EFS) o sparso: lì NTFS non riscrive i blocchi al loro
+// posto (scrive in blocchi nuovi e libera i vecchi), quindi il messaggio lo deve dire.
+func shredFile(p string, scelti map[string]bool) (motivo string, speciale bool) {
+	if m := shredMotivo(p, scelti); m != "" {
+		return m, false
 	}
-	// "Sola lettura": la tolgo (il file l'hai scelto tu per distruggerlo).
-	if st, err := os.Stat(p); err == nil && st.Mode().Perm()&0o200 == 0 {
-		_ = os.Chmod(p, st.Mode().Perm()|0o200)
+	h, attr, motivo, err := shredApri(p)
+	if motivo != "" {
+		return motivo, false
 	}
-	err := func() error {
-		f, err := os.OpenFile(p, os.O_WRONLY, 0)
-		if err != nil {
-			return err
-		}
-		st, err := f.Stat()
-		if err != nil {
-			f.Close()
-			return err
-		}
-		size := st.Size()
-		chunk := make([]byte, 1<<20)
-		var done int64
-		for done < size {
-			n := int64(len(chunk))
-			if size-done < n {
-				n = size - done
-			}
-			if _, err := rand.Read(chunk[:n]); err != nil {
-				f.Close()
-				return err
-			}
-			if _, err := f.WriteAt(chunk[:n], done); err != nil {
-				f.Close()
-				return err
-			}
-			done += n
-		}
-		_ = f.Sync()
-		f.Close()
-		nb := make([]byte, 8)
-		_, _ = rand.Read(nb)
-		np := filepath.Join(filepath.Dir(p), fmt.Sprintf("%x.tmp", nb))
-		if os.Rename(p, np) == nil {
-			p = np
-		}
-		return os.Remove(p)
-	}()
+	speciale = attr&(windows.FILE_ATTRIBUTE_COMPRESSED|windows.FILE_ATTRIBUTE_ENCRYPTED|windows.FILE_ATTRIBUTE_SPARSE_FILE) != 0
 	if err == nil {
-		return ""
+		err = shredScrivi(h, attr)
+		_ = windows.CloseHandle(h)
+	}
+	if err == nil {
+		return "", speciale
 	}
 	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
-		return "è aperto in un altro programma: chiudilo e riprova"
+		return "è aperto in un altro programma: chiudilo e riprova", false
 	}
-	if os.IsPermission(err) {
-		return "Windows non mi lascia scriverlo (permessi)"
+	if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
+		return "non c'è più", false
 	}
-	return "non sono riuscito a sovrascriverlo"
+	if os.IsPermission(err) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return "Windows non mi lascia scriverlo (permessi)", false
+	}
+	return "non sono riuscito a sovrascriverlo", false
+}
+
+// Motivi veri per i file che non sono su un disco del PC (prima dicevano "è un collegamento").
+const (
+	shredNoRete  = "è su un disco di rete: lì non posso garantire la distruzione"
+	shredNoSubst = "è su un'unità virtuale (subst): sceglilo dal suo disco vero"
+	shredNoAltro = "una cartella del percorso porta su un altro disco o in un'altra cartella: sceglilo dal suo posto vero"
+	shredNoPosto = "non riesco a sapere dove si trova davvero il file: non lo distruggo"
+)
+
+// shredDiscoMotivo: rifiuta i dischi di rete (anche le unità mappate come Z:) e le unità "subst":
+// lì la sovrascrittura non si può garantire, o il file vero sta altrove.
+func shredDiscoMotivo(p string) string {
+	if strings.HasPrefix(p, `\\`) {
+		return shredNoRete
+	}
+	vol := filepath.VolumeName(p)
+	if len(vol) != 2 || vol[1] != ':' {
+		return ""
+	}
+	if r, err := windows.UTF16PtrFromString(vol + `\`); err == nil && windows.GetDriveType(r) == windows.DRIVE_REMOTE {
+		return shredNoRete
+	}
+	if n, err := windows.UTF16PtrFromString(vol); err == nil {
+		buf := make([]uint16, 1024)
+		if k, err := windows.QueryDosDevice(n, &buf[0], uint32(len(buf))); err == nil && k > 0 && strings.HasPrefix(windows.UTF16ToString(buf), `\??\`) {
+			return shredNoSubst
+		}
+	}
+	return ""
+}
+
+// shredAccesso: scrittura, cancellazione e attributi sulla stessa maniglia.
+const shredAccesso = windows.GENERIC_WRITE | windows.DELETE | windows.FILE_READ_ATTRIBUTES | windows.FILE_WRITE_ATTRIBUTES | windows.SYNCHRONIZE
+
+// shredApriCon apre il file con FILE_FLAG_OPEN_REPARSE_POINT e controlla la maniglia: è un file
+// normale (non cartella, non collegamento), è proprio il percorso scelto e non è in Windows,
+// Programmi o ProgramData. motivo != "" = rifiutato (la maniglia è già chiusa).
+func shredApriCon(p string, accesso, condivisione uint32) (windows.Handle, uint32, string, error) {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return 0, 0, "percorso speciale di Windows", nil
+	}
+	h, err := windows.CreateFile(u, accesso, condivisione, nil, windows.OPEN_EXISTING,
+		windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_WRITE_THROUGH, 0)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	if m := shredControllaManiglia(h, p); m != "" {
+		_ = windows.CloseHandle(h)
+		return 0, 0, m, nil
+	}
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		_ = windows.CloseHandle(h)
+		return 0, 0, "", err
+	}
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0 {
+		return h, fi.FileAttributes, "", nil
+	}
+	// File di OneDrive (o di un altro servizio cloud): ha un segno speciale ma non è un collegamento
+	// (shredControllaManiglia ha già rifiutato quelli che portano altrove). Lo riapro normalmente,
+	// così Windows lo scarica se serve, e controllo che sia proprio lo stesso file nello stesso posto.
+	_ = windows.CloseHandle(h) // la prima maniglia (senza condivisione) bloccherebbe la seconda
+	h2, err := windows.CreateFile(u, accesso, condivisione, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_WRITE_THROUGH, 0)
+	if err != nil {
+		return 0, 0, "", err
+	}
+	var fi2 windows.ByHandleFileInformation
+	ok := windows.GetFileInformationByHandle(h2, &fi2) == nil && stessoFile(&fi, &fi2) && shredControllaManiglia(h2, p) == ""
+	if !ok {
+		_ = windows.CloseHandle(h2)
+		return 0, 0, "è un collegamento: non distruggo il file a cui porta", nil
+	}
+	return h2, fi2.FileAttributes, "", nil
+}
+
+// shredControllaManiglia: "" se la maniglia è il file scelto e si può distruggere.
+func shredControllaManiglia(h windows.Handle, p string) string {
+	var fi windows.ByHandleFileInformation
+	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		return "non c'è più"
+	}
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+		// collegamento simbolico o giunzione (segni "che portano altrove"): mai. Gli altri segni
+		// (file di OneDrive non ancora scaricati, deduplica) restano file veri.
+		var tag struct{ Attr, Tag uint32 }
+		if windows.GetFileInformationByHandleEx(h, windows.FileAttributeTagInfo, (*byte)(unsafe.Pointer(&tag)), uint32(unsafe.Sizeof(tag))) != nil ||
+			tag.Tag&0x20000000 != 0 { // IsReparseTagNameSurrogate
+			return "è un collegamento: non distruggo il file a cui porta"
+		}
+	}
+	if fi.NumberOfLinks > 1 {
+		// collegamento fisso: lo stesso contenuto ha anche un altro nome, magari in Programmi
+		return "è un collegamento: non distruggo il file a cui porta"
+	}
+	if fi.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0 {
+		return "non è un file normale"
+	}
+	fin := percorsoFinale(h)
+	if fin == "" {
+		// i dischi di rete li ha già rifiutati shredDiscoMotivo: qui arrivano altri errori di
+		// Windows (volume montato in una cartella, accesso negato...), quindi un motivo generico e vero
+		return shredNoPosto
+	}
+	if !strings.EqualFold(fin, filepath.Clean(p)) {
+		// il file non porta altrove (controllato sopra): è una cartella del percorso, o un'unità subst
+		return shredNoAltro
+	}
+	cl := strings.ToLower(fin)
+	for _, r := range []string{winDir(), programFilesDir(), cartellaNota(windows.FOLDERID_ProgramFilesX86), cartellaNota(windows.FOLDERID_ProgramData)} {
+		if r != "" && strings.HasPrefix(cl, strings.ToLower(filepath.Clean(r))+"\\") {
+			return "è un file di Windows o di un programma"
+		}
+	}
+	return ""
+}
+
+// shredApri: la maniglia per distruggere il file. Un file "sola lettura" non si apre in scrittura:
+// prima tolgo l'attributo con una maniglia controllata allo stesso modo (mai per nome), poi riapro
+// e ricontrollo.
+func shredApri(p string) (windows.Handle, uint32, string, error) {
+	h, attr, motivo, err := shredApriCon(p, shredAccesso, 0) // nessun altro lo tiene aperto intanto
+	if motivo != "" || err == nil || !errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return h, attr, motivo, err
+	}
+	ha, a, motivo, err2 := shredApriCon(p, windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_ATTRIBUTES|windows.SYNCHRONIZE,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE)
+	if motivo != "" {
+		return 0, 0, motivo, nil
+	}
+	if err2 != nil || a&windows.FILE_ATTRIBUTE_READONLY == 0 {
+		if ha != 0 {
+			_ = windows.CloseHandle(ha)
+		}
+		return 0, 0, "", err // non era "sola lettura": il rifiuto vero è l'altro
+	}
+	// "Sola lettura": la tolgo (il file l'hai scelto tu per distruggerlo).
+	ib := infoBase{FileAttributes: a & attrImpostabili &^ windows.FILE_ATTRIBUTE_READONLY}
+	if ib.FileAttributes == 0 {
+		ib.FileAttributes = windows.FILE_ATTRIBUTE_NORMAL
+	}
+	errA := windows.SetFileInformationByHandle(ha, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&ib)), uint32(unsafe.Sizeof(ib)))
+	_ = windows.CloseHandle(ha)
+	if errA != nil {
+		return 0, 0, "", err
+	}
+	return shredApriCon(p, shredAccesso, 0)
+}
+
+// shredScrivi: dati casuali su tutto il file, un nome a caso e la cancellazione, sempre con h.
+func shredScrivi(h windows.Handle, attr uint32) error {
+	var fi windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &fi); err != nil {
+		return err
+	}
+	size := int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)
+	chunk := make([]byte, 1<<20)
+	var done int64
+	for done < size {
+		n := int64(len(chunk))
+		if size-done < n {
+			n = size - done
+		}
+		if _, err := rand.Read(chunk[:n]); err != nil {
+			return err
+		}
+		ov := windows.Overlapped{Offset: uint32(done), OffsetHigh: uint32(done >> 32)}
+		var scritti uint32
+		if err := windows.WriteFile(h, chunk[:n], &scritti, &ov); err != nil {
+			return err
+		}
+		if int64(scritti) != n {
+			return errors.New("scrittura incompleta")
+		}
+		done += n
+	}
+	if err := windows.FlushFileBuffers(h); err != nil {
+		return err
+	}
+	// un nome a caso nella stessa cartella (il nome vero non resta nel disco); se non riesce, pazienza
+	if fin := percorsoFinale(h); fin != "" {
+		nb := make([]byte, 8)
+		_, _ = rand.Read(nb)
+		shredRinomina(h, filepath.Join(filepath.Dir(fin), fmt.Sprintf("%x.tmp", nb)))
+	}
+	if !cancellaAperto(h, attr&^windows.FILE_ATTRIBUTE_READONLY, shredAccesso) {
+		return errors.New("non cancellato")
+	}
+	return nil
+}
+
+// shredRinomina: FILE_RENAME_INFO sulla maniglia aperta (senza sostituire un file che c'è già).
+func shredRinomina(h windows.Handle, nuovo string) {
+	nome, err := windows.UTF16FromString(nuovo)
+	if err != nil {
+		return
+	}
+	nome = nome[:len(nome)-1] // senza lo zero finale: la lunghezza la dice FileNameLength
+	// x64: Flags (4) + spazio (4), RootDirectory (8), FileNameLength (4), FileName...
+	const testa = 20
+	buf := make([]byte, testa+2*len(nome)+2)
+	*(*uint32)(unsafe.Pointer(&buf[16])) = uint32(2 * len(nome))
+	for i, c := range nome {
+		buf[testa+2*i] = byte(c)
+		buf[testa+2*i+1] = byte(c >> 8)
+	}
+	_ = windows.SetFileInformationByHandle(h, windows.FileRenameInfo, &buf[0], uint32(len(buf)))
 }
 
 func cancelShutdown() string {

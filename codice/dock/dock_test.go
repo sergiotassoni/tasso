@@ -1,6 +1,7 @@
 package dock
 
 import (
+	"encoding/json"
 	"math"
 	"testing"
 )
@@ -8,7 +9,7 @@ import (
 func TestNormalizzaNuove(t *testing.T) {
 	im := Normalizza(Impostazioni{}, true)
 	// regole del proprietario: le funzioni "sospette" sono spente di base (un tocco le accende)
-	for _, k := range []string{"sconti", "agenda", "mirino"} {
+	for _, k := range []string{"sconti", "agenda", "mirino", "gratis", "appunti"} {
 		if im.Fa(k) {
 			t.Errorf("%s deve essere spenta di base", k)
 		}
@@ -223,8 +224,9 @@ func TestFunzioniNuove(t *testing.T) {
 	if !im.Fa("mirino") || im.Fa("inventata") || !im.Fa("caldo") {
 		t.Fatalf("funzioni: %v", im.Funzioni)
 	}
-	if _, ok := im.Funzioni["inventata"]; ok {
-		t.Fatal("una funzione che non esiste è rimasta")
+	// una funzione che questa versione non ha (di una versione più nuova) resta salvata ma non conta
+	if v, ok := im.Funzioni["inventata"]; !ok || !v {
+		t.Fatal("la scelta di una funzione di una versione più nuova si è persa")
 	}
 	if im.Mirino.Forma != "croce-punto" || im.Mirino.Misura > 60 || im.Mirino.Misura < 8 {
 		t.Fatalf("mirino: %+v", im.Mirino)
@@ -340,5 +342,96 @@ func TestPromemoriaTenutiPerScadenza(t *testing.T) {
 	im = Normalizza(Impostazioni{Profili: map[string]Profilo{" Fortnite ": {Colore: "oceano"}}}, false)
 	if _, ok := im.Profili["fortnite"]; !ok {
 		t.Errorf("profilo non normalizzato: %v", im.Profili)
+	}
+}
+
+// Correttore isola (c28, c20): lo schermo si ricorda anche per nome, solo nomi veri di Windows;
+// "Mostra il testo dei messaggi" è spento di base e una scelta fatta resta.
+func TestSchermoNomeETestoAvvisi(t *testing.T) {
+	im := Normalizza(Impostazioni{}, true)
+	if im.TestoAvvisi {
+		t.Fatal("il testo dei messaggi deve essere spento di base")
+	}
+	im.TestoAvvisi = true
+	im.Gaming.SchermoNome = `\\.\DISPLAY2`
+	im.Ufficio.SchermoNome = `C:\Windows`
+	im = Normalizza(im, false)
+	if !im.TestoAvvisi {
+		t.Fatal("la scelta del testo dei messaggi si è persa")
+	}
+	if im.Gaming.SchermoNome != `\\.\DISPLAY2` {
+		t.Fatalf("nome dello schermo perso: %q", im.Gaming.SchermoNome)
+	}
+	if im.Ufficio.SchermoNome != "" {
+		t.Fatalf("nome dello schermo non valido tenuto: %q", im.Ufficio.SchermoNome)
+	}
+	b, _ := json.Marshal(im)
+	var di Impostazioni
+	if err := json.Unmarshal(b, &di); err != nil || di.Gaming.SchermoNome != `\\.\DISPLAY2` || !di.TestoAvvisi {
+		t.Fatalf("andata e ritorno in JSON: %v %+v", err, di.Gaming)
+	}
+}
+
+// ricontrollo-28: 27" principale (DISPLAY1), ultrawide sotto (DISPLAY2), 4K a destra (DISPLAY3).
+// Isola sul 4K → salvato schermo 2, DISPLAY3. Sergio rende principale il 4K: ordine nuovo
+// [4K, 27", ultrawide]; la pagina segna "Schermo 1". Clic su "Schermo 3" (l'ultrawide): arriva
+// schermo 2, uguale al numero vecchio salvato. Deve andare sull'ultrawide.
+func TestNomeSchermoSceltoOrdineCambiato(t *testing.T) {
+	prima := Barra{Schermo: 2, SchermoNome: `\\.\DISPLAY3`}
+	nomi := []string{`\\.\DISPLAY3`, `\\.\DISPLAY1`, `\\.\DISPLAY2`}
+	// la pagina vecchia manda solo il numero (e il nome di prima, dentro le impostazioni intere)
+	if g := NomeSchermoScelto(Barra{Schermo: 2, SchermoNome: `\\.\DISPLAY3`}, prima, nomi); g != `\\.\DISPLAY2` {
+		t.Fatalf("solo numero: %q, voglio DISPLAY2", g)
+	}
+	// la pagina nuova manda anche il nome
+	if g := NomeSchermoScelto(Barra{Schermo: 2, SchermoNome: `\\.\DISPLAY2`}, prima, nomi); g != `\\.\DISPLAY2` {
+		t.Fatalf("numero e nome: %q, voglio DISPLAY2", g)
+	}
+	// un altro cambio (per esempio il colore): la pagina rimanda il numero di adesso, il nome resta
+	if g := NomeSchermoScelto(Barra{Schermo: 0, SchermoNome: `\\.\DISPLAY3`}, prima, nomi); g != `\\.\DISPLAY3` {
+		t.Fatalf("stesso schermo: %q, voglio DISPLAY3", g)
+	}
+	// stesso numero senza nome: resta quello di prima
+	if g := NomeSchermoScelto(Barra{Schermo: 0}, prima, nomi); g != `\\.\DISPLAY3` {
+		t.Fatalf("senza nome: %q, voglio DISPLAY3", g)
+	}
+	// file vecchio senza nome: conta il numero
+	if g := NomeSchermoScelto(Barra{Schermo: 1}, Barra{Schermo: 0}, nomi); g != `\\.\DISPLAY1` {
+		t.Fatalf("file vecchio: %q, voglio DISPLAY1", g)
+	}
+	// lo schermo salvato non c'è più: un numero diverso da quello vecchio si prende
+	if g := NomeSchermoScelto(Barra{Schermo: 0}, Barra{Schermo: 2, SchermoNome: `\\.\DISPLAY9`}, nomi); g != `\\.\DISPLAY3` {
+		t.Fatalf("schermo staccato: %q, voglio DISPLAY3", g)
+	}
+	// l'isola (dockBoot) rimanda la barra com'era salvata, dopo SchermoAdesso: cambio del colore
+	// dall'isola dopo il cambio del principale → resta DISPLAY3 (ricontrollo3-23)
+	isola := prima
+	SchermoAdesso(&isola, nomi)
+	if isola.Schermo != 0 {
+		t.Fatalf("SchermoAdesso: numero %d, voglio 0", isola.Schermo)
+	}
+	if g := NomeSchermoScelto(isola, prima, nomi); g != `\\.\DISPLAY3` {
+		t.Fatalf("cambio colore dall'isola: lo schermo diventa %q (doveva restare DISPLAY3)", g)
+	}
+	// schermo salvato staccato: il numero resta quello salvato
+	staccato := Barra{Schermo: 2, SchermoNome: `\\.\DISPLAY9`}
+	SchermoAdesso(&staccato, nomi)
+	if staccato.Schermo != 2 {
+		t.Fatalf("staccato: numero %d, voglio 2", staccato.Schermo)
+	}
+	// isola GIÀ APERTA durante il cambio del principale (ricontrollo4-23): il numero calcolato
+	// prima del cambio (ordine vecchio) è sbagliato con l'ordine nuovo. Con la sola funzione
+	// l'isola salterebbe su DISPLAY2: per questo dockGuardaDavanti, quando cambia la firma degli
+	// schermi, rimanda "imp" (dockBoot) all'isola e il numero si rifà con l'ordine di adesso.
+	primaDelCambio := []string{`\\.\DISPLAY1`, `\\.\DISPLAY2`, `\\.\DISPLAY3`}
+	aperta := prima
+	SchermoAdesso(&aperta, primaDelCambio) // dockBoot all'apertura: numero 2
+	if g := NomeSchermoScelto(aperta, prima, nomi); g != `\\.\DISPLAY2` {
+		t.Fatalf("numero vecchio senza nuovo invio: %q (se non è più DISPLAY2 si può togliere il reinvio)", g)
+	}
+	aperta = prima
+	SchermoAdesso(&aperta, nomi) // il reinvio di dockGuardaDavanti, con l'ordine nuovo
+	if g := NomeSchermoScelto(aperta, prima, nomi); g != `\\.\DISPLAY3` {
+		t.Fatalf("isola aperta durante il cambio, dopo il reinvio: %q (doveva restare DISPLAY3)", g)
 	}
 }

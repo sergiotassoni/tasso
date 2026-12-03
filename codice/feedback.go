@@ -247,10 +247,10 @@ func sendFeedback(kind, text, contact, pc string, photos []string, stars int, pu
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("User-Agent", "Tasso/"+appVersion)
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 45 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		done(false, true, "Internet non risponde: controlla la connessione, oppure mandalo per email.")
+		done(false, true, msgSenzaRete("Internet non risponde: controlla la connessione, oppure mandalo per email.", err))
 		return
 	}
 	defer resp.Body.Close()

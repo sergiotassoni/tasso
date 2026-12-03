@@ -17,6 +17,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -223,7 +225,7 @@ func preparaCartella(c string) error {
 	if err := controllaPercorsoApp(c); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(c, 0o755); err != nil {
+	if err := creaCartellaApp(c); err != nil { // dalla radice di appDir: una giunzione non si segue
 		return err
 	}
 	return controllaPercorsoApp(c)
@@ -232,11 +234,12 @@ func preparaCartella(c string) error {
 // scriviCopia: scrive su un file nuovo e poi lo rinomina (un collegamento o un hard link messo
 // al posto del file finale viene sostituito, non seguito).
 func scriviCopia(dir, nome string, b []byte) error {
-	f, err := os.CreateTemp(dir, ".sfondo-*.tmp")
+	// il file a parte si crea dalla radice di appDir (creaNuovoApp, file_sicuro.go): mai fuori
+	tmp := filepath.Join(dir, ".sfondo-"+strconv.FormatInt(time.Now().UnixNano(), 36)+".tmp")
+	f, err := creaNuovoApp(tmp, 0o644)
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
 	_, err = f.Write(b)
 	if e := f.Close(); err == nil {
 		err = e
@@ -245,7 +248,7 @@ func scriviCopia(dir, nome string, b []byte) error {
 		err = rinominaApp(tmp, filepath.Join(dir, nome))
 	}
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = togliFileApp(tmp)
 	}
 	return err
 }
@@ -253,7 +256,7 @@ func scriviCopia(dir, nome string, b []byte) error {
 // togliCopie: via le copie vecchie dello sfondo dell'utente (tutte le estensioni).
 func togliCopie(dir string) {
 	for _, e := range sfondi.EstensioniCopia() {
-		_ = os.Remove(filepath.Join(dir, nomeCopiaMio+e))
+		_ = togliFileApp(filepath.Join(dir, nomeCopiaMio+e))
 	}
 }
 

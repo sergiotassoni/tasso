@@ -74,7 +74,11 @@ func Totale(p Parametri) int {
 	if pot == 0 {
 		return 0
 	}
-	l := math.Max(1, float64(p.Leggerezza))
+	if p.Leggerezza <= 0 {
+		// Leggerezza non misurata: come per gli altri pezzi, non conta e vale solo la potenza.
+		return int(math.Max(1, math.Min(100, float64(pot))))
+	}
+	l := float64(p.Leggerezza)
 	t := math.Round(QuotaPotenza*float64(pot) + (1-QuotaPotenza)*l)
 	return int(math.Max(1, math.Min(100, t)))
 }

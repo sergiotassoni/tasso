@@ -92,6 +92,7 @@ type ovClass struct {
 var (
 	ovTick                 int
 	ovLastSig              string
+	ovMon                  uintptr // lo schermo dove ho messo il pannellino (0 = principale, senza gioco)
 	pGetWindowLong         = user32.NewProc("GetWindowLongW")
 	pSetWndDisplayAffinity = user32.NewProc("SetWindowDisplayAffinity")
 	ovMu                   sync.Mutex
@@ -110,7 +111,7 @@ var (
 
 func startOverlay() {
 	ovOnce.Do(func() {
-		go overlayThread()
+		go func() { defer guard("overlay.go:overlayThread"); overlayThread() }()
 	})
 }
 
@@ -166,6 +167,13 @@ func ovWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 			return 0
 		}
 		if shown {
+			// il gioco è passato su un altro schermo: il pannellino lo segue (senza gioco davanti resta dov'è)
+			if m := ovSchermoGioco(); m != 0 && m != ovMon {
+				ovApply(hwnd)
+				return 0
+			}
+		}
+		if shown {
 			// Mi rimetto sopra a tutto solo ogni 4 secondi e solo se non sono già in cima:
 			// ri-assegnare "sempre in primo piano" ogni secondo faceva sfarfallare lo schermo.
 			ovTick++
@@ -185,9 +193,9 @@ func ovWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 			running := acRunning
 			acMu.Unlock()
 			if running {
-				go autoClickStop()
+				go func() { defer guard("overlay.go:autoClickStop"); autoClickStop() }()
 			} else {
-				go autoClickStart(true)
+				go func() { defer guard("overlay.go:autoClickStart"); autoClickStart(true) }()
 			}
 			return 0
 		}
@@ -254,20 +262,41 @@ func ovApply(hwnd uintptr) {
 		pShowWin.Call(hwnd, 0) // SW_HIDE
 		return
 	}
+	// Sullo schermo del gioco (come l'isola e il mirino), non sempre sul principale. Senza gioco
+	// davanti ("Mostra ora") resta sullo schermo principale.
 	sw, _, _ := pGetSysMetrics.Call(0) // larghezza dello schermo principale
 	sh, _, _ := pGetSysMetrics.Call(1) // altezza
-	x := int32(sw) - ovW - 14
-	if ovLeft(pos) {
-		x = 14
+	area := rect{0, 0, int32(sw), int32(sh)}
+	ovMon = ovSchermoGioco()
+	if ovMon != 0 {
+		mi := monInfo{}
+		mi.cbSize = uint32(unsafe.Sizeof(mi))
+		if r, _, _ := pGetMonInfo.Call(ovMon, uintptr(unsafe.Pointer(&mi))); r != 0 {
+			area = mi.monitor
+		}
 	}
-	y := int32(8)
+	x := area.Right - ovW - 14
+	if ovLeft(pos) {
+		x = area.Left + 14
+	}
+	y := area.Top + 8
 	if ovBottom(pos) {
-		y = int32(sh) - ovH - 8
+		y = area.Bottom - ovH - 8
 	}
 	pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), ovW, ovH, 0x10|0x40) // NOACTIVATE|SHOWWINDOW
 	pShowWin.Call(hwnd, 4)                                                             // SW_SHOWNOACTIVATE
 	pInvalidateRect.Call(hwnd, 0, 1)
-	ovTempStart.Do(func() { go cpuTempLoop() })
+	ovTempStart.Do(func() { go func() { defer guard("overlay.go:cpuTempLoop"); cpuTempLoop() }() })
+}
+
+// ovSchermoGioco: lo schermo (HMONITOR) della finestra del gioco davanti, 0 se il gioco non è davanti.
+func ovSchermoGioco() uintptr {
+	fg, _, _ := pGetFgWnd.Call()
+	if fg == 0 || !gameInFront() {
+		return 0
+	}
+	mon, _, _ := pMonFromWnd.Call(fg, 2) // MONITOR_DEFAULTTONEAREST
+	return mon
 }
 
 type ovSeg struct {
@@ -317,8 +346,11 @@ func ovSegments() []ovSeg {
 			segs = append(segs, ovSeg{"CPU ", lab})
 		}
 		if on["cpu"] {
-			cpu, _ := ls["cpu"].(float64)
-			segs = append(segs, ovSeg{fmt.Sprintf("%d%%", int(cpu+0.5)), white})
+			if cpu, ok := ls["cpu"].(float64); ok {
+				segs = append(segs, ovSeg{fmt.Sprintf("%d%%", int(cpu+0.5)), white})
+			} else {
+				segs = append(segs, ovSeg{"—", white}) // prima misura non ancora pronta: niente "0%" inventato
+			}
 		}
 		if on["cputemp"] && ct > 0 {
 			segs = append(segs, ovSeg{strings.Repeat(" ", b2i(on["cpu"])) + fmt.Sprintf("%d°", int(ct+0.5)), tempColorCPU(ct)})
@@ -649,7 +681,7 @@ func accendiTempCPU() string {
 	cpuTempProvato = false
 	hwWatchAt = time.Now() // la prima lettura parte subito, anche se nessuna pagina è aperta
 	ovMu.Unlock()
-	ovTempStart.Do(func() { go cpuTempLoop() })
+	ovTempStart.Do(func() { go func() { defer guard("overlay.go:cpuTempLoop"); cpuTempLoop() }() })
 	return "ok"
 }
 
@@ -701,7 +733,7 @@ func hwWatch(view string) map[string]interface{} {
 		t, src = -1, "" // fuori dalla pagina Hardware PowerShell legge ogni minuto: vale fino a 75 secondi
 	}
 	ovMu.Unlock()
-	ovTempStart.Do(func() { go cpuTempLoop() })
+	ovTempStart.Do(func() { go func() { defer guard("overlay.go:cpuTempLoop"); cpuTempLoop() }() })
 	out := map[string]interface{}{}
 	if t > 0 && src != "" {
 		out["cpuTemp"] = t
@@ -723,7 +755,7 @@ foreach ($ns in @(@('root/LibreHardwareMonitor', 'L'), @('root/OpenHardwareMonit
   try {
     $all = @(Get-CimInstance -Namespace $ns[0] -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' })
     $s = $null
-    foreach ($re in @('Core \(Tctl/Tdie\)|^CPU \(Tctl/Tdie\)', 'CPU Package', 'Tctl|Tdie', 'Core Max', 'CPU Total|CPU Core$|Core Average')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
+    foreach ($re in @('Core \(Tctl/Tdie\)|^CPU \(Tctl/Tdie\)', 'CPU Package', 'Tdie', 'Tctl', 'Core Max', 'CPU Total|CPU Core$|Core Average')) { if (-not $s) { $s = $all | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
     if ($s -and [double]$s.Value -ge 10 -and [double]$s.Value -le 125) { $t = [double]$s.Value; $src = $ns[1] }
   } catch {}
 }

@@ -2,18 +2,22 @@ TASSO 3.3
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
-COME SI APRE
-1. Estrai la cartella dallo zip (tasto destro > Estrai tutto).
-   Puoi anche copiarla su una chiavetta USB: Tasso funziona da lì senza installarlo.
-   (Solo se accendi la pulizia programmata o "Avvia con Windows", Tasso mette una sua
-   copia in Programmi\Tasso, perché Windows possa avviarla da solo.)
-2. Doppio clic su Tasso.exe e rispondi "Sì" alla richiesta di Windows:
-   Tasso ha bisogno dei permessi di amministratore per pulire e riparare.
-   Se sul PC non sei amministratore, Windows ti chiede la password di un amministratore.
-3. Se compare la schermata blu "PC protetto da Windows":
-   clicca "Ulteriori informazioni" e poi "Esegui comunque".
-   Tasso ha la firma digitale (Open Source Developer Sergio Tassoni): l'avviso
-   compare solo finché Windows non conosce bene il programma. Non è un virus.
+COME SI INSTALLA
+1. Scarica TassoSetup.exe dal sito: https://sergiotassoni.github.io/tasso/
+2. Aprilo. Windows chiede il permesso: controlla che come editore ci sia
+   "Open Source Developer Sergio Tassoni" e rispondi "Sì".
+   Se c'è scritto "Editore sconosciuto", non aprirlo e riscarica Tasso dal sito.
+   Serve un account amministratore: Tasso usa questi permessi per pulire e riparare.
+3. Scegli la lingua, i programmi (Tasso Gaming, Tasso Ufficio, Tasso Zip,
+   Tasso PDF) e la cartella, poi premi "Installa".
+4. Dopo trovi Tasso nel menu Start. Alla prima apertura Tasso ti chiede una volta
+   se vuoi che si apra senza la domanda di Windows: lo cambi poi nelle Impostazioni.
+
+SE HAI GIÀ TASSO 3.0
+Quando c'è la versione nuova, Tasso te lo dice nella Home: vai in Impostazioni >
+Aggiornamenti di Tasso e premi "Aggiorna ora". Oppure scarica Tasso.zip
+(https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip), estrai la cartella
+(tasto destro > Estrai tutto) e apri Tasso.exe al posto di quello vecchio.
 
 SERVE
 - Windows 10 o Windows 11 a 64 bit.
@@ -28,7 +32,8 @@ cambiate da Tasso tornano come prima) oppure "lascia tutto così".
 Ricliccalo per riaccenderlo.
 
 SCARICARE L'ULTIMA VERSIONE
-Sempre allo stesso link: https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip
+Dal sito: https://sergiotassoni.github.io/tasso/ (TassoSetup.exe).
+Tasso controlla da solo se c'è una versione nuova (Impostazioni > Aggiornamenti di Tasso).
 
 DOVE SALVA LE SUE COSE
 %LOCALAPPDATA%\Tasso  (impostazioni, registri di ogni pulizia e portachiavi cifrato)
@@ -40,6 +45,21 @@ alla voce "Info e indice".
 ------------------------------------------------------------
 NOVITÀ DELLA 3.3
 ------------------------------------------------------------
+- Tasso Island: una piccola isola sul bordo dello schermo con numeri veri
+  del PC, musica, notifiche e i tuoi pannelli. Si apre passandoci sopra con
+  il mouse o con Ctrl+Alt+B e si cambia nella pagina Tasso Island. Se non la
+  vuoi, la nascondi dal menu dell'icona vicino all'orologio. Notifiche dei
+  messaggi, giochi gratis e offerte sono spenti all'inizio.
+- Apertura senza la domanda di Windows: alla prima apertura Tasso ti chiede
+  UNA volta "Vuoi che Tasso si apra subito, senza la domanda di Windows ogni
+  volta?". Sì: Tasso prepara un'attività di Windows che lo apre da
+  amministratore senza chiedere. No: Windows chiede il permesso a ogni
+  apertura. Cambi idea quando vuoi in Impostazioni ("Apri Tasso senza la
+  domanda di Windows"). L'installatore non lo decide più da solo.
+- Tolto il bot di Discord (il comando !stato). Il report su Discord con
+  l'indirizzo (webhook) del tuo canale resta, in Impostazioni.
+- Tasso Zip 1.3.3 e Tasso PDF 1.1.3 nello stesso installatore, con le
+  ultime correzioni.
 - Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano:
   la traduzione si scrive sopra il testo del gioco, al suo posto, e il
   riquadro scuro torna solo sugli sfondi difficili. C'è un glossario per ogni
@@ -163,8 +183,8 @@ NOVITÀ DELLA 3.1
 - Frequenza dello schermo: Tasso propone solo quelle che il monitor dichiara
   (fino a 1000 Hz) e se non confermi entro 15 secondi torna indietro da solo.
 - Driver della scheda video dentro Tasso: NVIDIA scaricato solo dal sito NVIDIA e con la
-  firma di NVIDIA controllata, AMD da Windows Update; prima c'è sempre un punto di
-  ripristino, e puoi tornare al driver di prima.
+  firma di NVIDIA controllata, AMD da Windows Update; prima Tasso prova a fare un punto di
+  ripristino (se non ci riesce te lo dice e decidi tu), e puoi tornare al driver di prima.
 - Hardware dal vivo: nome dei pezzi e temperatura del processore.
 - Pannellino in gioco a scelta: cosa mostrare e in quale angolo.
 - 14 problemi dei giochi in più in Risolvi un problema.

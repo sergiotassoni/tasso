@@ -19,6 +19,7 @@ package main
 //
 //	Tasso.exe --cancella-sicura svuota <radice> <cartella> <ore>   (svuota la cartella, lei resta)
 //	Tasso.exe --cancella-sicura togli <elemento> <ore>             (toglie file o cartella)
+//	Tasso.exe --cancella-sicura togli-tanti <ore> <elemento> ...   (come togli, per tanti file)
 //
 // <ore> = 0: tutto; altrimenti solo quello più vecchio di tante ore. Risposta su una riga:
 // "LIBERATI n" (byte liberati) oppure "RIFIUTO motivo" (non ho toccato niente).
@@ -76,6 +77,15 @@ func cancellaSicuraDaRiga(args []string) (codice int) {
 		}
 		if err := c.togliElemento(args[1]); err != nil {
 			return rifiuta(err.Error())
+		}
+	case "togli-tanti":
+		// Tasso.exe --cancella-sicura togli-tanti <ore> <elemento> [<elemento> ...]: come togli, per
+		// tanti file in una volta (cache delle icone, file recenti). Un elemento rifiutato non ferma gli altri.
+		if len(args) < 3 || !ore(args[1]) {
+			return rifiuta("argomenti sbagliati")
+		}
+		for _, e := range args[2:] {
+			_ = c.togliElemento(e)
 		}
 	default:
 		return rifiuta("comando sconosciuto")
@@ -223,12 +233,26 @@ func finaleDi(p string) string {
 // sopra la radice o sulla radice: C:\Users spostato su D:, Temp su un disco in memoria, Steam spostato)
 // va bene solo se non porta dentro Windows, Programmi, ProgramData, il profilo di un altro utente o
 // un disco intero.
+// cartelleDriverInRadice: le cartelle in X:\ (il disco di Windows) dove la pulizia lavora. In X:\ un
+// utente normale può creare cartelle: queste non si seguono mai se sono (o stanno sotto) una giunzione.
+var cartelleDriverInRadice = []string{"AMD", "NVIDIA", "Intel", "EFSTMPWP"}
+
 func radiceAccettabile(atteso, finale string) error {
 	if finale == "" {
 		return errCS("non so dove si trova davvero la cartella (in rete?)")
 	}
 	if strings.EqualFold(strings.TrimRight(atteso, `\`), finale) {
 		return nil
+	}
+	// cartelle in X:\ che un utente normale può creare (resti dei driver, cipher /w): se portano
+	// altrove non le seguo mai (una giunzione messa lì farebbe svuotare un'altra cartella, es.
+	// C:\NVIDIA -> C:\Recovery o D:\Archivio, da amministratore) (grande-1 M2)
+	if sd := filepath.VolumeName(cartelleVere.Win); sd != "" {
+		for _, n := range cartelleDriverInRadice {
+			if dentroDi(atteso, sd+`\`+n) {
+				return errCS("c'è una giunzione o un collegamento: " + sd + `\` + n)
+			}
+		}
 	}
 	if len(finale) <= 3 {
 		return errCS("porta a un disco intero")
@@ -620,6 +644,9 @@ func elencoAmmessi() cartelleAmmesse {
 		add(&a.dentro, local)
 		add(&a.dentro, roaming)
 		add(&a.intere, filepath.Join(local, "Temp"))
+		// cache della scheda video dei driver di oggi (sorpresa-14): solo queste due cartelle precise di LocalLow
+		add(&a.intere, filepath.Join(prof, "AppData", "LocalLow", "NVIDIA", "PerDriverVersion", "DXCache"))
+		add(&a.intere, filepath.Join(prof, "AppData", "LocalLow", "Intel", "ShaderCache"))
 		for _, k := range []string{c.Local, c.Roaming} {
 			if k != "" && dentroDi(k, prof) {
 				add(&a.dentro, k)
@@ -636,7 +663,9 @@ func elencoAmmessi() cartelleAmmesse {
 		}
 		if sd := filepath.VolumeName(w); sd != "" {
 			for _, s := range []string{"AMD", "NVIDIA", `Intel\Logs`, `Intel\ExtremeGraphics`, "EFSTMPWP"} {
-				add(&a.intere, filepath.Join(sd+`\`, s))
+				// solo il percorso scritto, mai la destinazione di una giunzione (grande-1 M2):
+				// radiceAccettabile rifiuta comunque queste cartelle se portano altrove
+				a.intere = append(a.intere, filepath.Join(sd+`\`, s))
 			}
 		}
 	}

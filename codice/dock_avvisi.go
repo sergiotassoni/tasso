@@ -15,12 +15,15 @@ package main
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"os/exec"
 	"sort"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/windows"
 
 	"tasso/dock"
 )
@@ -148,6 +151,7 @@ func dockAvvisiAvvia() {
 // riprova (al massimo ogni 15 s). Si chiama quando l'isola si apre: chi ha appena dato il permesso
 // nelle Impostazioni di Windows vede le notifiche senza dover spegnere e riaccendere niente.
 func dockAvvisiRiprova() {
+	defer guard("dock:avvisi-riprova")
 	im := dockImp()
 	if !im.AvvisiSi || im.Nascosta {
 		return
@@ -176,9 +180,25 @@ func dockAvvisiFerma() {
 	}
 }
 
+// dkErrScriptBloccati: il motivo (in Go) quando l'ufficio blocca gli script di PowerShell.
+const dkErrScriptBloccati = "script bloccati dal criterio dell'ufficio"
+
+// dkScriptBloccati: un criterio di gruppo dell'azienda (GPO) blocca gli script di PowerShell non
+// firmati ("Esecuzione script" = solo firmati o spenta). Il criterio vince sempre su
+// -ExecutionPolicy della riga di comando: gli script dell'isola (notifiche, agenda) non partirebbero.
+// Stessa regola del motore (runner.go): il criterio del computer vale prima di quello dell'utente.
+func dkScriptBloccati() bool {
+	return scriptBloccatiDaUfficio()
+}
+
 // dockAvvisiGiro: un PowerShell che legge gli avvisi finché non lo fermo. fine = non riprovare
 // (fermato, permesso negato o API che su questo Windows non c'è).
 func dockAvvisiGiro(ferma chan struct{}) bool {
+	if dkScriptBloccati() {
+		// il PowerShell rifiuterebbe lo script ("exit status 1"): si dice il motivo vero
+		dockAvvisiMetti("errore", dkErrScriptBloccati)
+		return true
+	}
 	path, err := writeScript(psAvvisi)
 	if err != nil {
 		dockAvvisiMetti("errore", "non riesco a preparare la lettura degli avvisi")
@@ -194,6 +214,10 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 		return true
 	}
 	if err := cmd.Start(); err != nil {
+		if errors.Is(err, windows.ERROR_ACCESS_DISABLED_BY_POLICY) {
+			dockAvvisiMetti("errore", dkErrScriptBloccati) // AppLocker vieta powershell.exe
+			return true
+		}
 		dockAvvisiMetti("errore", "PowerShell non parte")
 		return true
 	}
@@ -214,6 +238,10 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 	for sc.Scan() {
 		riga := strings.TrimPrefix(strings.TrimSpace(sc.Text()), "\ufeff")
 		switch {
+		case riga == "LIMITATO":
+			// AppLocker: lo script gira in modalità linguaggio limitato e non legge niente (psLimitato)
+			dockAvvisiMetti("errore", dkErrScriptBloccati)
+			fine = true
 		case strings.HasPrefix(riga, "STATO "):
 			switch strings.TrimSpace(strings.TrimPrefix(riga, "STATO ")) {
 			case "Allowed":
@@ -295,6 +323,11 @@ func dockAvvisoNuovo(js string) {
 	nome := app.Nome
 	if app.ID == "altro" {
 		nome = r.App
+	}
+	// WhatsApp a volte non dice chi ha scritto ("You may have new messages"): quel titolo non è
+	// una chat. Senza titolo l'isola mostra "WhatsApp" (e "Nuovo messaggio" con il testo dei messaggi spento).
+	if app.ID == "whatsapp" && titoloSenzaMittente(titolo) {
+		titolo, testo = "", titolo // la frase resta come testo: con il testo spento si legge "Nuovo messaggio"
 	}
 	// frasi intere ("Chiamata in arrivo", "Incoming call"), mai le chiamate perse: "Call of Duty"
 	// o "join the call" non fanno comparire "Chiamata in arrivo…" sopra il gioco
@@ -496,3 +529,15 @@ while ($true) {
   Start-Sleep -Seconds 2
 }
 `
+
+// titoloSenzaMittente: le frasi con cui WhatsApp avvisa senza dire chi ha scritto (anteprima
+// spenta o WhatsApp che si sta ancora collegando al telefono).
+func titoloSenzaMittente(t string) bool {
+	l := strings.ToLower(strings.TrimSpace(t))
+	for _, f := range []string{"may have new messages", "potresti avere nuovi messaggi", "neue nachrichten", "nouveaux messages", "mensajes nuevos"} {
+		if strings.Contains(l, f) {
+			return true
+		}
+	}
+	return false
+}

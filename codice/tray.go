@@ -151,6 +151,8 @@ func trayStop() {
 
 // bindTray: l'interruttore delle Impostazioni.
 func bindTray(w webview2.WebView) {
+	bindApriSenzaUAC(w)   // apri_senza_uac.go: la domanda "senza la domanda di Windows" e il suo interruttore
+	bindChiediPermessi(w) // apri_admin.go: "Chiedi i permessi" nel banner di un account non amministratore
 	_ = w.Bind("goSetCloseToTray", func(on bool) string {
 		updateSettings(func(s *Settings) { s.NoCloseToTray = !on })
 		return "ok"
@@ -172,7 +174,10 @@ func trayChiusuraX() bool {
 		}
 	}
 	if !preso {
-		go scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
+		go func() {
+			defer guard("tray.go:scriviAvvio")
+			scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
+		}()
 		return false
 	}
 	no, visto := settings.NoCloseToTray, settings.TrayTipShown
@@ -457,11 +462,18 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		// Esplora risorse si è riavviato (o è cambiata la scala dello schermo): rimetto l'icona.
 		if !trayFermata.Load() {
 			trayIcona.Store(false)
+			vecchia, vecchiaBig, proprie := trayIco, trayIcoBig, trayIcoProprie
 			var hinst windows.Handle
 			_ = windows.GetModuleHandleEx(0, nil, &hinst)
 			trayCaricaIcone(uintptr(hinst))
 			if !trayAggiungi(hwnd) {
 				pSetTimer.Call(hwnd, trayTimerAdd, 3000, 0)
+			}
+			// le icone di prima (la barra nuova non le ha più): si liberano, come nel cambio di tema
+			for _, v := range []uintptr{vecchia, vecchiaBig} {
+				if proprie && v != 0 && v != trayIco && v != trayIcoBig {
+					pDestroyIcoTe.Call(v) // mai quelle di LoadIcon (condivise)
+				}
 			}
 		}
 		return 0
@@ -632,7 +644,7 @@ func trayComando(cmd int) {
 		// come la X della finestra delle Impostazioni: non a metà di una pulizia o di Togli Tasso
 		if tassoNonSiChiude() { // ecosistema.go (lo stesso controllo di Tasso.exe --chiudi)
 			trayApri()
-			trayAvviso("Tasso", "Aspetta la fine della pulizia prima di chiudere.", false)
+			trayAvviso("Tasso", fraseNonSiChiude(), false)
 			return
 		}
 		chiudiTasso()

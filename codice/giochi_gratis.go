@@ -440,6 +440,24 @@ func preparaCopertineGratis(l []giocoNegozio) {
 		ggCop[g.ID] = v
 		ggCopMu.Unlock()
 	}
+	// Tengo solo le copertine dei giochi ancora in elenco: le offerte cambiano ogni giorno e quelle
+	// scadute (fino a ~110 KB l'una) restavano in memoria finché Tasso restava acceso.
+	ggMu.Lock()
+	vivi := map[string]bool{}
+	for _, g := range ggGratis {
+		vivi[g.ID] = true
+	}
+	for _, g := range offertePerIsola(ggOfferte) {
+		vivi[g.ID] = true
+	}
+	ggMu.Unlock()
+	ggCopMu.Lock()
+	for k := range ggCop {
+		if !vivi[k] {
+			delete(ggCop, k)
+		}
+	}
+	ggCopMu.Unlock()
 	dockCopertineDaRimandare()
 }
 

@@ -162,14 +162,57 @@ func dockBrowserTrova(id string) (nome, percorso string) {
 	return "", ""
 }
 
+// Quali browser e app dello Store sono installati si rilegge al massimo una volta al minuto (come
+// dockAppTel): a isola aperta i dati arrivano ogni secondo e ogni volta erano ~24 controlli su disco
+// (anche D:, che può essere un disco di rete staccato o un USB che dorme). Il confronto con le app già
+// nell'isola si fa sempre: dopo un "Aggiungi" la lista è giusta subito.
+type dkTrovato struct{ id, nome, percorso, aumid, appID string }
+
+var (
+	dkProntiMu     sync.Mutex
+	dkBrowserCache []dkTrovato
+	dkBrowserT     time.Time
+	dkNegozioCache []dkTrovato
+	dkNegozioT     time.Time
+)
+
+func dockBrowserInstallati() []dkTrovato {
+	dkProntiMu.Lock()
+	defer dkProntiMu.Unlock()
+	if !dkBrowserT.IsZero() && time.Since(dkBrowserT) < time.Minute {
+		return dkBrowserCache
+	}
+	var l []dkTrovato
+	for _, b := range dkBrowser {
+		if nome, p := dockBrowserTrova(b.id); p != "" {
+			l = append(l, dkTrovato{id: b.id, nome: nome, percorso: p})
+		}
+	}
+	dkBrowserCache, dkBrowserT = l, time.Now()
+	return l
+}
+
+func dockNegozioInstallati() []dkTrovato {
+	dkProntiMu.Lock()
+	defer dkProntiMu.Unlock()
+	if !dkNegozioT.IsZero() && time.Since(dkNegozioT) < time.Minute {
+		return dkNegozioCache
+	}
+	var l []dkTrovato
+	for _, a := range dkNegozio {
+		if nome, aumid, appID := dockNegozioTrova(a.id); aumid != "" {
+			l = append(l, dkTrovato{id: a.id, nome: nome, aumid: aumid, appID: appID})
+		}
+	}
+	dkNegozioCache, dkNegozioT = l, time.Now()
+	return l
+}
+
 // dockBrowserPronti: i browser installati che non sono ancora nell'isola, con l'icona vera.
 func dockBrowserPronti(mie []string) []map[string]string {
 	out := []map[string]string{}
-	for _, b := range dkBrowser {
-		nome, p := dockBrowserTrova(b.id)
-		if p == "" {
-			continue
-		}
+	for _, b := range dockBrowserInstallati() {
+		nome, p := b.nome, b.percorso
 		gia := false
 		for _, m := range mie {
 			gia = gia || strings.EqualFold(m, p)
@@ -254,11 +297,8 @@ func dockNegozioTrova(id string) (nome, aumid, appID string) {
 // dockNegozioPronti: le app del Store installate che non sono ancora nell'isola.
 func dockNegozioPronti(mie []string) []map[string]interface{} {
 	out := []map[string]interface{}{}
-	for _, a := range dkNegozio {
-		nome, aumid, appID := dockNegozioTrova(a.id)
-		if aumid == "" {
-			continue
-		}
+	for _, a := range dockNegozioInstallati() {
+		nome, aumid, appID := a.nome, a.aumid, a.appID
 		gia := false
 		for _, m := range mie {
 			gia = gia || strings.EqualFold(m, "negozio:"+a.id)

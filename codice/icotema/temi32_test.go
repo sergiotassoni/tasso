@@ -10,24 +10,33 @@ import (
 	"testing"
 )
 
-// 3.2: Salvia e Lavanda tolte dalla scelta dell'Ufficio, al loro posto Carta e Perla; le loro icone
-// e i loro numeri restano (i collegamenti vecchi puntano lì) e nessun tema nuovo li riusa.
+// 3.2: Salvia e Lavanda tolte dalla scelta dell'Ufficio; chi le ha le tiene (Sergio 3/12). Le loro
+// icone e i loro numeri restano (i collegamenti vecchi puntano lì) e nessun tema nuovo li riusa.
 func TestTemiUfficioRitirati(t *testing.T) {
-	for vecchio, nuovo := range map[string]string{"salvia": "carta", "lavanda": "perla"} {
-		if n, ok := TemaUfficioSostituto(vecchio); !ok || n != nuovo {
-			t.Errorf("%s: sostituto %q %v, voglio %q", vecchio, n, ok, nuovo)
+	for _, vecchio := range []string{"salvia", "lavanda"} {
+		if !temiUfficioRitirati[vecchio] {
+			t.Errorf("%s non è tra i ritirati", vecchio)
 		}
 		if contiene(TemiUfficio, vecchio) {
 			t.Errorf("%s si sceglie ancora", vecchio)
 		}
-		if !contiene(TemiUfficio, nuovo) {
-			t.Errorf("il sostituto %s non si sceglie", nuovo)
+		// sorpresa-23: chi l'ha scelta la vede ancora, anche nell'icona (come nell'isola)
+		if g := TemaInUso("ufficio", "", vecchio); g != vecchio {
+			t.Errorf("TemaInUso(ufficio, %s) = %q, deve restare %q", vecchio, g, vecchio)
+		}
+		// in Gaming il tema dell'Ufficio non conta
+		if g := TemaInUso("gioco", "tasso", vecchio); g != "tasso" {
+			t.Errorf("TemaInUso(gioco, tasso, %s) = %q", vecchio, g)
 		}
 	}
 	for _, tema := range append(append([]string{"notte", ""}, TemiUfficio...), TemiGaming...) {
-		if _, ok := TemaUfficioSostituto(tema); ok {
+		if temiUfficioRitirati[tema] {
 			t.Errorf("%q non è ritirato", tema)
 		}
+	}
+	// un tema che non è dell'Ufficio (né scelto né ritirato) torna a quello di base
+	if g := TemaInUso("ufficio", "", "notte"); g != "ufficio" {
+		t.Errorf("TemaInUso(ufficio, notte) = %q", g)
 	}
 	want := []string{"ufficio", "carta", "perla", "grafite", "bosco", "prugna", "petrolio", "tortora", "ardesia"}
 	if strings.Join(TemiUfficio, ",") != strings.Join(want, ",") {
@@ -229,4 +238,50 @@ func luce(h string) float64 {
 func contrasto(a, b string) float64 {
 	x, y := luce(a), luce(b)
 	return (math.Max(x, y) + 0.05) / (math.Min(x, y) + 0.05)
+}
+
+// Notte (Gaming) non si sceglie più ma chi ce l'ha la tiene: la finestra la mostra (GAME_TENUTI in
+// ui/index.html), quindi anche l'icona di Windows è quella di Notte, che c'è in Tasso.exe.
+func TestNotteTenutaNellIcona(t *testing.T) {
+	if g := TemaInUso("gioco", "notte", ""); g != "notte" {
+		t.Errorf("TemaInUso(gioco, notte) = %q, deve restare notte", g)
+	}
+	if contiene(TemiGaming, "notte") {
+		t.Error("notte si sceglie ancora")
+	}
+	ui, err := os.ReadFile("../ui/index.html")
+	if err != nil {
+		t.Skip("ui/index.html non trovato:", err)
+	}
+	m := regexp.MustCompile(`const GAME_TENUTI = \[([^\]]*)\]`).FindSubmatch(ui)
+	if m == nil {
+		t.Fatal("GAME_TENUTI non trovato in ui/index.html")
+	}
+	pagina := map[string]bool{}
+	for _, x := range regexp.MustCompile(`'([a-z0-9]+)'`).FindAllSubmatch(m[1], -1) {
+		pagina[string(x[1])] = true
+	}
+	for k := range temiGamingTenuti {
+		if !pagina[k] {
+			t.Errorf("%s tenuto nell'icona ma non nella pagina", k)
+		}
+	}
+	for k := range pagina {
+		if !temiGamingTenuti[k] {
+			t.Errorf("%s tenuto nella pagina ma non nell'icona", k)
+		}
+	}
+	b, err := os.ReadFile("../assets/temi/elenco.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := Leggi(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for k := range temiGamingTenuti {
+		if e.Trova(k, Gaming) == 0 {
+			t.Errorf("manca l'icona Gaming di %s in elenco.txt", k)
+		}
+	}
 }

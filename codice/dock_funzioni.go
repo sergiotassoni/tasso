@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -76,20 +77,25 @@ type fzRiunione struct {
 }
 
 type fzStato struct {
-	mu          sync.Mutex
-	partita     *fzPartita
-	ultima      *fzPartita // l'ultima partita finita (riepilogo)
-	caldo       string     // "" o "gpu"/"cpu"
-	caldoGradi  float64
-	caldoDa     time.Time
-	caldoVisto  time.Time
-	pomodoro    fzPomodoro
-	uso         fzAudioUso
-	riunione    *fzRiunione
-	appunti     []string
-	appSeq      uint32
-	batteria    map[string]interface{}
-	coloreGioco string
+	mu         sync.Mutex
+	partita    *fzPartita
+	ultima     *fzPartita // l'ultima partita finita (riepilogo)
+	caldo      string     // "" o "gpu"/"cpu"
+	caldoGradi float64
+	caldoDa    time.Time
+	caldoLett0 time.Time // la lettura lenta della CPU con cui è cominciato il caldo
+	caldoVisto time.Time
+	pomodoro   fzPomodoro
+	uso        fzAudioUso
+	riunione   *fzRiunione
+	// riunioneMuta: c'è una chiamata di lavoro anche se la riga "Riunione" non si mostra (funzioni
+	// micCam e riunione spente): i messaggi non allargano l'isola sullo schermo condiviso
+	riunioneMuta bool
+	appunti      []string
+	appSeq       uint32
+	appDa        bool // appunti accesi: il testo che c'era già negli appunti non si prende (solo le copie dopo)
+	batteria     map[string]interface{}
+	coloreGioco  string
 }
 
 var fz = &fzStato{}
@@ -185,8 +191,8 @@ func dockFzPartita(im dock.Impostazioni) {
 			}
 		}
 	}
-	// PresentMon gira solo con un gioco vivo e se l'isola si vede, se serve al riepilogo o se la
-	// finestra di Tasso è aperta; se no si spegne (anche senza partita e con Tasso ridotto a icona)
+	// PresentMon gira solo con un gioco vivo e se l'isola si vede o se la finestra di Tasso è
+	// aperta; se no si spegne (anche senza partita e con Tasso ridotto a icona)
 	dockFpsGiro()
 	if p == nil {
 		dockFzCaldo(im, false)
@@ -225,7 +231,9 @@ func dockFzPartita(im dock.Impostazioni) {
 	if pausa {
 		go func() {
 			defer guard("dock:pausa")
-			if dockEventoMostra("pausa", map[string]interface{}{"nome": nome, "da": da}, 6*time.Second, false) {
+			// mai sopra la partita (copre radar e punteggio): si mostra quando il gioco va dietro;
+			// se non si vede, si riprova tra un minuto
+			if dockEventoMostra("pausa", map[string]interface{}{"nome": nome, "da": da}, 6*time.Second, true) {
 				fz.mu.Lock()
 				if fz.partita == p {
 					p.pausaAt = time.Now() // visto: il prossimo tra altre 2 ore
@@ -252,11 +260,13 @@ func dockFzPartita(im dock.Impostazioni) {
 
 func dockFzCaldoLettura(im dock.Impostazioni, gt, ct float64) {
 	cosa, gradi := "", 0.0
+	// sul numero arrotondato, come lo scrivono la tessera e lo stato dell'isola (90,4 °C = "90°")
+	gr, cr := math.Round(gt), math.Round(ct)
 	switch {
-	case gt >= fzCaldoGPU:
-		cosa, gradi = "gpu", gt
-	case ct > fzCaldoCPU:
-		cosa, gradi = "cpu", ct
+	case gr >= fzCaldoGPU:
+		cosa, gradi = "gpu", gr
+	case cr > fzCaldoCPU:
+		cosa, gradi = "cpu", cr
 	}
 	fz.mu.Lock()
 	if cosa == "" {
@@ -265,10 +275,16 @@ func dockFzCaldoLettura(im dock.Impostazioni, gt, ct float64) {
 		dockFzCaldo(im, false)
 		return
 	}
+	lenta := dockTempCPUDa() // zero = HWiNFO
 	if fz.caldoDa.IsZero() {
-		fz.caldoDa = time.Now()
+		fz.caldoDa, fz.caldoLett0 = time.Now(), lenta
 	}
 	lungo := time.Since(fz.caldoDa) >= 10*time.Second
+	if cosa == "cpu" && !lenta.IsZero() && !lenta.After(fz.caldoLett0) {
+		// senza HWiNFO la temperatura si legge una volta al minuto: un picco solo non è "da più di
+		// 10 secondi". Serve una seconda lettura, anche lei sopra la soglia.
+		lungo = false
+	}
 	fz.caldoGradi = gradi
 	if lungo {
 		fz.caldo = cosa
@@ -279,7 +295,8 @@ func dockFzCaldoLettura(im dock.Impostazioni, gt, ct float64) {
 	}
 	fz.mu.Unlock()
 	if avvisa {
-		dockEvento("caldo", map[string]interface{}{"cosa": cosa, "gradi": gradi}, 5*time.Second, false)
+		// sopra la partita resta solo il bordo arancione (body.caldoso): l'isola non si allarga
+		dockEvento("caldo", map[string]interface{}{"cosa": cosa, "gradi": gradi}, 5*time.Second, true)
 	}
 }
 
@@ -334,14 +351,38 @@ func dockColoreIsola(b dock.Barra, ufficio bool) string {
 // ------------------------------------------------------------------ eventi (isola allargata)
 
 // dockEvento: mostra qualcosa allargando l'isola (riepilogo, pausa, caldo, promemoria…).
+// tassoSpento: l'utente ha spento Tasso (striscia "Tasso è spento. ... non manda avvisi").
+func tassoSpento() bool {
+	setMu.Lock()
+	defer setMu.Unlock()
+	return settings.Paused
+}
+
+// dockAvvisoAutomatico: gli avvisi che Tasso manda da solo (pausa, caldo, riepilogo, agenda di
+// Outlook, messaggi). Con Tasso spento non escono. Restano i promemoria (li hai scritti tu) e le
+// risposte a quello che hai appena fatto tu (foto, clip, pulizia, timer di concentrazione).
+func dockAvvisoAutomatico(cosa string) bool {
+	switch cosa {
+	case "promemoria", "foto", "clip", "pulizia", "pomodoro":
+		return false
+	}
+	return true
+}
+
 func dockEvento(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) {
-	go dockEventoMostra(cosa, dati, durata, maiInGioco)
+	go func() {
+		defer guard("dock:evento")
+		dockEventoMostra(cosa, dati, durata, maiInGioco)
+	}()
 }
 
 // dockEventoMostra: come dockEvento ma aspetta e dice se l'utente lo vede (isola allargata, o
 // isola aperta che lo scrive in alto). Promemoria, agenda e clip passano anche sopra un gioco
 // con Concentrazione: li hai chiesti tu.
 func dockEventoMostra(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) bool {
+	if tassoSpento() && dockAvvisoAutomatico(cosa) {
+		return false // "Tasso è spento ... non manda avvisi": la striscia della finestra deve dire il vero
+	}
 	ev := map[string]interface{}{"cosa": cosa, "dati": dati, "ora": time.Now().Unix()}
 	if dockGuarda() {
 		dockManda("evento", ev)
@@ -576,9 +617,13 @@ func dockPromemoriaVisti(l []dock.Promemoria) {
 // LastUsedTimeStop = 0 vuol dire "lo sta usando adesso". È quello che usa Windows per il
 // pallino nella barra delle applicazioni.
 func dockFzUso(im dock.Impostazioni) {
-	if im.Nascosta || (!im.Fa("micCam") && !im.Fa("riunione")) { // isola nascosta: niente da mostrare, niente letture
+	mostra := im.Fa("micCam") || im.Fa("riunione")
+	// il silenzio in riunione serve anche senza le righe da mostrare, se i messaggi possono allargare
+	// l'isola (notifiche accese, Ufficio)
+	silenzio := im.AvvisiSi && officeMode()
+	if im.Nascosta || (!mostra && !silenzio) { // isola nascosta: niente da mostrare, niente letture
 		fz.mu.Lock()
-		fz.uso, fz.riunione = fzAudioUso{}, nil
+		fz.uso, fz.riunione, fz.riunioneMuta = fzAudioUso{}, nil, false
 		fz.mu.Unlock()
 		return
 	}
@@ -601,13 +646,18 @@ func dockFzUso(im dock.Impostazioni) {
 		camDa = cams[0].Nome
 	}
 	u := fzAudioUso{Mic: micDa != "", Cam: camDa != "", MicDa: nomeProgramma(micDa), CamDa: nomeProgramma(camDa)}
+	if !mostra {
+		u = fzAudioUso{}
+	}
 	var r *fzRiunione
 	// La riunione è di Tasso Ufficio: in Gaming Discord e simili restano aperti col microfono per ore.
-	if im.Fa("riunione") && officeMode() && micDa != "" && appRiunione(micDa) {
+	inRiunione := officeMode() && micDa != "" && appRiunione(micDa)
+	if im.Fa("riunione") && inRiunione {
 		r = &fzRiunione{App: nomeRiunione(micDa), Da: inizioUso(micStart)}
 	}
 	fz.mu.Lock()
 	fz.uso = u
+	fz.riunioneMuta = inRiunione
 	if r == nil {
 		fz.riunione = nil
 	} else if fz.riunione == nil || fz.riunione.App != r.App {
@@ -633,7 +683,7 @@ func inizioUso(start uint64) int64 {
 func dockInRiunione() bool {
 	fz.mu.Lock()
 	defer fz.mu.Unlock()
-	return fz.riunione != nil
+	return fz.riunione != nil || fz.riunioneMuta
 }
 
 type fzUsoVoce struct {
@@ -745,12 +795,17 @@ var (
 func dockFzAppunti(im dock.Impostazioni) {
 	if !dockAppuntiServono(im) {
 		fz.mu.Lock()
-		fz.appunti, fz.appSeq = nil, 0
+		fz.appunti, fz.appSeq, fz.appDa = nil, 0, false
 		fz.mu.Unlock()
 		return
 	}
 	seq, _, _ := pGetClipSeq.Call()
 	fz.mu.Lock()
+	if !fz.appDa { // appena accesi (tocco o avvio di Tasso): quello copiato prima del sì non si tiene
+		fz.appDa, fz.appSeq = true, uint32(seq)
+		fz.mu.Unlock()
+		return
+	}
 	uguale := uint32(seq) == fz.appSeq
 	fz.appSeq = uint32(seq)
 	fz.mu.Unlock()
@@ -817,13 +872,14 @@ func dockFzAppunti(im dock.Impostazioni) {
 	fz.mu.Unlock()
 }
 
-// dockAppuntiServono: gli ultimi testi copiati si tengono solo se fra i quadrati dell'isola c'è il
-// pannello Appunti (o un pannello tuo con dentro gli appunti): altrimenti Tasso non li guarda.
+// dockAppuntiServono: gli ultimi testi copiati si tengono solo se l'utente l'ha chiesto con un tocco
+// (funzione "appunti", spenta di base) E fra i quadrati dell'isola c'è il pannello Appunti (o un
+// pannello tuo con dentro gli appunti): altrimenti Tasso non guarda gli appunti di Windows.
 func dockAppuntiServono(im dock.Impostazioni) bool {
-	b, uff := dockBarra(im)
-	if im.Nascosta {
+	if im.Nascosta || !im.Fa("appunti") {
 		return false
 	}
+	b, uff := dockBarra(im)
 	return dock.PezziDi(b, uff)["appunti"]
 }
 
@@ -891,7 +947,8 @@ func dockFzBatteria() {
 func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} {
 	out := map[string]interface{}{}
 	fz.mu.Lock()
-	if fz.caldo != "" && im.Fa("caldo") {
+	spento := tassoSpento() // Tasso spento: l'isola chiusa non avvisa (caldo, batteria); aperta mostra i dati
+	if fz.caldo != "" && im.Fa("caldo") && (aperto || !spento) {
 		out["caldo"] = map[string]interface{}{"cosa": fz.caldo, "gradi": fz.caldoGradi}
 	}
 	if fz.pomodoro.Fase != "" {
@@ -903,7 +960,7 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 	if fz.riunione != nil {
 		out["riunione"] = fz.riunione
 	}
-	if fz.batteria != nil && im.Fa("batteria") {
+	if fz.batteria != nil && im.Fa("batteria") && (aperto || !spento) {
 		out["batteria"] = fz.batteria
 	}
 	if fz.partita != nil {
@@ -933,8 +990,10 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 		if g, s := dockNegoziOra(im); len(g)+len(s) > 0 {
 			out["negozi"] = map[string]interface{}{"gratis": g, "sconti": s}
 		}
-		// pannello Giochi: le offerte dei negozi ufficiali (Steam e GOG), lette al massimo ogni ora
-		if !officeMode() {
+		// pannello Giochi: le offerte dei negozi ufficiali (Steam e GOG), lette al massimo ogni ora.
+		// Solo con "Giochi gratis" acceso (spento di base): senza un tuo tocco l'isola non chiede
+		// niente ai negozi.
+		if !officeMode() && im.Fa("gratis") {
 			if o := offerteIsola(); len(o) > 0 {
 				out["offerte"] = o
 			}
@@ -947,7 +1006,9 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 				out["agenda"] = a
 			}
 		}
-		out["clipPronta"] = dockClipPronta()
+		pronta, sec := dockGameBarStato()
+		out["clipPronta"] = pronta
+		out["clipSecondi"] = sec // quanti secondi salva davvero la Game Bar (0 = non si sa)
 		// il traduttore sul PC c'è: solo allora l'isola mostra "Traduci" sui testi copiati
 		out["traduttore"] = traduce.TestoPronto()
 	}
@@ -1125,14 +1186,8 @@ func oreCarica() {
 	oreDati, oreNonLetto = letti, false
 }
 
-// oreAggiungi: aggiunge il tempo tra da e a (diviso per giorno se passa la mezzanotte).
-func oreAggiungi(gioco string, da, a time.Time) {
-	oreMu.Lock()
-	defer oreMu.Unlock()
-	oreAggiungiSenzaLucchetto(gioco, da, a)
-}
-
-// oreAggiungiSenzaLucchetto: come oreAggiungi, per chi tiene già oreMu.
+// oreAggiungiSenzaLucchetto: aggiunge il tempo tra da e a (diviso per giorno se passa la
+// mezzanotte), per chi tiene già oreMu.
 func oreAggiungiSenzaLucchetto(gioco string, da, a time.Time) {
 	if gioco == "" || !a.After(da) || a.Sub(da) > 48*time.Hour {
 		return
@@ -1166,7 +1221,7 @@ func oreAggiungiSenzaLucchetto(gioco string, da, a time.Time) {
 		tmp := orePath() + ".tmp"
 		if scriviFileApp(tmp, b, 0o644) == nil {
 			if rinominaApp(tmp, orePath()) != nil {
-				_ = os.Remove(tmp)
+				_ = togliFileApp(tmp)
 			}
 		}
 	}
@@ -1233,13 +1288,51 @@ func oreRiepilogo() map[string]interface{} {
 
 // ------------------------------------------------------------------ clip (Game Bar)
 
-// dockClipPronta: la registrazione in sottofondo di Windows è accesa (serve per "ultimi 30 secondi").
+var (
+	dkGameBarMu  sync.Mutex
+	dkGameBarT   time.Time
+	dkGameBarOk  bool
+	dkGameBarSec int
+)
+
+// dockGameBarStato: dockClipPronta e dockClipSecondi per i dati dell'isola, riletti dal registro al
+// massimo ogni 30 secondi (come dockEcoStato): a isola aperta i dati partono ogni secondo e queste
+// impostazioni non cambiano quasi mai. I tasti (clip, impostazioni) rileggono sempre il valore vero.
+func dockGameBarStato() (bool, int) {
+	dkGameBarMu.Lock()
+	defer dkGameBarMu.Unlock()
+	if dkGameBarT.IsZero() || time.Since(dkGameBarT) >= 30*time.Second {
+		dkGameBarOk, dkGameBarSec, dkGameBarT = dockClipPronta(), dockClipSecondi(), time.Now()
+	}
+	return dkGameBarOk, dkGameBarSec
+}
+
+// dockClipPronta: la registrazione in sottofondo di Windows è accesa (serve per la clip degli ultimi momenti).
 func dockClipPronta() bool {
 	v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
 	a, okA := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "AppCaptureEnabled")
 	// GameDVR_Enabled = 0 (lo spengono gli "ottimizzatori"): la Game Bar non registra niente
 	g, okG := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled")
 	return ok && v == 1 && (!okA || a == 1) && (!okG || g != 0)
+}
+
+// dockClipSecondi: quanti secondi salva la Game Bar con "Registra gli ultimi…" (impostazioni di
+// Windows, Acquisizioni). HistoricalBufferLength è in secondi quando HistoricalBufferLengthUnit
+// manca o vale 1 (Seconds; 0 = Megabytes, usato nelle versioni vecchie). 0 se non si sa: allora
+// l'isola scrive "Ultimi secondi" senza un numero inventato.
+func dockClipSecondi() int {
+	const k = `Software\Microsoft\Windows\CurrentVersion\GameDVR`
+	v, ok := regDword(registry.CURRENT_USER, k, "HistoricalBufferLength")
+	if !ok {
+		return 30 // valore mai cambiato: Windows registra gli ultimi 30 secondi
+	}
+	if v == 0 || v > 4*3600 {
+		return 0
+	}
+	if u, okU := regDword(registry.CURRENT_USER, k, "HistoricalBufferLengthUnit"); okU && u != 1 {
+		return 0
+	}
+	return int(v)
 }
 
 // dockClipBatteriaNo: portatile a batteria e Windows non registra in sottofondo con la batteria
@@ -1298,7 +1391,7 @@ func regString(root registry.Key, path, name string) (string, bool) {
 
 var fzClipMu sync.Mutex
 
-// dockClip: "salva gli ultimi 30 secondi" della Game Bar (Win+Alt+G). Poi controllo che il file
+// dockClip: "salva gli ultimi momenti" della Game Bar (quanti, lo sceglie Windows: dockClipSecondi) (Win+Alt+G). Poi controllo che il file
 // sia arrivato davvero nella cartella delle clip: l'isola dice "salvata" solo se c'è.
 func dockClip() {
 	defer guard("dock:clip")

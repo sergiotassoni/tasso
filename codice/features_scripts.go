@@ -459,14 +459,14 @@ foreach ($id in @($A.ids)) {
       $copied = $false; $dst = ''
       if (Test-Path -LiteralPath $data) {
         if (@(Get-Process -ErrorAction SilentlyContinue | Where-Object { [string]$_.Path -like ($pk.InstallLocation + '\*') }).Count) { Say ('Non rimossa: ' + $pn + ' è aperta. Chiudila e riprova (prima copio le tue note e i tuoi dati).'); continue }
-        try {
-          $dst = Join-Path $bdir ('app-' + $pk.Name + '-' + (Get-Date -Format 'yyyyMMdd_HHmmss'))
-          foreach ($sub in @('LocalState', 'RoamingState', 'Settings')) {
-            $from = Join-Path $data $sub
-            if (Test-Path -LiteralPath $from) { [void](New-Item -ItemType Directory -Path $dst -Force -ErrorAction Stop); Copy-Item -LiteralPath $from -Destination $dst -Recurse -Force -ErrorAction Stop }
-          }
-          $copied = $true
-        } catch { $copied = $false }
+        # La copia la fa Tasso (Copy-Safe): i dati e la cartella backup sono dell'utente, e un programma
+        # potrebbe cambiarli in giunzioni mentre copio (Tasso le salta e non le segue mai).
+        $dst = Join-Path $bdir ('app-' + $pk.Name + '-' + (Get-Date -Format 'yyyyMMdd_HHmmss'))
+        $copied = $true
+        foreach ($sub in @('LocalState', 'RoamingState', 'Settings')) {
+          $from = Join-Path $data $sub
+          if ((Test-Path -LiteralPath $from) -and -not (Copy-Safe $from (Join-Path $dst $sub))) { $copied = $false }
+        }
       } else { $copied = $true }
       if (-not $copied) { Say ('Non rimossa: ' + $pn + '. Non sono riuscito a fare la copia dei tuoi dati (le note di Sticky Notes, per esempio), quindi la lascio.'); continue }
       if ($dst -and (Test-Path -LiteralPath $dst)) { Say ('Copia dei dati di ' + $pn + ' salvata in: ' + $dst + ' (per le note di Sticky Notes è il file plum.sqlite).') }
@@ -487,28 +487,69 @@ $min = [long]$A.min; if ($min -lt 50MB) { $min = 300MB }
 $noTouch = '(?i)\\(windows|program files( \(x86\))?|programdata|\$recycle\.bin|system volume information|windowsapps|steamapps|steamlibrary|epic games|riot games|xboxgames|battle\.net|ubisoft game launcher|ea games|gog galaxy|appdata|windows\.old|\$windows\.~bt|\$windows\.~ws|\$winreagent|recovery|perflogs)\\'
 $skip = 0x1000 -bor 0x40000 -bor 0x400000
 $files = New-Object System.Collections.Generic.List[object]
+$dirs = New-Object System.Collections.Generic.List[object]
 $seen = @{}
+# Visita a mano, senza entrare nelle giunzioni e nei collegamenti simbolici (Get-ChildItem -Recurse di
+# PowerShell 5.1 ci entra): con una giunzione "Foto -> D:\Foto" e D:\ come cartella in più ogni foto
+# risultava doppione di se stessa, e spostando "la copia" sparivano tutte e due.
 foreach ($r in $roots) {
   Say ('Guardo in ' + $r + '...')
-  Get-ChildItem -LiteralPath $r -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object {
-    if (-not ([int]$_.Attributes -band $skip) -and -not $seen.ContainsKey($_.FullName) -and ($_.FullName -notmatch $noTouch)) { $seen[$_.FullName] = $true; $files.Add($_) }
+  $pila = New-Object System.Collections.Stack
+  $pila.Push([string]$r)
+  while ($pila.Count) {
+    $c = [string]$pila.Pop()
+    # Senza -Force, come prima: niente file e cartelle nascosti o di sistema.
+    foreach ($it in @(Get-ChildItem -LiteralPath $c -ErrorAction SilentlyContinue)) {
+      if ($it.PSIsContainer) {
+        if ([string]$it.LinkType -in @('Junction', 'SymbolicLink')) { continue }
+        if (-not $seen.ContainsKey($it.FullName)) { $seen[$it.FullName] = $true; $dirs.Add($it); $pila.Push($it.FullName) }
+        continue
+      }
+      if (-not ([int]$it.Attributes -band $skip) -and -not $seen.ContainsKey($it.FullName) -and ($it.FullName -notmatch $noTouch)) { $seen[$it.FullName] = $true; $files.Add($it) }
+    }
   }
+}
+# Cartelle di OneDrive: i file lì dentro, spostati nel Cestino, spariscono anche da OneDrive e dagli altri PC.
+$odRoots = @(@($env:OneDrive, $env:OneDriveConsumer, $env:OneDriveCommercial) + @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue | ForEach-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath -Name UserFolder -ErrorAction SilentlyContinue).UserFolder }) | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' } | Select-Object -Unique)
+function Test-InOneDrive([string]$p) { foreach ($o in $odRoots) { if ($p.StartsWith($o, [StringComparison]::OrdinalIgnoreCase)) { return $true } }; return $false }
+# Il file vero (volume + numero del file): due nomi dello stesso file (collegamento fisso) non sono doppioni.
+function Get-IdFile([string]$p) {
+  try { $o = & fsutil.exe file queryfileid $p 2>$null; if ([string]$o -match '0x[0-9a-fA-F]+') { return ([IO.Path]::GetPathRoot($p).ToLowerInvariant() + $Matches[0].ToLowerInvariant()) } } catch {}
+  return ''
 }
 Say ('File controllati: ' + $files.Count)
 $yearAgo = (Get-Date).AddYears(-1)
-$large = @($files | Where-Object { $_.Length -ge $min } | Sort-Object Length -Descending | Select-Object -First 50 | ForEach-Object { [ordered]@{ path = $_.FullName; size = $_.Length; date = $_.LastWriteTime.ToString('dd/MM/yyyy'); old = ($_.LastWriteTime -lt $yearAgo) } })
+$large = @($files | Where-Object { $_.Length -ge $min } | Sort-Object Length -Descending | Select-Object -First 50 | ForEach-Object { [ordered]@{ path = $_.FullName; size = $_.Length; date = $_.LastWriteTime.ToString('dd/MM/yyyy'); old = ($_.LastWriteTime -lt $yearAgo); od = (Test-InOneDrive $_.FullName) } })
 Say 'Cerco i file doppi...'
 $imgExt = '(?i)\.(jpe?g|png|heic|heif|gif|webp|bmp|tiff?|raw|cr2|nef|arw|dng)$'
 $groups = New-Object System.Collections.ArrayList
+# Foto RAW non compresse e TIFF della stessa macchina hanno tutti la stessa grandezza: leggerli
+# interi (MD5) voleva dire ore su un disco USB. Prima si confrontano i primi 64 KB, e il file intero
+# si legge solo per chi ha lo stesso inizio. Se il tempo sta per finire mi fermo e lo dico: file
+# grandi, cartelle vuote e collegamenti escono lo stesso.
+$md5 = [Security.Cryptography.MD5]::Create()
+$buf = New-Object byte[] 65536
+$tagliato = $false
 foreach ($sg in ($files | Where-Object { $_.Length -ge 1MB -or ($_.Length -ge 50KB -and $_.Name -match $imgExt) } | Group-Object Length | Where-Object { $_.Count -gt 1 })) {
   if ($groups.Count -ge 300) { break }
-  $hs = @(foreach ($f in $sg.Group) { $h = Get-FileHash -LiteralPath $f.FullName -Algorithm MD5 -ErrorAction SilentlyContinue; if ($h) { [pscustomobject]@{ F = $f; H = $h.Hash } } })
+  if ((Time-Left) -lt 180) { $tagliato = $true; break }
+  $pre = @(foreach ($f in $sg.Group) { $fs = $null; try { $fs = [IO.File]::OpenRead($f.FullName); $nr = $fs.Read($buf, 0, 65536); [pscustomobject]@{ F = $f; P = [BitConverter]::ToString($md5.ComputeHash($buf, 0, $nr)) } } catch {} finally { if ($fs) { $fs.Close() } } })
+  $cand = @($pre | Group-Object P | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Group | ForEach-Object { $_.F } })
+  if ($cand.Count -lt 2) { continue }
+  $hs = @(foreach ($f in $cand) { if ((Time-Left) -lt 180) { $tagliato = $true; break }; $h = Get-FileHash -LiteralPath $f.FullName -Algorithm MD5 -ErrorAction SilentlyContinue; if ($h) { [pscustomobject]@{ F = $f; H = $h.Hash } } })
+  if ($tagliato) { break } # un gruppo letto a metà non si mostra
   foreach ($hg in ($hs | Group-Object H | Where-Object { $_.Count -gt 1 })) {
-    $ord = @($hg.Group | ForEach-Object { $_.F } | Sort-Object @{ Expression = { $_.FullName.StartsWith($dl) } }, CreationTime)
-    $items = @($ord | ForEach-Object { [ordered]@{ path = $_.FullName; size = $_.Length; date = $_.LastWriteTime.ToString('dd/MM/yyyy') } })
+    # Tolgo i nomi diversi dello stesso file vero (collegamenti fissi): non liberano niente e
+    # cancellando "la copia" si perde anche "l'originale".
+    $ids = @{}
+    $veri = @($hg.Group | ForEach-Object { $_.F } | Where-Object { $id = Get-IdFile $_.FullName; if (-not $id) { $true } elseif ($ids.ContainsKey($id)) { $false } else { $ids[$id] = 1; $true } })
+    if ($veri.Count -lt 2) { continue }
+    $ord = @($veri | Sort-Object @{ Expression = { $_.FullName.StartsWith($dl) } }, CreationTime)
+    $items = @($ord | ForEach-Object { [ordered]@{ path = $_.FullName; size = $_.Length; date = $_.LastWriteTime.ToString('dd/MM/yyyy'); od = (Test-InOneDrive $_.FullName) } })
     [void]$groups.Add($items)
   }
 }
+if ($tagliato) { Say 'Tempo finito: non ho confrontato tutti i file doppi. Gli altri risultati sono completi.' }
 Say 'Cerco le cartelle vuote...'
 $empty = New-Object System.Collections.ArrayList
 # Cartelle note di Windows che possono essere vuote (Rullino, Immagini salvate, Screenshot,
@@ -524,13 +565,11 @@ try {
 foreach ($x in @(@('MyPictures', 'Camera Roll'), @('MyPictures', 'Saved Pictures'), @('MyPictures', 'Screenshots'), @('MyVideos', 'Captures'), @('MyDocuments', 'Custom Office Templates'))) {
   try { $b = [Environment]::GetFolderPath($x[0]); if ($b) { $noteWin[(Join-Path $b $x[1]).ToLowerInvariant()] = 1 } } catch {}
 }
-foreach ($r in $roots) {
-  Get-ChildItem -LiteralPath $r -Recurse -Directory -ErrorAction SilentlyContinue | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::Hidden) -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not ($_.Attributes -band [IO.FileAttributes]::System) -and (($_.FullName + '\') -notmatch $noTouch) } | ForEach-Object {
+$dirs | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::Hidden) -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and -not ($_.Attributes -band [IO.FileAttributes]::System) -and (($_.FullName + '\') -notmatch $noTouch) } | ForEach-Object {
     if ($empty.Count -lt 300) {
       if ($noteWin.ContainsKey($_.FullName.TrimEnd('\').ToLowerInvariant())) { return }
       try { $e = [IO.Directory]::EnumerateFileSystemEntries($_.FullName).GetEnumerator(); if (-not $e.MoveNext()) { [void]$empty.Add($_.FullName) } } catch {}
     }
-  }
 }
 Say 'Controllo i collegamenti...'
 $broken = New-Object System.Collections.ArrayList
@@ -543,7 +582,7 @@ foreach ($r in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFold
     if ($t -and ($t -match '^[A-Za-z]:\\') -and (Test-Path -LiteralPath $t.Substring(0, 3)) -and -not (Test-Path -LiteralPath $t)) { [void]$broken.Add([ordered]@{ path = $_.FullName; target = $t }) }
   }
 }
-$o = [ordered]@{ count = $files.Count; large = $large; dups = @($groups); empty = @($empty); broken = @($broken) }
+$o = [ordered]@{ count = $files.Count; large = $large; dups = @($groups); empty = @($empty); broken = @($broken); tagliato = $tagliato }
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject $o -Compress -Depth 6))
 `
 
@@ -558,6 +597,10 @@ $protect[(Get-DownloadsPath).TrimEnd('\').ToLower()] = $true
 # per sempre senza chiedere. In quel caso non lo tocco e te lo dico.
 $binCache = @{}
 function Get-BinLimit([string]$path) {
+  # Criterio "Non spostare i file eliminati nel Cestino" (PC d'ufficio): Windows cancellerebbe per sempre.
+  foreach ($pk in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer')) {
+    if ([int](Get-ItemProperty -LiteralPath $pk -Name NoRecycleFiles -ErrorAction SilentlyContinue).NoRecycleFiles -eq 1) { return [long]0 }
+  }
   $dl = ''
   if ($path -match '^([A-Za-z]):\\') { $dl = $Matches[1].ToUpper() + ':' } else { return [long]0 }
   if ($binCache.ContainsKey($dl)) { return $binCache[$dl] }
@@ -578,7 +621,7 @@ function Get-BinLimit([string]$path) {
   $binCache[$dl] = $lim
   return $lim
 }
-$n = 0; $b = [long]0; $big = 0
+$n = 0; $b = [long]0; $big = 0; $nobin = 0
 $spostati = New-Object System.Collections.ArrayList  # solo quelli finiti davvero nel Cestino
 foreach ($p in @($A)) {
   $p = [string]$p
@@ -586,25 +629,29 @@ foreach ($p in @($A)) {
   try {
     if (Test-Path -LiteralPath $p -PathType Leaf) {
       $len = (Get-Item -LiteralPath $p -Force).Length
-      if ($len -gt (Get-BinLimit $p)) { $big++; Say ('Troppo grande per il Cestino (verrebbe cancellato per sempre), non lo tocco: ' + $p); continue }
+      $lim = Get-BinLimit $p
+      if ($lim -eq 0) { $nobin++; Say ('Qui il Cestino non c''è o è spento (verrebbe cancellato per sempre), non lo tocco: ' + $p); continue }
+      if ($len -gt $lim) { $big++; Say ('Troppo grande per il Cestino (verrebbe cancellato per sempre), non lo tocco: ' + $p); continue }
       [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
       if (-not (Test-Path -LiteralPath $p)) { $n++; $b += $len; [void]$spostati.Add($p) } else { Say ('Non spostato: ' + $p) }
     } elseif (Test-Path -LiteralPath $p -PathType Container) {
       $len = Get-FolderSize $p
-      if ($len -gt (Get-BinLimit $p)) { $big++; Say ('Troppo grande per il Cestino (verrebbe cancellato per sempre), non la tocco: ' + $p); continue }
+      $lim = Get-BinLimit $p
+      if ($lim -eq 0) { $nobin++; Say ('Qui il Cestino non c''è o è spento (verrebbe cancellata per sempre), non la tocco: ' + $p); continue }
+      if ($len -gt $lim) { $big++; Say ('Troppo grande per il Cestino (verrebbe cancellato per sempre), non la tocco: ' + $p); continue }
       [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
       if (-not (Test-Path -LiteralPath $p)) { $n++; $b += $len; [void]$spostati.Add($p) } else { Say ('Non spostato: ' + $p) }
     }
   } catch { Say ('Non spostato: ' + $p) }
 }
 Say ('Spostati nel Cestino: ' + $n + ' elementi (' + (Fmt $b) + '). Puoi sempre recuperarli dal Cestino.')
+if ($nobin) { Say ('Non toccati perché qui il Cestino non c''è o è spento: ' + $nobin) }
 if ($big) { Say ('Non toccati perché troppo grandi per il Cestino: ' + $big + '. Se vuoi davvero toglierli, cancellali tu da Esplora file sapendo che non si recuperano.') }
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ n = $n; bytes = $b; moved = @($spostati) }) -Compress))
 `
 
 const regRemoveScript = `
 $dir = [string]$A.dir
-if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $n = 0
 foreach ($k in @($A.keys)) {
@@ -615,9 +662,16 @@ foreach ($k in @($A.keys)) {
   if ($dir) {
     $safe = ($k -replace '[^A-Za-z0-9]+', '_')
     if ($safe.Length -gt 80) { $safe = $safe.Substring(0, 80) }
+    # reg.exe scrive nella cartella temporanea di Tasso (Programmi); nella cartella backup (in AppData)
+    # la copia Tasso senza seguire giunzioni (Copy-Safe).
     $bak = Join-Path $dir ($stamp + '_' + $safe + '.reg')
-    try { & reg.exe export $k $bak /y 2>$null | Out-Null } catch {}
-    if (-not (Test-Path -LiteralPath $bak)) { Say ('Non rimossa dal registro (non sono riuscito a farne il backup): ' + $k); continue }
+    $tmp = New-TassoTmp '.reg'; $okBak = $false
+    if ($tmp) {
+      try { & (Join-Path $TassoSys32 'reg.exe') export $k $tmp /y 2>$null | Out-Null } catch {}
+      if (Test-Path -LiteralPath $tmp) { $okBak = Copy-Safe $tmp $bak }
+      Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    }
+    if (-not $okBak) { Say ('Non rimossa dal registro (non sono riuscito a farne il backup): ' + $k); continue }
   } else { Say ('Non rimossa dal registro (manca la cartella dei backup): ' + $k); continue }
   try { Remove-Item -LiteralPath $ps -Recurse -Force -ErrorAction Stop; $n++; Say ('Rimossa dal registro (backup salvato): ' + $k) } catch { Say ('Non rimossa dal registro: ' + $k) }
 }
@@ -645,12 +699,18 @@ $p = Get-ItemProperty -LiteralPath $kp -ErrorAction SilentlyContinue
 if (-not $p) { Say 'Fatto: non era più nell''elenco.'; [Console]::Out.WriteLine('JSON {"ok":true}'); return }
 if (-not (Test-UninstallOrphan $p $k)) { Say 'Questo programma sembra ancora installato: non lo tolgo dall''elenco. Prova a disinstallarlo.'; [Console]::Out.WriteLine('JSON {"ok":false}'); return }
 $dir = [string]$A.dir
-try { [void][IO.Directory]::CreateDirectory($dir) } catch {}
 $safe = (((Get-RegText $p.DisplayName) + '_' + ($k -replace '^.*\\', '')) -replace '[^A-Za-z0-9]+', '_').Trim('_'); if ($safe.Length -gt 80) { $safe = $safe.Substring(0, 80) }
 $bak = Join-Path $dir ('programma_tolto_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '_' + $safe + '.reg')
-$rc = 1
-try { & (Join-Path $TassoSys32 'reg.exe') export $k $bak /y 2>$null | Out-Null; $rc = $LASTEXITCODE } catch {}
-if ($rc -ne 0 -or -not (Test-Path -LiteralPath $bak) -or (Get-Item -LiteralPath $bak).Length -lt 20) { Say 'Non l''ho tolto: non sono riuscito a farne una copia di sicurezza.'; [Console]::Out.WriteLine('JSON {"ok":false}'); return }
+# reg.exe scrive nella cartella temporanea di Tasso (Programmi); nella cartella backup (in AppData) la
+# copia Tasso senza seguire giunzioni (Copy-Safe).
+$rc = 1; $okBak = $false
+$tmp = New-TassoTmp '.reg'
+if ($tmp) {
+  try { & (Join-Path $TassoSys32 'reg.exe') export $k $tmp /y 2>$null | Out-Null; $rc = $LASTEXITCODE } catch {}
+  if ($rc -eq 0 -and (Test-Path -LiteralPath $tmp) -and (Get-Item -LiteralPath $tmp).Length -ge 20) { $okBak = Copy-Safe $tmp $bak }
+  Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+}
+if (-not $okBak) { Say 'Non l''ho tolto: non sono riuscito a farne una copia di sicurezza.'; [Console]::Out.WriteLine('JSON {"ok":false}'); return }
 try { Remove-Item -LiteralPath $kp -Recurse -Force -ErrorAction Stop; Say ('Tolto dall''elenco: ' + (Get-RegText $p.DisplayName) + '. La copia di sicurezza è nella cartella backup di Tasso.'); [Console]::Out.WriteLine('JSON {"ok":true}') }
 catch { Say 'Non sono riuscito a toglierlo dall''elenco.'; [Console]::Out.WriteLine('JSON {"ok":false}') }
 `

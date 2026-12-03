@@ -78,7 +78,9 @@ func TestTemaInUsoEPosizione(t *testing.T) {
 		{"ufficio", "oro", "", "ufficio"},
 		{"ufficio", "oro", "argento", "ufficio"}, // argento è un tema Gaming: in Ufficio si vede Azzurro
 		{"ufficio", "oro", "carta", "carta"},
-		{"gioco", "notte", "", "tasso"}, // notte non si sceglie: l'interfaccia mostra Tasso
+		{"gioco", "notte", "", "notte"}, // notte non si sceglie più, ma chi ce l'ha la tiene (GAME_TENUTI)
+		{"entrambi", "notte", "carta", "notte"},
+		{"ufficio", "notte", "", "ufficio"}, // in Ufficio conta il tema dell'Ufficio
 		{"ufficio", "", "notte", "ufficio"},
 		{"gioco", "carta", "", "tasso"}, // tema dell'Ufficio salvato in Gaming
 		{"entrambi", "argento", "carta", "argento"},

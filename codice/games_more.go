@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -820,7 +819,7 @@ func cachedCover(name string) (app string, known bool) {
 func steamCoverFor(name string) string {
 	key := normTitle(name)
 	app := ""
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := clientInternet(8 * time.Second)
 	resp, err := client.Get("https://store.steampowered.com/api/storesearch/?l=english&cc=US&term=" + url.QueryEscape(name))
 	if err != nil {
 		return ""
@@ -877,7 +876,7 @@ func cachedHeader(app string) (string, bool) {
 // Chiedo a Steam l'indirizzo giusto dell'immagine orizzontale (manda solo il numero del gioco).
 func steamHeaderFor(app string) string {
 	hdr := ""
-	client := &http.Client{Timeout: 8 * time.Second}
+	client := clientInternet(8 * time.Second)
 	resp, err := client.Get("https://store.steampowered.com/api/appdetails?appids=" + url.QueryEscape(app) + "&filters=basic")
 	if err != nil {
 		// Niente rete: riprovo tra un'ora.

@@ -262,8 +262,8 @@ func scriviBoostSicuro(path string, b []byte) error {
 		return err
 	}
 	tmp := path + ".tmp"
-	_ = os.Remove(tmp) // un resto (o un collegamento): os.Remove toglie il collegamento, non quello a cui porta
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	_ = togliFileApp(tmp)              // un resto (o un collegamento): togliFileApp toglie il collegamento, non quello a cui porta
+	f, err := creaNuovoApp(tmp, 0o644) // dalla radice di appDir (file_sicuro.go)
 	if err != nil {
 		return err
 	}
@@ -274,14 +274,21 @@ func scriviBoostSicuro(path string, b []byte) error {
 		err = cerr
 	}
 	if err != nil {
-		_ = os.Remove(tmp)
+		_ = togliFileApp(tmp)
 		return err
 	}
 	if _, err := os.Lstat(path); err == nil {
-		_ = os.Remove(path + ".bak")
+		_ = togliFileApp(path + ".bak")
 		_ = rinominaApp(path, path+".bak")
 	}
-	return rinominaApp(tmp, path)
+	if err := rinominaApp(tmp, path); err != nil {
+		// il file vero è già diventato .bak: se non c'è più, rimetto la versione di prima (mai senza file)
+		if _, e := os.Lstat(path); os.IsNotExist(e) {
+			_ = rinominaApp(path+".bak", path)
+		}
+		return err
+	}
+	return nil
 }
 
 // leggiBoostGrezzo: boost.json così com'è; se manca o è rovinato uso la copia di prima (boost.json.bak).
@@ -307,7 +314,7 @@ func leggiBoostGrezzo(path string) *boostState {
 			return raw
 		}
 		if i == 0 && controllaPercorsoApp(path) == nil {
-			_ = os.Remove(path + ".rotto")
+			_ = togliFileApp(path + ".rotto")
 			_ = rinominaApp(path, path+".rotto")
 		}
 	}
@@ -322,6 +329,46 @@ func boostInfo() map[string]interface{} {
 	// programmi chiusi), anche con il Boost spento: "Rimetti com'era" serve ancora.
 	pending := len(s.Cmds) > 0 || s.PrevMode != "" || len(s.GpuPrev) > 0 || s.Mouse != nil || len(bClosed) > 0
 	return map[string]interface{}{"on": s.On, "auto": s.Auto, "game": bGame, "battery": onBattery(), "gpuFix": len(s.GpuPrev) > 0, "pending": pending, "offMin": int(boostSpegniDopo / time.Minute)}
+}
+
+// boostCambiAttivi: cosa il Boost ha cambiato davvero adesso (letto da boost.json), con frasi corte
+// in italiano che l'isola traduce. Vuota se il Boost non ha cambiato niente. I programmi chiusi
+// li conta boostChiusi.
+func boostCambiAttivi() []string {
+	bMu.Lock()
+	defer bMu.Unlock()
+	s := loadBoost()
+	var out []string
+	if s.PrevMode != "" && !s.PrevSempre { // PrevSempre: la modalità Gaming NON è riuscita (boostOnOK)
+		out = append(out, "Modalità Gaming accesa")
+	}
+	for _, c := range s.Cmds {
+		switch c {
+		case "gamedvr":
+			out = append(out, "Registrazione in background spenta")
+		case "winopt":
+			out = append(out, "Ottimizzazioni dei giochi in finestra accese")
+		case "mmcss":
+			out = append(out, "Priorità ai giochi")
+		case "nagle":
+			out = append(out, "Rete più reattiva")
+		}
+	}
+	if len(s.GpuPrev) > 0 {
+		out = append(out, "Scheda video più potente per il gioco")
+	}
+	if s.Mouse != nil {
+		out = append(out, "Accelerazione del mouse tolta")
+	}
+	return out
+}
+
+// boostChiusi: quanti programmi in background ha chiuso il Boost (li riapre "Rimetti com'era").
+func boostChiusi() int {
+	bMu.Lock()
+	defer bMu.Unlock()
+	loadBoost() // la prima volta rilegge anche i programmi chiusi salvati in boost.json
+	return len(bClosed)
 }
 
 // onBattery: portatile senza caricatore. In quel caso niente piano energetico al massimo.
@@ -579,7 +626,7 @@ func boostOnOK() ([]string, bool) {
 		saveBoost()
 		bMu.Unlock()
 		if setMode("gaming") {
-			msgs = append(msgs, "Modalità Gaming: processore al massimo, notifiche in pausa.")
+			msgs = append(msgs, "Modalità Gaming accesa: notifiche in pausa.") // il piano vero lo dice lo script
 		} else if setModeBoost(prev) {
 			// La modalità Gaming si è fermata a metà (piano energetico o notifiche già cambiati):
 			// rimetto subito la modalità di prima, così non resta niente di mezzo.
@@ -1167,11 +1214,11 @@ func lockedPresentMon() (string, windows.Handle, error) {
 		return "", 0, err
 	}
 	tmp := p + ".nuovo"
-	_ = os.Remove(tmp)
+	_ = togliFileApp(tmp)
 	if err := os.WriteFile(tmp, presentMonExe, 0o755); err != nil {
 		return "", 0, err
 	}
-	_ = os.Remove(p)
+	_ = togliFileApp(p)
 	if err := os.Rename(tmp, p); err != nil {
 		return "", 0, err
 	}
@@ -1507,14 +1554,17 @@ func fpsCompare(a, b *fpsResult) map[string]interface{} {
 	da := (b.Avg - a.Avg) / a.Avg * 100
 	dl := (b.Low1 - a.Low1) / a.Low1 * 100
 	out["avgPct"], out["lowPct"] = math.Round(da*10)/10, math.Round(dl*10)/10
+	// Arrotondati qui (lontano dallo zero: -0,5 = -1, +2,5 = +3), non da %+.0f che arrotonda verso il
+	// pari e scriveva "-0%". "+0" trasforma -0 in 0: niente "-0%" nelle frasi.
+	da, dl = math.Round(da)+0, math.Round(dl)+0
 	var verdict string
 	switch {
 	case !strings.EqualFold(a.Game, b.Game):
 		verdict = "Le due misure sono di giochi diversi: non si possono confrontare."
 	case (da >= 5 && dl >= 0) || (dl >= 10 && da >= 0):
-		verdict = fmt.Sprintf("Con il Boost va meglio: FPS medi %+.0f%%, cali (1%% low) %+.0f%%. Vale se hai giocato nello stesso posto e con la stessa grafica.", da, dl)
+		verdict = fmt.Sprintf("Con il Boost va meglio: FPS medi %+.0f%%, FPS più bassi (1%%) %+.0f%%. Vale se hai giocato nello stesso posto e con la stessa grafica.", da, dl)
 	case (da <= -5 && dl <= 0) || (dl <= -10 && da <= 0):
-		verdict = fmt.Sprintf("Con il Boost va peggio: FPS medi %+.0f%%, cali %+.0f%%. Può essere la scena; se succede di nuovo nello stesso posto, premi \"Rimetti com'era\".", da, dl)
+		verdict = fmt.Sprintf("Con il Boost va peggio: FPS medi %+.0f%%, FPS più bassi (1%%) %+.0f%%. Può essere la scena; se succede di nuovo nello stesso posto, premi \"Rimetti com'era\".", da, dl)
 	default:
 		verdict = "Più o meno uguale: la differenza è dentro la variazione normale tra due momenti di gioco."
 	}
@@ -1583,8 +1633,8 @@ func bindBoost(w webview2.WebView) {
 		return async("fpscheck", func() { emit("onFpsCheck", fpsCheck()) })
 	})
 	_ = w.Bind("goFpsFixHz", func() string { return async("fpshz", screenHzMax) })
-	_ = w.Bind("goFpsKeepHz", func() string { go screenHzKeep(); return "ok" })
-	_ = w.Bind("goFpsUndoHz", func() string { go screenHzUndo(false); return "ok" })
+	_ = w.Bind("goFpsKeepHz", func() string { go func() { defer guard("boost.go:screenHzKeep"); screenHzKeep() }(); return "ok" })
+	_ = w.Bind("goFpsUndoHz", func() string { go func() { defer guard("boost.go:screenHzUndo"); screenHzUndo(false) }(); return "ok" })
 	_ = w.Bind("goFpsFixGpu", func() string { return fpsSetGpu() })
 	_ = w.Bind("goFpsDriver", func(id string) string {
 		if id != "nvidia" && id != "amd" && id != "intel" {

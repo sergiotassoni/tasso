@@ -17,7 +17,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// weeklyPlan: giorno (0 domenica ... 6 sabato), ora, livello (1 Classica, 2 Normale, 3 Media)
+// weeklyPlan: giorno (0 domenica ... 6 sabato), ora, livello (1 Classica, 2 Normale, 3 Media,
+// 4 Profonda, 5 Eccezionale)
 // e ogni quante settimane (1 o 2).
 func weeklyPlan() (day, hour, level, every int) {
 	setMu.Lock()
@@ -47,15 +48,27 @@ func setWeekly(on bool) string {
 		days := []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
 		var out []string
 		runPSArgs(weeklyTaskScript, map[string]interface{}{
-			"exe": taskExe(), "day": days[day], "at": fmt.Sprintf("%02d:00", hour), "level": level, "every": every,
+			"name": nomeAttivita(taskWeekVecchia), "exe": taskExe(), "day": days[day], "at": fmt.Sprintf("%02d:00", hour), "level": level, "every": every,
 		}, 2*time.Minute, func(m string) { out = append(out, m) })
 		if !strings.Contains(strings.Join(out, "\n"), "TASK_OK") {
 			return "Non sono riuscito ad attivare la Pulizia programmata."
 		}
-	} else {
-		_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskWeek, "/F")
 	}
-	updateSettings(func(s *Settings) { s.Weekly = on })
+	prima := false
+	if !updateSettings(func(s *Settings) { prima, s.Weekly = s.Weekly, on }) {
+		setMu.Lock()
+		settings.Weekly = prima
+		setMu.Unlock()
+		if on && !prima {
+			// la scelta non è salvata: l'attività appena fatta non deve pulire di nascosto
+			_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskWeek(), "/F")
+		}
+		return trGo(msgSalvaImpossibile) // disco pieno: alla prossima apertura tornerebbe com'era
+	}
+	if !on {
+		// spenta e salvata: solo ora tolgo l'attività (se il salvataggio fallisce resta com'era, come la pagina)
+		_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskWeek(), "/F")
+	}
 	return "ok"
 }
 
@@ -64,7 +77,17 @@ func setWeeklyPlan(day, hour, level, every int) string {
 	if day < 0 || day > 6 || hour < 1 || hour > 23 || level < 1 || level > 5 || (every != 1 && every != 2) {
 		return "Scelta non valida."
 	}
-	updateSettings(func(s *Settings) { s.WeeklyDay, s.WeeklyHour, s.WeeklyLevel, s.WeeklyEvery = day, hour, level, every })
+	var pd, ph, pl, pe int
+	if !updateSettings(func(s *Settings) {
+		pd, ph, pl, pe = s.WeeklyDay, s.WeeklyHour, s.WeeklyLevel, s.WeeklyEvery
+		s.WeeklyDay, s.WeeklyHour, s.WeeklyLevel, s.WeeklyEvery = day, hour, level, every
+	}) {
+		// disco pieno: il piano nuovo non resterebbe; in memoria torna quello di prima (come la pagina)
+		setMu.Lock()
+		settings.WeeklyDay, settings.WeeklyHour, settings.WeeklyLevel, settings.WeeklyEvery = pd, ph, pl, pe
+		setMu.Unlock()
+		return trGo(msgSalvaImpossibile)
+	}
 	setMu.Lock()
 	on := settings.Weekly && !settings.Paused
 	setMu.Unlock()
@@ -78,13 +101,21 @@ const weeklyTaskScript = `
 try {
   $act = New-ScheduledTaskAction -Execute ([string]$A.exe) -Argument ('--auto=' + [int]$A.level + ' --min --scheduled')
   $trg = New-ScheduledTaskTrigger -Weekly -WeeksInterval ([int]$A.every) -DaysOfWeek ([string]$A.day) -At ([string]$A.at)
-  $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+  $set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances Parallel
   $who = [Security.Principal.WindowsIdentity]::GetCurrent().Name
   $prn = New-ScheduledTaskPrincipal -UserId $who -LogonType Interactive -RunLevel Highest
-  Register-ScheduledTask -TaskPath '\Tasso\' -TaskName 'Pulizia settimanale' -Action $act -Trigger $trg -Settings $set -Principal $prn -Force -ErrorAction Stop | Out-Null
+  Register-ScheduledTask -TaskPath '\Tasso\' -TaskName ([string]$A.name) -Action $act -Trigger $trg -Settings $set -Principal $prn -Force -ErrorAction Stop | Out-Null
   Say 'TASK_OK'
 } catch { Say ('Errore: ' + $_.Exception.Message) }
 `
+
+// weeklyParallela: l'attività della pulizia programmata ha "Parallel" (sorpresa-20). Con IgnoreNew,
+// finché il Tasso fatto partire la volta prima restava aperto (finestra aperta, riavvio chiesto,
+// X che lo nasconde vicino all'orologio), Windows non faceva partire la copia nuova e la pulizia
+// saltava in silenzio. Con Parallel la copia nuova passa il livello al Tasso aperto ed esce.
+func weeklyParallela(xml string) bool {
+	return strings.Contains(xml, "<MultipleInstancesPolicy>Parallel</MultipleInstancesPolicy>")
+}
 
 // ---------------- Pulizia programmata con Tasso già aperto ----------------
 
@@ -108,7 +139,7 @@ func askRunningInstance(level string) bool {
 		appDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso")
 	}
 	if controllaPercorsoApp(appDir) == nil {
-		_ = os.Remove(autoReqPath()) // un collegamento al suo posto si toglie, non si segue
+		_ = togliFileApp(autoReqPath()) // un collegamento al suo posto si toglie, non si segue
 	}
 	if scriviFileApp(autoReqPath(), []byte(level), 0o600) != nil {
 		return false
@@ -136,7 +167,7 @@ func listenAutoRequests() {
 				return
 			}
 			b, err := leggiFileApp(autoReqPath())
-			_ = os.Remove(autoReqPath())
+			_ = togliFileApp(autoReqPath())
 			if err != nil {
 				continue
 			}
@@ -164,7 +195,7 @@ var aspettaGioco atomic.Bool
 // aggiornamenti di Windows si installano lo stesso, anche con la pausa della riunione.
 func avviaQuandoNessunGioco(lvl int) {
 	if !occupatoPerPulizia() {
-		go avviaPuliziaAuto(lvl)
+		go func() { defer guard("weekly.go:avviaPuliziaAuto"); avviaPuliziaAuto(lvl) }()
 		return
 	}
 	if !aspettaGioco.CompareAndSwap(false, true) {
@@ -187,14 +218,14 @@ func avviaQuandoNessunGioco(lvl int) {
 					continue // hai aperto un altro gioco (o il launcher l'ha riaperto): aspetto ancora
 				}
 				if isRunning() {
-					go maybeAutoExit() // c'è già una pulizia in corso: a fine pulizia si chiude da solo
+					go func() { defer guard("weekly.go:maybeAutoExit"); maybeAutoExit() }() // c'è già una pulizia in corso: a fine pulizia si chiude da solo
 					return
 				}
 				avviaPuliziaAuto(lvl)
 				return
 			}
 		}
-		go maybeAutoExit() // hai giocato più di 4 ore: la pulizia la faccio la prossima volta
+		go func() { defer guard("weekly.go:maybeAutoExit"); maybeAutoExit() }() // hai giocato più di 4 ore: la pulizia la faccio la prossima volta
 	}()
 }
 
@@ -219,7 +250,7 @@ func avviaPuliziaAuto(lvl int) {
 		autoPending = 0
 	}
 	autoMu.Unlock()
-	go maybeAutoExit()
+	go func() { defer guard("weekly.go:maybeAutoExit"); maybeAutoExit() }()
 }
 
 // diventaNormale: la sessione aperta dall'attività pianificata diventa un Tasso normale.

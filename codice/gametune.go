@@ -17,7 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -108,7 +108,7 @@ func steamGenresShown(genres []string) string {
 }
 
 func steamGenres(appid string) (genres, cats []string) {
-	client := &http.Client{Timeout: 6 * time.Second}
+	client := clientInternet(6 * time.Second)
 	resp, err := client.Get("https://store.steampowered.com/api/appdetails?appids=" + appid + "&filters=genres,categories&l=english")
 	if err != nil {
 		return nil, nil
@@ -288,14 +288,25 @@ func pcTier() (int, string, int) {
 		hz = cacheHz
 	}
 	t := gpuTier(gpu)
-	ramGB := int(hwCache.RAM.Total / (1 << 30))
+	// La RAM montata (somma dei banchi, già letta per il Voto del PC) se c'è; se no quella che Windows
+	// vede, arrotondata (prima troncata e +1: 16 GB visti esatti diventavano "17 GB", e con la scheda
+	// video integrata che ne prende 2 un PC da 16 GB era "poca RAM").
+	ramGB, montata := 0, false
+	infoMu.Lock()
+	if infoSalv != nil && infoSalv.RAMGB > 0 {
+		ramGB, montata = int(math.Round(infoSalv.RAMGB)), true
+	}
+	infoMu.Unlock()
+	if !montata {
+		ramGB = int(math.Round(float64(hwCache.RAM.Total) / (1 << 30)))
+	}
 	why := strings.TrimSpace(shortName(gpu))
 	if why == "" {
 		why = "scheda video non riconosciuta"
 	}
 	if ramGB > 0 {
-		why += fmt.Sprintf(", %d GB di RAM", ramGB+1)
-		if ramGB < 15 && t > 0 {
+		why += fmt.Sprintf(", %d GB di RAM", ramGB)
+		if ((montata && ramGB < 16) || (!montata && ramGB < 14)) && t > 0 {
 			t-- // poca RAM: un gradino sotto
 			why += ", poca RAM: un gradino sotto"
 		}
@@ -571,7 +582,9 @@ var errIniUTF16 = errors.New("file UTF-16")
 
 // writeUnrealIni cambia solo qualità, VSync e limite FPS; tutto il resto del file resta uguale.
 func writeUnrealIni(path string, o tuneOpts) error {
-	b, err := os.ReadFile(path)
+	// Il file sta nella cartella dell'utente e Tasso gira da amministratore: letture e scritture
+	// partono dal profilo vero e non seguono giunzioni (file_sicuro.go).
+	b, err := leggiInProfilo(path)
 	if err != nil {
 		return err
 	}
@@ -581,7 +594,7 @@ func writeUnrealIni(path string, o tuneOpts) error {
 	bom := bytes.HasPrefix(b, []byte{0xEF, 0xBB, 0xBF}) // UTF-8 con BOM: lo tolgo e lo rimetto alla fine
 	bak := path + ".tasso-backup"
 	if !fileExists(bak) {
-		if err := os.WriteFile(bak, b, 0o644); err != nil {
+		if err := scriviInProfilo(bak, b); err != nil {
 			return err
 		}
 	}
@@ -681,11 +694,7 @@ func writeUnrealIni(path string, o tuneOpts) error {
 	if bom {
 		res = "\xEF\xBB\xBF" + res
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, []byte(res), 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return scriviInProfilo(path, []byte(res))
 }
 
 func exeRunning(exes []string) bool {
@@ -982,6 +991,9 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 		fail("Non ho trovato il programma del gioco nella sua cartella: le impostazioni di Windows per questo gioco non si possono applicare.")
 	}
 	winoptOff := o.GpuHigh && winoptSceltoSpento(dxGlobal())
+	// Le ottimizzazioni per i giochi in finestra esistono solo da Windows 11 (build 22000), come nel
+	// Boost e in Ottimizza tutto: su Windows 10 non le scrivo e non dico di averle accese.
+	w10 := winBuild() < 22000
 	for _, e := range exes {
 		if o.GpuHigh {
 			if v, ok := gpuPrefOrig(e); ok { // l'aveva già cambiata il Boost: mi tengo il valore vero di prima
@@ -995,6 +1007,8 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 			nuove, testo := []string{"GpuPreference=2", "SwapEffectUpgradeEnable=1"}, "✓ Scheda video ad alte prestazioni e ottimizzazioni per i giochi in finestra: "
 			if winoptOff {
 				nuove, testo = nuove[:1], "✓ Scheda video ad alte prestazioni (ottimizzazioni per i giochi in finestra lasciate spente come in Windows): "
+			} else if w10 {
+				nuove, testo = nuove[:1], "✓ Scheda video ad alte prestazioni: "
 			}
 			if regSet(registry.CURRENT_USER, gpuPrefKey, e, gpuPrefConAltre(cur, nuove...)) == nil {
 				msgs = append(msgs, testo+filepath.Base(e))
@@ -1286,14 +1300,16 @@ func restoreIniBackup(path string) bool {
 		return false
 	}
 	bak := path + ".tasso-backup"
-	b, err := os.ReadFile(bak)
+	// La copia è un file dell'utente (un programma la può cambiare): letta e rimessa senza seguire
+	// giunzioni, dal profilo vero (file_sicuro.go), così non può finire sopra un file di Windows.
+	b, err := leggiInProfilo(bak)
 	if err != nil {
 		return false
 	}
-	if os.WriteFile(path, b, 0o644) != nil {
+	if scriviInProfilo(path, b) != nil {
 		return false
 	}
-	_ = os.Remove(bak)
+	_ = togliInProfilo(bak)
 	return true
 }
 

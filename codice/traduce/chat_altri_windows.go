@@ -78,6 +78,7 @@ func zonaChatPresente(i Impostazioni) bool {
 // per disegnare il riquadro della chat sopra il gioco vero (non alla cieca).
 func scegliZonaChat() {
 	defer guard("zona-chat")
+	assicuraFinestrella()
 	var h uintptr
 	if wv != nil {
 		h = uintptr(wv.Window())
@@ -105,6 +106,7 @@ func scegliZonaChat() {
 // così il riquadro si disegna sopra il gioco e non sopra Tasso.
 func scegliZonaGioco() {
 	defer guard("zona-gioco")
+	assicuraFinestrella() // la zona si disegna sopra il gioco: serve la finestrella
 	var h uintptr
 	if wv != nil {
 		h = uintptr(wv.Window())

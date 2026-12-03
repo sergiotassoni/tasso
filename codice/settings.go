@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,8 +19,9 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"tasso/apertura"
+	"tasso/conserva"
 	"tasso/dock"
-	"tasso/icotema"
 	"tasso/segreti"
 )
 
@@ -125,6 +127,10 @@ type Settings struct {
 	CoverInternet bool `json:"coverInternet,omitempty"`
 	// 3.1: "Aggiorna Tasso da solo" è acceso di base; true = l'utente l'ha spento.
 	NoAutoUpdate bool `json:"noAutoUpdate,omitempty"`
+	// Apertura senza la domanda di Windows (apri_senza_uac.go, Sergio 3/12): nil = non ha ancora
+	// risposto alla domanda della prima apertura; true/false = la sua scelta (si cambia dalle
+	// Impostazioni). Un aggiornamento non la cambia mai.
+	ApriSenzaUAC *bool `json:"apriSenzaUAC,omitempty"`
 	// Ecosistema (ecoupdate.go): "<sha256 di TassoSetup.exe>|<ora unix>" dell'ultimo aggiornamento
 	// avviato, per non riprovarlo da solo per un giorno se non è andato.
 	EcoTentata string `json:"ecoTentata,omitempty"`
@@ -195,11 +201,12 @@ func setPaused(on bool) string {
 		acDisarm()
 		ovPost() // in pausa niente Ctrl+Maiusc+F12
 		tolte := true
-		for _, tn := range []string{taskAvvio, taskWeek, taskProfilo} {
+		for _, tn := range []string{taskAvvio(), taskWeek(), taskProfilo()} {
 			if !togliAttivita(tn) {
 				tolte = false
 			}
 		}
+		togliAttivitaVecchieMie(true)
 		updateSettings(func(s *Settings) {
 			s.PrevAuto, s.PrevWeekly = a, w
 			s.Autostart, s.Weekly = false, false
@@ -234,6 +241,48 @@ func setPaused(on bool) string {
 
 // togliAttivita cancella un'attività pianificata di Tasso. true se dopo non c'è più (anche se non
 // c'era già prima); false se è ancora lì.
+// nomeAttivita: le attività di Tasso sono una per utente ("Avvio con Windows S-1-5-21-..."), come
+// "Apri Tasso <SID>". Prima il nome era uno per tutto il PC: con due account l'ultimo che accendeva
+// la Pulizia programmata se la prendeva, e chi la spegneva la toglieva anche all'altro.
+func nomeAttivita(base string) string {
+	if sid := sidUtente(); apertura.SidValido(sid) {
+		return base + " " + sid
+	}
+	return base
+}
+
+func taskAvvio() string   { return `Tasso\` + nomeAttivita(taskAvvioVecchia) }
+func taskWeek() string    { return `Tasso\` + nomeAttivita(taskWeekVecchia) }
+func taskProfilo() string { return `Tasso\` + nomeAttivita(taskProfiloVecchia) }
+
+// togliAttivitaVecchieMie: toglie le attività col nome di prima (senza SID) solo se sono di questo
+// utente; quelle di un altro account le sistema il suo Tasso.
+// tutte=false (all'apertura): la vecchia si toglie solo se la nuova c'è davvero o se la scelta è
+// spenta. Se la nuova non si è potuta creare (script bloccati dall'ufficio, errore della Utilità di
+// pianificazione), la vecchia resta: l'avvio con Windows o la pulizia programmata continuano a
+// funzionare come prima. tutte=true: Tasso in pausa, si tolgono tutte.
+func togliAttivitaVecchieMie(tutte bool) {
+	setMu.Lock()
+	a, w := settings.Autostart, settings.Weekly
+	setMu.Unlock()
+	accesa := map[string]bool{taskAvvioVecchia: a, taskWeekVecchia: w}
+	if !tutte {
+		accesa[taskProfiloVecchia] = profileIsOn() && !a // con l'avvio acceso il Profilo lo fa Tasso stesso
+	}
+	for _, b := range []string{taskAvvioVecchia, taskWeekVecchia, taskProfiloVecchia} {
+		x := attivitaTassoXML(b)
+		if x == "" {
+			continue
+		}
+		if !tutte && accesa[b] && attivitaTassoXML(nomeAttivita(b)) == "" {
+			continue // la nuova non c'è: tengo la vecchia, che funziona
+		}
+		if a, err := apertura.LeggiAttivita(x); err == nil && a.DiUtente(sidUtente(), nomeUtenteProcesso()) {
+			_ = togliAttivita(`Tasso\` + b)
+		}
+	}
+}
+
 func togliAttivita(tn string) bool {
 	if _, err := runHidden("schtasks.exe", "/Delete", "/TN", tn, "/F"); err == nil {
 		return true
@@ -266,13 +315,12 @@ func setAlert(key string, on bool) string {
 	if !valid {
 		return "avviso sconosciuto"
 	}
-	updateSettings(func(s *Settings) {
+	return salvatoOk(updateSettings(func(s *Settings) {
 		if s.Alerts == nil {
 			s.Alerts = defaultAlerts()
 		}
 		s.Alerts[key] = on
-	})
-	return "ok"
+	}))
 }
 
 // setDetIgnored mette o toglie un problema dalla lista "Problemi ignorati" di Rileva i problemi.
@@ -331,6 +379,7 @@ func setLook(p string) string {
 		s.Onboarded = true
 		s.Profile = p
 	})
+	finePrimaConfig() // analisi_viva.go: adesso le letture possono partire
 	return "ok"
 }
 
@@ -342,7 +391,14 @@ func officeMode() bool {
 }
 
 func setSmartAlerts(on bool) string {
-	updateSettings(func(s *Settings) { v := on; s.SmartAlerts = &v })
+	return salvatoOk(updateSettings(func(s *Settings) { v := on; s.SmartAlerts = &v }))
+}
+
+// salvatoOk: la risposta dei setter delle impostazioni: "ok" solo se settings.json si è scritto.
+func salvatoOk(salvato bool) string {
+	if !salvato {
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -351,6 +407,10 @@ var (
 	settings = Settings{Mode: "normale"}
 	// settingsReadOnly: il file c'era ma non si è potuto leggere; per non perderlo non lo riscrivo.
 	settingsReadOnly bool
+	// settingsGrezzo: i campi del file come erano scritti. Quelli che questa versione non conosce
+	// (scritti da una versione più nuova di Tasso, per esempio prima di tornare indietro) si
+	// rimettono nel file a ogni salvataggio (conserva.Scrivi): non si perdono.
+	settingsGrezzo conserva.Grezzo
 )
 
 func settingsPath() string { return filepath.Join(appDir, "settings.json") }
@@ -388,13 +448,39 @@ func loadSettings() {
 		settingsReadOnly = true // non lo sovrascrivo: dentro ci sono le impostazioni originali di Windows
 	}
 	if err == nil {
-		if json.Unmarshal(b, &settings) != nil {
-			// File rovinato: lo metto da parte invece di sovrascriverlo (dentro c'è il backup delle
-			// impostazioni), senza il webhook in chiaro (segreti.TogliInChiaro).
+		// conserva.Leggi: anche salvato col Blocco note o con PowerShell (BOM UTF-8 o UTF-16), con
+		// roba in fondo o troncato (PC spento mentre scriveva): si tiene tutto quello che si legge.
+		g, esito := conserva.Leggi(b, &settings)
+		settingsGrezzo = g
+		if esito != conserva.Intero {
+			// File rovinato (in tutto o in parte): lo metto da parte così com'era (dentro c'è il
+			// backup delle impostazioni di Windows), senza il webhook in chiaro (segreti.TogliInChiaro).
 			pulito, _ := segreti.TogliInChiaro(b)
 			_ = scriviFileApp(settingsPath()+".bad", pulito, 0o644)
+		}
+		daPrima := false
+		if esito == conserva.Illeggibile {
+			// Niente si legge (per esempio vuoto o pieno di zeri dopo un blackout): prima della
+			// partenza da zero provo la copia buona di prima (settings.json.prima, saveSettings).
+			if pb, e := leggiFileApp(settingsPath() + ".prima"); e == nil {
+				var o Settings
+				if g2, es2 := conserva.Leggi(pb, &o); es2 == conserva.Intero {
+					settings, settingsGrezzo, esito, daPrima = o, g2, conserva.Recuperato, true
+					scriviAvvio("attenzione: settings.json non si legge: messo da parte come settings.json.bad, riprese le impostazioni dalla copia di prima (settings.json.prima)")
+				}
+			}
+		}
+		switch esito {
+		case conserva.Illeggibile:
 			settings = Settings{Mode: "normale"}
-		} else if segretiDopoLettura(&settings) && !settingsReadOnly {
+			scriviAvvio("attenzione: settings.json non si legge: messo da parte come settings.json.bad, riparto dalle impostazioni di base")
+		case conserva.Recuperato:
+			// niente reset: le scelte che si leggono restano, il resto prende i valori di base
+			if !daPrima {
+				scriviAvvio("attenzione: settings.json era rovinato in parte: tenute le scelte leggibili, copia com'era in settings.json.bad")
+			}
+		}
+		if segretiDopoLettura(&settings) && !settingsReadOnly {
 			// 3.2: il webhook di Discord era in chiaro (fino alla 3.1): adesso è protetto e il
 			// testo in chiaro sparisce subito dal file
 			saveSettings()
@@ -418,9 +504,26 @@ func loadSettings() {
 	if fixSettingsDefaults() && err == nil && !settingsReadOnly {
 		saveSettings() // 3.2: tema dell'Ufficio ritirato già sostituito, non lo rifaccio a ogni avvio
 	}
+	// Chi arriva da una versione di prima della 3.3 e vedeva la temperatura del processore nel
+	// pannellino (o nel report su Discord): nella 3.2 la lettura partiva da sola, dalla 3.3 serve
+	// TempCPUSi. Quella scelta l'aveva già fatta lui: la tengo accesa (una volta sola, prima di
+	// segnaNovita, che porta NovitaVer a 3.3). Impostazioni salve: l'aggiornamento non la cambia.
+	if err == nil && !settingsReadOnly && tempCPUDaTenere(&settings) {
+		settings.TempCPUSi = true
+		scriviAvvio("aggiornamento: temperatura del processore tenuta accesa (era nel pannellino o nel report di Discord)")
+	}
 	if segnaNovita(&settings, appVersion, time.Now()) && (err == nil || os.IsNotExist(err)) && !settingsReadOnly {
 		saveSettings() // la data delle novità si salva subito: il conto dei 14 giorni parte da qui
 	}
+}
+
+// tempCPUDaTenere: settings.json scritto da una versione di prima della 3.3 (NovitaVer vuota o più
+// vecchia) con la temperatura del processore scelta nel pannellino, o con il report su Discord acceso.
+func tempCPUDaTenere(s *Settings) bool {
+	if s.TempCPUSi || (s.NovitaVer != "" && !verNewer("3.3", s.NovitaVer)) {
+		return false
+	}
+	return (s.OverlayOn && hasStr(s.OverlayItems, "cputemp")) || s.DiscordOn
 }
 
 // fixSettingsDefaults mette i valori di partenza dove mancano (temi, avvisi). True se ha portato
@@ -432,12 +535,9 @@ func fixSettingsDefaults() (cambiato bool) {
 	if settings.ThemeOffice != "" && !validThemes[settings.ThemeOffice] {
 		settings.ThemeOffice = ""
 	}
-	// 3.2: Salvia e Lavanda non si scelgono più: chi le aveva passa al tema chiaro più simile
-	// (Carta e Perla). Chi chiama salva (loadSettings), così succede una volta sola.
-	if nuovo, ok := icotema.TemaUfficioSostituto(settings.ThemeOffice); ok {
-		settings.ThemeOffice = nuovo
-		cambiato = true
-	}
+	// 3.2: Salvia e Lavanda non si scelgono più tra i temi, ma restano temi validi (si vedono
+	// ancora): chi le ha scelte le tiene. Prima all'avvio diventavano Carta e Perla, ma una scelta
+	// valida non si cambia con un aggiornamento (Sergio 3/12).
 	if settings.SmartAlerts == nil {
 		v := true
 		settings.SmartAlerts = &v
@@ -454,13 +554,32 @@ func fixSettingsDefaults() (cambiato bool) {
 	return cambiato
 }
 
+// settingsUltimoOk: l'ultimo saveSettings ha scritto davvero settings.json (false con il disco pieno
+// o la cartella dati bloccata: il cambio resta solo in memoria). Si legge sotto setMu.
+var (
+	settingsUltimoOk    = true
+	settingsErrDetto    bool // la riga nel registro si scrive una volta sola
+	msgSalvaImpossibile = "Non riesco a salvare la scelta: il disco è pieno. Libera spazio e riprova."
+)
+
+// segnaSalvataggio: com'è andata la scrittura di settings.json; al primo errore una riga nel registro.
+func segnaSalvataggio(ok bool) {
+	settingsUltimoOk = ok
+	if !ok && !settingsErrDetto {
+		settingsErrDetto = true
+		scriviAvvio("attenzione: settings.json non si salva (disco pieno o cartella bloccata): le scelte valgono solo fino alla chiusura di Tasso")
+	}
+}
+
 // saveSettings scrive le impostazioni. Restituisce true se invece ha ricaricato il file vero
 // (era illeggibile all'avvio): chi ha appena fatto un cambio lo deve rifare su quello.
+// Se ha scritto davvero lo dice settingsUltimoOk.
 func saveSettings() bool {
 	if settingsReadOnly {
 		// All'avvio il file non si leggeva: prima di scriverci sopra ne salvo una copia.
 		old, err := leggiFileApp(settingsPath())
 		if err != nil && !os.IsNotExist(err) {
+			segnaSalvataggio(false) // non si legge e non ci scrivo sopra: la scelta non è salvata
 			return false
 		}
 		if err == nil {
@@ -470,7 +589,8 @@ func saveSettings() bool {
 			// sovrascriverlo con le impostazioni di partenza di questa sessione (si perde al massimo
 			// l'ultimo cambio fatto adesso, non tutto il resto).
 			var o Settings
-			if json.Unmarshal(old, &o) == nil {
+			if g, esito := conserva.Leggi(old, &o); esito != conserva.Illeggibile {
+				settingsGrezzo = g
 				segretiDopoLettura(&o) // il file vero, riletto: webhook protetto anche qui
 				if o.Mode == "" {
 					o.Mode = "normale"
@@ -483,22 +603,59 @@ func saveSettings() bool {
 		}
 		settingsReadOnly = false
 	}
-	b, _ := json.MarshalIndent(settings, "", "  ")
+	// i campi che questa versione non conosce (scritti da una più nuova) restano nel file
+	b, err := conserva.Scrivi(settings, settingsGrezzo)
+	if err != nil {
+		b, _ = json.MarshalIndent(settings, "", "  ")
+	}
 	// Scrittura sicura: prima un file temporaneo, poi lo scambio (niente file a metà se il PC si spegne).
 	tmp := settingsPath() + ".tmp"
 	// sicuro_scrittura.go: niente scritture attraverso collegamenti o giunzioni nella cartella dati.
 	// Un .tmp che è un collegamento lo tolgo (si toglie il collegamento, non il file a cui punta);
 	// lo scambio finale sostituisce un settings.json collegamento invece di seguirlo.
 	if fi, err := os.Lstat(tmp); err == nil && èLink(fi) {
-		_ = os.Remove(tmp)
+		_ = togliFileApp(tmp) // dalla radice aperta di appDir: niente giunzioni (file_sicuro.go)
 	}
-	if scriviFileApp(tmp, b, 0o644) == nil {
-		if rinominaApp(tmp, settingsPath()) != nil {
-			_ = scriviFileApp(settingsPath(), b, 0o644)
-			_ = os.Remove(tmp)
+	// Il file a parte si forza sul disco (Sync) prima dello scambio: senza, dopo un blackout il nome
+	// nuovo poteva esserci già ma il contenuto no (file vuoto: Tasso ripartiva da zero).
+	if scriviSyncApp(tmp, b) != nil {
+		segnaSalvataggio(false) // disco pieno o cartella bloccata: il file vero resta com'era
+	} else {
+		// Copia buona di prima (settings.json.prima): se il file nuovo si rovinasse, loadSettings
+		// riparte da lì invece che dalle impostazioni di base. Solo se quella di adesso è un JSON
+		// intero, e mai con il webhook in chiaro.
+		if old, err := leggiFileApp(settingsPath()); err == nil && json.Valid(bytes.TrimPrefix(old, []byte("\xef\xbb\xbf"))) {
+			pulito, _ := segreti.TogliInChiaro(old)
+			_ = scriviFileApp(settingsPath()+".prima", pulito, 0o644)
 		}
+		ok := true
+		if rinominaApp(tmp, settingsPath()) != nil {
+			ok = scriviFileApp(settingsPath(), b, 0o644) == nil
+			_ = togliFileApp(tmp)
+		}
+		segnaSalvataggio(ok)
 	}
 	return false
+}
+
+// scriviSyncApp: un file nuovo nella cartella dati (dalla radice aperta, niente collegamenti), scritto
+// e forzato sul disco prima di chiuderlo.
+func scriviSyncApp(path string, b []byte) error {
+	_ = togliFileApp(path)
+	f, err := creaNuovoApp(path, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err = f.Write(b); err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		_ = togliFileApp(path)
+	}
+	return err
 }
 
 func getSettings() map[string]interface{} {
@@ -517,14 +674,53 @@ func getSettings() map[string]interface{} {
 	return m
 }
 
-func updateSettings(f func(s *Settings)) {
+// updateSettings fa il cambio e lo salva. Restituisce false se settings.json non si è potuto
+// scrivere (disco pieno): il cambio vale solo fino alla chiusura di Tasso. Chi risponde "ok" alla
+// finestra lo deve guardare (msgSalvaImpossibile); gli altri possono ignorarlo.
+func updateSettings(f func(s *Settings)) bool {
 	setMu.Lock()
+	defer setMu.Unlock()
 	f(&settings)
 	if saveSettings() {
 		f(&settings) // rifaccio il cambio sulle impostazioni vere appena ricaricate
 		saveSettings()
 	}
+	return settingsUltimoOk
+}
+
+// setShowAll, setCoverInternet, setAutoUpdate: se settings.json non si salva (disco pieno) in
+// memoria torna il valore di prima, così Tasso in questa sessione fa quello che mostra la pagina.
+func setShowAll(on bool) string {
+	var prima bool
+	if updateSettings(func(s *Settings) { prima, s.ShowAll = s.ShowAll, on }) {
+		return "ok"
+	}
+	setMu.Lock()
+	settings.ShowAll = prima
 	setMu.Unlock()
+	return trGo(msgSalvaImpossibile)
+}
+
+func setCoverInternet(on bool) string {
+	var prima bool
+	if updateSettings(func(s *Settings) { prima, s.CoverInternet = s.CoverInternet, on }) {
+		return "ok"
+	}
+	setMu.Lock()
+	settings.CoverInternet = prima
+	setMu.Unlock()
+	return trGo(msgSalvaImpossibile)
+}
+
+func setAutoUpdate(on bool) string {
+	var prima bool
+	if updateSettings(func(s *Settings) { prima, s.NoAutoUpdate = s.NoAutoUpdate, !on }) {
+		return "ok"
+	}
+	setMu.Lock()
+	settings.NoAutoUpdate = prima
+	setMu.Unlock()
+	return trGo(msgSalvaImpossibile)
 }
 
 // setProfile applica il profilo scelto alla prima apertura (gioco, ufficio, entrambi).
@@ -541,6 +737,7 @@ func setProfile(p string) string {
 		s.Onboarded = true
 		s.Profile = p
 	})
+	finePrimaConfig() // analisi_viva.go: dopo Continua partono le letture rimandate
 	lookChanged(p == "ufficio")
 	if r := profiloPC(p); r != "ok" {
 		return "ok:" + r // la scelta è salvata, ma la pulizia programmata non si è accesa: la pagina lo dice
@@ -560,18 +757,22 @@ func profiloPC(p string) string {
 	prima := settings.Mode
 	setMu.Unlock()
 	if m := modoPrimoAvvio(p, prima); m != "" {
-		go setMode(m)
+		go func() { defer guard("settings.go:setMode"); setMode(m) }()
 	}
 	return "ok"
 }
 
 // modoPrimoAvvio: la modalità del PC da mettere alla prima scelta del profilo ("" = non toccare).
 // Gaming: mai niente (nemmeno lo script Normale, che rimetterebbe la modalità risparmio energia
-// di Windows 11 su Bilanciato). Ufficio: Normale, come prima.
+// di Windows 11 su Bilanciato). Ufficio ed entrambi: Normale SOLO se Tasso aveva messo una modalità
+// sua (Gaming, FPS, Film, Silenzioso...). Su un PC appena installato (Mode "normale" di base) non si
+// cambia niente: piano energetico, notifiche e tempi dello schermo restano della persona (grande-1 M1).
 func modoPrimoAvvio(profilo, modoAttuale string) string {
 	switch profilo {
 	case "ufficio", "entrambi":
-		return "normale"
+		if _, ok := modeScripts[modoAttuale]; ok && modoAttuale != "normale" {
+			return "normale"
+		}
 	}
 	return ""
 }
@@ -615,8 +816,9 @@ func runHidden(name string, args ...string) (string, error) {
 }
 
 const (
-	taskAvvio = "Tasso\\Avvio con Windows"
-	taskWeek  = "Tasso\\Pulizia settimanale"
+	// nomi della 3.2 e prima (uno per tutto il PC): restano solo per toglierli (migraAttivitaVecchie)
+	taskAvvioVecchia = "Avvio con Windows"
+	taskWeekVecchia  = "Pulizia settimanale"
 )
 
 // taskExeOK: in questa apertura di Tasso la copia in Programmi è già a posto (non la rileggo:
@@ -676,7 +878,11 @@ func taskExeCheck() string {
 	// La copia in Programmi la avviano le attività di Windows da amministratore: ci metto solo un
 	// Tasso con la firma digitale di Sergio Tassoni (Certum). Tasso.exe nella cartella dove l'hai
 	// estratto lo potrebbe scambiare un altro programma mentre parte.
-	if !copiaFirmata(src) && !fileExists(filepath.Join(dir, "prova-non-firmata")) {
+	// "prova-non-firmata" (copiare anche un Tasso senza firma) vale solo nella build di prova.
+	// Un Tasso senza nessuna firma dentro non si controlla nemmeno: prima a ogni apertura si
+	// copiavano 40 MB in Programmi e partiva un PowerShell (più volte), per arrivare sempre a "no".
+	provaNonFirmata := apertura.BuildCollaudo && fileExists(filepath.Join(dir, "prova-non-firmata"))
+	if !provaNonFirmata && (!byteHannoFirma(src) || !copiaFirmata(src)) {
 		return existingOr(dst)
 	}
 	if installProgramCopy(dir, src, appVersion) != nil {
@@ -755,14 +961,14 @@ func createLogonTask(name, arg string) bool {
 
 func setAutostart(on bool) string {
 	if on {
-		if !createLogonTask("Avvio con Windows", "--min") {
+		if !createLogonTask(nomeAttivita(taskAvvioVecchia), "--min") {
 			if taskExe() == "" {
-				_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskAvvio, "/F")
+				_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskAvvio(), "/F")
 			}
 			return "Non sono riuscito a impostare l'avvio con Windows."
 		}
 	} else {
-		_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskAvvio, "/F")
+		_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskAvvio(), "/F")
 	}
 	updateSettings(func(s *Settings) { s.Autostart = on })
 	profileTask(profileIsOn())
@@ -773,13 +979,11 @@ func setAutostart(on bool) string {
 // nel caso il file sia stato spostato.
 func refreshScheduledTasks() {
 	time.Sleep(3 * time.Second)
-	// \Tasso\Apri Tasso: apre Tasso da amministratore senza chiedere (apri_admin.go). Anche per chi
-	// passa dalla 3.1 alla 3.1.1 con l'aggiornamento di Tasso, senza l'installatore.
+	// \Tasso\Apri Tasso: apre Tasso da amministratore senza chiedere (apri_admin.go). Dal 3/12 solo
+	// se l'utente ha risposto Sì alla domanda (apri_senza_uac.go); con No si toglie.
 	func() {
 		defer guard("apri-admin")
-		if m := preparaAttivitaApri(); m != "" {
-			scriviAvvio("attività Apri Tasso: " + m) // logs\avvio.txt, per capire perché chiede i permessi
-		}
+		aperturaAllAvvio()
 	}()
 	setMu.Lock()
 	a, w, p := settings.Autostart, settings.Weekly, settings.Paused
@@ -787,15 +991,40 @@ func refreshScheduledTasks() {
 	if p {
 		return
 	}
-	if a {
+	// Riscrivo un'attività (PowerShell Register-ScheduledTask) solo se non è già a posto: prima
+	// succedeva a ogni apertura di Tasso, anche all'accensione del PC.
+	if a && !attivitaTassoGiusta(nomeAttivita(taskAvvioVecchia), taskExe(), "--min") {
 		setAutostart(true)
 	}
 	if w {
-		setWeekly(true)
+		// anche il calendario (giorno, ora, ogni 1 o 2 settimane): se un cambio non era riuscito a
+		// riscrivere l'attività, all'apertura dopo si sistema, invece di restare col giorno vecchio
+		day, hour, level, every := weeklyPlan()
+		giorni := []string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+		xml := attivitaTassoXML(nomeAttivita(taskWeekVecchia))
+		g, o, n, ok := apertura.Settimanale(xml)
+		// sorpresa-20: le attività fatte prima con IgnoreNew si rifanno con Parallel (giorno, ora e
+		// livello restano quelli scelti): con IgnoreNew un Tasso rimasto aperto faceva saltare la pulizia.
+		if !ok || g != giorni[day] || o != hour || n != every || !weeklyParallela(xml) ||
+			!attivitaTassoGiusta(nomeAttivita(taskWeekVecchia), taskExe(), fmt.Sprintf("--auto=%d --min --scheduled", level)) {
+			setWeekly(true)
+		}
 	}
-	if profileIsOn() {
-		profileTask(true)
+	if a && attivitaTassoXML(nomeAttivita(taskProfiloVecchia)) != "" {
+		profileTask(false) // con l'avvio con Windows acceso il Profilo gioco lo fa Tasso stesso
 	}
+	if profileIsOn() && !a {
+		arg := "--profile"
+		if p := profileCopy(); p.AutoGame || p.Overlay {
+			arg = "--min"
+		}
+		if !attivitaTassoGiusta(nomeAttivita(taskProfiloVecchia), taskExe(), arg) {
+			profileTask(true)
+		}
+	}
+	// 3.3: le attività col nome di prima (una per tutto il PC) di questo utente: le sue nuove ci
+	// sono già (o la scelta è spenta), quindi la vecchia non serve più e non deve partire due volte.
+	togliAttivitaVecchieMie(false)
 }
 
 // avvisaSettingsLink: una volta sola (il salvataggio sostituisce il collegamento con un file vero),

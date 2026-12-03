@@ -801,7 +801,7 @@ func fileStatoOtt() (string, bool) { return fileStatoNomeOtt("stato-" + sidOtt()
 // quello del passo Privacy).
 func fileStatoNomeOtt(nome string) (string, bool) {
 	if elevato() {
-		if d := cartellaLavoroProtetta(); d != "" {
+		if d := scriptDir(); d != "" {
 			d = filepath.Join(d, "ottimizza")
 			if os.MkdirAll(d, 0o755) == nil {
 				return filepath.Join(d, nome), true
@@ -877,8 +877,8 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 		if su, _, e := leggiStatoFile(u, false, false); e == nil {
 			st.Unisci(su)
 			if scrivi && salvaOtt(st) == nil {
-				_ = os.Remove(u)
-				_ = os.Remove(u + ".prima")
+				_ = togliFileApp(u) // cartella dell'utente: senza seguire giunzioni (file_sicuro.go)
+				_ = togliFileApp(u + ".prima")
 			}
 		}
 	}
@@ -888,9 +888,27 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 // scriviSicuroOtt: file nuovo scritto davvero su disco (Sync), copia .prima di quello vecchio,
 // poi al posto di quello vecchio: mai un file a metà.
 func scriviSicuroOtt(p string, b []byte, protetto bool) error {
+	// Nella cartella dell'utente (non protetta) tutto lavora dalla radice aperta di appDir (os.Root):
+	// una giunzione messa al posto di una cartella mentre scrivo non si segue mai.
+	lstat, togli, rinomina := os.Lstat, os.Remove, os.Rename
+	apri := func(f string) (*os.File, error) { return os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) }
 	if !protetto {
 		if err := controllaPercorsoApp(filepath.Dir(p)); err != nil {
 			return err
+		}
+		if _, ok := relApp(p); ok {
+			r, err := radiceApp()
+			if err != nil {
+				return err
+			}
+			defer r.Close()
+			rel := func(f string) string { x, _ := relApp(f); return x }
+			lstat = func(f string) (os.FileInfo, error) { return r.Lstat(rel(f)) }
+			togli = func(f string) error { return r.Remove(rel(f)) }
+			rinomina = func(a, b string) error { return r.Rename(rel(a), rel(b)) }
+			apri = func(f string) (*os.File, error) {
+				return r.OpenFile(rel(f), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			}
 		}
 	}
 	scrivi := func(f string, dati []byte) error {
@@ -898,12 +916,12 @@ func scriviSicuroOtt(p string, b []byte, protetto bool) error {
 		// (Tasso amministratore nella cartella dell'utente): tolgo il nome che c'è (togliere un
 		// hardlink non tocca l'altro file), poi creo un file nuovo con O_EXCL, che non apre mai
 		// un file o un collegamento rimesso lì nel frattempo.
-		if fi, e := os.Lstat(f); e == nil {
-			if fi.IsDir() || os.Remove(f) != nil {
+		if fi, e := lstat(f); e == nil {
+			if fi.IsDir() || togli(f) != nil {
 				return fmt.Errorf("%s non si può sostituire", filepath.Base(f))
 			}
 		}
-		h, err := os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		h, err := apri(f)
 		if err != nil {
 			return err
 		}
@@ -924,7 +942,7 @@ func scriviSicuroOtt(p string, b []byte, protetto bool) error {
 	if err := scrivi(tmp, b); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	return rinomina(tmp, p)
 }
 
 // leggiFileUnicoOtt: legge p solo se è un file normale con un nome solo: niente collegamenti,
@@ -1287,7 +1305,7 @@ func ottAltriFile() []string {
 		protetto bool
 	}
 	var l []file
-	if d := cartellaLavoroProtetta(); d != "" {
+	if d := scriptDir(); d != "" {
 		f, _ := filepath.Glob(filepath.Join(d, "ottimizza", "*.json"))
 		for _, x := range f {
 			l = append(l, file{x, true})
@@ -1461,7 +1479,7 @@ func ottNotificheInizio() {
 		return // senza il file non cambio niente
 	}
 	if setDword(registry.CURRENT_USER, chiaveToastOtt, "ToastEnabled", 0) != nil {
-		_ = os.Remove(f)
+		_ = togliFileApp(f)
 	}
 }
 
@@ -1471,7 +1489,7 @@ func ottNotificheFine() {
 	ottNotifMu.Lock()
 	defer ottNotifMu.Unlock()
 	files := []string{fileNotificheOtt()}
-	if d := cartellaLavoroProtetta(); d != "" {
+	if d := scriptDir(); d != "" {
 		files = append(files, filepath.Join(d, "ottimizza", "notifiche-"+sidOtt()+".json"))
 	}
 	for i, f := range files {
@@ -1499,8 +1517,8 @@ func ottNotificheFine() {
 		case "accendi":
 			_ = setDword(registry.CURRENT_USER, chiaveToastOtt, "ToastEnabled", 1)
 		}
-		_ = os.Remove(f)
-		_ = os.Remove(f + ".prima")
+		_ = togliFileApp(f) // in appDir senza seguire giunzioni; nella cartella protetta è os.Remove
+		_ = togliFileApp(f + ".prima")
 	}
 }
 
@@ -1604,10 +1622,9 @@ func salvaBigliettoOtt(dataURL, forma string) string {
 	if err != nil || dir == "" {
 		return "no"
 	}
+	// Immagini si può spostare da HKCU: la cartella e il file li crea scriviNuovoUtente (file_sicuro.go),
+	// senza seguire giunzioni e mai sopra un file che c'è già.
 	dir = filepath.Join(dir, "Tasso")
-	if os.MkdirAll(dir, 0o755) != nil {
-		return "no"
-	}
 	base := "ottimizza-tasso-" + time.Now().Format("2006-01-02-1504")
 	if forma == "verticale" {
 		base += "-verticale"
@@ -1619,7 +1636,7 @@ func salvaBigliettoOtt(dataURL, forma string) string {
 		}
 		p = filepath.Join(dir, fmt.Sprintf("%s-%d.png", base, i))
 	}
-	if os.WriteFile(p, b, 0o644) != nil {
+	if scriviNuovoUtente(p, b) != nil {
 		return "no"
 	}
 	openFolderOf(p)

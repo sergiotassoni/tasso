@@ -25,11 +25,19 @@ func statsOn() bool {
 }
 
 func setStats(on bool) string {
-	updateSettings(func(s *Settings) { v := on; s.Stats = &v })
+	var prima *bool
+	salvato := updateSettings(func(s *Settings) { prima = s.Stats; v := on; s.Stats = &v })
+	if !salvato && on {
+		// disco pieno: la pagina rimette "spento", quindi niente invii in questa sessione
+		setMu.Lock()
+		settings.Stats = prima
+		setMu.Unlock()
+		return trGo(msgSalvaImpossibile)
+	}
 	if on {
 		go func() { defer guard("numeri"); statsPending() }()
 	}
-	return "ok"
+	return salvatoOk(salvato)
 }
 
 // Marche e fasce: solo poche parole fisse, così non può uscire niente di personale.
@@ -136,7 +144,7 @@ func statsPost(ev map[string]interface{}) bool {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "Tasso/"+appVersion)
-	c := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	c := &http.Client{Timeout: 20 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := c.Do(req)
 	if err != nil {
 		return false

@@ -15,6 +15,11 @@ type Step struct {
 	// Go: il passaggio è fatto in Go invece che con uno script (Script vuoto). log: i messaggi.
 	// Il risultato dice se si è saltato o non è riuscito (come quello degli script).
 	Go func(log func(string)) psResult
+	// SoloAdmin: senza i permessi da amministratore il passaggio non può fare niente di utile
+	// (scrive solo in HKLM, riavvia servizi o schede di rete): con Tasso aperto senza permessi
+	// eseguiPasso lo salta con la frase dei permessi, senza farlo partire (niente "Fatto" falso,
+	// niente file .reg per tornare indietro da una modifica mai fatta).
+	SoloAdmin bool
 }
 
 func stepList() []map[string]interface{} {
@@ -32,7 +37,17 @@ $ProgressPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 function Say([string]$m) { [Console]::Out.WriteLine('MSG ' + $m); [Console]::Out.Flush() }
 function Freed([long]$b) { [Console]::Out.WriteLine('FREED ' + $b); [Console]::Out.Flush() }
-function Fmt([double]$b) { if ($b -ge 1GB) { return ('{0:N2} GB' -f ($b / 1GB)) } elseif ($b -ge 1MB) { return ('{0:N1} MB' -f ($b / 1MB)) } else { return ('{0:N0} KB' -f ($b / 1KB)) } }
+function Fmt([double]$b) {
+  # Uguale a fmtBytes di Go (runner.go) e a quello della pagina: KB e MB interi, GB e TB con 1 decimale,
+  # Ko/Mo/Go/To in francese, il punto solo in inglese (lingua di Tasso, non il formato di Windows).
+  $u = @('KB', 'MB', 'GB', 'TB'); if ($TassoLang -eq 'fr') { $u = @('Ko', 'Mo', 'Go', 'To') }
+  $dec = { param([double]$x) $t = ([math]::Floor($x * 10 + 0.5) / 10).ToString('0.0', [Globalization.CultureInfo]::InvariantCulture); if ($TassoLang -ne 'en') { $t = $t.Replace('.', ',') }; return $t }
+  if ($b -gt 0 -and $b -lt 1024) { return ('< 1 ' + $u[0]) }
+  $k = [math]::Round($b / 1KB, [MidpointRounding]::AwayFromZero); if ($k -lt 1024) { return ([string][long]$k + ' ' + $u[0]) }
+  $m = [math]::Round($b / 1MB, [MidpointRounding]::AwayFromZero); if ($m -lt 1024) { return ([string][long]$m + ' ' + $u[1]) }
+  if (([math]::Floor($b / 1GB * 10 + 0.5) / 10) -lt 1024) { return ((& $dec ($b / 1GB)) + ' ' + $u[2]) }
+  return ((& $dec ($b / 1TB)) + ' ' + $u[3])
+}
 # Solo i programmi della TUA sessione: con più utenti collegati Tasso non chiude mai quelli degli altri.
 $TassoSess = -1; try { $TassoSess = (Get-Process -Id $PID).SessionId } catch {}
 function Get-MyProcess([string[]]$Name) { return @(Get-Process -Name $Name -ErrorAction SilentlyContinue | Where-Object { $TassoSess -lt 0 -or $_.SessionId -eq $TassoSess }) }
@@ -216,10 +231,9 @@ function SteamHtmlCache {
   # in %LOCALAPPDATA%\Steam\htmlcache, quelle nuove nella cartella di Steam (config\htmlcache).
   # Solo le cartelle di cache: accessi e impostazioni (Cookies, Local Storage...) restano.
   $roots = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache'))
-  try {
-    $sp = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath
-    if ($sp) { $sp = $sp -replace '/', '\'; $roots += (Join-Path $sp 'config\htmlcache'); $roots += (Join-Path $sp 'htmlcache') }
-  } catch {}
+  # la cartella di Steam che la cancellazione ammette (HKLM): così il conto e la pulizia guardano la stessa
+  $sp = $TassoSteam
+  if ($sp) { $roots += (Join-Path $sp 'config\htmlcache'); $roots += (Join-Path $sp 'htmlcache') }
   $l = @()
   foreach ($r in $roots) {
     foreach ($b in @($r, (Join-Path $r 'Default'))) {
@@ -365,6 +379,85 @@ function Remove-Safe([string]$p) {
   if ([string]::IsNullOrWhiteSpace($p)) { return }
   try { $full = [IO.Path]::GetFullPath($p) } catch { return }
   [void](Invoke-TassoCancella @('togli', $full, '0'))
+}
+function Remove-SafeMany([string[]]$paths) {
+  # Come Remove-Safe per tanti file (cache delle icone, file recenti...): restituisce i byte liberati.
+  # Pochi alla volta, così la riga di comando di Tasso.exe non diventa troppo lunga.
+  $tot = [long]0
+  $lista = @($paths | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | ForEach-Object { try { [IO.Path]::GetFullPath([string]$_) } catch {} })
+  $i = 0
+  while ($i -lt $lista.Count) {
+    $parte = @(); $len = 0
+    while ($i -lt $lista.Count -and ($parte.Count -eq 0 -or $len -lt 20000)) { $parte += $lista[$i]; $len += $lista[$i].Length + 3; $i++ }
+    $r = Invoke-TassoCancella (@('togli-tanti', '0') + $parte)
+    if ($null -ne $r) { $tot += [long]$r }
+  }
+  return $tot
+}
+function Invoke-TassoFile([string]$cmd, [string[]]$coppie) {
+  # Copie e spostamenti nelle cartelle dell'utente li fa Tasso (file_sicuro.go): parte dal profilo vero
+  # e non segue mai giunzioni o collegamenti, anche se un programma cambia una cartella mentre lavoro.
+  # $coppie = da, a, da, a... (per 'togli' solo i percorsi). Restituisce i percorsi riusciti.
+  $ok = New-Object System.Collections.ArrayList
+  $script:TassoFileFuori = $false  # un percorso rifiutato perché in rete o fuori dal profilo (Msg-Fuori)
+  if (-not $TassoExe -or -not [IO.File]::Exists($TassoExe)) { return @() }
+  $passo = 2; if ($cmd -eq 'togli') { $passo = 1 }
+  $i = 0
+  while ($i + $passo - 1 -lt $coppie.Count) {
+    $parte = @(); $len = 0
+    while ($i + $passo - 1 -lt $coppie.Count -and ($parte.Count -eq 0 -or $len -lt 20000)) { for ($k = 0; $k -lt $passo; $k++) { $parte += [string]$coppie[$i + $k]; $len += ([string]$coppie[$i + $k]).Length + 3 }; $i += $passo }
+    try {
+      $psi = New-Object System.Diagnostics.ProcessStartInfo
+      $psi.FileName = $TassoExe
+      $psi.Arguments = '--file-sicuro ' + $cmd + ' ' + ((@($parte) | ForEach-Object { '"' + ([string]$_).Replace('"', '').TrimEnd([char]92) + '"' }) -join ' ')
+      $psi.UseShellExecute = $false
+      $psi.CreateNoWindow = $true
+      $psi.RedirectStandardOutput = $true
+      $psi.RedirectStandardError = $true
+      $pr = [System.Diagnostics.Process]::Start($psi)
+      $er = $pr.StandardError.ReadToEndAsync()
+      $out = $pr.StandardOutput.ReadToEnd()
+      $pr.WaitForExit()
+      foreach ($l in @($out -split "\r?\n")) { if ($l -match '^OK (.+)$') { [void]$ok.Add($Matches[1].Trim()) } elseif ($l -match '^NO .+ percorso non ammesso\s*$') { $script:TassoFileFuori = $true } }
+    } catch {}
+  }
+  return @($ok)
+}
+function Msg-Fuori([string]$p) {
+  # Il motivo vero quando Tasso non sposta per sicurezza (AppData in rete con il reindirizzamento delle cartelle).
+  return ('Questo elemento è in una cartella di rete o fuori dal tuo profilo (cartelle gestite dall''ufficio): per sicurezza Tasso non lo sposta. Chiedi al tuo tecnico, oppure rinominalo tu: ' + $p)
+}
+function Copy-Safe([string]$from, [string]$to) { return [bool]@(Invoke-TassoFile 'copia' @($from, $to)).Count }
+function Move-Safe([string]$from, [string]$to) { return [bool]@(Invoke-TassoFile 'sposta' @($from, $to)).Count }
+function Rename-Safe([string]$p, [string]$newName) {
+  # Come Rename-Item, ma senza seguire giunzioni (la cartella che lo contiene si apre una volta sola).
+  if (-not $newName -or $newName -match '[\\/:]') { return $false }
+  try { $full = [IO.Path]::GetFullPath($p).TrimEnd('\') } catch { return $false }
+  return (Move-Safe $full (Join-Path (Split-Path $full -Parent) $newName))
+}
+function New-TassoTmp([string]$ext) {
+  # Un file temporaneo nella cartella di Tasso in Programmi (scrivono solo gli amministratori).
+  if (-not $TassoTmp -or -not [IO.Directory]::Exists($TassoTmp)) { return '' }
+  return (Join-Path $TassoTmp ('copia-' + [guid]::NewGuid().ToString('N') + $ext))
+}
+function Save-TassoText([string]$to, [string[]]$lines, $enc) {
+  # Scrive un file di testo nelle cartelle dell'utente: prima nella cartella temporanea di Tasso, poi lo
+  # copia Tasso (Copy-Safe). $true se c'è.
+  $s = New-TassoTmp '.tmp'
+  if (-not $s) { return $false }
+  if (-not $enc) { $enc = New-Object System.Text.UTF8Encoding($true) }
+  $ok = $false
+  try { [IO.File]::WriteAllLines($s, [string[]]$lines, $enc); $ok = Copy-Safe $s $to } catch {}
+  Remove-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue
+  return $ok
+}
+function Save-TassoCopy([string]$staged, [string]$name, [string]$sub = 'backup-registro') {
+  # Mette nella cartella di Tasso in AppData ($sub) il file preparato nella cartella temporanea di
+  # Tasso. Restituisce il percorso finale, o '' se non è riuscito.
+  if (-not $TassoLocal -or -not $name -or $name -match '[\\/:]') { return '' }
+  $to = Join-Path $TassoLocal ('Tasso\' + $sub + '\' + $name)
+  if (Copy-Safe $staged $to) { return $to }
+  return ''
 }
 function Get-Winget {
   # winget vero: quello del pacchetto Microsoft "Programma di installazione app", in
@@ -585,6 +678,12 @@ function Get-TassoStartup {
   }
   return $out.ToArray()
 }
+function Test-PcGestito {
+  # PC dell'azienda (in un dominio o iscritto a Intune/MDM): i servizi spenti li ha spenti l'assistenza
+  # apposta (regole di sicurezza), quindi Tasso non li riaccende.
+  try { if ((Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PartOfDomain) { return $true } } catch {}
+  return [bool](@(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Enrollments' -ErrorAction SilentlyContinue | Where-Object { [string](Get-ItemProperty -LiteralPath $_.PSPath -Name ProviderID -ErrorAction SilentlyContinue).ProviderID -eq 'MS DM Server' }).Count)
+}
 function Ensure-RestorePoint([string]$desc) {
   # $true se c'è un punto di ripristino di meno di 24 ore fa (Windows non ne fa due nello stesso giorno),
   # altrimenti provo a crearlo (al massimo 5 minuti). Non accende "Protezione sistema" da solo.
@@ -609,7 +708,10 @@ $GpuCaches = @(
   (Join-Path $env:LOCALAPPDATA 'AMD\DxcCache'),
   (Join-Path $env:LOCALAPPDATA 'AMD\GLCache'),
   (Join-Path $env:LOCALAPPDATA 'AMD\VkCache'),
-  (Join-Path $env:LOCALAPPDATA 'Intel\ShaderCache')
+  (Join-Path $env:LOCALAPPDATA 'Intel\ShaderCache'),
+  # driver di oggi: NVIDIA e Intel tengono la cache in AppData\LocalLow (le cartelle in Local restano per i driver vecchi)
+  (Join-Path (Split-Path $env:LOCALAPPDATA) 'LocalLow\NVIDIA\PerDriverVersion\DXCache'),
+  (Join-Path (Split-Path $env:LOCALAPPDATA) 'LocalLow\Intel\ShaderCache')
 )
 `
 
@@ -777,9 +879,9 @@ $before = @(Get-ComputerRestorePoint).Count
 # di quelli di prima e con la nostra descrizione), non solo perché il conto è salito.
 $maxSeq = 0; foreach ($p in @(Get-ComputerRestorePoint)) { if ([long]$p.SequenceNumber -gt $maxSeq) { $maxSeq = [long]$p.SequenceNumber } }
 # Windows a volte resta appeso a creare il punto (copie shadow): al massimo 5 minuti, poi vado avanti.
-$cp = Invoke-Limited { try { Checkpoint-Computer -Description 'Tasso - prima della manutenzione' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; 'ok' } catch { 'ERR ' + $_.Exception.Message } } 300 'Backup'
+$cp = Invoke-Limited { try { Checkpoint-Computer -Description 'Tasso - prima della manutenzione' -RestorePointType MODIFY_SETTINGS -ErrorAction Stop; 'ok' } catch { 'ERR ' + ('0x{0:X8}' -f $_.Exception.HResult) } } 300 'Backup'
 if ($TassoLento) { Say 'Il punto di ripristino ci metteva troppo: non lo aspetto (Windows lo può finire da solo).' }
-elseif ($cp -and ([string]@($cp)[0]).StartsWith('ERR ')) { Say ('Punto di ripristino non creato: ' + ([string]@($cp)[0]).Substring(4)) }
+elseif ($cp -and ([string]@($cp)[0]).StartsWith('ERR ')) { Say ('Punto di ripristino non creato (codice ' + ([string]@($cp)[0]).Substring(4) + '): di solito "Protezione sistema" è spenta o il disco è quasi pieno.') }
 $after = @(Get-ComputerRestorePoint).Count
 if ($null -ne $oldFreq) { New-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -Value ([int]$oldFreq) -PropertyType DWord -Force | Out-Null } else { Remove-ItemProperty -Path $key -Name 'SystemRestorePointCreationFrequency' -ErrorAction SilentlyContinue }
 Remove-Item -Path $mark -Recurse -Force -ErrorAction SilentlyContinue
@@ -822,7 +924,7 @@ Freed $f; Say ('Liberati ' + (Fmt $f))
       if (-not (Test-Path -LiteralPath $p)) {
         $f += $len; $n++
         $info = Join-Path (Split-Path $p -Parent) ((Split-Path $p -Leaf) -replace '^\$R', '$I')
-        Remove-Item -LiteralPath $info -Force -ErrorAction SilentlyContinue
+        Remove-Safe $info
       }
     }
   } catch {}
@@ -844,11 +946,9 @@ else { Say ('Cestino svuotato: ' + (Fmt $f)) }
 	{ID: "thumbs", Name: "Cache delle anteprime", Desc: "Elimina le miniature di Esplora file (si ricreano da sole).", Level: 1, Minutes: 0.2, Timeout: 3 * time.Minute, Script: `
 $dir = Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\Explorer'
 $f = [long]0
-Get-ChildItem -LiteralPath $dir -Filter 'thumbcache_*.db' -Force -ErrorAction SilentlyContinue | ForEach-Object {
-  $len = $_.Length
-  Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue
-  if (-not (Test-Path -LiteralPath $_.FullName)) { $f += $len }
-}
+# La cartella è dell'utente: i file li toglie Tasso senza seguire giunzioni (Remove-SafeMany).
+$tc = @(Get-ChildItem -LiteralPath $dir -Filter 'thumbcache_*.db' -Force -File -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+if ($tc.Count) { $f += Remove-SafeMany $tc }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
 	{ID: "browser", Name: "Cache dei browser", Desc: "Chrome, Edge, Brave, Opera, Firefox: solo la cache. Password e cookie restano.", Level: 1, Minutes: 0.8, Timeout: 10 * time.Minute, Script: psBrowserRoots + `
@@ -866,7 +966,7 @@ foreach ($b in $BrowserRoots) {
   Freed $f; Say ('Cache ' + $b.Label + ': ' + (Fmt $f))
 }
 `},
-	{ID: "dns", Name: "Cache DNS", Desc: "Utile se qualche sito non si apre bene.", Level: 1, Minutes: 0.1, Timeout: 2 * time.Minute, Script: `
+	{ID: "dns", Name: "Cache DNS", Desc: "Svuota la memoria degli indirizzi dei siti (cache DNS): aiuta se qualche sito non si apre bene.", Level: 1, Minutes: 0.1, Timeout: 2 * time.Minute, Script: `
 [void](Invoke-Limited { Clear-DnsClientCache } 60)
 if ($TassoLento) { Say 'Il servizio DNS non risponde: salto, non è importante.' } else { Say 'Cache DNS svuotata.' }
 `},
@@ -889,7 +989,7 @@ foreach ($a in $apps) {
 }
 if (-not $any) { Say 'Nessuna di queste app trovata.' }
 `},
-	{ID: "gpu_cache", Name: "Cache della scheda video", Desc: "Shader di DirectX, NVIDIA, AMD e Intel. Usala solo se i giochi danno errori grafici dopo un aggiornamento del driver: dopo, le prime partite scattano un po' finché le cache si rifanno.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
+	{ID: "gpu_cache", Name: "Cache della scheda video", Desc: "File temporanei della grafica dei giochi (DirectX, NVIDIA, AMD e Intel). Usala solo se i giochi danno errori grafici dopo un aggiornamento del driver: dopo, le prime partite scattano un po' finché le cache si rifanno.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
 $f = [long]0
 foreach ($p in $GpuCaches) { if (Test-Path -LiteralPath $p) { $f += Clear-Folder $p } }
 Freed $f; Say ('Liberati ' + (Fmt $f))
@@ -902,7 +1002,7 @@ $f = Clear-Folder (Join-Path $TassoWin 'SoftwareDistribution\Download')
 Start-ServiceQuick @('wuauserv', 'bits')
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
-	{ID: "cleanmgr", Name: "Pulizia file di sistema", Desc: "Rapporti errori, file di dump, log vecchi e cache di Ottimizzazione recapito. Senza finestre.", Level: 2, Minutes: 1, Timeout: 10 * time.Minute, Script: `
+	{ID: "cleanmgr", Name: "Pulizia file di sistema", Desc: "Rapporti degli errori, file lasciati dai blocchi di Windows, registri vecchi e pezzi di aggiornamenti già usati. Senza finestre.", Level: 2, Minutes: 1, Timeout: 10 * time.Minute, Script: `
 $f = [long]0
 $pd = $env:ProgramData
 foreach ($d in @((Join-Path $pd 'Microsoft\Windows\WER\ReportArchive'), (Join-Path $pd 'Microsoft\Windows\WER\ReportQueue'), (Join-Path $pd 'Microsoft\Windows\WER\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'))) {
@@ -952,6 +1052,10 @@ $moved = 0; $saltati = 0
 $logDir = Join-Path $dl 'Tasso - riordini'
 $log = Join-Path $logDir ('riordino-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.tsv')
 $righe = New-Object System.Collections.ArrayList
+# Prima raccolgo tutte le coppie (da, a), poi le sposta Tasso tutte insieme (Invoke-TassoFile le divide
+# in pezzi): un Tasso.exe per file era troppo lento con migliaia di file e superava il tempo massimo.
+$coppie = New-Object System.Collections.ArrayList
+$previsti = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
 Get-ChildItem -LiteralPath $dl -File -ErrorAction SilentlyContinue | ForEach-Object {
   if ($_.LastWriteTime -gt $limit) { return }
   if ($_.Name -like 'Tasso*.exe') { return }
@@ -960,34 +1064,43 @@ Get-ChildItem -LiteralPath $dl -File -ErrorAction SilentlyContinue | ForEach-Obj
   foreach ($c in $cats.Keys) {
     if ($cats[$c] -contains $ext) {
       $destDir = Join-Path $dl $c
-      if (-not (Test-Path -LiteralPath $destDir)) { New-Item -ItemType Directory -Path $destDir -Force | Out-Null }
+      if (-not (Test-Path -LiteralPath $destDir)) { [void](New-CartellaSicura $dl $c) }  # mai attraverso una giunzione
       $target = Join-Path $destDir $_.Name
       $n = 2
-      while (Test-Path -LiteralPath $target) { $target = Join-Path $destDir ($_.BaseName + ' (' + $n + ')' + $_.Extension); $n++ }
+      while ((Test-Path -LiteralPath $target) -or $previsti.Contains($target)) { $target = Join-Path $destDir ($_.BaseName + ' (' + $n + ')' + $_.Extension); $n++ }
       $from = $_.FullName
-      # Controllo subito prima di spostare: file e cartella di arrivo veri, dentro Download.
+      # Controllo prima di spostare: file e cartella di arrivo veri, dentro Download (Tasso ricontrolla
+      # tutto da solo, senza seguire giunzioni, quando sposta: file_sicuro.go).
       if (-not (Test-DownloadsSposta $from $destDir $dl)) { $saltati++; break }
-      try { Move-Item -LiteralPath $from -Destination $target -ErrorAction Stop; $moved++; [void]$righe.Add($from + [string][char]9 + $target) } catch {}
+      [void]$previsti.Add($target)
+      [void]$coppie.Add($from); [void]$coppie.Add($target)
       break
     }
+  }
+}
+if ($coppie.Count) {
+  $okA = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  foreach ($o in @(Invoke-TassoFile 'sposta' ([string[]]$coppie.ToArray()))) { [void]$okA.Add([string]$o) }
+  for ($i = 0; $i + 1 -lt $coppie.Count; $i += 2) {
+    if ($okA.Contains([string]$coppie[$i + 1])) { $moved++; [void]$righe.Add($coppie[$i] + [string][char]9 + $coppie[$i + 1]) } else { $saltati++ }
   }
 }
 if ($righe.Count) {
   $okLog = $false
   try {
-    if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Path $logDir -Force | Out-Null }
-    # L'elenco si scrive solo in una cartella vera dentro Download, mai sopra un file che c'è già.
-    if ((Test-NoReparse $logDir $dl) -and -not (Test-Path -LiteralPath $log)) {
+    # L'elenco si scrive solo dentro Download, mai sopra un file che c'è già; lo scrive Tasso senza
+    # seguire giunzioni (Save-TassoText).
+    if (-not (Test-Path -LiteralPath $log) -and (-not (Test-Path -LiteralPath $logDir) -or (Test-NoReparse $logDir $dl))) {
       # Prima riga: i nomi veri delle cartelle usate (dipendono dalla lingua di Tasso), così l'annullamento
       # le ritrova anche se nel frattempo hai cambiato lingua.
       $testa = '#cartelle' + [string][char]9 + (@($cats.Keys) -join [string][char]9)
-      [IO.File]::WriteAllLines($log, [string[]](@($testa) + $righe.ToArray()), (New-Object System.Text.UTF8Encoding($false))); $okLog = $true
+      $okLog = Save-TassoText $log ([string[]](@($testa) + $righe.ToArray())) (New-Object System.Text.UTF8Encoding($false))
     }
   } catch {}
   if (-not $okLog) { Say 'Non sono riuscito a scrivere l''elenco degli spostamenti: il riordino non si potrà annullare da Tasso.' }
 }
 Say ('Riordinati ' + $moved + ' file nella cartella Download.')
-if ($saltati) { Say ('Lasciati dove sono: ' + $saltati + ' (collegamenti, o cartelle di arrivo che sono collegamenti).') }
+if ($saltati) { Say ('Lasciati dove sono: ' + $saltati + ' (collegamenti, file aperti in un altro programma o cartelle di arrivo che sono collegamenti).') }
 if ($righe.Count) { Say 'Se vuoi rimettere tutto com''era: Pulisci › Un passaggio alla volta › "Annulla il riordino dei Download".' }
 `},
 	{ID: "downloads_undo", Name: "Annulla il riordino dei Download", Desc: "Rimette nella cartella Download i file spostati dall'ultimo riordino di Tasso. I file che hai già spostato o cancellato tu restano come sono.", Level: 0, Minutes: 0.3, Timeout: 10 * time.Minute, Script: `
@@ -999,6 +1112,7 @@ if ((Test-Path -LiteralPath $logDir) -and -not (Test-NoReparse $logDir $dl)) { S
 $last = @(Get-ChildItem -LiteralPath $logDir -Filter 'riordino-*.tsv' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*-annullato.tsv' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Sort-Object Name -Descending | Select-Object -First 1)
 if (-not $last.Count) { Say 'Non trovo nessun riordino dei Download fatto da Tasso da annullare.'; return }
 $back = 0; $skip = 0
+$coppieU = New-Object System.Collections.ArrayList
 $linee = @([IO.File]::ReadAllLines($last[0].FullName))
 # Cartelle ammesse: quelle della lingua di adesso più quelle scritte dal riordino nella prima riga
 # (se la lingua è cambiata hanno un altro nome). Solo nomi semplici: niente \ / : .. o simili.
@@ -1022,23 +1136,30 @@ foreach ($r in $linee) {
   if (-not (Test-Path -LiteralPath $to -PathType Leaf) -or (Test-Path -LiteralPath $from)) { $skip++; continue }
   # File e cartelle veri (niente collegamenti) fino a Download, controllati subito prima di spostare.
   if (-not (Test-NoReparse $to $dl)) { $skip++; continue }
-  try { Move-Item -LiteralPath $to -Destination $from -ErrorAction Stop; $back++ } catch { $skip++ }
+  [void]$coppieU.Add($to); [void]$coppieU.Add($from)
 }
-try { Rename-Item -LiteralPath $last[0].FullName -NewName ($last[0].BaseName + '-annullato.tsv') -ErrorAction Stop } catch {}
+# tutti insieme, senza seguire giunzioni (file_sicuro.go): un Tasso.exe per file era troppo lento
+if ($coppieU.Count) {
+  $okU = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+  foreach ($o in @(Invoke-TassoFile 'sposta' ([string[]]$coppieU.ToArray()))) { [void]$okU.Add([string]$o) }
+  for ($i = 0; $i + 1 -lt $coppieU.Count; $i += 2) { if ($okU.Contains([string]$coppieU[$i + 1])) { $back++ } else { $skip++ } }
+}
+[void](Rename-Safe $last[0].FullName ($last[0].BaseName + '-annullato.tsv'))
 # Le cartelle create dal riordino che sono rimaste vuote le tolgo (mai un collegamento).
 foreach ($c in $nomi) {
   $d = Join-Path $dl $c
-  if ((Test-Path -LiteralPath $d -PathType Container) -and (Test-NoReparse $d $dl) -and -not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) { Remove-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue }
+  if ((Test-Path -LiteralPath $d -PathType Container) -and (Test-NoReparse $d $dl) -and -not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) { [void](Invoke-TassoFile 'togli' @($d)) }
 }
 Say ('Rimessi nella cartella Download: ' + $back + ' file.')
 if ($skip) { Say ('Lasciati dove sono: ' + $skip + ' (li avevi già spostati, rinominati o cancellati, oppure al loro posto c''è un file nuovo con lo stesso nome).') }
 `},
-	{ID: "apps", Name: "Aggiornamento programmi", Desc: "Aggiorna i programmi installati con winget. Attenzione: alcune app (Discord, Proton...) dopo l'aggiornamento chiedono di rifare l'accesso.", Level: 0, Minutes: 6, Timeout: 60 * time.Minute, Script: `
+	{ID: "apps", Name: "Aggiornamento programmi", Desc: "Aggiorna i programmi installati con lo strumento ufficiale di Microsoft (winget). Aggiornando accetti le licenze dei programmi e i termini di winget e del Microsoft Store. Attenzione: alcune app (Discord, Proton...) dopo l'aggiornamento chiedono di rifare l'accesso.", Level: 0, Minutes: 6, Timeout: 60 * time.Minute, Script: `
 $wg = Get-Winget
 if (-not $wg) { Say 'winget non è disponibile su questo PC: salto.'; return }
+Say 'Aggiornando accetti le licenze dei programmi e i termini di winget e del Microsoft Store.'
 Say 'Aggiorno i programmi (alcuni minuti)...'
 $code = Run-Hidden $wg 'upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity'
-if ($code -eq 0) { Say 'Programmi aggiornati.' } else { Say ('Fatto, con qualche programma da aggiornare a mano (codice ' + $code + ').') }
+if ($code -eq 0) { Say 'Programmi aggiornati.' } else { Say ('Non tutti i programmi si sono aggiornati (codice ' + $code + '): riprova più tardi o aggiornali a mano.'); [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "drivers", Name: "Aggiornamento driver", Desc: "Driver certificati da Microsoft tramite Windows Update.", Level: 3, Minutes: 6, Timeout: 30 * time.Minute, Script: `
 $Criteria = "IsInstalled=0 and Type='Driver' and IsHidden=0 and BrowseOnly=0"
@@ -1052,10 +1173,18 @@ if (-not (Ensure-RestorePoint 'Tasso - prima dei driver di Windows Update')) { S
 # 3.1.1: se Windows aspetta già un riavvio per finire un aggiornamento, cercarne altri adesso non
 # serve (e spesso resta appeso): salto e lo segnalo, così il riavvio di fine pulizia ha senso.
 if ((Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { Say 'Windows aspetta già un riavvio per finire un aggiornamento: salto questo passaggio. Dopo il riavvio Windows lo finisce da solo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
+# Pausa scelta dall'utente in Impostazioni > Windows Update: la rispetto (anche nella pulizia programmata).
+# La pausa della Modalità riunione (quella di Tasso, stessa scadenza di "wufine") non blocca.
+$wuUx = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
+$wuRiun = ''; try { $wuRf = Join-Path $(if ($TassoCartella) { $TassoCartella } else { Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Tasso' }) ('lavoro\ufficio\riunione-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + '.json'); if (Test-Path -LiteralPath $wuRf) { $wuRiun = [string](Get-Content -LiteralPath $wuRf -Raw | ConvertFrom-Json).wufine } } catch {}
+foreach ($wuNm in 'PauseUpdatesExpiryTime','PauseQualityUpdatesEndTime') {
+  $wuEx = ''; try { $wuEx = [string](Get-ItemProperty -LiteralPath $wuUx -Name $wuNm -ErrorAction Stop).$wuNm } catch {}
+  if ($wuEx -and $wuEx -ne $wuRiun) { try { if ([DateTime]::Parse($wuEx).ToUniversalTime() -gt (Get-Date).ToUniversalTime()) { Say 'Gli aggiornamenti di Windows sono in pausa (l''hai scelto tu in Impostazioni > Windows Update): non li installo. Quando togli la pausa li installo alla prossima pulizia.'; [Console]::Out.WriteLine('SKIPPED'); return } } catch {} }
+}
 $Criteria = "IsInstalled=0 and Type='Software' and IsHidden=0 and BrowseOnly=0"
 $NothingMsg = 'Windows è già aggiornato.'
 ` + windowsUpdateScript},
-	{ID: "startup", Name: "Programmi all'avvio", Desc: "Ti mostra quali programmi partono all'accensione e rallentano il PC.", Level: 3, Minutes: 0.2, Timeout: 3 * time.Minute, Script: `
+	{ID: "startup", Name: "Programmi all'avvio", Desc: "Ti mostra quali programmi partono all'accensione: quelli che non usi possono rallentare il PC.", Level: 3, Minutes: 0.2, Timeout: 3 * time.Minute, Script: `
 $all = @(Get-TassoStartup)
 $on = @($all | Where-Object { $_.enabled })
 $off = @($all | Where-Object { -not $_.enabled })
@@ -1129,7 +1258,7 @@ if ($broken.Count -gt 0) {
   Say 'Puoi toglierli da Impostazioni > App > App installate.'
 } else { Say 'Nessun programma rotto trovato.' }
 `},
-	{ID: "repair", Name: "Riparazione di Windows", Desc: "DISM RestoreHealth + SFC: ripara i file di sistema danneggiati.", Level: 4, Minutes: 25, Timeout: 60 * time.Minute, Script: `
+	{ID: "repair", Name: "Riparazione di Windows", Desc: "Ripara i file di Windows rovinati con gli strumenti ufficiali di Microsoft (DISM e SFC).", Level: 4, Minutes: 25, Timeout: 60 * time.Minute, Script: `
 if (Skip-AutoOnBattery) { return }
 if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Controllo e riparo l''immagine di Windows (DISM, 10-30 minuti)...'
@@ -1138,7 +1267,14 @@ if (-not (Wait-Servicing 120)) { Say 'Windows sta ancora installando aggiornamen
 $c1 = Run-Watch 'dism.exe' '/Online /English /Cleanup-Image /RestoreHealth' 'DISM' 2100 0 0.55
 $needReboot = $false
 if ($TassoLento) { Say 'DISM era troppo lento (spesso è internet lenta): l''ho fermato. Passo al controllo dei file.' }
-elseif ($c1 -eq 0) { Say 'Immagine di Windows a posto.' } elseif ($c1 -eq 3010) { Say 'Immagine di Windows riparata: serve un riavvio per finire.'; $needReboot = $true } else { Say ('DISM non è riuscito a finire (codice ' + $c1 + '). Spesso succede senza internet: riprova con la connessione attiva.'); [Console]::Out.WriteLine('FAILED') }
+elseif ($c1 -eq 0) { Say 'Immagine di Windows a posto.' } elseif ($c1 -eq 3010) { Say 'Immagine di Windows riparata: serve un riavvio per finire.'; $needReboot = $true } else {
+  # Con WSUS (o i file di riparazione forniti dall'azienda) DISM non trova i file anche con internet:
+  # niente "riprova con internet" all'infinito.
+  $wsus = $false; try { $wsus = ((Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -Name UseWUServer -ErrorAction Stop).UseWUServer -eq 1) } catch {}
+  if ($wsus -or $c1 -eq -2146498529) { Say ('DISM non trova i file per la riparazione (codice ' + $c1 + '): su un PC dell''azienda li fornisce l''assistenza (IT). Se è il PC di casa, riprova con internet attivo.') }
+  else { Say ('DISM non è riuscito a finire (codice ' + $c1 + '). Spesso succede senza internet: riprova con la connessione attiva.') }
+  [Console]::Out.WriteLine('FAILED')
+}
 Say 'Controllo i file di sistema (SFC, 10-20 minuti)...'
 $t0 = Get-Date
 $c2 = Run-Watch 'sfc.exe' '/scannow' 'SFC' 1320 0.55 1
@@ -1146,19 +1282,23 @@ $sfcSlow = $TassoLento
 if ($sfcSlow) { Say 'SFC era troppo lento: l''ho fermato. Rifai la riparazione da sola quando non ti serve il PC.' }
 # SFC non dice il risultato con il codice: lo leggo dal suo registro (solo le righe scritte adesso).
 $bad = 0; $fixed = 0; $seen = @{}
+# SFC scrive "[SR] Verify complete" (CBS.log è sempre in inglese) solo quando ha finito il controllo.
+$done = $false
 try {
   foreach ($l in @(Get-Content -LiteralPath (Join-Path $TassoWin 'Logs\CBS\CBS.log') -Tail 40000 -ErrorAction Stop)) {
     if ($l -notmatch '\[SR\]') { continue }
     if ($l -match '^(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})') { try { if ([datetime]::ParseExact($Matches[1], 'yyyy-MM-dd HH:mm:ss', [Globalization.CultureInfo]::InvariantCulture) -lt $t0.AddMinutes(-1)) { continue } } catch {} }
     # Lo stesso file compare in più righe: lo conto una volta sola.
     $key = ($l -replace '^.*?\[SR\]\s*', '') -replace '\s+', ' '
+    if ($l -match 'Verify complete') { $done = $true }
     if ($l -match 'Cannot repair') { $m2 = [regex]::Match($key, '\[l:\d+\]"?[^"\]]+').Value; if (-not $m2) { $m2 = $key }; $k2 = 'b|' + $m2; if (-not $seen.ContainsKey($k2)) { $seen[$k2] = 1; $bad++ } }
     elseif ($l -match 'Repairing corrupted file|Repaired file') { $m2 = [regex]::Match($key, '\[l:\d+\]"?[^"\]]+').Value; if (-not $m2) { $m2 = $key }; $k2 = 'f|' + $m2; if (-not $seen.ContainsKey($k2)) { $seen[$k2] = 1; $fixed++ } }
   }
 } catch {}
 if ($bad -gt 0) { Say ('SFC ha trovato file rovinati che non è riuscito a riparare (' + $bad + '). Riavvia e rifai la riparazione; se resta così, conviene Ripristina Windows mantenendo i file.'); [Console]::Out.WriteLine('FAILED') }
 elseif ($fixed -gt 0) { Say ('SFC ha trovato e riparato ' + $fixed + ' file di sistema. Riavvia il PC per finire.') }
-elseif (-not $sfcSlow) { Say 'File di sistema: nessun problema trovato.' }
+elseif (-not $sfcSlow -and $done) { Say 'File di sistema: nessun problema trovato.' }
+elseif (-not $sfcSlow) { Say ('SFC non è riuscito a controllare i file (codice ' + $c2 + '). Riavvia il PC e rifai la riparazione.'); [Console]::Out.WriteLine('FAILED') }
 if ($needReboot -or $bad -gt 0 -or $fixed -gt 0) { [Console]::Out.WriteLine('REBOOT') }
 `},
 	{ID: "chkdsk", Name: "Controllo errori del disco", Desc: "Controlla il disco di sistema mentre usi il PC. Se trova errori gravi te lo dice; la riparazione al riavvio la prenota solo se avvii il controllo da solo o da Risolvi un problema, mai dentro una pulizia.", Level: 4, Minutes: 4, Timeout: 30 * time.Minute, Script: `
@@ -1187,7 +1327,7 @@ switch ([string]$r) {
   default { Say ('Controllo finito (risultato: ' + $r + ').') }
 }
 `},
-	{ID: "optimize", Name: "Deframmentazione / TRIM", Desc: "Deframmenta i dischi meccanici, ottimizza gli SSD.", Level: 3, Minutes: 5, Timeout: 30 * time.Minute, Script: `
+	{ID: "optimize", Name: "Deframmentazione / TRIM", Desc: "Riordina i dischi vecchi (meccanici) e fa la manutenzione di quelli veloci (SSD).", Level: 3, Minutes: 5, Timeout: 30 * time.Minute, Script: `
 if (Skip-AutoOnBattery) { return }
 Say 'Ottimizzo i dischi (sui dischi meccanici può volerci un po'')...'
 # Solo i dischi interni fissi (niente chiavette, dischi esterni o di rete).
@@ -1287,14 +1427,18 @@ else { Say ('Chiusi: ' + ($closed -join ', ')); Say ('Memoria liberata: ' + (Fmt
 if ($kept.Count) { Say ('Lasciati aperti (hanno una finestra aperta o non si sono chiusi da soli): ' + ($kept -join ', ') + '.') }
 `},
 	{ID: "fix_audio", Name: "Risolvi problemi audio", Desc: "Riavvia i servizi audio di Windows e controlla le schede audio.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
+# Senza permessi Restart-Service non riesce (senza dirlo): niente "Riavvio" falso.
+$TassoAdmin = $false; try { $TassoAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
 # Servizio audio disattivato apposta: riavviare non serve (e nemmeno riavviare il PC). Tasso non lo riaccende da solo, dice come si fa.
 $off = @(Get-Service -Name AudioEndpointBuilder, Audiosrv -ErrorAction SilentlyContinue | Where-Object { [string]$_.StartType -eq 'Disabled' })
 foreach ($o in $off) { Say ('Il servizio "' + $o.DisplayName + '" è disattivato in Windows (qualcuno l''ha spento apposta): Tasso non lo riaccende, e senza di lui non c''è suono. Per riaccenderlo: Start > scrivi "Servizi" > ' + $o.DisplayName + ' > Tipo di avvio: Automatico > Avvia.') }
 if (-not $off.Count) {
-  Say 'Riavvio i servizi audio...'
-  Restart-Service -Name AudioEndpointBuilder -Force -ErrorAction SilentlyContinue
-  Restart-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
-  Start-Sleep -Seconds 2
+  if ($TassoAdmin) {
+    Say 'Riavvio i servizi audio...'
+    Restart-Service -Name AudioEndpointBuilder -Force -ErrorAction SilentlyContinue
+    Restart-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+  } else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
   $au = @(Get-Service -Name AudioEndpointBuilder, Audiosrv -ErrorAction SilentlyContinue)
   if ($au.Count -eq 2 -and -not @($au | Where-Object { $_.Status -ne 'Running' }).Count) { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.' }
 }
@@ -1303,26 +1447,52 @@ foreach ($d in $dev) { $st = 'ok'; if ($d.ConfigManagerErrorCode -ne 0) { $st = 
 if ($dev.Count -eq 0) { Say 'Nessuna scheda audio trovata: controlla che casse o cuffie siano collegate.' }
 Say 'Se ancora non senti nulla: clic sull''icona del volume e controlla quale uscita è scelta.'
 `},
-	{ID: "fix_net", Name: "Risolvi problemi di internet", Desc: "Svuota la cache, rinnova la connessione e ripristina le impostazioni di rete. Internet si stacca per qualche secondo.", Level: 0, Minutes: 0.5, Timeout: 5 * time.Minute, Script: ofs(`
+	{ID: "fix_net", Name: "Risolvi problemi di internet", Desc: "Svuota la cache, rinnova la connessione e ripristina le impostazioni di rete. Internet si stacca per qualche secondo.", Level: 0, Minutes: 0.5, Timeout: 8 * time.Minute, Script: ofs(`
 Say 'Svuoto la cache DNS...'
-Clear-DnsClientCache
-Say 'Rinnovo l''indirizzo di rete (internet si stacca per qualche secondo)...'
-[void](Run-Hidden 'ipconfig.exe' '/release')
-[void](Run-Hidden 'ipconfig.exe' '/renew')
+Clear-DnsClientCache -ErrorAction SilentlyContinue
+# ipconfig /flushdns va anche senza i permessi da amministratore.
+if (-not $TassoAdmin) { [void](Run-Hidden 'ipconfig.exe' '/flushdns') }
+# Wi-Fi con pagina di accesso (hotel, treno, aeroporto): non è un guasto della rete, si accede dal browser.
+if (Test-Portale) { Say 'Questo Wi-Fi chiede di accedere da una sua pagina (hotel, treno, aeroporto): apri il browser e accedi. Tasso non cambia la rete.'; return }
+# Se internet funziona già non cambio niente: il ripristino della rete non si può annullare
+# (azzera il catalogo Winsock, dove si agganciano filtri web, controlli per i ragazzi e vecchie VPN).
+if (Test-Internet) { Say 'Internet funziona già: ho solo svuotato la cache DNS. Non tocco le impostazioni di rete.'; Say 'Se non si apre un solo sito: prova un altro browser, oppure in Ufficio "Un sito di lavoro è bloccato senza motivo".'; return }
+# Senza permessi Windows rifiuta ipconfig /release e /renew e il ripristino della rete (senza dirlo): niente "ho rinnovato" falso.
+if (-not $TassoAdmin) { Say 'Internet non va. Rinnovare l''indirizzo e ripristinare la rete lo può fare solo un amministratore: riavvia il PC e il modem; sul PC dell''ufficio chiedi all''assistenza (IT).'; [Console]::Out.WriteLine('FAILED'); return }
+# Con una VPN accesa "/release" staccherebbe anche la VPN (per esempio OpenVPN con DHCP): lo salto.
+$vpn = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' -and $_.InterfaceDescription -match 'VPN|TAP-|WireGuard|Fortinet|Cisco|AnyConnect|GlobalProtect|PANGP|Pulse|SonicWall|OpenVPN|Check Point' })
+if ($vpn.Count) { Say 'C''è una VPN accesa: non stacco l''indirizzo di rete (staccherebbe anche la VPN). Rinnovo e basta.'; [void](Run-Hidden 'ipconfig.exe' '/renew') }
+else {
+  Say 'Rinnovo l''indirizzo di rete (internet si stacca per qualche secondo)...'
+  [void](Run-Hidden 'ipconfig.exe' '/release')
+  [void](Run-Hidden 'ipconfig.exe' '/renew')
+}
+Start-Sleep -Seconds 3
+if (Test-Internet) { Say 'Connessione a internet: funziona. Bastava rinnovare l''indirizzo: non tocco le altre impostazioni di rete.'; return }
+# Il ripristino vero (Winsock e TCP/IP) non si annulla: prima un punto di ripristino. Senza, non lo faccio.
+if (-not (Ensure-RestorePoint 'Tasso - prima del ripristino della rete')) {
+  Say 'Non sono riuscito a creare un punto di ripristino: per sicurezza non ripristino le impostazioni di rete di Windows. Ho svuotato la cache DNS e rinnovato l''indirizzo.'
+  Say 'Internet non risponde ancora: riavvia il PC e, se serve, anche il modem.'
+  [Console]::Out.WriteLine('FAILED')
+  return
+}
 Say 'Ripristino le impostazioni di rete di Windows...'
 [void](Run-Hidden 'netsh.exe' 'winsock reset')
 # "int ip reset" rimette tutte le schede in automatico: cancellerebbe un indirizzo IP fisso o dei DNS
-# scelti a mano (tipico nei PC d'ufficio). In quel caso lo salto.
+# scelti a mano (tipico nei PC d'ufficio), anche su schede virtuali (Hyper-V "vEthernet") e in IPv6.
+# In quel caso lo salto.
 $manual = $false
 try {
-  foreach ($ad in @(Get-NetAdapter -Physical -ErrorAction Stop)) {
-    $ip = Get-NetIPInterface -InterfaceIndex $ad.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
-    if ($ip -and $ip.Dhcp -eq 'Disabled') { $manual = $true }
-    $dns = Get-ItemProperty -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $ad.InterfaceGuid) -ErrorAction SilentlyContinue
-    if ($dns -and [string]$dns.NameServer) { $manual = $true }
+  # Tutte le schede, anche quelle virtuali, IPv4 e IPv6 (senza "-Physical": l'IP fisso di Hyper-V sta su "vEthernet").
+  if (@(Get-NetIPAddress -ErrorAction Stop | Where-Object { [string]$_.PrefixOrigin -eq 'Manual' -and [string]$_.IPAddress -notmatch '^(127\.|::1$|fe80)' }).Count) { $manual = $true }
+  foreach ($k in @('HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces', 'HKLM:\SYSTEM\CurrentControlSet\Services\Tcpip6\Parameters\Interfaces')) {
+    foreach ($i in @(Get-ChildItem -LiteralPath $k -ErrorAction SilentlyContinue)) {
+      $dns = Get-ItemProperty -LiteralPath $i.PSPath -ErrorAction SilentlyContinue
+      if ($dns -and [string]$dns.NameServer) { $manual = $true }
+    }
   }
 } catch { $manual = $true }
-if ($manual) { Say 'Il PC ha un indirizzo IP o dei DNS scelti a mano: li lascio come sono (non faccio il ripristino completo della rete).' }
+if ($manual) { Say 'Il PC ha un indirizzo IP o dei DNS fissi (scelti a mano o messi da schede virtuali come WSL, Docker, Hyper-V): li lascio come sono (non faccio il ripristino completo della rete).' }
 else { [void](Run-Hidden 'netsh.exe' 'int ip reset') }
 Start-Sleep -Seconds 3
 # Prova con una connessione vera (e con il proxy di Windows), non con il ping: molte reti e router lo bloccano.
@@ -1410,7 +1580,7 @@ if ($wuFail) { Say 'Non sono riuscito a ripristinare tutto: Windows teneva occup
 elseif (-not $wu -or $wu.Status -ne 'Running') { Say 'Ho ripristinato i file di Windows Update, ma il servizio non è ripartito: riavvia il PC e riprova ad aggiornare.' }
 else { Say 'Windows Update ripristinato: riprova ad aggiornare da Impostazioni > Windows Update.' }
 `},
-	{ID: "wipe_free", Name: "Cancella lo spazio libero", Desc: "Sovrascrive lo spazio libero del disco di Windows (di solito C:): i file già cancellati lì non si recuperano più. Può durare ore.", Level: 0, Minutes: 90, Timeout: 8 * time.Hour, Script: `
+	{ID: "wipe_free", Name: "Cancella lo spazio libero", Desc: "Sovrascrive lo spazio libero del disco di Windows (di solito C:), così i file già cancellati non si recuperano con i programmi di recupero. Restano le copie nei punti di ripristino di Windows. Può durare ore.", Level: 0, Minutes: 90, Timeout: 8 * time.Hour, Script: `
 $ssd = $false
 try { $pn = (Get-Partition -DriveLetter ($TassoSysDrive.TrimEnd(':')) -ErrorAction Stop | Get-Disk -ErrorAction Stop).Number; $ssd = [string](Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$pn } | Select-Object -First 1).MediaType -eq 'SSD' } catch {}
 if ($ssd) { Say 'Nota onesta: il tuo disco è un SSD. Sugli SSD Windows cancella già i file per davvero da solo (TRIM), quindi questo passaggio serve poco e consuma un po'' il disco. Lo faccio lo stesso, visto che l''hai chiesto.' }
@@ -1418,7 +1588,19 @@ Say ('Sovrascrivo lo spazio libero di ' + $TassoSysDrive + ' (può durare molto:
 $code = Run-Hidden 'cipher.exe' ('/w:' + $TassoSysDrive + '\')
 # Se cipher si ferma a metà lascia una cartella enorme: la tolgo sempre.
 Remove-Safe (Join-Path ($TassoSysDrive + '\') 'EFSTMPWP')
-if ($code -eq 0) { Say 'Fatto: i file cancellati in passato non sono più recuperabili.' } else { Say ('Terminato con codice ' + $code) }
+if ($code -eq 0) {
+  Say 'Fatto: lo spazio libero è stato sovrascritto.'
+  # cipher /w non tocca le copie dei punti di ripristino (Copie shadow): lì i file cancellati prima restano.
+  # Solo quelle del disco pulito: una copia di D: non può contenere i file cancellati da C:.
+  $sc = -1
+  try {
+    $vid = [string](Get-CimInstance Win32_Volume -Filter ("DriveLetter='" + $TassoSysDrive + "'") -ErrorAction Stop | Select-Object -First 1).DeviceID
+    if ($vid) { $sc = @(Get-CimInstance Win32_ShadowCopy -ErrorAction Stop | Where-Object { [string]$_.VolumeName -ieq $vid }).Count }
+  } catch { $sc = -1 }
+  if ($sc -gt 0) { Say ('Attenzione: ci sono ' + $sc + ' punti di ripristino che possono ancora contenere i file cancellati prima.') }
+  elseif ($sc -lt 0) { Say 'Non riesco a contare i punti di ripristino: se ce ne sono, possono ancora contenere i file cancellati prima.' }
+  Say 'Per vendere o regalare il PC la cosa più sicura è: Impostazioni > Sistema > Ripristino > Reimposta il PC > Rimuovi tutto > Pulisci l''unità.'
+} else { Say ('Non è finito (codice ' + $code + '): lo spazio libero potrebbe non essere sovrascritto tutto.'); [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "recover", Name: "Recupera file cancellati", Desc: "Apre il Cestino, installa lo strumento gratuito di Microsoft per recuperare i file (si usa scrivendo comandi) e apre la guida ufficiale passo passo. Installarlo scrive sul disco di Windows: se il file perso era lì ed è importantissimo, non avviare e chiedi aiuto.", Level: 0, Minutes: 1, Timeout: 20 * time.Minute, Script: `
 Say 'Prima guarda nel Cestino: lo apro adesso.'
@@ -1521,7 +1703,19 @@ try {
   }
 } catch {}
 $junk += $rbOld; $cat.recycle = $rbOld
-foreach ($p in @((Join-Path ($TassoSysDrive + '\') 'AMD'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA'), (Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader'))) { $cat.driver_leftovers += Get-FolderSize $p }
+# Resti dei driver: le stesse cartelle del passaggio driver_leftovers (anche Intel\Logs ed ExtremeGraphics),
+# e niente se un installatore di driver è aperto (la pulizia in quel caso salta il passaggio).
+$drvBusy = $false
+$drvRoots = @((Join-Path ($TassoSysDrive + '\') 'AMD\'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA\'))
+foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) {
+  if ($pr.ProcessName -match 'AMDSoftwareInstaller|AMDInstallManager|AMDCleanupUtility|NVIDIA.*Install|Intel.*Install|igxpin') { $drvBusy = $true; break }
+  $pp = [string]$pr.Path
+  foreach ($r in $drvRoots) { if ($pp -and $pp.StartsWith($r, [StringComparison]::OrdinalIgnoreCase)) { $drvBusy = $true } }
+  if ($drvBusy) { break }
+}
+if (-not $drvBusy) {
+  foreach ($p in @((Join-Path ($TassoSysDrive + '\') 'AMD'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA'), (Join-Path ($TassoSysDrive + '\') 'Intel\Logs'), (Join-Path ($TassoSysDrive + '\') 'Intel\ExtremeGraphics'), (Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader'))) { $cat.driver_leftovers += Get-FolderSize $p }
+}
 $junk += $cat.driver_leftovers
 # LiveKernelReports: la pulizia toglie solo i rapporti più vecchi di 3 giorni, quindi conto solo quelli.
 # Come la pulizia: modifica E creazione più vecchie di 72 ore, e non in uso.
@@ -1549,8 +1743,8 @@ foreach ($a in @(
 }
 # Cache di launcher e app (game_cache): stesse cartelle e stesse età del passaggio.
 $cat.game_cache = [long]0
-$gcSteam = ''
-try { $gcSteam = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath; $gcSteam = $gcSteam -replace '/', '\' } catch {}
+# la stessa cartella di Steam che la pulizia può davvero cancellare (HKLM, con steam.exe dentro)
+$gcSteam = $TassoSteam
 $gcPf86 = ${env:ProgramFiles(x86)}
 $gcApps = @(
   @{ Proc = 'Battle.net';   Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Battle.net\Cache'), (Join-Path $env:LOCALAPPDATA 'Battle.net\BrowserCaches')) },
@@ -1631,6 +1825,9 @@ $SAVER = 'a1841308-3541-4fab-bc81-f71556f20b4a'
 function SetDw([string]$path, [string]$name, [int]$val) { if (-not (Test-Path $path)) { New-Item -Path $path -Force | Out-Null }; New-ItemProperty -Path $path -Name $name -Value $val -PropertyType DWord -Force | Out-Null }
 function Use-Plan([string]$guid) { powercfg /setactive $guid 2>$null | Out-Null; return ($LASTEXITCODE -eq 0) }
 function Use-HighPerf {
+  # $script:TassoPianoAlto dice a chi chiama se il PC è davvero al massimo (o con il piano migliore per
+  # lui): con il solo Bilanciato le modalità non devono dire "tutta la potenza".
+  $script:TassoPianoAlto = $false
   # Ryzen X3D con due gruppi di core (7900X3D, 7950X3D, 9900X3D, 9950X3D): AMD vuole il piano Bilanciato
   # per mettere i giochi sui core con la cache 3D. "Prestazioni elevate" qui farebbe perdere FPS.
   $cpuN = ''; try { $cpuN = [string](Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name } catch {}
@@ -1638,15 +1835,16 @@ function Use-HighPerf {
     [void](Use-Plan $BAL)
     powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238 2>$null | Out-Null
     Say 'Piano energetico: Bilanciato con "Prestazioni ottimali". Sul tuo Ryzen X3D è il più veloce per i giochi (lo consiglia AMD).'
+    $script:TassoPianoAlto = $true
     return
   }
-  if (Use-Plan $HIGH) { Say 'Piano energetico: Prestazioni elevate.'; return }
+  if (Use-Plan $HIGH) { Say 'Piano energetico: Prestazioni elevate.'; $script:TassoPianoAlto = $true; return }
   # Prima cerco una copia già fatta (da Tasso o da Windows), così non ne creo una nuova a ogni gioco.
   $re = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}'
   foreach ($l in @(powercfg /list 2>$null)) {
     if ($l -match 'Prestazioni elevate|High performance|Tasso prestazioni') {
       $g = [regex]::Match($l, $re).Value
-      if ($g -and (Use-Plan $g)) { Say 'Piano energetico: Prestazioni elevate.'; return }
+      if ($g -and (Use-Plan $g)) { Say 'Piano energetico: Prestazioni elevate.'; $script:TassoPianoAlto = $true; return }
     }
   }
   # Copia con lo stesso codice di Windows: la prossima volta basta attivarla.
@@ -1655,12 +1853,21 @@ function Use-HighPerf {
   if (Use-Plan $HIGH) {
     # F20-15: lo ricordo (HKLM, solo gli amministratori), così "Rimetti tutto com'era" e "Togli Tasso" lo tolgono
     try { $tk = 'HKLM:\SOFTWARE\Tasso'; if (-not (Test-Path -LiteralPath $tk)) { New-Item -Path $tk -ErrorAction Stop | Out-Null }; New-ItemProperty -LiteralPath $tk -Name 'PianoCreato' -Value $HIGH -PropertyType String -Force -ErrorAction Stop | Out-Null } catch {}
-    Say 'Piano energetico: Prestazioni elevate (l''ho aggiunto io, mancava).'; return
+    Say 'Piano energetico: Prestazioni elevate (l''ho aggiunto io, mancava).'; $script:TassoPianoAlto = $true; return
   }
   [void](Use-Plan $BAL)
   powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238 2>$null | Out-Null
-  if ($LASTEXITCODE -eq 0) { Say 'Il PC ha un solo piano energetico: ho messo la modalità "Prestazioni ottimali".' }
+  if ($LASTEXITCODE -eq 0) { Say 'Il PC ha un solo piano energetico: ho messo la modalità "Prestazioni ottimali".'; $script:TassoPianoAlto = $true }
   else { Say 'Questo PC permette solo il piano "Bilanciato": ho tenuto quello. Se è un portatile, attaccalo alla corrente quando giochi.' }
+}
+function Use-PianoGioco {
+  # Gaming e FPS competitivo. Con la modalità gioco automatica a batteria ($TassoNoPiano, come il
+  # Boost) il piano non si cambia. Scelte a mano a batteria: piano al massimo, ma lo dico.
+  $script:TassoPianoAlto = $false
+  if ($TassoNoPiano) { Say 'Sei a batteria: lascio il piano energetico com''era, per non scaricare il portatile. Collega il caricatore per avere tutta la potenza.'; return }
+  Use-HighPerf
+  Set-CpuMax 100
+  if ($TassoBatteria -and $script:TassoPianoAlto) { Say 'Sei a batteria: il piano al massimo scarica il portatile molto più in fretta. Attacca il caricatore per giocare, o torna a Normale quando hai finito.' }
 }
 function Remove-HighAdded {
   # 3.2: il piano "Prestazioni elevate" che Tasso ha aggiunto (mancava) lo tolgo quando non è più attivo.
@@ -1842,17 +2049,16 @@ else { Say 'Modalità Normale: equilibrio tra velocità e consumi, notifiche att
 	"gaming": modeBase + `
 Save-Prev
 Undo-FpsMouse
-Use-HighPerf
-Set-CpuMax 100
+Use-PianoGioco
 Set-Toasts 0
 SetDw 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
 Say 'Modalità Gioco di Windows attiva, notifiche in pausa.'
-Say 'Modalità Gaming pronta: tutta la potenza al gioco.'
+if ($script:TassoPianoAlto) { Say 'Modalità Gaming pronta: piano energetico al massimo, notifiche in pausa.' }
+else { Say 'Modalità Gaming pronta: notifiche in pausa e Modalità Gioco accesa (il piano energetico resta com''era).' }
 `,
 	"fps": modeBase + `
 Save-Prev
-Use-HighPerf
-Set-CpuMax 100
+Use-PianoGioco
 Set-Toasts 0
 SetDw 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
 Set-MouseAccel $false
@@ -1872,6 +2078,7 @@ powercfg /change standby-timeout-ac 0 | Out-Null
 powercfg /change monitor-timeout-dc 0 | Out-Null
 powercfg /change standby-timeout-dc 0 | Out-Null
 Say 'Modalità Film: niente notifiche, lo schermo non si spegne durante il film.'
+if ($TassoBatteria) { Say 'Sei a batteria: lo schermo e il PC non si spengono e il portatile si scarica prima. Torna a Normale quando il film finisce.' }
 `,
 	"silenzioso": modeBase + `
 Save-Prev

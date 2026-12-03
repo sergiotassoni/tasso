@@ -61,6 +61,11 @@ func dockBind(w webview2.WebView) {
 		dockCopertineDaRimandare() // anche le copertine dei giochi recenti
 		go func() {
 			defer guard("dock:pronta")
+			// pagina ricaricata (SetHtml dopo la caduta del suo processo): __DOCK_BOOT__ è quello della
+			// nascita della finestra, quindi vecchio. Le mando subito le impostazioni di adesso (colori,
+			// pannelli, note, schermo cercato per nome), se no al primo cambio dall'isola salverebbe
+			// quelle vecchie (ricontrollo5-23). Nessun lucchetto in mano qui: come dockDopoCambio.
+			dockManda("imp", dockBoot())
 			dockGuardaDavanti()
 			dk.mu.Lock()
 			motivo, st := dk.motivo, dk.stato
@@ -136,7 +141,8 @@ func dockBind(w webview2.WebView) {
 		m, err := dockMicrofono(arg)
 		if err != nil {
 			// 0x80070490 = Windows non ha un microfono predefinito
-			nt := strings.Contains(strings.ToUpper(err.Error()), "80070490")
+			// errAudioNessunMic = nessun microfono acceso (Core Audio senza PowerShell)
+			nt := errors.Is(err, errAudioNessunMic) || strings.Contains(strings.ToUpper(err.Error()), "80070490")
 			return map[string]interface{}{"errore": err.Error(), "nonTrovato": nt}
 		}
 		return map[string]interface{}{"muto": m}
@@ -214,7 +220,9 @@ var (
 	dkCpuMu   sync.Mutex
 	dkCpuT    float64 = -1
 	dkVentole []tempcpu.Ventola
+	dkHwMem   bool // la memoria condivisa di HWiNFO si legge ed è fresca (anche se nessuna ventola gira)
 	dkCpuAt   time.Time
+	dkCpuDa   time.Time // quando è stata letta la temperatura lenta (ogni 60 s); zero = HWiNFO, sempre fresca
 )
 
 // dockChiusaScelti: i valori dell'isola chiusa nella modalità di adesso.
@@ -281,11 +289,13 @@ func dockDati(aperto bool) map[string]interface{} {
 	}
 	for _, w := range dockImp().Widget {
 		if w.Tipo == "discord" {
-			out["discord"] = map[string]any{"c": discordInstallato(), "icona": dockDiscordIcona()}
+			out["discord"] = map[string]any{"c": discordInstallatoDati(), "icona": dockDiscordIcona()}
 		}
 	}
 	out["daLiberare"] = daLiberareOra(dockImp().LivelloPulizia)
-	out["daLiberareMin"] = daLiberareSoloMinimo(dockImp().LivelloPulizia)
+	nonMis := daLiberareNonMisurati(dockImp().LivelloPulizia)
+	out["daLiberareMin"] = nonMis > 0
+	out["daLiberareNonMis"] = nonMis
 	out["minutiLivelli"] = dockMinutiLivelli()
 	out["cpu"] = ls["cpu"]
 	if tot, _ := ls["ramTotal"].(uint64); tot > 0 {
@@ -318,10 +328,14 @@ func dockDati(aperto bool) map[string]interface{} {
 	}
 	if len(ven) > 0 {
 		out["ventole"] = ven
+	} else if dockHwMemOK() {
+		out["ventoleFerme"] = true // HWiNFO legge, ma nessuna ventola gira (0 giri al minimo o nessun sensore)
 	} else {
 		out["hwinfoAperto"] = dockHwinfoAperto() // aperto ma senza "Shared Memory": l'isola dice cosa manca davvero
 	}
-	out["ping"] = dockPing()
+	if dockPingServe() {
+		out["ping"] = dockPing() // 1.1.1.1 solo se l'isola lo mostra (privacy: "quando l'isola mostra il ping")
+	}
 	gioco, _ := dkGiocoNome.Load().(string)
 	out["gioco"] = gioco
 	out["giocoChiave"] = chiaveProfilo(gioco) // la chiave di "Colore per gioco", come la salva Go
@@ -342,6 +356,8 @@ func dockDati(aperto bool) map[string]interface{} {
 	b := boostInfo()
 	g, _ := b["game"].(string)
 	out["boost"] = b["on"] == true || g != "" // anche il Boost automatico acceso da un gioco
+	// la carta Boost dell'isola dice cosa ha cambiato davvero, e se il Boost automatico è acceso
+	out["boostStato"] = map[string]interface{}{"parti": boostCambiAttivi(), "chiusi": boostChiusi(), "auto": b["auto"] == true, "gioco": g, "batteria": b["battery"] == true}
 	out["traduttore"] = traduceAccesa()
 	dk.mu.Lock()
 	out["tastoOK"] = nil // non si sa ancora: la pagina non scrive l'errore
@@ -438,6 +454,14 @@ func dockGuarda() bool {
 	return dk.stato == dkAperto
 }
 
+// dockApertaApposta: l'isola è aperta per scelta (clic, Ctrl+Alt+B, o un clic dentro dopo averla
+// aperta col mouse). Aperta solo passandoci sopra no: il mouse che passa non è una richiesta.
+func dockApertaApposta() bool {
+	dk.mu.Lock()
+	defer dk.mu.Unlock()
+	return dk.stato == dkAperto && dk.fisso
+}
+
 // dockTempCPU: temperatura del processore e ventole. HWiNFO (memoria condivisa) ogni 2 secondi,
 // altrimenti l'ultima lettura di Tasso (LibreHardwareMonitor, OpenHardwareMonitor) se recente.
 func dockTempCPU() (float64, []tempcpu.Ventola) {
@@ -445,11 +469,14 @@ func dockTempCPU() (float64, []tempcpu.Ventola) {
 	defer dkCpuMu.Unlock()
 	if time.Since(dkCpuAt) >= 2*time.Second {
 		dkCpuAt = time.Now()
-		dkCpuT, dkVentole = -1, nil
+		dkCpuT, dkVentole, dkHwMem, dkCpuDa = -1, nil, false, time.Time{}
 		if b, ok := leggiMemoriaHWiNFO(); ok {
-			if l, err := tempcpu.LeggiHWiNFO(b, time.Now()); err == nil {
+			l, err := tempcpu.LeggiHWiNFO(b, time.Now())
+			if err == nil {
 				dkCpuT = l.Gradi
 			}
+			// "Shared Memory" accesa e aggiornata: senza ventole vuol dire ferme (0 giri) o senza sensore
+			dkHwMem = err == nil || errors.Is(err, tempcpu.ErrNessuna)
 			dkVentole = tempcpu.VentoleHWiNFO(b, time.Now())
 		}
 		if dkCpuT <= 0 {
@@ -457,14 +484,47 @@ func dockTempCPU() (float64, []tempcpu.Ventola) {
 			t, src, at := hwCPUTemp, hwCPUTempSrc, ovCPUTempAt
 			ovMu.Unlock()
 			if t > 0 && time.Since(at) < 75*time.Second && src != tempcpu.FonteZona { // come hwWatch: la lettura arriva ogni 60 s più il tempo di PowerShell
-				dkCpuT = t
+				dkCpuT, dkCpuDa = t, at
 			}
 		}
 	}
 	return dkCpuT, dkVentole
 }
 
+// dockTempCPUDa: quando è stata letta l'ultima temperatura del processore data da dockTempCPU se
+// viene da una lettura lenta (una volta al minuto); zero se è di HWiNFO (fresca ogni 2 s).
+func dockTempCPUDa() time.Time {
+	dkCpuMu.Lock()
+	defer dkCpuMu.Unlock()
+	return dkCpuDa
+}
+
+// dockHwMemOK: l'ultima lettura di dockTempCPU ha trovato la memoria di HWiNFO viva
+func dockHwMemOK() bool {
+	dkCpuMu.Lock()
+	defer dkCpuMu.Unlock()
+	return dkHwMem
+}
+
 // dockPing: un ping ogni 3 secondi (in un filo a parte) solo con la barra aperta.
+// dockPingServe: il ping verso internet serve all'isola aperta? Sì con l'interruttore "Ping verso
+// internet" acceso, o se fra i pannelli c'è una tessera che lo mostra (Salute, Sistema, o un
+// pannello tuo con "stato"/"statoUfficio").
+func dockPingServe() bool {
+	im := dockImp()
+	if im.Fa("ping") {
+		return true
+	}
+	b, ufficio := dockBarra(im)
+	for _, k := range dock.PannelliDi(b, ufficio) {
+		if k == "partita" || k == "sistema" {
+			return true
+		}
+	}
+	pz := dock.PezziDi(b, ufficio)
+	return pz["stato"] || pz["statoUfficio"]
+}
+
 func dockPing() float64 {
 	dkPingMu.Lock()
 	defer dkPingMu.Unlock()
@@ -526,8 +586,8 @@ func dockRecenti() ([]map[string]interface{}, map[string]string) {
 		gl = append(gl, giocoNegozio{ID: o.ID})
 	}
 	fzNegMu.Unlock()
-	if !officeMode() {
-		gl = append(gl, offerteIsola()...) // e quelle delle offerte (stesso pannello)
+	if !officeMode() && dockImp().Fa("gratis") {
+		gl = append(gl, offerteIsola()...) // e quelle delle offerte (stesso pannello), solo se le hai accese
 	}
 	for k, v := range copertineGratisIsola(gl) {
 		cop[k] = v
@@ -635,6 +695,7 @@ func dockLibreria() map[string]interface{} {
 	libMu.Lock()
 	n := map[string]int{}
 	pesa := map[string]int64{}
+	ignoti := map[string]int{} // giochi di cui non si sa il peso: l'isola scrive "almeno X GB"
 	tot := 0
 	for _, g := range library {
 		if g.Hidden {
@@ -642,12 +703,15 @@ func dockLibreria() map[string]interface{} {
 		}
 		n[g.Store]++
 		pesa[g.Store] += g.Size
+		if g.Size <= 0 {
+			ignoti[g.Store]++
+		}
 		tot++
 	}
 	libMu.Unlock()
 	negozi := make([]map[string]interface{}, 0, len(n))
 	for k, v := range n {
-		negozi = append(negozi, map[string]interface{}{"nome": k, "n": v, "byte": pesa[k]})
+		negozi = append(negozi, map[string]interface{}{"nome": k, "n": v, "byte": pesa[k], "ignoti": ignoti[k]})
 	}
 	sort.Slice(negozi, func(i, j int) bool {
 		a, b := negozi[i]["n"].(int), negozi[j]["n"].(int)
@@ -814,14 +878,16 @@ func boostParti(msgs []string) []string {
 	var p []string
 	for _, m := range msgs {
 		switch {
-		case strings.HasPrefix(m, "Modalità Gaming:"):
-			p = append(p, "processore al massimo")
+		case strings.HasPrefix(m, "Modalità Gaming accesa"): // boost.go: "Modalità Gaming accesa: notifiche in pausa."
+			p = append(p, "modalità Gaming accesa, notifiche in pausa")
 		case strings.HasPrefix(m, "Accese le regolazioni"):
 			p = append(p, "regolazioni per giocare")
 		case strings.HasPrefix(m, "Chiusi in background:"):
 			p = append(p, "programmi in sottofondo chiusi")
 		case strings.HasPrefix(m, "Non sono riuscito"):
 			p = append(p, "modalità Gaming non riuscita")
+		case strings.HasPrefix(m, "Sei a batteria"): // boost.go: a batteria la modalità Gaming non si mette
+			p = append(p, "A batteria: lascio il risparmio energetico")
 		}
 	}
 	return p
@@ -892,8 +958,9 @@ func dockAzione(nome, arg string) string {
 			return async("boostoff", func() {
 				msgs := boostOff(true)
 				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
-				if len(msgs) > 0 {
-					dockManda("messaggio", trGo(msgs[len(msgs)-1])) // l'ultima frase dice com'è andata ("Tutto com'era prima del Boost.")
+				// il pannello scrive già "Spento": un messaggio solo se qualcosa non è tornato com'era
+				if n := len(msgs); n > 0 && strings.HasPrefix(msgs[n-1], "Qualcosa non si è potuto rimettere") {
+					dockManda("messaggio", trGo(msgs[n-1]))
 				}
 			})
 		}
@@ -901,15 +968,17 @@ func dockAzione(nome, arg string) string {
 			msgs, ok := boostOnOK()
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 			if !ok && len(msgs) > 0 {
-				dockManda("messaggio", msgs[0]) // l'isola dice perché il Boost non è partito
-			}
-			if ok {
-				if p := boostParti(msgs); len(p) > 0 {
-					dockManda("boostFatto", p) // l'isola dice in breve cosa ha cambiato davvero
-				} else if len(msgs) > 0 {
-					dockManda("messaggio", trGo(msgs[0])) // "era già pronto", "sei a batteria"... (Go traduce anche le frasi con un nome dentro)
+				dockManda("messaggio", trGo(msgs[0])) // il Boost NON è partito: questo va detto
+			} else if ok {
+				for _, m := range msgs {
+					if strings.HasPrefix(m, "Non sono riuscito a mettere la modalità Gaming") {
+						dockManda("messaggio", trGo(m)) // acceso solo a metà: va detto
+						break
+					}
 				}
 			}
+			// Boost riuscito: nessun messaggio (Sergio 2/12), basta "Acceso" nel pannello, che scrive
+			// già anche "era già pronto" e "a batteria"
 			if ok {
 				fpsAutoFix(false) // la finestra di Tasso di solito non si vede: niente prova dello schermo
 			}
@@ -941,6 +1010,14 @@ func dockAzione(nome, arg string) string {
 			manda := func(fine bool, errore string) {
 				dockManda("boostGioca", map[string]interface{}{"passi": passi, "fine": fine, "errore": errore})
 			}
+			// errore interno: async lo dice solo alla finestra (onBgError); anche l'isola deve
+			// smettere di girare "Preparo il PC…" e rimettere i tasti. Poi async fa il resto.
+			defer func() {
+				if r := recover(); r != nil {
+					manda(true, trGo("Qualcosa è andato storto. Riprova; se succede ancora, riavvia Tasso."))
+					panic(r)
+				}
+			}()
 			if on, _ := boostInfo()["on"].(bool); on {
 				passi = append(passi, map[string]interface{}{"k": "gia", "ok": true})
 			} else {
@@ -949,7 +1026,7 @@ func dockAzione(nome, arg string) string {
 				switch {
 				case ok && len(boostParti(msgs)) > 0:
 					for _, p := range boostParti(msgs) {
-						passi = append(passi, map[string]interface{}{"k": "parte", "t": p, "ok": p != "modalità Gaming non riuscita"})
+						passi = append(passi, map[string]interface{}{"k": "parte", "t": p, "ok": p != "modalità Gaming non riuscita" && p != "A batteria: lascio il risparmio energetico"})
 					}
 				case ok:
 					passi = append(passi, map[string]interface{}{"k": "pronto", "ok": true})
@@ -1043,7 +1120,8 @@ func dockAzione(nome, arg string) string {
 		dk.mu.Lock()
 		dk.fisso = arg == "on"
 		dk.mu.Unlock()
-		if arg == "on" && officeMode() && gamePid.Load() == 0 {
+		// stessa regola di dockApri: in Ufficio e anche in Gaming quando non c'è un gioco aperto
+		if gioco, _ := dkGiocoNome.Load().(string); arg == "on" && gamePid.Load() == 0 && gioco == "" {
 			dockTastiera(true) // un clic dentro l'isola aperta passandoci sopra: ora è voluta, Esc la chiude
 		}
 		return "ok"
@@ -1192,13 +1270,15 @@ func dockFpsOra() float64 {
 }
 
 // dockFpsServe: il lettore degli FPS serve adesso? Solo in Gaming, con un gioco aperto, e se
-// qualcuno usa i numeri: l'isola sullo schermo, il riepilogo della partita o la finestra di Tasso.
+// qualcuno vede i numeri: l'isola sullo schermo o la finestra di Tasso. Il riepilogo da solo non
+// tiene acceso PresentMon per tutta la partita (costa, e "sporca" l'1% low): usa gli FPS letti
+// mentre l'isola o Tasso si vedono; se non ce ne sono, scrive solo durata e temperature.
 // Prende setMu e dk.mu: non chiamarla con uno dei due già preso.
 func dockFpsServe() bool {
 	if gamePid.Load() == 0 || officeMode() {
 		return false
 	}
-	return !dockNascostaOra() || dockImp().Fa("riepilogo") || tassoVisibile()
+	return !dockNascostaOra() || tassoVisibile()
 }
 
 // dockFpsGiro: l'unica regola per chi gira di continuo (partita, isola, finestra di Tasso): PresentMon
@@ -1666,6 +1746,23 @@ func dockAggiungiApp() string {
 	return dockAggiungiMia(dock.MiaApp{Nome: dock.NomeDaPercorso(p), Percorso: p})
 }
 
+var (
+	dkDiscInstMu sync.Mutex
+	dkDiscInstT  time.Time
+	dkDiscInstOk bool
+)
+
+// discordInstallatoDati: come discordInstallato, ma per i dati dell'isola (ogni secondo a isola
+// aperta) si rilegge dal registro al massimo ogni 30 secondi. I tasti usano sempre discordInstallato.
+func discordInstallatoDati() bool {
+	dkDiscInstMu.Lock()
+	defer dkDiscInstMu.Unlock()
+	if dkDiscInstT.IsZero() || time.Since(dkDiscInstT) >= 30*time.Second {
+		dkDiscInstOk, dkDiscInstT = discordInstallato(), time.Now()
+	}
+	return dkDiscInstOk
+}
+
 // discordInstallato: l'app di Discord ha registrato i suoi link discord:// (si installa per utente).
 func discordInstallato() bool {
 	for _, r := range []registry.Key{registry.CURRENT_USER, registry.LOCAL_MACHINE} {
@@ -1742,27 +1839,27 @@ func dockAggiungiFile() string {
 	return dockAggiungiMia(dock.MiaApp{Nome: dock.NomeDaPercorso(p), Percorso: p})
 }
 
-// daLiberareSoloMinimo: true se il livello comprende un passaggio che toglie file ma che l'analisi
-// non misura (dism_cleanup, old_drivers...): allora il numero accanto a Pulisci è solo il minimo e
-// l'isola scrive "≥".
-func daLiberareSoloMinimo(livello int) bool {
+// daLiberareNonMisurati: quanti passaggi del livello tolgono file ma l'analisi non li misura.
+// Serve all'isola per non scrivere "Tutto pulito" quando non è vero (Sergio 3/12, come la finestra).
+func daLiberareNonMisurati(livello int) int {
 	letturaAnalisi.mu.Lock()
 	d := letturaAnalisi.dati
 	letturaAnalisi.mu.Unlock()
 	cat, _ := d["cat"].(map[string]interface{})
 	if cat == nil {
-		return false // nessuna analisi per passaggi: il numero (o "—") lo decide daLiberareOra
+		return 0 // nessuna analisi per passaggi: il numero (o "—") lo decide daLiberareOra
 	}
 	ufficio := officeMode()
+	n := 0
 	for _, s := range allSteps {
 		if s.Level <= 0 || s.Level > livello || (ufficio && s.ID == "game_cache") || !passoChePulisce[s.ID] {
 			continue
 		}
 		if _, ok := cat[s.ID]; !ok {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 var (

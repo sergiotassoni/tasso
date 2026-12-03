@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -65,18 +66,48 @@ func energiaWatt() (float64, bool, bool) {
 }
 
 // energiaPiano: il nome del piano energetico attivo, come lo scrive Windows ("Bilanciato"...).
-var energiaNomePiano = regexp.MustCompile(`\(([^()]+)\)\s*\*?\s*$`)
+// Chiesto a Windows in UTF-16 (PowerGetActiveScheme + PowerReadFriendlyName): il testo di powercfg
+// arriva nella codifica OEM della console, e in tedesco o francese "Höchstleistung" e "Performances
+// élevées" uscivano rovinati ("H�chstleistung"). powercfg resta solo come ripiego.
+var (
+	energiaNomePiano = regexp.MustCompile(`\(([^()]+)\)\s*\*?\s*$`)
+	pPwrReadName     = powrprofOtt.NewProc("PowerReadFriendlyName")
+)
 
 func energiaPiano() string {
+	if n := energiaPianoAPI(); n != "" {
+		return n
+	}
 	out, err := runHiddenTimeout(8*time.Second, "powercfg.exe", "/getactivescheme")
-	if err != nil {
-		return ""
+	if err != nil || !utf8.ValidString(out) || strings.ContainsRune(out, utf8.RuneError) {
+		return "" // testo non leggibile: meglio niente che lettere rovinate
 	}
 	m := energiaNomePiano.FindStringSubmatch(strings.TrimSpace(out))
 	if len(m) < 2 {
 		return ""
 	}
 	return strings.TrimSpace(m[1])
+}
+
+// energiaPianoAPI: il nome del piano attivo da powrprof.dll ("" se non si legge).
+func energiaPianoAPI() string {
+	if pPwrGetActive.Find() != nil || pPwrReadName.Find() != nil {
+		return ""
+	}
+	var g *windows.GUID
+	if r, _, _ := pPwrGetActive.Call(0, uintptr(unsafe.Pointer(&g))); r != 0 || g == nil {
+		return ""
+	}
+	defer pLocalFreeOtt.Call(uintptr(unsafe.Pointer(g)))
+	var n uint32 // byte, compreso lo zero finale
+	if r, _, _ := pPwrReadName.Call(0, uintptr(unsafe.Pointer(g)), 0, 0, 0, uintptr(unsafe.Pointer(&n))); r != 0 || n < 4 || n > 4096 {
+		return ""
+	}
+	buf := make([]uint16, n/2+1)
+	if r, _, _ := pPwrReadName.Call(0, uintptr(unsafe.Pointer(g)), 0, 0, uintptr(unsafe.Pointer(&buf[0])), uintptr(unsafe.Pointer(&n))); r != 0 {
+		return ""
+	}
+	return strings.TrimSpace(windows.UTF16ToString(buf))
 }
 
 // una lettura alla volta: powercfg ci mette un attimo e l'isola chiede ogni pochi secondi
@@ -91,7 +122,9 @@ var (
 func energiaIsola(fresca bool) map[string]interface{} {
 	energiaIsolaMu.Lock()
 	defer energiaIsolaMu.Unlock()
-	if fresca || energiaIsolaUlt == nil || time.Since(energiaIsolaQuando) > 20*time.Second {
+	if primaConfig.Load() {
+		// prima configurazione: niente powercfg (solo batteria e watt qui sotto, letti senza processi)
+	} else if fresca || energiaIsolaUlt == nil || time.Since(energiaIsolaQuando) > 20*time.Second {
 		m := energiaInfo()
 		if p := energiaPiano(); p != "" {
 			m["piano"] = p
@@ -161,7 +194,23 @@ func energiaBatteria() bool {
 // energiaIbernazione: Windows ha l'ibernazione accesa (se è spenta la voce non si offre).
 func energiaIbernazione() bool {
 	v, ok := regDword(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Power`, "HibernateEnabled")
+	if !ok {
+		// su molti Windows 10/11 il valore non c'è finché nessuno lo cambia: vale quello di base
+		v, ok = regDword(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Control\Power`, "HibernateEnabledDefault")
+	}
 	return ok && v == 1
+}
+
+// energiaMinuti: i secondi di Windows in minuti, arrotondati al più vicino (90 s = 2 min, non 1).
+// 0 resta 0 ("mai"); pochi secondi diventano 1 minuto, mai "mai" per sbaglio.
+func energiaMinuti(sec int) int {
+	if sec <= 0 {
+		return 0
+	}
+	if m := (sec + 30) / 60; m > 0 {
+		return m
+	}
+	return 1
 }
 
 // energiaInfo: i valori veri adesso, in minuti (0 = mai).
@@ -176,7 +225,7 @@ func energiaInfo() map[string]interface{} {
 		if !ok {
 			continue
 		}
-		out[k] = []int{p[0] / 60, p[1] / 60}
+		out[k] = []int{energiaMinuti(p[0]), energiaMinuti(p[1])}
 		letti++
 	}
 	if letti == 0 {

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -99,6 +100,15 @@ func startDiscordReporter() {
 		updateSettings(func(s *Settings) {
 			s.DiscordBot, s.DiscordBotOn, s.DiscordBotID, s.DiscordChannel, s.DiscordLastMsg = "", false, "", "", ""
 		})
+		// Detto una volta sola (al prossimo avvio il token non c'è più): prima spariva in silenzio e
+		// chi scriveva !stato nel canale non sapeva perché il bot non rispondeva più.
+		go func() {
+			defer guard("discord.go:avviso bot")
+			for i := 0; i < 24 && !trayIcona.Load(); i++ { // l'icona vicino all'orologio arriva dopo
+				time.Sleep(5 * time.Second)
+			}
+			trayAvviso("Tasso", "Nella 3.3 il bot di Discord (!stato) non c'è più: il suo token è stato cancellato. Il report su Discord con il webhook resta, in Impostazioni.", false)
+		}()
 	}
 	go func() {
 		defer guard("discord.go:81")
@@ -217,7 +227,7 @@ try {
   $s = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Sensor -ErrorAction Stop | Where-Object { $_.SensorType -eq 'Temperature' })
   if ($s.Count -gt 0) {
     $o.lhm = $true
-    $c = $s | Where-Object { $_.Name -match 'CPU Package|Core \(Tctl|Tctl|Tdie|CPU Total' } | Select-Object -First 1
+    $c = $null; foreach ($re in @('CPU Package', 'Tdie', 'Tctl', 'CPU Total')) { if (-not $c) { $c = $s | Where-Object { $_.Name -match $re } | Select-Object -First 1 } }
     if ($c) { $o.cpu = [math]::Round([double]$c.Value, 0) }
     $hw = @(Get-CimInstance -Namespace root/LibreHardwareMonitor -ClassName Hardware -ErrorAction SilentlyContinue)
     $mb = @($hw | Where-Object { [string]$_.HardwareType -match 'Motherboard|SuperIO' } | ForEach-Object { $_.Identifier })
@@ -295,6 +305,14 @@ func num(v interface{}) (float64, bool) {
 }
 
 // gb: gigabyte con una cifra decimale (virgola in italiano, punto in inglese).
+// unitaGB: "Go" in francese (come fmtBytes), "GB" nelle altre lingue.
+func unitaGB() string {
+	if curLang() == "fr" {
+		return "Go"
+	}
+	return "GB"
+}
+
 func gb(b float64) string {
 	s := fmt.Sprintf("%.1f", b/(1<<30))
 	if isEN() {
@@ -330,14 +348,14 @@ func buildReport(note string) map[string]interface{} {
 	diskTotal, _ := ls["diskTotal"].(uint64)
 	ramUsed, _ := ls["ramUsed"].(uint64)
 	ramTotal, _ := ls["ramTotal"].(uint64)
-	cpuUse, _ := ls["cpu"].(float64)
+	cpuUse, cpuOk := ls["cpu"].(float64)
 	gpu, _ := ls["gpu"].(map[string]interface{})
 
 	pct := func(a, b uint64) int {
 		if b == 0 {
 			return 0
 		}
-		return int(a * 100 / b)
+		return int(math.Round(float64(a) * 100 / float64(b))) // arrotondato come l'isola e la finestra
 	}
 
 	color := 0x2FF3A6
@@ -359,6 +377,9 @@ func buildReport(note string) map[string]interface{} {
 		cpuName = "Processore"
 	}
 	cpuLine := fmt.Sprintf(trGo("Uso %d%%"), int(cpuUse+0.5))
+	if !cpuOk {
+		cpuLine = "—" // prima misura non ancora pronta: niente "0%" inventato
+	}
 	cpuIcon := "✅"
 	// Temperatura del processore: le stesse fonti della finestra. La zona termica è solo una stima
 	// (spesso è la scheda madre): la scrivo come tale e non la uso per gli avvisi.
@@ -403,7 +424,7 @@ func buildReport(note string) map[string]interface{} {
 	}
 	if mu, ok := num(gpu["memUsed"]); ok {
 		if mt, ok2 := num(gpu["memTot"]); ok2 && mt > 0 {
-			gl = append(gl, fmt.Sprintf("VRAM %s/%s GB", gb(mu*(1<<20)), gb(mt*(1<<20))))
+			gl = append(gl, fmt.Sprintf("VRAM %s/%s %s", gb(mu*(1<<20)), gb(mt*(1<<20)), unitaGB()))
 		}
 	}
 	if len(gl) == 0 {
@@ -432,7 +453,7 @@ func buildReport(note string) map[string]interface{} {
 	if ramP >= 90 {
 		ramIcon = "⚠️"
 	}
-	ramLine := fmt.Sprintf("%s / %s GB (%d%%)", gb(float64(ramUsed)), gb(float64(ramTotal)), ramP)
+	ramLine := fmt.Sprintf("%s / %s %s (%d%%)", gb(float64(ramUsed)), gb(float64(ramTotal)), unitaGB(), ramP)
 	if hwCache.RAM.Speed > 0 {
 		ramLine += fmt.Sprintf("\n%d MHz", hwCache.RAM.Speed)
 	}
@@ -446,6 +467,9 @@ func buildReport(note string) map[string]interface{} {
 		diskIcon = "⚠️"
 	}
 	diskLine := fmt.Sprintf(trGo("%s liberi (%d%%)"), fmtBytes(int64(diskFree)), dfP)
+	if diskTotal == 0 { // lettura del disco non riuscita: niente "0 KB liberi" inventato
+		diskLine, diskIcon = "—", "➖"
+	}
 	var dl []string
 	for i, d := range dischiPerResoconto() {
 		if i >= 3 {
@@ -475,6 +499,11 @@ func buildReport(note string) map[string]interface{} {
 	netLine := "❌ Non connesso"
 	if online {
 		netLine = fmt.Sprintf(trGo("✅ Connesso · %d ms"), ms)
+	} else if r, err := http.NewRequest("GET", "https://discord.com", nil); err == nil {
+		// in un ufficio col solo proxy le prove dirette falliscono, ma il report parte dal proxy e arriva
+		if u, _ := proxyTasso(r); u != nil {
+			netLine = trGo("✅ Connesso (dal proxy dell'ufficio)")
+		}
 	}
 
 	lastTxt := trGo("mai")
@@ -562,7 +591,7 @@ func sendDiscordStatus(note string) error {
 		return fmt.Errorf("l'indirizzo salvato non è un webhook di Discord: incollalo di nuovo")
 	}
 	b, _ := json.Marshal(trAnyGo(buildReport(note)))
-	client := &http.Client{Timeout: 20 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 20 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Post(url, "application/json", bytes.NewReader(b))
 	if err != nil {
 		return fmt.Errorf("Discord non risponde: controlla la connessione")

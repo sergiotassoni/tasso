@@ -2,18 +2,22 @@ TASSO 3.3
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
-HOW TO OPEN IT
-1. Extract the folder from the zip (right-click > Extract All).
-   You can also copy it to a USB stick: Tasso runs from there without installing it.
-   (Only if you turn on scheduled cleanup or "Start with Windows", Tasso puts a copy of
-   itself in Program Files\Tasso, so Windows can start it on its own.)
-2. Double-click Tasso.exe and click "Yes" when Windows asks:
-   Tasso needs administrator rights to clean and repair.
-   If you're not an administrator on this PC, Windows asks for an administrator's password.
-3. If the blue "Windows protected your PC" screen shows up:
-   click "More info" and then "Run anyway".
-   Tasso is digitally signed (Open Source Developer Sergio Tassoni): the warning
-   only shows until Windows gets to know the program. It isn't a virus.
+HOW TO INSTALL IT
+1. Download TassoSetup.exe from the website: https://sergiotassoni.github.io/tasso/en/
+2. Open it. Windows asks for permission: check that the publisher is
+   "Open Source Developer Sergio Tassoni" and click "Yes".
+   If it says "Unknown publisher", don't open it: download Tasso again from the website.
+   You need an administrator account: Tasso uses these rights to clean and repair.
+3. Choose the language, the programs (Tasso Gaming, Tasso Ufficio, Tasso Zip,
+   Tasso PDF) and the folder, then click "Install".
+4. Then you find Tasso in the Start menu. The first time you open Tasso, it asks
+   you once whether it should open without the Windows prompt: change it later in Settings.
+
+IF YOU ALREADY HAVE TASSO 3.0
+When the new version is out, Tasso tells you on the Home page: go to Settings >
+Tasso updates and click "Update now". Or download Tasso.zip
+(https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip), extract the folder
+(right-click > Extract All) and open Tasso.exe instead of the old one.
 
 WHAT YOU NEED
 - 64-bit Windows 10 or Windows 11.
@@ -30,7 +34,8 @@ everything as it is".
 Click it again to turn Tasso back on.
 
 GETTING THE LATEST VERSION
-Always at the same link: https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip
+From the website: https://sergiotassoni.github.io/tasso/en/ (TassoSetup.exe).
+Tasso checks by itself whether a new version is out (Settings > Tasso updates).
 
 WHERE IT SAVES ITS STUFF
 %LOCALAPPDATA%\Tasso  (settings, logs of every cleanup and the encrypted vault)
@@ -42,6 +47,21 @@ under "Info & index".
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3
 ------------------------------------------------------------
+- Tasso Island: a small island on the edge of the screen with your PC's
+  real numbers, music, notifications and your panels. It opens when you
+  move the mouse over it or with Ctrl+Alt+B, and you change it on the Tasso
+  Island page. If you don't want it, hide it from the menu of the icon next
+  to the clock. Message notifications, free games and deals start off.
+- Opening without the Windows prompt: the first time you open Tasso, it asks
+  you ONCE whether it should open straight away, without the Windows prompt
+  every time. Yes: Tasso prepares a Windows task that opens it as
+  administrator without asking. No: Windows asks for permission every time.
+  Change your mind any time in Settings ("Open Tasso without the Windows
+  prompt"). The installer no longer decides this on its own.
+- The Discord bot (the !stato command) is gone. The Discord report with your
+  channel's address (webhook) stays, in Settings.
+- Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer, with the
+  latest fixes.
 - Better game translator, as if the game had been made in your language:
   the translation is written over the game's text, in its place, and the
   dark box comes back only on difficult backgrounds. There is a glossary for
@@ -167,8 +187,8 @@ WHAT'S NEW IN 3.1
 - Refresh rate: Tasso only offers the rates your monitor declares (up to
   1000 Hz) and goes back on its own if you don't confirm within 15 seconds.
 - Graphics card drivers inside Tasso: NVIDIA downloaded only from the NVIDIA site with
-  NVIDIA's signature checked, AMD from Windows Update; there is always a restore point
-  first, and you can go back to the previous driver.
+  NVIDIA's signature checked, AMD from Windows Update; Tasso first tries to create a restore
+  point (if it can't, it tells you and you decide), and you can go back to the previous driver.
 - Live hardware: part names and CPU temperature.
 - In-game overlay your way: what to show and in which corner.
 - 14 more game problems in Fix a problem.
@@ -190,7 +210,7 @@ WHAT'S NEW IN 3.0
   %LOCALAPPDATA%\Tasso\logs\crash.txt: send it to tasso.services@proton.me and I'll fix it.
 - Write to us (Settings and Info): send an idea, a problem or a comment, with
   up to 2 photos. I read them all.
-- If you like, anonymous numbers to help improve Tasso: it asks once, and you
+- If you like, anonymous statistics to help improve Tasso: it asks once, and you
   can change your mind in Settings. Never your name, files or IP address.
 - "Open any file" is not in this version: it comes back, better, in one of
   the next versions.

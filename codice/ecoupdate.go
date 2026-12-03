@@ -412,6 +412,10 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		updMsg("error", msgNonFirmato)
 		return
 	}
+	if !elevato() { // senza permessi l'installatore non si può controllare né avviare (sorpresa-12)
+		updMsg("error", msgSenzaPermessiAgg)
+		return
+	}
 	if giocoAperto() {
 		updMsg("error", "Hai un gioco aperto: aggiorna quando hai finito di giocare.")
 		return
@@ -436,7 +440,7 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	updMsg("work", "Scarico l'aggiornamento dei programmi di Tasso…")
 	data, err := httpGet(setupURL, 200<<20, 15*time.Minute)
 	if err != nil {
-		updMsg("error", "Download non riuscito: controlla la connessione e riprova.")
+		updMsg("error", msgSenzaRete("Download non riuscito: controlla la connessione e riprova.", err))
 		return
 	}
 	h := sha256.Sum256(data)
@@ -495,9 +499,8 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		return
 	}
 	updateSettings(func(s *Settings) { s.EcoTentata = want + "|" + strconv.FormatInt(time.Now().Unix(), 10) })
-	updMsg("done", "Fatto! Tasso si chiude, aggiorna i programmi e si riapre tra un attimo.")
-	time.Sleep(1500 * time.Millisecond)
-	// di nuovo, subito prima di partire: durante il download (minuti) potresti averli aperti
+	// di nuovo, subito prima di partire: durante il download (minuti) potresti averli aperti.
+	// "Fatto" non si scrive qui: l'aggiornamento non è ancora partito e questi controlli lo possono fermare.
 	if zp, _ := ecoAperti(); zp {
 		fallito(msgEcoZipPdfAperti)
 		return
@@ -532,6 +535,17 @@ func ecoSelfUpdate(u map[string]interface{}) {
 			return
 		}
 		chiusoStudio = true
+	}
+	// tutti i controlli sono passati: adesso lo dico, e lascio il tempo di leggerlo
+	updMsg("work", "Tasso si chiude, aggiorna i programmi e si riapre tra un attimo.")
+	time.Sleep(1500 * time.Millisecond)
+	if zp, _ := ecoAperti(); zp { // aperti proprio in questo attimo
+		if chiusoStudio {
+			updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
+			_ = ecoApri("studio")
+		}
+		fallito(msgEcoZipPdfAperti)
+		return
 	}
 	modeMu.Lock() // come selfUpdate: non chiudo Tasso a metà di un cambio di modalità
 	cmd := exec.Command(setup, "--aggiorna-silenzioso", "--riapri-tasso")
@@ -579,7 +593,8 @@ func cleanEcoSetup() {
 			if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 				continue
 			}
-			if strings.HasSuffix(filepath.Base(p), "-"+strconv.Itoa(os.Getpid())+".exe") {
+			// il nome è tasso-verifica-<pid>-<n>.exe (selfupdate.go, copiaPerVerifica)
+			if strings.HasPrefix(filepath.Base(p), "tasso-verifica-"+strconv.Itoa(os.Getpid())+"-") {
 				continue // la mia, se sto controllando proprio adesso
 			}
 			if os.Remove(p) != nil {

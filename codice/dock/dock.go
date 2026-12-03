@@ -28,6 +28,9 @@ type Barra struct {
 	Colore string `json:"colore,omitempty"`
 	// Schermo: 0 = lo schermo principale; 1, 2, 3… = quello schermo nell'ordine di Windows.
 	Schermo int `json:"schermo,omitempty"`
+	// SchermoNome: il nome di Windows dello schermo scelto (\\.\DISPLAY2). Vince sul numero: se cambia
+	// lo schermo principale o se ne stacchi uno, il numero d'ordine cambia, il nome no.
+	SchermoNome string `json:"schermoNome,omitempty"`
 	// Strumenti: i pezzi del pannello, nell'ordine in cui si vedono (vuoto = quelli di base).
 	Strumenti []string `json:"strumenti,omitempty"`
 	// Pannelli: i quadrati in basso nell'isola aperta (al massimo 9), nell'ordine in cui si vedono.
@@ -165,6 +168,12 @@ func PezziDi(b Barra, ufficio bool) map[string]bool {
 
 var idMio = regexp.MustCompile(`^[a-z0-9]{1,12}$`)
 
+// nomeSchermo: com'è fatto il nome di uno schermo in Windows (\\.\DISPLAY1 … \\.\DISPLAY99)
+var nomeSchermo = regexp.MustCompile(`^\\\\\.\\DISPLAY[0-9]{1,2}$`)
+
+// idFunzione: il nome di una funzione dell'isola (anche di una versione più nuova).
+var idFunzione = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{0,31}$`)
+
 func normalizzaPannelli(b Barra) Barra {
 	var miei []PannelloMio
 	ids := map[string]bool{}
@@ -227,6 +236,10 @@ type Impostazioni struct {
 	// un virus. Si accende dalle impostazioni dell'isola; Windows chiede comunque il permesso.
 	// (Il vecchio "avvisiNo" salvato non conta più.)
 	AvvisiSi bool `json:"avvisiSi,omitempty"`
+	// TestoAvvisi: l'isola mostra anche il testo dei messaggi (spento di base: solo chi scrive e
+	// l'app). L'isola non è esclusa dalle catture: in diretta o condividendo lo schermo il testo di
+	// un messaggio privato si vedrebbe.
+	TestoAvvisi bool `json:"testoAvvisi,omitempty"`
 	// AppSpente: le app di cui non vuoi vedere gli avvisi nel Dock (id di Colori, es. "whatsapp").
 	AppSpente []string `json:"appSpente,omitempty"`
 	// Concentrazione: in partita solo chiamate e preferiti, il resto si vede dopo.
@@ -312,15 +325,22 @@ func (p Promemoria) Scade() int64 {
 // FunzioniBase: le funzioni in più e se sono accese di base. Il mirino è spento: alcuni giochi
 // competitivi non lo vogliono. Sconti e agenda sono spenti di base (3.3, antivirus): leggono
 // l'account Steam e il calendario di Outlook, e agli antivirus questo sembra un furto di dati se
-// l'utente non l'ha chiesto. Si accendono con un tocco dalle impostazioni dell'isola.
+// l'utente non l'ha chiesto. Anche i giochi gratis e le offerte di Steam e GOG sono spenti di base
+// (Sergio, 2 dic): l'isola non chiede niente ai negozi finché non li accendi con un tocco.
+// Anche "appunti" (tenere gli ultimi testi copiati) è spenta di base (squadra 6): il pannello Appunti
+// fra i quadrati da solo non legge niente, serve il tocco su "Tieni i testi copiati".
+// Si accendono con un tocco dalle impostazioni dell'isola (o da Tasso Island).
 var FunzioniBase = map[string]bool{
 	"caldo": true, "ping": true, "riepilogo": true, "pausa": true, "clip": true, "mirino": false,
-	"gratis": true, "sconti": false, "download": true,
-	"agenda": false, "micCam": true, "riunione": true, "batteria": true,
+	"gratis": false, "sconti": false, "download": true,
+	"agenda": false, "micCam": true, "riunione": true, "batteria": true, "appunti": false,
 }
 
 // Fa: la funzione k è accesa.
 func (im Impostazioni) Fa(k string) bool {
+	if _, nota := FunzioniBase[k]; !nota {
+		return false // una funzione che questa versione non ha (vedi Normalizza) non è mai accesa
+	}
 	if v, ok := im.Funzioni[k]; ok {
 		return v
 	}
@@ -543,6 +563,9 @@ func normalizzaBarra(b Barra, ufficio bool) Barra {
 	if b.Schermo < 0 || b.Schermo > 16 {
 		b.Schermo = 0
 	}
+	if !nomeSchermo.MatchString(b.SchermoNome) {
+		b.SchermoNome = ""
+	}
 	visti := map[string]bool{}
 	var st []string
 	for _, s := range b.Strumenti {
@@ -614,11 +637,25 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 		}
 	}
 	im.TassoTolti = tolti
+	// Le scelte esplicite si salvano tutte, anche quelle uguali al valore di base: se un giorno il
+	// valore di base cambia, la tua scelta resta la tua. Le funzioni che questa versione non conosce
+	// (scritte da una versione più nuova, prima di tornare indietro) restano salvate ma non contano
+	// (Fa): tornando alla versione nuova la tua scelta c'è ancora. Nomi corti e al massimo 64.
 	fz := map[string]bool{}
+	var ignote []string
 	for k, v := range im.Funzioni {
 		if _, ok := FunzioniBase[k]; ok {
 			fz[k] = v
+		} else if idFunzione.MatchString(k) {
+			ignote = append(ignote, k)
 		}
+	}
+	sort.Strings(ignote)
+	for _, k := range ignote {
+		if len(fz) >= 64 {
+			break
+		}
+		fz[k] = im.Funzioni[k]
 	}
 	im.Funzioni = fz
 	im.Mirino = normalizzaMirino(im.Mirino)
@@ -1158,4 +1195,55 @@ func EGruppo(app, titolo, testo string) bool {
 		return chi != "" && !strings.EqualFold(chi, titolo) && !strings.ContainsAny(chi, "\n\r") && len(strings.Fields(chi)) <= 4
 	}
 	return false
+}
+
+// SchermoAdesso: porta il numero dello schermo salvato a quello di ADESSO, cercando lo schermo per
+// nome (nomi: i nomi degli schermi adesso, nell'ordine dei numeri). Serve a tutte le pagine che
+// rimandano la barra intera (pagina Tasso Island e isola): così rimandano il numero di adesso e
+// NomeSchermoScelto non lo prende per un clic su un altro schermo dopo il cambio del principale.
+func SchermoAdesso(b *Barra, nomi []string) {
+	if b == nil || b.SchermoNome == "" {
+		return
+	}
+	for i, x := range nomi {
+		if strings.EqualFold(x, b.SchermoNome) {
+			b.Schermo = i
+		}
+	}
+}
+
+// NomeSchermoScelto: il nome dello schermo da ricordare quando la pagina Tasso Island manda le
+// impostazioni. nomi sono i nomi degli schermi adesso, nell'ordine dei numeri. La pagina vede il
+// numero di ADESSO dello schermo salvato (cercato per nome): il numero salvato può essere vecchio
+// (cambiato lo schermo principale), quindi il confronto si fa col numero di adesso.
+//   - la pagina manda il nome di un altro schermo che c'è → quello;
+//   - numero diverso da quello di adesso → il nome dello schermo con quel numero;
+//   - stesso numero → il nome di prima.
+func NomeSchermoScelto(nuova, prima Barra, nomi []string) string {
+	ce := func(n string) bool {
+		for _, x := range nomi {
+			if strings.EqualFold(x, n) {
+				return true
+			}
+		}
+		return false
+	}
+	if nuova.SchermoNome != "" && !strings.EqualFold(nuova.SchermoNome, prima.SchermoNome) && ce(nuova.SchermoNome) {
+		return nuova.SchermoNome
+	}
+	adesso := prima.Schermo
+	if prima.SchermoNome != "" {
+		for i, x := range nomi {
+			if strings.EqualFold(x, prima.SchermoNome) {
+				adesso = i
+			}
+		}
+	}
+	if nuova.Schermo != adesso {
+		if nuova.Schermo >= 0 && nuova.Schermo < len(nomi) {
+			return nomi[nuova.Schermo]
+		}
+		return ""
+	}
+	return prima.SchermoNome
 }

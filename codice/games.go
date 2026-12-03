@@ -99,8 +99,8 @@ func steamExe() string {
 	return ""
 }
 
-// Programmi di Steam che non sono giochi.
-var steamNotGames = map[string]bool{"228980": true, "1070560": true, "1391110": true, "1628350": true, "431960": true, "250820": true, "1493710": true}
+// Programmi di Steam che non sono giochi (1905180 = OBS Studio da Steam).
+var steamNotGames = map[string]bool{"228980": true, "1070560": true, "1391110": true, "1628350": true, "431960": true, "250820": true, "1493710": true, "1905180": true}
 
 // coverBudget: al massimo ~12 MB di copertine dal disco, le altre arrivano da internet.
 var coverBudget int
@@ -615,6 +615,7 @@ var neverClose = map[string]bool{
 	"obs32.exe": true, "streamlabs obs.exe": true, "streamlabs desktop.exe": true, "xsplit.core.exe": true, "xsplit.broadcaster.exe": true,
 	"twitchstudio.exe": true, "twitch studio.exe": true, "medal.exe": true, "outplayed.exe": true, "overwolf.exe": true,
 	"streamer.bot.exe": true, "elgato 4k capture utility.exe": true, "camera hub.exe": true, "elgatostudio.exe": true,
+	"voicemeeter.exe": true, "voicemeeterpro.exe": true, "voicemeeter8x64.exe": true, "voicemeeter8.exe": true, "nvidia broadcast.exe": true,
 	"amdrssrcext.exe": true, "radeonsoftwarecli.exe": true, "nvsphelper64.exe": true, "nvoawrappercache.exe": true,
 	"vlc.exe": true, "spotify.exe": true, "discordptb.exe": true, "discordcanary.exe": true, "teamspeak.exe": true, "ts3client_win64.exe": true,
 }
@@ -750,7 +751,16 @@ func boostStart(names []string) {
 			prev = "normale"
 		}
 		updateSettings(func(s *Settings) { s.ModeBeforeBoost = prev })
-		setMode("gaming")
+		if !setMode("gaming") {
+			// sorpresa-59: mai "Pronto: modalità Gaming attiva" se la modalità non è partita.
+			updateSettings(func(s *Settings) { s.ModeBeforeBoost = "" })
+			frase := "La modalità Gaming non è partita: riprova."
+			if len(closed) > 0 {
+				frase = "La modalità Gaming non è partita. Premi \"Fine partita\" per riaprire i programmi che ho chiuso."
+			}
+			emit("onBoostDone", map[string]interface{}{"ok": false, "msgs": append([]string{frase}, msgs...), "active": len(closed) > 0})
+			return
+		}
 	}
 	emit("onBoostDone", map[string]interface{}{"ok": true, "msgs": msgs, "active": true})
 }
@@ -765,20 +775,28 @@ func boostEnd() {
 	back := settings.ModeBeforeBoost
 	cur := settings.Mode
 	setMu.Unlock()
+	// sorpresa-59: quello che non è riuscito si dice per primo (la scritta sotto il tasto mostra il primo
+	// messaggio quando ok è false), mai "Fatto: tutto com'era prima." se qualcosa non è tornato.
+	var falliti, msgs []string
 	if back != "" {
 		updateSettings(func(s *Settings) { s.ModeBeforeBoost = "" })
-		if cur == "gaming" {
-			setModeBoost(back)
+		if cur == "gaming" && !setModeBoost(back) {
+			falliti = append(falliti, "Non sono riuscito a rimettere la modalità di prima: sceglila tu in Avvio del PC.")
 		}
 	}
-	var msgs []string
 	for _, p := range closed {
+		if p == "" {
+			continue
+		}
+		nome := strings.TrimSuffix(filepath.Base(p), ".exe")
 		// Riaperto tramite Esplora file, così parte come un programma normale e non da amministratore.
-		if p != "" && fileExists(p) && openPath(filepath.Join(os.Getenv("SystemRoot"), "explorer.exe"), "\""+p+"\"") {
-			msgs = append(msgs, "Riaperto: "+strings.TrimSuffix(filepath.Base(p), ".exe"))
+		if fileExists(p) && openPath(explorerExe(), "\""+p+"\"") {
+			msgs = append(msgs, "Riaperto: "+nome)
+		} else {
+			falliti = append(falliti, "Non ho riaperto: "+nome)
 		}
 	}
-	emit("onBoostDone", map[string]interface{}{"ok": true, "msgs": msgs, "active": false})
+	emit("onBoostDone", map[string]interface{}{"ok": len(falliti) == 0, "msgs": append(falliti, msgs...), "active": false})
 }
 
 var (

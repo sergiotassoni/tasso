@@ -112,7 +112,7 @@ func copertinaIndirizzoOK(s string) bool {
 }
 
 func scaricaCopertina(s string) []byte {
-	c := &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(r *http.Request, _ []*http.Request) error {
+	c := &http.Client{Timeout: 10 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(r *http.Request, _ []*http.Request) error {
 		if !copertinaIndirizzoOK(r.URL.String()) {
 			return http.ErrUseLastResponse
 		}

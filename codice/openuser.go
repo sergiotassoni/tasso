@@ -4,6 +4,7 @@ package main
 // programmi normali: li faccio aprire a Esplora file, che gira senza permessi di amministratore.
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,6 +21,31 @@ func isWebURL(u string) bool {
 		if strings.HasPrefix(l, p) {
 			return !strings.ContainsAny(u, "\"\r\n")
 		}
+	}
+	return false
+}
+
+// urlDiTasso: un indirizzo https dei posti di Tasso (il progetto su GitHub e il suo sito), senza
+// utente, password o porta. Solo questi si aprono da goOpenURL (la pagina).
+func urlDiTasso(u string) bool {
+	if !strings.HasPrefix(u, "https://") || strings.ContainsAny(u, "\"\r\n\\ ") {
+		return false
+	}
+	p, err := url.Parse(u)
+	if err != nil || p.User != nil || p.Port() != "" || p.Scheme != "https" {
+		return false
+	}
+	// niente ".." (anche scritto %2e%2e) né barre nascoste: il browser li risolve e
+	// github.com/sergiotassoni/../altro porterebbe al progetto di un altro
+	if l := strings.ToLower(u); strings.Contains(p.Path, "..") || strings.Contains(l, "%2f") || strings.Contains(l, "%5c") {
+		return false
+	}
+	h := strings.ToLower(p.Host)
+	switch h {
+	case "github.com", "raw.githubusercontent.com":
+		return strings.HasPrefix(p.Path, "/sergiotassoni/")
+	case "sergiotassoni.github.io":
+		return p.Path == "/tasso" || strings.HasPrefix(p.Path, "/tasso/")
 	}
 	return false
 }
@@ -43,10 +69,15 @@ func openUser(p, args string) bool {
 		if avviaDaUtente(p, args, filepath.Dir(p), false) == nil {
 			return
 		}
-		// 3.1: se il collegamento non si crea, NON apro il programma da amministratore (prima succedeva):
-		// riprovo nella cartella di lavoro di Tasso in Programmi, poi lascio perdere.
+		// 3.1: se il collegamento non si crea, NON apro il programma da amministratore (prima succedeva).
+		// Il collegamento sta solo nella cartella di lavoro di Tasso in Programmi (scrivono solo gli
+		// amministratori): in AppData\Tasso\tmp un altro programma potrebbe cambiare la cartella in una
+		// giunzione e farmi cancellare (os.Remove qui sotto) un file di Windows.
 		var lnk string
-		for _, dir := range []string{filepath.Join(appDir, "tmp"), scriptDir()} {
+		for _, dir := range []string{scriptDir()} {
+			if dir == "" || dir == "tmp" { // cartella di lavoro non pronta: mai un percorso relativo
+				continue
+			}
 			_ = creaCartellaApp(dir) // fuori da appDir (scriptDir) è come os.MkdirAll
 			try := filepath.Join(dir, "apri-"+time.Now().Format("150405.000")+".lnk")
 			r := runPSArgs(lnkScript, map[string]interface{}{"lnk": try, "t": p, "a": args, "w": filepath.Dir(p)}, time.Minute, nil)

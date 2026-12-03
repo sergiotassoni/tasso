@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,18 +63,74 @@ func sampleCPU() {
 		return
 	}
 	i, t := ft(idle), ft(kern)+ft(user)
+	// Lo stesso numero di Gestione attività ("% Processor Utility", tiene conto del Turbo e del
+	// risparmio energetico). Letto fuori dal lucchetto; GetSystemTimes resta come riserva.
+	pdhPct, pdhVal := cpuPdhLeggi()
 	liveMu.Lock()
-	if lastTotal != 0 && t > lastTotal {
+	if pdhVal && lastTotal != 0 { // la prima misura resta "—" come prima
+		cpuPct, cpuLetto = pdhPct, true
+	} else if lastTotal != 0 && t > lastTotal {
 		dt := float64(t - lastTotal)
 		di := float64(i - lastIdle)
 		cpuPct = (1 - di/dt) * 100
 		cpuLetto = true
 		if cpuPct < 0 {
 			cpuPct = 0
+		} else if cpuPct > 100 { // arrotondamenti dei contatori: mai più del 100%
+			cpuPct = 100
 		}
 	}
 	lastIdle, lastTotal = i, t
 	liveMu.Unlock()
+}
+
+// ---- Processore come Gestione attività: \Processor Information(_Total)\% Processor Utility ----
+// Da Windows 8 Gestione attività usa questo contatore, non "% Processor Time" (GetSystemTimes):
+// con il Turbo il numero di GetSystemTimes è più basso, a batteria più alto.
+
+var (
+	pPdhGetValue = pdh.NewProc("PdhGetFormattedCounterValue")
+	cpuQ, cpuCnt uintptr
+	cpuPdhOK     bool
+)
+
+type pdhValore struct { // PDH_FMT_COUNTERVALUE
+	status uint32
+	_      uint32
+	value  float64
+}
+
+// cpuPdhInit: se il contatore manca (Windows 7, contatori rovinati) resta GetSystemTimes.
+func cpuPdhInit() {
+	if pPdhOpenQuery.Find() != nil || pPdhAddCounter.Find() != nil || pPdhCollect.Find() != nil || pPdhGetValue.Find() != nil {
+		return
+	}
+	if r, _, _ := pPdhOpenQuery.Call(0, 0, uintptr(unsafe.Pointer(&cpuQ))); r != 0 {
+		return
+	}
+	path, _ := windows.UTF16PtrFromString(`\Processor Information(_Total)\% Processor Utility`)
+	if r, _, _ := pPdhAddCounter.Call(cpuQ, uintptr(unsafe.Pointer(path)), 0, uintptr(unsafe.Pointer(&cpuCnt))); r != 0 {
+		return
+	}
+	pPdhCollect.Call(cpuQ) // prima lettura: il valore vero arriva alla seguente
+	cpuPdhOK = true
+}
+
+// cpuPdhLeggi: il valore di adesso (media dall'ultima lettura, cioè gli ultimi 2 s), limitato a
+// 0-100 come Gestione attività. false se il contatore non c'è o la lettura non è valida.
+func cpuPdhLeggi() (float64, bool) {
+	if !cpuPdhOK {
+		return 0, false
+	}
+	if r, _, _ := pPdhCollect.Call(cpuQ); r != 0 {
+		return 0, false
+	}
+	var v pdhValore
+	// 0x200 = PDH_FMT_DOUBLE (senza PDH_FMT_NOCAP100: PDH lo tiene già entro 100)
+	if r, _, _ := pPdhGetValue.Call(cpuCnt, 0x200, 0, uintptr(unsafe.Pointer(&v))); r != 0 || v.status > 1 {
+		return 0, false
+	}
+	return math.Max(0, math.Min(100, v.value)), true
 }
 
 // findNvidiaSmi: le cartelle vere chieste a Windows, non le variabili d'ambiente
@@ -140,6 +197,7 @@ func startLiveMonitor() {
 	if nvsmi == "" {
 		pdhInit()
 	}
+	cpuPdhInit()
 	sampleCPU()
 	go func() {
 		defer guard("live.go:117")
@@ -180,7 +238,7 @@ func liveStats() map[string]interface{} {
 	pGlobalMem.Call(uintptr(unsafe.Pointer(&m)))
 	var free, total, totalFree uint64
 	root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + "\\")
-	_ = windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree)
+	discoOk := windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree) == nil && total > 0
 	liveMu.Lock()
 	defer liveMu.Unlock()
 	// FPS del gioco aperto (Gaming): li legge lo stesso lettore dell'isola, 0 = nessuna lettura vera.
@@ -190,7 +248,7 @@ func liveStats() map[string]interface{} {
 		fps = dockFpsOra()
 		gioco, _ = dkGiocoNome.Load().(string)
 	}
-	return map[string]interface{}{
+	out := map[string]interface{}{
 		"fps":       fps,
 		"gioco":     gioco,
 		"cpu":       cpuPct,
@@ -200,6 +258,14 @@ func liveStats() map[string]interface{} {
 		"diskTotal": total,
 		"gpu":       gpuFresh(),
 	}
+	if !cpuLetto {
+		out["cpu"] = nil // prima misura non ancora pronta: "—", non uno "0%" inventato
+	}
+	if !discoOk {
+		// lettura del disco non riuscita: niente numeri (la pagina scrive "—"), mai "0 KB liberi"
+		out["diskFree"], out["diskTotal"] = nil, nil
+	}
+	return out
 }
 
 var gpuSampleMu sync.Mutex

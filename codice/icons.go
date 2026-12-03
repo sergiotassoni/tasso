@@ -277,9 +277,19 @@ func iconFrom(src string) string {
 		}
 	}
 	// Qualsiasi file (anche i collegamenti): l'icona che mostra Esplora file.
+	// Tasso gira da amministratore e il percorso può venire da HKCU o da settings.json: solo per i tipi
+	// che Windows gestisce da sé (programmi, collegamenti, icone) leggo il file; per gli altri chiedo
+	// l'icona del tipo (SHGFI_USEFILEATTRIBUTES), così nessun "gestore di icone" registrato da un
+	// programma qualsiasi viene caricato dentro Tasso per leggere quel file.
 	var fi shFileInfo
-	const shgfiIcon, shgfiLarge = 0x100, 0x0
-	if r, _, _ := pSHGetFileInfo.Call(uintptr(unsafe.Pointer(p16)), 0, uintptr(unsafe.Pointer(&fi)), unsafe.Sizeof(fi), shgfiIcon|shgfiLarge); r != 0 && fi.hIcon != 0 {
+	const shgfiIcon, shgfiLarge, shgfiUsaAttributi = 0x100, 0x0, 0x10
+	flag, attr := uintptr(shgfiIcon|shgfiLarge), uintptr(0)
+	switch strings.ToLower(filepath.Ext(low)) {
+	case ".exe", ".dll", ".ico", ".lnk", ".url", ".cpl", ".msc":
+	default:
+		flag, attr = flag|shgfiUsaAttributi, 0x80 // FILE_ATTRIBUTE_NORMAL
+	}
+	if r, _, _ := pSHGetFileInfo.Call(uintptr(unsafe.Pointer(p16)), attr, uintptr(unsafe.Pointer(&fi)), unsafe.Sizeof(fi), flag); r != 0 && fi.hIcon != 0 {
 		defer pDestroyIcon.Call(uintptr(fi.hIcon))
 		return iconPNG(uintptr(fi.hIcon))
 	}

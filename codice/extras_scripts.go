@@ -11,14 +11,14 @@ function Good([string]$title) { [void]$good.Add($title) }
 
 # Spazio libero sul disco di sistema
 try {
-  $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
+  $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'") -ErrorAction Stop
   $pct = [math]::Round(100 * $d.FreeSpace / $d.Size)
   $gb = $d.FreeSpace / 1GB
   # 3.1: su un disco grande una percentuale bassa può essere ancora tanto spazio (es. 150 GB su 2 TB).
   if ($pct -lt 10 -and $gb -lt 40) { Bad 25 ('Disco quasi pieno: libero solo il ' + $pct + '%') 'Fai la pulizia Media e guarda la Mappa del disco per trovare cosa occupa spazio.' 'diskmap' }
   elseif ($pct -lt 20 -and $gb -lt 60) { Bad 10 ('Spazio libero basso: ' + $pct + '%') 'Una pulizia Normale o Media libera spazio subito.' 'clean' }
   else { Good ('Spazio libero: ' + $pct + '%') }
-} catch {}
+} catch { Bad 0 'Spazio libero: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
 # Programmi all'avvio
 try {
@@ -26,7 +26,7 @@ try {
   if ($n -gt 10) { Bad 15 ($n.ToString() + ' programmi partono all''accensione') 'Spegni quelli che non usi: il PC si accende molto prima.' 'startup' }
   elseif ($n -gt 6) { Bad 7 ($n.ToString() + ' programmi partono all''accensione') 'Togline qualcuno per un avvio più rapido.' 'startup' }
   else { Good ('Programmi all''avvio: ' + $n) }
-} catch {}
+} catch { Bad 0 'Programmi all''avvio: non riesco a controllarli' 'Riprova tra poco.' '' }
 
 # File temporanei
 $t = [long](Get-FolderSize $TassoTempUtente) + [long](Get-FolderSize (Join-Path $TassoWin 'Temp'))
@@ -44,7 +44,7 @@ try {
     if ($d -and $d -le $lim) { $s += Get-BinItemSize $it }
   }
   if ($s -gt 1GB) { Bad 5 ('Cestino pieno: ' + (Fmt $s) + ' buttati più di 7 giorni fa') 'Se non ti servono più, toglili.' 'recycle' }
-} catch {}
+} catch { Bad 0 'Cestino: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
 # Antivirus: lo stato lo legge Tasso da Centro sicurezza di Windows ($TassoAV, salute_wsc.go), senza
 # elencare i prodotti antivirus installati. Solo se Windows non risponde guardo Defender.
@@ -72,7 +72,7 @@ try {
     if ($days -gt 45) { Bad 10 ('Windows non si aggiorna da ' + $days + ' giorni') 'Gli aggiornamenti chiudono falle di sicurezza: premi Aggiorna.' 'winupdate' }
     else { Good 'Windows aggiornato' }
   }
-} catch {}
+} catch { Bad 0 'Aggiornamenti di Windows: non riesco a controllarli' 'Guarda in Impostazioni > Windows Update.' 'winupdate' }
 
 # Riavvio in sospeso
 if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) {
@@ -81,10 +81,10 @@ if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based 
 
 # Acceso da troppi giorni
 try {
-  $up = (Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
+  $up = (Get-Date) - (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime
   if ($up.TotalDays -gt 7) { Bad 5 ('Acceso senza riavvio da ' + [int]$up.TotalDays + ' giorni') 'Un riavvio ogni tanto libera la memoria e applica gli aggiornamenti.' 'reboot' }
   else { Good 'Riavviato di recente' }
-} catch {}
+} catch { Bad 0 'Ultimo riavvio: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
 # Firewall: anche questo da Centro sicurezza di Windows ($TassoFW), che conta anche i firewall non Microsoft.
 if ($TassoFW -eq 'ok') { Good 'Firewall acceso' }
@@ -105,22 +105,22 @@ try {
   $bd = @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) })
   if ($bd.Count -gt 0) { Bad 6 ($bd.Count.ToString() + ' periferiche con problemi') ('Ad esempio: ' + $bd[0].Name + '. Il controllo periferiche ti dice quali.') 'devices' }
   else { Good 'Periferiche funzionanti' }
-} catch {}
+} catch { Bad 0 'Periferiche: non riesco a controllarle' 'Il controllo periferiche ti dice di più.' 'devices' }
 
 # Memoria
 try {
-  $os = Get-CimInstance Win32_OperatingSystem
+  $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop
   $used = 100 - [math]::Round(100 * $os.FreePhysicalMemory / $os.TotalVisibleMemorySize)
   if ($used -gt 85) { Bad 5 ('Memoria quasi piena: ' + $used + '%') 'Chiudi i programmi che non usi, o usa il Boost prima di giocare.' 'turbo' }
   else { Good ('Memoria usata: ' + $used + '%') }
-} catch {}
+} catch { Bad 0 'Memoria: non riesco a controllarla' 'Riprova tra poco.' '' }
 
 # Salute dei dischi
 try {
   $bad = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.HealthStatus -in @('Warning','Unhealthy') })
   if ($bad.Count -gt 0) { Bad 25 'Un disco ha problemi di salute' 'Fai subito un backup di foto e documenti.' 'disks' }
   else { Good 'Dischi in salute' }
-} catch {}
+} catch { Bad 0 'Salute dei dischi: non riesco a controllarla' 'Riprova tra poco.' '' }
 
 if ($score -lt 0) { $score = 0 }
 $sorted = @($items | Sort-Object -Property pts -Descending)
@@ -137,6 +137,9 @@ foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $
   # Niente schede virtuali (VirtualBox, VMware, Hyper-V, VPN) senza traffico.
   if ($st.ReceivedBytes -eq 0 -and $st.SentBytes -eq 0) { continue }
   if ($a.InterfaceDescription -match 'VirtualBox|VMware|Hyper-V|Virtual Ethernet' -and $st.ReceivedBytes -lt 1MB) { continue }
+  # Schede virtuali (WSL, Docker, "Default Switch" di Hyper-V) senza uscita verso internet: non sono
+  # un "Cavo". Resta quella del commutatore esterno, che ha il gateway.
+  if ($a.InterfaceDescription -match 'VirtualBox|VMware|Hyper-V|Virtual Ethernet') { $gw = $null; try { $gw = (Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction Stop).IPv4DefaultGateway } catch {}; if (-not $gw) { continue } }
   $kind = 'Cavo'
   if ($a.PhysicalMediaType -match '802\.11|Wireless' -or $a.InterfaceDescription -match 'Wi-?Fi|Wireless') { $kind = 'Wi-Fi' }
   elseif (($a.Name + ' ' + $a.InterfaceDescription) -match 'VPN|WireGuard|Wintun|TAP-|OpenVPN|Tunnel|TUN\b') { $kind = 'VPN' }
@@ -208,25 +211,47 @@ function Measure-Dir([string]$p) {
   } catch {}
   return [long]0
 }
+function Test-Collegamento($d) {
+  # Solo i collegamenti veri (giunzioni e collegamenti simbolici) si saltano: portano altrove e si
+  # conterebbero due volte. Le cartelle di OneDrive ("File su richiesta") hanno anche loro il segno
+  # ReparsePoint, ma sono cartelle vere: prima la Mappa non contava mai OneDrive.
+  return ([string]$d.LinkType -in @('Junction', 'SymbolicLink'))
+}
+function Measure-Cloud([string]$p) {
+  # Cartelle di OneDrive: robocopy /XJ le salterebbe. Conto solo i file scaricati davvero sul PC
+  # (niente OFFLINE / RECALL_ON_OPEN / RECALL_ON_DATA_ACCESS = 0x441000, cioè "solo online"),
+  # senza entrare nei collegamenti veri.
+  $tot = [long]0
+  $pila = New-Object System.Collections.Stack
+  $pila.Push($p)
+  while ($pila.Count) {
+    $c = [string]$pila.Pop()
+    foreach ($it in @(Get-ChildItem -LiteralPath $c -Force -ErrorAction SilentlyContinue)) {
+      if ($it.PSIsContainer) { if (-not (Test-Collegamento $it)) { $pila.Push($it.FullName) }; continue }
+      if (-not ([int64]$it.Attributes -band 0x441000)) { $tot += [long]$it.Length }
+    }
+  }
+  return $tot
+}
 $roots = New-Object System.Collections.ArrayList
 $sys = $env:SystemDrive + '\'
 $skip = @('$Recycle.Bin', 'System Volume Information', 'Recovery', 'Config.Msi', 'Documents and Settings')
 $targets = New-Object System.Collections.ArrayList
 foreach ($d in @(Get-ChildItem -LiteralPath $sys -Directory -Force -ErrorAction SilentlyContinue)) {
-  if ($skip -contains $d.Name) { continue }
+  if ($skip -contains $d.Name -or (Test-Collegamento $d)) { continue }
   if ($d.FullName -ieq (Split-Path $env:USERPROFILE -Parent)) { continue }
-  [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $env:SystemDrive })
+  [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $env:SystemDrive; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 }
 foreach ($d in @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Force -ErrorAction SilentlyContinue)) {
-  if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
-  [void]$targets.Add(@{ path = $d.FullName; group = 'Cartella utente' })
+  if (Test-Collegamento $d) { continue }
+  [void]$targets.Add(@{ path = $d.FullName; group = 'Cartella utente'; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 }
 $altri = @()
 try { $altri = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | Where-Object { $_.DeviceID -and $_.DeviceID -ne $env:SystemDrive } | ForEach-Object { [string]$_.DeviceID }) } catch {}
 foreach ($dl in $altri) {
   foreach ($d in @(Get-ChildItem -LiteralPath ($dl + '\') -Directory -Force -ErrorAction SilentlyContinue)) {
-    if ($skip -contains $d.Name -or ($d.Attributes -band [IO.FileAttributes]::ReparsePoint)) { continue }
-    [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $dl; altro = $true; dl = $dl })
+    if ($skip -contains $d.Name -or (Test-Collegamento $d)) { continue }
+    [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $dl; altro = $true; dl = $dl; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
   }
 }
 $t0 = [DateTime]::UtcNow
@@ -238,7 +263,7 @@ foreach ($t in $targets) {
   # Il segno "altro" non è un testo: i testi tra apici li traduce trPS e un confronto con 'Disco *' in inglese non scatterebbe mai.
   if ($t.altro -and ([DateTime]::UtcNow - $t0).TotalMinutes -gt 12) { if ($saltati -notcontains $t.dl) { $saltati += $t.dl }; continue }
   Say ('Misuro ' + $i + ' di ' + $targets.Count + ': ' + (Split-Path $t.path -Leaf))
-  $size = Measure-Dir $t.path
+  if ($t.cloud) { $size = Measure-Cloud $t.path } else { $size = Measure-Dir $t.path }
   if ($size -gt 50MB) { [void]$roots.Add([pscustomobject]@{ path = $t.path; name = (Split-Path $t.path -Leaf); group = $t.group; size = $size }) }
 }
 $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")

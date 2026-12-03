@@ -10,11 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +25,7 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"tasso/dock"
 )
@@ -47,38 +50,88 @@ var scriptSeq atomic.Int64
 var passoConFoto = map[string]bool{"privacy": true, "backup": true, "fix_game_fps": true, "fix_game_lag": true}
 
 var (
-	scriptDirOnce sync.Once
+	scriptDirMu   sync.Mutex
 	scriptDirPath string
 )
 
+// errLavoroNonPronto: Programmi\Tasso\lavoro non si può usare. Gli script da amministratore non si
+// scrivono mai in una cartella dove scrive anche un programma qualsiasi dell'utente (AppData): lì,
+// fra la scrittura e l'avvio, il .ps1 si potrebbe sostituire e girerebbe da amministratore.
+// errScriptBloccati: il criterio di gruppo dell'ufficio permette solo script firmati (AllSigned) o
+// nessuno script (Restricted, EnableScripts=0). Il criterio vale più del "-ExecutionPolicy" della riga
+// di comando: PowerShell rifiutava lo script e Tasso scriveva solo "exit status 1".
+var errScriptBloccati = errors.New("Su questo PC l'ufficio blocca gli script di Windows: Tasso non può fare questa riparazione. Chiedi all'assistenza (IT).")
+
+// psLimitato: prima riga di ogni script di Tasso (anche quelli dell'isola). Con AppLocker lo script
+// gira in ConstrainedLanguage: lo dice con la riga LIMITATO ed esce con 3, senza fare niente a metà.
+const psLimitato = "if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') { Write-Output 'LIMITATO'; exit 3 }"
+
+// scriptBloccatiDaUfficio: come decide PowerShell, il criterio del computer vale prima di quello
+// dell'utente; senza criteri non è bloccato.
+func scriptBloccatiDaUfficio() bool {
+	const k = `SOFTWARE\Policies\Microsoft\Windows\PowerShell`
+	for _, root := range []registry.Key{registry.LOCAL_MACHINE, registry.CURRENT_USER} {
+		on, ok := regDword(root, k, "EnableScripts")
+		if !ok {
+			continue // nessun criterio qui: decide il prossimo
+		}
+		if on == 0 {
+			return true
+		}
+		pol, _ := regStringRunner(root, k, "ExecutionPolicy")
+		switch strings.ToLower(strings.TrimSpace(pol)) {
+		case "allsigned", "restricted":
+			return true
+		}
+		return false
+	}
+	return false
+}
+
+func regStringRunner(root registry.Key, path, name string) (string, bool) {
+	kk, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if err != nil {
+		return "", false
+	}
+	defer kk.Close()
+	v, _, err := kk.GetStringValue(name)
+	return v, err == nil
+}
+
+var errLavoroNonPronto = errors.New("Non riesco a preparare la cartella di lavoro di Tasso in Programmi: chiudi Tasso e riaprilo, poi riprova.")
+
 // scriptDir: gli script partono come amministratore, quindi li scrivo in Programmi\Tasso\lavoro,
 // dove un programma normale dell'utente non può scrivere né sostituirli prima che partano.
-// Solo se non si può (caso raro) uso la cartella di Tasso in AppData, come prima.
+// Se non si può: "" (niente ripiego in AppData); alla chiamata dopo si riprova.
 func scriptDir() string {
-	scriptDirOnce.Do(func() {
-		if pf := programFilesDir(); pf != "" {
-			d := filepath.Join(cartellaTasso(), "lavoro") // ecosistema.go: di base Programmi\Tasso
-			if os.MkdirAll(d, 0o755) == nil {
+	scriptDirMu.Lock()
+	defer scriptDirMu.Unlock()
+	if scriptDirPath != "" {
+		return scriptDirPath
+	}
+	if !elevato() {
+		// Tasso senza permessi (account normale): gli script girano con gli stessi diritti
+		// dell'utente, quindi la sua cartella non è un rischio (nessun salto di permessi da
+		// proteggere); in Programmi non potrebbe scrivere.
+		if d := cartellaLavoroUtente(cartelleVere.Local); d != "" && os.MkdirAll(d, 0o700) == nil {
+			if fi, err := os.Lstat(d); err == nil && fi.IsDir() {
+				scriptDirPath = d
+				go pulisciScriptVecchi(d)
+			}
+		}
+		return scriptDirPath
+	}
+	if pf := programFilesDir(); pf != "" {
+		d := filepath.Join(cartellaTasso(), "lavoro") // ecosistema.go: di base Programmi\Tasso
+		if os.MkdirAll(d, 0o755) == nil {
+			if fi, err := os.Lstat(d); err == nil && fi.IsDir() {
 				scriptDirPath = d
 				go pulisciScriptVecchi(d)
 				go pulisciTempTasso() // lavoro\tmp: i temporanei dei programmi avviati da Tasso (ambiente.go)
-				return
 			}
 		}
-		scriptDirPath = filepath.Join(appDir, "scripts")
-		_ = creaCartellaApp(scriptDirPath)
-	})
-	return scriptDirPath
-}
-
-// cartellaLavoroProtetta: Programmi\Tasso\lavoro se scriptDir l'ha potuta usare, "" se è nel
-// ripiego in AppData (dove un programma dell'utente può scrivere).
-func cartellaLavoroProtetta() string {
-	d := scriptDir()
-	if appDir != "" && filepath.Clean(d) == filepath.Clean(filepath.Join(appDir, "scripts")) {
-		return ""
 	}
-	return d
+	return scriptDirPath
 }
 
 // pulisciScriptVecchi: se Tasso è stato chiuso mentre uno script girava (o Windows non ha lasciato
@@ -144,9 +197,18 @@ func scriptDiTassoChiuso(nome string) bool {
 	return false
 }
 
+// corpoScript: il testo del .ps1 (BOM, a capo di Windows): prima psLimitato, poi le cartelle vere.
+func corpoScript(resto string) string {
+	return "\uFEFF" + strings.ReplaceAll(psLimitato+"\n"+psCartelle()+"\n"+resto, "\n", "\r\n")
+}
+
 // writeScript salva lo script come normale file .ps1 (UTF-8 con BOM, così PowerShell 5.1 legge bene le lettere accentate).
 func writeScript(script string) (string, error) {
-	p := filepath.Join(scriptDir(), fmt.Sprintf("tasso_%d_%d_%d.ps1", os.Getpid(), scriptSeq.Add(1), time.Now().UnixNano()))
+	dir := scriptDir()
+	if dir == "" {
+		return "", errLavoroNonPronto
+	}
+	p := filepath.Join(dir, fmt.Sprintf("tasso_%d_%d_%d.ps1", os.Getpid(), scriptSeq.Add(1), time.Now().UnixNano()))
 	// $TassoAuto: lo script gira dalla pulizia programmata (nessuno davanti al PC), quindi va più cauto.
 	auto := "$TassoAuto = $false"
 	if runAuto.Load() {
@@ -175,7 +237,11 @@ func writeScript(script string) (string, error) {
 		auto += "\n$TassoClipIsola = " + map[bool]string{true: "$true", false: "$false"}[clipIsolaPerScript()]
 	}
 	// Le cartelle vere vanno per prime (fuori dalla traduzione: sono percorsi, non frasi).
-	body := "\uFEFF" + strings.ReplaceAll(psCartelle()+"\n"+trPS(psPrelude+"\n"+auto+"\n"+script), "\n", "\r\n")
+	// Prima riga: con AppLocker (regole degli script) uno script fuori da Windows/Programmi gira in
+	// "modalità linguaggio limitato": [Console]::Out.WriteLine (Say, FAILED, FREED) e Add-Type non
+	// vanno e il passaggio finirebbe "ok" senza aver fatto niente. Write-Output e LanguageMode
+	// funzionano anche lì: lo script dice LIMITATO e si ferma, Tasso lo tratta come script bloccati.
+	body := corpoScript(trPS(psPrelude + "\n" + auto + "\n" + script))
 	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return "", err
@@ -225,6 +291,13 @@ func runPSInfo(parent context.Context, script string, timeout time.Duration, onM
 // sottofondo (il lettore della musica dell'isola): se Tasso si chiude male non restano accesi.
 func runPSInfoJob(parent context.Context, script string, timeout time.Duration, onMsg func(string), onProg func(float64), onInfo func(string), heartbeat, muore bool) psResult {
 	res := psResult{}
+	if scriptBloccatiDaUfficio() {
+		res.Err = errScriptBloccati
+		if onMsg != nil {
+			onMsg(errScriptBloccati.Error())
+		}
+		return res
+	}
 	path, err := writeScript(psDeadline(timeout) + script)
 	if err != nil {
 		res.Err = err
@@ -253,6 +326,13 @@ func runPSInfoJob(parent context.Context, script string, timeout time.Duration, 
 	if err := cmd.Start(); err != nil {
 		pw.Close()
 		pr.Close()
+		if errors.Is(err, windows.ERROR_ACCESS_DISABLED_BY_POLICY) {
+			// AppLocker vieta powershell.exe: è il blocco dell'ufficio, non mancano i permessi
+			err = errScriptBloccati
+			if onMsg != nil {
+				onMsg(errScriptBloccati.Error())
+			}
+		}
 		res.Err = err
 		return res
 	}
@@ -301,6 +381,7 @@ func runPSInfoJob(parent context.Context, script string, timeout time.Duration, 
 		procDone <- cmd.Wait()
 	}()
 
+	limitato := false // lo script ha detto LIMITATO (AppLocker): non ha fatto niente
 	handle := func(raw string) {
 		line := strings.TrimPrefix(strings.TrimRight(raw, "\r"), "\uFEFF")
 		switch {
@@ -320,6 +401,8 @@ func runPSInfoJob(parent context.Context, script string, timeout time.Duration, 
 			res.Skipped = true
 		case line == "FAILED":
 			res.Failed = true
+		case line == "LIMITATO": // AppLocker: modalità linguaggio limitato (vedi psLimitato)
+			limitato = true
 		case strings.HasPrefix(line, "WUINST "):
 			if n, e := strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "WUINST "))); e == nil && n > 0 {
 				res.WUInst += n
@@ -412,6 +495,12 @@ loop:
 	}
 	_ = pr.Close() // se un nipote la tiene aperta, la lettura in sospeso finisce da sola quando lui esce
 	res.Err = waitErr
+	if limitato {
+		res.Err = errScriptBloccati
+		if onMsg != nil {
+			onMsg(errScriptBloccati.Error())
+		}
+	}
 	if stopped || ctx.Err() != nil {
 		if ctx.Err() == context.DeadlineExceeded {
 			res.TooSlow = true
@@ -640,6 +729,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			runMu.Unlock()
 		}()
 		logPath := filepath.Join(appDir, "logs", "tasso_"+time.Now().Format("20060102_150405")+".txt")
+		potaRegistri(filepath.Join(appDir, "logs"), registriDaTenere)
 		lf, _ := apriLogApp(logPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC) // come os.Create, senza giunzioni
 		defer func() {
 			if lf != nil {
@@ -719,7 +809,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			if r.TooSlow {
 				slow++
 			}
-			if r.Err != nil && !cancelReq.Load() && r.Freed == 0 {
+			// la frase degli script bloccati o dei permessi l'ha già scritta il passaggio: non la ripeto
+			if r.Err != nil && !cancelReq.Load() && r.Freed == 0 && !errors.Is(r.Err, errScriptBloccati) && !errors.Is(r.Err, errServeAmministratore) {
 				logLine("   (dettaglio tecnico: " + r.Err.Error() + ")")
 			}
 			total += r.Freed
@@ -792,9 +883,9 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		}
 		dur := time.Since(start)
 		if soloRisolvi && total <= 0 {
-			logLine(fmt.Sprintf(trGo("Fine: durata %s"), dur.Round(time.Second)))
+			logLine(fmt.Sprintf(trGo("Fine: durata %s"), fmtDurata(dur)))
 		} else {
-			logLine(fmt.Sprintf(trGo("Fine: liberati %s in %s"), fmtBytes(total), dur.Round(time.Second)))
+			logLine(fmt.Sprintf(trGo("Fine: liberati %s in %s"), fmtBytes(total), fmtDurata(dur)))
 		}
 		// L'ultima pulizia si segna solo se è andata davvero (nessun passaggio non riuscito).
 		if level > 0 && done == len(sel) && errori == 0 {
@@ -806,7 +897,9 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		if benchOn && !cancelReq.Load() {
 			logLine("Voto al PC dopo la pulizia…")
 			after := runBench("dopo")
-			logLine(fmt.Sprintf(trGo("Leggerezza di Windows: %d → %d su 100. Velocità dei componenti: %d → %d su 100."), before.Light, after.Light, score100(before.Score), score100(after.Score)))
+			if before.Light >= 0 && after.Light >= 0 { // "—" (non misurata): niente prima/dopo inventato
+				logLine(fmt.Sprintf(trGo("Leggerezza di Windows: %d → %d su 100. Velocità dei componenti: %d → %d su 100."), before.Light, after.Light, score100(before.Score), score100(after.Score)))
+			}
 			emit("onBench", map[string]interface{}{"result": after, "before": before, "history": benchHistory()})
 		}
 		cancelled := cancelReq.Load()
@@ -869,7 +962,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		})
 		go func() { defer guard("numeri"); statsRun(level, doneNames, total, int(dur.Seconds()), cancelled) }()
 		autoRiavvioServe.Store(reboot && !restart && !shutdown)
-		go maybeAutoExit()
+		go func() { defer guard("runner.go:maybeAutoExit"); maybeAutoExit() }()
 	}()
 	return "ok"
 }
@@ -914,32 +1007,64 @@ func spazioLiberoDischi() map[string]uint64 {
 		if err != nil || windows.GetDriveType(rp) != windows.DRIVE_FIXED {
 			continue
 		}
+		// lo spazio per l'utente (come liveStats ed Esplora file), non quello di tutto il disco:
+		// con le quote disco sono diversi, e Tasso deve dire un solo numero dappertutto
 		var free, tot, totFree uint64
 		if windows.GetDiskFreeSpaceEx(rp, &free, &tot, &totFree) == nil {
-			out[root] = totFree
+			out[root] = free
 		}
 	}
 	return out
 }
 
-// fmtBytesLang: come fmtBytes, ma col punto decimale quando Tasso è in inglese (testi della barra).
-func fmtBytesLang(b int64) string {
-	t := fmtBytes(b)
-	if isEN() {
-		t = strings.Replace(t, ",", ".", 1)
-	}
-	return t
-}
-
+// fmtBytes: lo stesso formato di fmtBytes in ui/index.html e fmtByte in ui/dock.html, così Tasso e
+// l'isola scrivono lo stesso numero ("2,1 GB", mai "2,14 GB" da una parte e "2,1 GB" dall'altra):
+// KB e MB interi, GB e TB con un decimale, l'unità scelta sul numero già arrotondato; virgola
+// decimale (punto in inglese) e Ko/Mo/Go/To in francese.
 func fmtBytes(b int64) string {
+	u := [4]string{"KB", "MB", "GB", "TB"}
+	if curLang() == "fr" {
+		u = [4]string{"Ko", "Mo", "Go", "To"}
+	}
+	dec := func(x float64) string {
+		// metà sempre verso l'alto, come toFixed della pagina (con %.1f Go va verso il pari:
+		// 2,25 GB diventava "2,2" nel registro e "2,3" nella finestra)
+		t := strconv.FormatFloat(math.Floor(x*10+0.5)/10, 'f', 1, 64)
+		if !isEN() {
+			t = strings.Replace(t, ".", ",", 1)
+		}
+		return t
+	}
 	f := float64(b)
 	switch {
-	case f >= 1<<30:
-		return strings.Replace(fmt.Sprintf("%.2f GB", f/(1<<30)), ".", ",", 1)
-	case f >= 1<<20:
-		return strings.Replace(fmt.Sprintf("%.1f MB", f/(1<<20)), ".", ",", 1)
+	case b > 0 && b < 1024:
+		return "< 1 " + u[0]
+	case math.Round(f/(1<<10)) < 1024:
+		return fmt.Sprintf("%.0f %s", math.Round(f/(1<<10)), u[0])
+	case math.Round(f/(1<<20)) < 1024:
+		return fmt.Sprintf("%.0f %s", math.Round(f/(1<<20)), u[1])
+	case math.Round(f/(1<<30)*10)/10 < 1024:
+		return dec(f/(1<<30)) + " " + u[2]
 	default:
-		return fmt.Sprintf("%.0f KB", f/1024)
+		return dec(f/(1<<40)) + " " + u[3]
+	}
+}
+
+// fmtDurata: "2 min 5 s", "1 h 2 min" o "40 s" (prima il formato di Go: "2m5s", "1h2m5s").
+func fmtDurata(d time.Duration) string {
+	sec := int(d.Round(time.Second).Seconds())
+	h, m, s := sec/3600, sec%3600/60, sec%60
+	switch {
+	case h > 0 && m > 0:
+		return fmt.Sprintf("%d h %d min", h, m)
+	case h > 0:
+		return fmt.Sprintf("%d h", h)
+	case m > 0 && s > 0:
+		return fmt.Sprintf("%d min %d s", m, s)
+	case m > 0:
+		return fmt.Sprintf("%d min", m)
+	default:
+		return fmt.Sprintf("%d s", s)
 	}
 }
 
@@ -954,6 +1079,14 @@ type lettura struct {
 	// riuscita: l'ultimo giro ha dato un risultato. dati resta quello dell'ultimo giro riuscito
 	// (per "riusa"), ma chi mostra un numero dal vivo deve dire "—" se l'ultimo giro è fallito.
 	riuscita bool
+	fine     time.Time // quando è finito l'ultimo giro
+}
+
+// recente: un giro sta girando o è finito da meno di d (analisi_viva.go non ne fa partire un altro).
+func (l *lettura) recente(d time.Duration) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inCorso || (!l.fine.IsZero() && time.Since(l.fine) < d)
 }
 
 func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interface{}) {
@@ -976,7 +1109,7 @@ func (l *lettura) chiedi(riusa bool, evento string, f func() map[string]interfac
 		defer guard("runner.go:lettura " + evento)
 		defer func() { // anche se f si ferma con un errore, la prossima richiesta può ripartire
 			l.mu.Lock()
-			l.inCorso, l.ancora = false, false
+			l.inCorso, l.ancora, l.fine = false, false, time.Now()
 			l.mu.Unlock()
 		}()
 		for {
@@ -1053,7 +1186,11 @@ func leggiHardware() map[string]interface{} {
 var modeMu sync.Mutex
 
 // setMode cambia modalità e dice se ci è riuscita.
-func setMode(id string) bool {
+func setMode(id string) bool { return setModeOpt(id, false) }
+
+// setModeOpt: noPiano = la modalità la mette la modalità gioco automatica con il portatile a batteria:
+// Gaming e FPS non cambiano il piano energetico (come il Boost).
+func setModeOpt(id string, noPiano bool) bool {
 	script, ok := modeScripts[id]
 	if !ok {
 		emit("onModeDone", map[string]interface{}{"id": id, "ok": false, "msgs": []string{"Modalità sconosciuta"}})
@@ -1097,8 +1234,17 @@ func setMode(id string) bool {
 	if strings.HasPrefix(riunione, "$TassoInMeeting = $true") && !strings.Contains(riunione, "$TassoMeetOk = $true") {
 		canSave = "$TassoCanSave = $false\n" // file illeggibile: non so com'era, non salvo niente come "tuo"
 	}
+	batt := "$TassoBatteria = $false\n"
+	if onBattery() {
+		batt = "$TassoBatteria = $true\n"
+	}
+	if noPiano {
+		batt += "$TassoNoPiano = $true\n"
+	} else {
+		batt += "$TassoNoPiano = $false\n"
+	}
 	var msgs []string
-	r := runPS(canSave+mousePrev+fromFps+riunione+script, 2*time.Minute, func(m string) { msgs = append(msgs, m) })
+	r := runPS(canSave+mousePrev+fromFps+riunione+batt+script, 2*time.Minute, func(m string) { msgs = append(msgs, m) })
 	if r.Err == nil {
 		updateSettings(func(s *Settings) { s.Mode = id })
 	}
@@ -1114,7 +1260,7 @@ func riunionePrima(f string) string {
 	if err != nil {
 		return "$TassoInMeeting = $false\n$TassoMeetOk = $false\n$TassoMeetToast = '1'\n$TassoMeetPlan = ''\n$TassoMeetFile = ''\n"
 	}
-	file := "$TassoMeetFile = '" + strings.ReplaceAll(f, "'", "''") + "'\n"
+	file := "$TassoMeetFile = " + psQuote(f) + "\n" // psQuote: anche gli apici tipografici (D’Amico)
 	var st struct {
 		Toast interface{} `json:"toast"`
 		Plan  string      `json:"plan"`
@@ -1162,4 +1308,44 @@ var passoChePulisce = map[string]bool{
 	"temp_user": true, "temp_win": true, "recycle": true, "recycle_all": true, "thumbs": true,
 	"browser": true, "app_cache": true, "gpu_cache": true, "wu_cache": true, "cleanmgr": true,
 	"dism_cleanup": true, "driver_leftovers": true, "old_drivers": true, "game_cache": true, "extra_junk": true,
+}
+
+// registriDaTenere: quanti registri delle pulizie (logs\tasso_AAAAMMGG_hhmmss.txt) restano. Prima
+// si accumulavano per sempre, uno per ogni pulizia o riparazione.
+const registriDaTenere = 100
+
+// potaRegistri: tiene solo gli ultimi n registri tasso_*.txt (il nome ha data e ora, quindi
+// l'ordine dei nomi è l'ordine nel tempo). Tocca solo file di Tasso nella sua cartella dati, e li
+// toglie dalla radice aperta (togliFileApp): niente giunzioni. Gli altri file (avvio.txt,
+// crash.txt) restano.
+func potaRegistri(dir string, n int) {
+	voci, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	nomi := registriVecchi(voci, n)
+	for _, nome := range nomi {
+		_ = togliFileApp(filepath.Join(dir, nome))
+	}
+}
+
+// registriVecchi: i nomi dei registri da togliere (i più vecchi oltre gli ultimi n).
+// I due tipi (tasso_ delle pulizie, ottimizza_ di Ottimizza tutto) si contano ognuno per conto suo.
+func registriVecchi(voci []os.DirEntry, n int) []string {
+	var out []string
+	for _, pre := range []string{"tasso_", "ottimizza_"} {
+		var reg []string
+		for _, v := range voci {
+			nome := v.Name()
+			if v.Type().IsRegular() && strings.HasPrefix(nome, pre) && strings.HasSuffix(strings.ToLower(nome), ".txt") {
+				reg = append(reg, nome)
+			}
+		}
+		if len(reg) <= n {
+			continue
+		}
+		sort.Strings(reg)
+		out = append(out, reg[:len(reg)-n]...)
+	}
+	return out
 }

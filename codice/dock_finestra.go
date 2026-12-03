@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,7 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"tasso/dock"
 )
@@ -172,7 +174,7 @@ func startDock() {
 	go func() {
 		defer guard("dock:avvio")
 		time.Sleep(2 * time.Second)
-		go dockTastoLoop()
+		go func() { defer guard("dock:tasto-loop"); dockTastoLoop() }()
 		dockFinestraLoop()
 	}()
 	go func() {
@@ -326,6 +328,17 @@ func dockSalvaOreAdesso() {
 // dockBoot: i dati che la pagina del Dock legge all'apertura.
 func dockBoot() map[string]interface{} {
 	im := dockImp()
+	// anche l'isola riceve il numero dello schermo di ADESSO (cercato per nome), come la pagina
+	// Tasso Island: rimanda la barra intera a ogni cambio (colore, pannelli…) e con il numero
+	// vecchio, dopo il cambio dello schermo principale, l'isola salterebbe su un altro schermo.
+	// dkSchermi prende solo dkEnumMu (mai setMu): niente stallo.
+	sc := dkSchermi()
+	nomiSc := make([]string, len(sc))
+	for i, s := range sc {
+		nomiSc[i] = s.nome
+	}
+	dock.SchermoAdesso(&im.Gaming, nomiSc)
+	dock.SchermoAdesso(&im.Ufficio, nomiSc)
 	setMu.Lock()
 	tema, temaU := settings.Theme, settings.ThemeOffice
 	setMu.Unlock()
@@ -402,13 +415,16 @@ type dkSchermo struct {
 	lavoro dock.Rett // senza la barra delle applicazioni
 	princ  bool
 	scala  float64
+	nome   string // \\.\DISPLAYn: resta lo stesso anche se cambia lo schermo principale o l'ordine
 }
 
+// dkMonInfo: MONITORINFOEXW (con il nome del dispositivo)
 type dkMonInfo struct {
 	cbSize  uint32
 	monitor dock.Rett
 	work    dock.Rett
 	flags   uint32
+	device  [32]uint16
 }
 
 var (
@@ -427,7 +443,7 @@ func dkInfoSchermo(h uintptr) (dkSchermo, bool) {
 	if r, _, _ := dkGetMonitorInfo.Call(h, uintptr(unsafe.Pointer(&mi))); r == 0 {
 		return dkSchermo{}, false
 	}
-	s := dkSchermo{h: h, tutto: mi.monitor, lavoro: mi.work, princ: mi.flags&1 != 0, scala: 1}
+	s := dkSchermo{h: h, tutto: mi.monitor, lavoro: mi.work, princ: mi.flags&1 != 0, scala: 1, nome: windows.UTF16ToString(mi.device[:])}
 	var dx, dy uint32
 	if dkGetDpiForMon.Find() == nil {
 		if r, _, _ := dkGetDpiForMon.Call(h, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r == 0 && dx > 0 {
@@ -445,32 +461,53 @@ func dkSchermi() []dkSchermo {
 	dkEnumMonitors.Call(0, 0, dkEnumCb, 0)
 	out := dkEnumOut
 	dkEnumOut = nil
-	// il principale per primo, gli altri da sinistra a destra
-	for i := range out {
-		if out[i].princ && i > 0 {
-			out[0], out[i] = out[i], out[0]
-		}
-	}
-	for i := 1; i < len(out); i++ {
-		for j := i + 1; j < len(out); j++ {
-			if out[j].tutto.L < out[i].tutto.L {
-				out[i], out[j] = out[j], out[i]
-			}
-		}
-	}
+	// il principale per primo, gli altri da sinistra a destra; a parità, dall'alto in basso e poi per
+	// nome (uno sopra l'altro: l'ordine non dipende da come Windows li elenca)
+	ordinaSchermi(out)
 	return out
 }
 
-// dkSchermoScelto: lo schermo scelto nelle impostazioni (se non c'è più, il principale).
-func dkSchermoScelto(n int) (dkSchermo, bool) {
+// ordinaSchermi: principale, poi sinistra → destra, alto → basso, nome.
+func ordinaSchermi(out []dkSchermo) {
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.princ != b.princ {
+			return a.princ
+		}
+		if a.tutto.L != b.tutto.L {
+			return a.tutto.L < b.tutto.L
+		}
+		if a.tutto.T != b.tutto.T {
+			return a.tutto.T < b.tutto.T
+		}
+		return a.nome < b.nome
+	})
+}
+
+// dkSchermoScelto: lo schermo scelto nelle impostazioni. Prima per nome (\\.\DISPLAYn): se cambia
+// lo schermo principale o se ne stacchi uno, l'isola resta su quello giusto; se quello schermo non
+// c'è più, il principale. Senza nome (scelta fatta con una versione vecchia) il numero d'ordine.
+func dkSchermoScelto(n int, nome string) (dkSchermo, bool) {
 	sc := dkSchermi()
 	if len(sc) == 0 {
 		return dkSchermo{}, false
 	}
-	if n > 0 && n < len(sc) {
-		return sc[n], true
+	return schermoScelto(sc, n, nome), true
+}
+
+func schermoScelto(sc []dkSchermo, n int, nome string) dkSchermo {
+	if nome != "" {
+		for _, s := range sc {
+			if strings.EqualFold(s.nome, nome) {
+				return s
+			}
+		}
+		return sc[0]
 	}
-	return sc[0], true
+	if n > 0 && n < len(sc) {
+		return sc[n]
+	}
+	return sc[0]
 }
 
 // ------------------------------------------------------------------ cosa c'è davanti
@@ -521,6 +558,45 @@ func dkSchermoInteroDavanti(s dkSchermo) (bool, uintptr) {
 	return r.L <= t.L && r.T <= t.T && r.R >= t.R && r.B >= t.B, fg
 }
 
+// dkGiocoCopreSchermo: una finestra visibile del gioco (pid) copre tutto lo schermo s, anche se il
+// fuoco è su un altro schermo. Una sola callback per tutto il programma (NewCallback ha un limite).
+var (
+	dkCopreMu  sync.Mutex
+	dkCoprePid uint32
+	dkCopreS   dock.Rett
+	dkCopreSi  bool
+	dkCopreCb  = windows.NewCallback(func(h, _ uintptr) uintptr {
+		if dkPid(h) != dkCoprePid {
+			return 1
+		}
+		if v, _, _ := dkIsVisible.Call(h); v == 0 {
+			return 1
+		}
+		if ic, _, _ := dkIsIconic.Call(h); ic != 0 {
+			return 1
+		}
+		var r dock.Rett
+		if ok, _, _ := dkGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok == 0 {
+			return 1
+		}
+		t := dkCopreS
+		if t.R > t.L && t.B > t.T && r.L <= t.L && r.T <= t.T && r.R >= t.R && r.B >= t.B {
+			dkCopreSi = true
+			return 0 // trovata: basta così
+		}
+		return 1
+	})
+	dkIsIconic = user32.NewProc("IsIconic")
+)
+
+func dkGiocoCopreSchermo(pid uint32, s dkSchermo) bool {
+	dkCopreMu.Lock()
+	defer dkCopreMu.Unlock()
+	dkCoprePid, dkCopreS, dkCopreSi = pid, s.tutto, false
+	dkEnumWindows.Call(dkCopreCb, 0)
+	return dkCopreSi
+}
+
 // dkStatoNotifiche: SHQueryUserNotificationState (3 = gioco Direct3D a schermo intero esclusivo,
 // 4 = presentazione). 0 se non si sa.
 func dkStatoNotifiche() int {
@@ -547,6 +623,7 @@ var (
 // pochissimo: GetCursorPos e qualche confronto.
 func dockControlloLoop() {
 	var ultimoDavanti, ultimoDati time.Time
+	var datiInCorso atomic.Bool // un solo filo dei dati alla volta: se un disco lento lo ferma, non se ne accumulano altri
 	for !dockChiusura.Load() {
 		time.Sleep(120 * time.Millisecond)
 		// il gioco aperto si cerca anche senza la finestra dell'isola: ore di gioco e FPS lo usano
@@ -572,10 +649,11 @@ func dockControlloLoop() {
 		if aperto {
 			ogni = time.Second
 		}
-		if !nascosto && ora.Sub(ultimoDati) >= ogni {
+		if !nascosto && ora.Sub(ultimoDati) >= ogni && datiInCorso.CompareAndSwap(false, true) {
 			ultimoDati = ora
 			go func() {
 				defer guard("dock:dati")
+				defer datiInCorso.Store(false)
 				dockManda("dati", dockDati(aperto))
 			}()
 		}
@@ -608,15 +686,35 @@ func dockGuardaDavanti() {
 	}
 	im := dockImp()
 	b, ufficio := dockBarra(im)
-	s, ok := dkSchermoScelto(b.Schermo)
-	if !ok {
+	sc := dkSchermi()
+	if len(sc) == 0 {
 		return
+	}
+	s := schermoScelto(sc, b.Schermo, b.SchermoNome)
+	// la lista degli schermi è cambiata (staccato, attaccato, cambiato il principale o la
+	// risoluzione): la pagina Tasso Island, se è aperta, rifà numeri e "principale". Una volta per
+	// cambio, non ogni secondo.
+	f := dkFirmaSchermi(sc)
+	dkFirmaMu.Lock()
+	manda := dkUltimaFirma != "" && f != dkUltimaFirma
+	dkUltimaFirma = f
+	dkFirmaMu.Unlock()
+	if manda {
+		// anche l'isola (aperta) prende il numero dello schermo di adesso: con il numero di prima
+		// del cambio, al primo colore o pannello cambiato salterebbe su un altro schermo
+		// (ricontrollo4-23). Nessun lucchetto in mano qui: come dockDopoCambio.
+		dockManda("imp", dockBoot())
+		emitRaw("onDock", dockInfo())
 	}
 	intero, fg := dkSchermoInteroDavanti(s)
 	gioco := false
 	if gp := gamePid.Load(); gp != 0 && fg != 0 && dkPid(fg) == gp {
 		m, _, _ := dkMonitorFromWnd.Call(fg, 2) // MONITOR_DEFAULTTONEAREST
 		gioco = m == s.h
+	} else if gp != 0 {
+		// due schermi: clic sulla chat o su OBS nell'altro schermo, il gioco senza bordi resta sotto
+		// l'isola anche senza il fuoco. Conta come "gioco davanti" (Concentrazione, solo tasto).
+		gioco = dkGiocoCopreSchermo(uint32(gp), s)
 	}
 	quns := dkStatoNotifiche()
 	film := intero && !gioco
@@ -665,6 +763,21 @@ func dockGuardaDavanti() {
 			dockVai(stato)
 		}
 	}
+}
+
+// dkUltimaFirma: la lista degli schermi vista l'ultima volta da dockGuardaDavanti.
+var (
+	dkFirmaMu     sync.Mutex
+	dkUltimaFirma string
+)
+
+// dkFirmaSchermi: nomi, posizioni, misure, scala e principale di tutti gli schermi, in ordine.
+func dkFirmaSchermi(sc []dkSchermo) string {
+	var sb strings.Builder
+	for _, s := range sc {
+		fmt.Fprintf(&sb, "%s|%v|%v|%v|%v;", s.nome, s.princ, s.tutto, s.lavoro, s.scala)
+	}
+	return sb.String()
 }
 
 // dockTastoOK: Ctrl+Alt+B è registrato davvero (se no nessun testo lo promette).
@@ -754,14 +867,17 @@ func dockGuardaMouse() {
 
 // dockApri apre la barra (fisso = col tasto: non rientra togliendo il mouse).
 func dockApri(fisso bool) {
+	defer guard("dock:apri") // parte quasi sempre in un filo suo (go dockApri): un errore non chiude Tasso
 	dk.mu.Lock()
 	dk.fisso, dk.fuoriDa, dk.sopraDa = fisso, time.Time{}, time.Time{}
 	dk.mu.Unlock()
 	dockVai(dkAperto)
-	// aperta apposta (clic, Ctrl+Alt+B), in Ufficio e senza giochi: prende la tastiera (Esc la chiude),
-	// chiudendola torna al programma di prima. Aperta passandoci sopra col mouse no: chi sta scrivendo
-	// non perde la tastiera. In Gaming mai: il gioco resta attivo.
-	if fisso && officeMode() && gamePid.Load() == 0 {
+	// aperta apposta (clic, Ctrl+Alt+B) e senza giochi aperti: prende la tastiera (Esc la chiude),
+	// chiudendola torna al programma di prima. Vale anche in Gaming: senza gioco non c'è niente da
+	// proteggere, e chi usa solo la tastiera o l'Assistente vocale deve poter entrare con Tab.
+	// Aperta passandoci sopra col mouse no: chi sta scrivendo non perde la tastiera. Con un gioco
+	// aperto mai: il gioco resta attivo.
+	if gioco, _ := dkGiocoNome.Load().(string); fisso && gamePid.Load() == 0 && gioco == "" {
 		dockTastiera(true)
 	}
 	go dockAvvisiRiprova()
@@ -769,6 +885,7 @@ func dockApri(fisso bool) {
 
 // dockChiudi fa rientrare la barra nel filo (o nel pallino).
 func dockChiudi() {
+	defer guard("dock:chiudi")
 	dk.mu.Lock()
 	motivo := dk.motivo
 	dk.fisso = false
@@ -837,7 +954,7 @@ func dockVai(stato string) {
 	}
 	im := dockImp()
 	b, ufficio := dockBarra(im)
-	s, okS := dkSchermoScelto(b.Schermo)
+	s, okS := dkSchermoScelto(b.Schermo, b.SchermoNome)
 	if !okS {
 		return
 	}
@@ -868,9 +985,11 @@ func dockVai(stato string) {
 	js, _ := json.Marshal(info)
 	metti := func() {
 		if stato == dkNascosto {
-			dkShowWindow.Call(h, 0) // SW_HIDE
+			dkShowWindow.Call(h, 0)          // SW_HIDE
+			webview2.VisibileBarra(w, false) // nascosta: WebView2 non disegna (meno lavoro sopra film e giochi)
 			return
 		}
+		webview2.VisibileBarra(w, true) // prima di rimostrarla: la pagina torna a disegnarsi
 		// La pagina resta ferma sullo schermo (in e) mentre la finestra cambia posto e misura: si
 		// sposta dentro la finestra nella stessa chiamata. Così l'isola che si apre non compare mai,
 		// nemmeno per un fotogramma, nel punto sbagliato (prima la pagina restava attaccata
@@ -974,11 +1093,42 @@ func dockMisura(larg, alt float64, stato string) {
 // dockMostraAvviso: un messaggio nuovo allarga l'isola piccola per qualche secondo (una chiamata
 // di più). Non se l'isola è aperta o nascosta, né in partita con Concentrazione (tranne le chiamate).
 func dockMostraAvviso(chiamata bool) {
+	defer guard("dock:avviso")
 	durata := 4500 * time.Millisecond
 	if chiamata {
 		durata = 25 * time.Second
 	}
+	if !chiamata && dockAvvisoMeglioDiNo() {
+		return // il puntino si colora lo stesso, e il messaggio resta nella lista
+	}
+	if tassoSpento() {
+		return // "Tasso è spento ... non manda avvisi": l'isola non si allarga (il messaggio resta nella lista)
+	}
 	dockAllarga("avviso", durata, chiamata, false, nil)
+}
+
+// dkInDiretta: programmi che trasmettono o registrano lo schermo (OBS, Streamlabs, XSplit…).
+var dkInDiretta = []string{"obs64.exe", "obs32.exe", "streamlabs obs.exe", "streamlabs desktop.exe",
+	"xsplit.core.exe", "xsplit.broadcaster.exe", "twitchstudio.exe", "twitch studio.exe"}
+
+// dockAvvisoMeglioDiNo: un messaggio non allarga l'isola quando lo schermo potrebbe vederlo
+// qualcun altro o quando hai chiesto silenzio a Windows: "Non disturbare" (o notifiche di Windows
+// spente), presentazione, programma di diretta acceso. L'isola non è esclusa dalle catture.
+func dockAvvisoMeglioDiNo() bool {
+	switch dkStatoNotifiche() {
+	case 4, 6: // QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME (silenzio di Windows)
+		return true
+	}
+	if v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`, "NOC_GLOBAL_SETTING_TOASTS_ENABLED"); ok && v == 0 {
+		return true // Windows 11: "Non disturbare" acceso (o notifiche spente)
+	}
+	acc := processiAccesi()
+	for _, n := range dkInDiretta {
+		if acc[n] {
+			return true
+		}
+	}
+	return false
 }
 
 // dockMostraAvvisoMusica: un brano nuovo allarga l'isola per 3 secondi (mai sopra un gioco).
@@ -1111,7 +1261,7 @@ func dockTrascinaPallino() {
 		time.Sleep(15 * time.Millisecond)
 	}
 	if !mosso {
-		// tenuta premuta (più di 0,7 secondi senza muoverla) in Gaming: clip degli ultimi 30 secondi
+		// tenuta premuta (più di 0,7 secondi senza muoverla) in Gaming: clip degli ultimi momenti (quanti li sceglie Windows, vedi dockClipSecondi)
 		// solo dall'isola piccola e con un gioco davanti: un clic lento altrove apre l'isola
 		if st == dkFilo && time.Since(inizio) >= 700*time.Millisecond && !officeMode() && dockImp().Fa("clip") && gameInFront() {
 			go dockClip()
@@ -1125,10 +1275,10 @@ func dockTrascinaPallino() {
 	cx, cy := p.X-dx+r.Larg()/2, p.Y-dy+r.Alt()/2
 	m, _, _ := dkMonitorFromPt.Call(uintptr(uint32(cx))|uintptr(uint32(cy))<<32, 2)
 	area := dock.Rett{}
-	n := 0
+	n, nome := 0, ""
 	for i, s := range dkSchermi() {
 		if s.h == m {
-			area, n = s.lavoro, i
+			area, n, nome = s.lavoro, i, s.nome
 		}
 	}
 	if area.Larg() == 0 {
@@ -1143,7 +1293,7 @@ func dockTrascinaPallino() {
 		if uff {
 			b = &im.Ufficio
 		}
-		b.Posto, b.Schermo = posto, n
+		b.Posto, b.Schermo, b.SchermoNome = posto, n, nome
 	})
 	dk.mu.Lock()
 	dk.fisso = false
@@ -1212,9 +1362,24 @@ func dockInfo() map[string]interface{} {
 	}
 	dk.mu.Unlock()
 	var schermi []map[string]interface{}
-	for i, s := range dkSchermi() {
-		schermi = append(schermi, map[string]interface{}{"n": i, "principale": s.princ, "larg": s.tutto.Larg(), "alt": s.tutto.Alt()})
+	sc := dkSchermi()
+	for i, s := range sc {
+		// altCss: l'altezza utile in pixel CSS (con la scala di quello schermo), per le grandezze
+		// che sullo schermo dell'isola non cambiano niente; nome: \\.\DISPLAYn
+		alt := float64(s.lavoro.Alt())
+		if s.scala > 0 {
+			alt /= s.scala
+		}
+		schermi = append(schermi, map[string]interface{}{"n": i, "principale": s.princ, "larg": s.tutto.Larg(), "alt": s.tutto.Alt(),
+			"altCss": math.Round(alt), "nome": s.nome, "x": s.tutto.L, "y": s.tutto.T})
 	}
+	// il numero dello schermo come è adesso (lo schermo si cerca per nome): la pagina segna quello giusto
+	nomiSc := make([]string, len(sc))
+	for i, s := range sc {
+		nomiSc[i] = s.nome
+	}
+	dock.SchermoAdesso(&im.Gaming, nomiSc)
+	dock.SchermoAdesso(&im.Ufficio, nomiSc)
 	eco := dockEcoStato()
 	ha := func(id string) bool { return eco != nil && eco.Ha(id) }
 	installati := map[string]bool{}
@@ -1238,6 +1403,15 @@ func dockImposta(js string) string {
 		return "Impostazioni non valide."
 	}
 	prima := dockImp()
+	// lo schermo si ricorda anche per nome: il confronto si fa col numero di ADESSO dello schermo
+	// salvato (cercato per nome), quello che la pagina vede; regole in dock.NomeSchermoScelto
+	var nomi []string
+	for _, s := range dkSchermi() {
+		nomi = append(nomi, s.nome)
+	}
+	for _, c := range []struct{ n, p *dock.Barra }{{&nuove.Gaming, &prima.Gaming}, {&nuove.Ufficio, &prima.Ufficio}} {
+		c.n.SchermoNome = dock.NomeSchermoScelto(*c.n, *c.p, nomi)
+	}
 	nuove.MieApp = dock.TieniMieApp(nuove.MieApp, prima.MieApp) // un programma nuovo solo da "Aggiungi"
 	// i promemoria li cambiano solo le loro azioni (aggiungi, togli, scattato): una copia vecchia
 	// della pagina non deve farne tornare uno già suonato o sparire uno appena aggiunto

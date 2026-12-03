@@ -53,7 +53,7 @@ function Get-CapUse([string]$what) {
       $now = [bool](@($open | Where-Object { $_ -ieq $full }).Count)
     }
     try { $when = [DateTime]::FromFileTime($start) } catch { continue }
-    $out += [pscustomobject]@{ Name = $pretty; When = $when; Now = $now }
+    $out += [pscustomobject]@{ Name = $pretty; When = $when; Now = $now; Voce = [string]$k.PSChildName }
   }
   return $out
 }
@@ -159,7 +159,7 @@ elseif (-not $bad) { Say 'Tutto pronto per la videochiamata.' }
 elseif ($fix.Count) { Say ('Da sistemare: ' + $bad + '. Premi "Ripara adesso" qui sotto. [ripara:' + (($fix | Select-Object -Unique) -join ',') + ']') }
 else { Say 'Niente da riparare in automatico: segui il consiglio qui sopra.' }
 `)},
-	{ID: "of_new_meeting", Name: "Modalità riunione", Desc: "Premi prima di una chiamata: niente notifiche, OneDrive e aggiornamenti di Windows in pausa, PC al massimo. A fine chiamata (con Tasso aperto) si spegne da sola e rimette tutto com'era. Premi di nuovo per spegnerla subito.", Level: 0, Minutes: 0.4, Timeout: 2 * time.Minute, Script: ofs3(`
+	{ID: "of_new_meeting", Name: "Modalità riunione", Desc: "Premi prima di una chiamata: niente notifiche, OneDrive e aggiornamenti di Windows in pausa, alimentazione al massimo se il PC lo permette. A fine chiamata (con Tasso aperto) si spegne da sola e rimette tutto com'era. Premi di nuovo per spegnerla subito.", Level: 0, Minutes: 0.4, Timeout: 2 * time.Minute, Script: ofs3(`
 $f = Join-Path $OfState ('riunione-' + $OfSid + '.json')
 ` + ofRiunioneFine + `
 if (Test-Path -LiteralPath $f) {
@@ -187,7 +187,10 @@ Set-ItemProperty -LiteralPath $n -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -Valu
 Set-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -Value 0 -Type DWord
 Say 'Notifiche di Windows: spente (niente fumetti che coprono lo schermo condiviso).'
 $hp = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
-if ($s.plan -and $s.plan -ne $hp) {
+# Piano energetico deciso dall'azienda (criterio ActivePowerScheme): non provo, e dico il motivo vero.
+$polPlan = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings' -Name ActivePowerScheme -ErrorAction SilentlyContinue).ActivePowerScheme
+if ($polPlan) { Say 'Alimentazione: la decide l''ufficio, resta com''è.' }
+elseif ($s.plan -and $s.plan -ne $hp) {
   & powercfg.exe /setactive $hp 2>$null | Out-Null
   $now = [regex]::Match((& powercfg.exe /getactivescheme | Out-String), '[0-9a-fA-F-]{36}').Value
   if ($now -eq $hp) { Say 'Alimentazione: al massimo (prestazioni elevate).' } else { Say 'Alimentazione: questo PC non ha il piano "Prestazioni elevate", resta com''è.' }
@@ -198,7 +201,16 @@ $already = $false
 foreach ($nm in 'PauseUpdatesExpiryTime','PauseFeatureUpdatesEndTime','PauseQualityUpdatesEndTime') {
   try { $ex = [string](Get-ItemProperty -LiteralPath $u -Name $nm -ErrorAction Stop).$nm; if ($ex -and ([DateTime]::Parse($ex).ToUniversalTime() -gt (Get-Date).ToUniversalTime())) { $already = $true } } catch {}
 }
+# PC gestito dall'azienda (WSUS, Windows Update for Business, Intune): la pausa non la metto (Windows
+# potrebbe non rispettarla, e Tasso direbbe "in pausa" senza saperlo). Come Ottimizza tutto.
+# Si guardano i valori veri dei criteri (la chiave da sola c'è anche su tanti PC di casa).
+$wuGestito = $false
+$wp = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate' -ErrorAction SilentlyContinue
+$wa = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU' -ErrorAction SilentlyContinue
+$wm = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\PolicyManager\current\device\Update' -ErrorAction SilentlyContinue
+if (($wa -and $wa.UseWUServer -eq 1) -or ($wp -and ($wp.SetDisablePauseUXAccess -eq 1 -or $null -ne $wp.DeferQualityUpdates -or $null -ne $wp.DeferFeatureUpdates -or $null -ne $wp.WUServer)) -or ($wm -and ($wm.SetDisablePauseUXAccess -eq 1 -or $null -ne $wm.DeferQualityUpdatesPeriodInDays -or $null -ne $wm.DeferFeatureUpdatesPeriodInDays))) { $wuGestito = $true }
 if ($already) { Say 'Aggiornamenti di Windows: erano già in pausa, li lascio come sono.' }
+elseif ($wuGestito) { Say 'Aggiornamenti di Windows: su questo PC li gestisce l''ufficio, non li metto in pausa.' }
 else {
   $a = (Get-Date).ToUniversalTime(); $b = $a.AddDays(1)
   $sa = $a.ToString('yyyy-MM-ddTHH:mm:ssZ'); $sb = $b.ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -207,7 +219,12 @@ else {
   $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
   if (-not (Test-Path -LiteralPath $u)) { New-Item -Path $u -ErrorAction SilentlyContinue | Out-Null }
   foreach ($kv in @(@('PauseUpdatesStartTime', $sa), @('PauseUpdatesExpiryTime', $sb), @('PauseFeatureUpdatesStartTime', $sa), @('PauseFeatureUpdatesEndTime', $sb), @('PauseQualityUpdatesStartTime', $sa), @('PauseQualityUpdatesEndTime', $sb))) { Set-ItemProperty -LiteralPath $u -Name $kv[0] -Value $kv[1] -Type String }
-  Say 'Aggiornamenti di Windows: in pausa (al massimo 1 giorno, poi ripartono da soli).'
+  # rileggo: senza permessi da amministratore Set-ItemProperty fallisce senza dire niente (HKLM)
+  $ora = ''; try { $ora = [string](Get-ItemProperty -LiteralPath $u -Name 'PauseUpdatesExpiryTime' -ErrorAction Stop).PauseUpdatesExpiryTime } catch {}
+  if ($ora -ne $sb) {
+    $s.wu = $false; $s.wufine = ''; $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
+    Say 'Aggiornamenti di Windows: per metterli in pausa servono i permessi da amministratore, restano come sono.'
+  } else { Say 'Aggiornamenti di Windows: in pausa (al massimo 1 giorno, poi ripartono da soli).' }
 }
 $od = Get-MyProcess OneDrive | Select-Object -First 1
 if ($od -and $od.Path) {
@@ -300,7 +317,9 @@ func bloccoDiTassoAttivo() bool {
 	return g("ScreenSaveActive") == "1" && g("ScreenSaverIsSecure") == "1" && g("ScreenSaveTimeOut") == "300"
 }
 
-func officeDir() string { return filepath.Join(cartellaTasso(), "lavoro", "ufficio") } // ecosistema.go
+// officeDir: la cartella dei file della riunione e del blocco, la stessa che usano gli script
+// ($TassoCartella\lavoro\ufficio): senza permessi è quella dell'utente (lavoro-utente).
+func officeDir() string { return filepath.Join(cartellaTassoScript(), "lavoro", "ufficio") }
 
 // fileUfficio: lo stato di riunione e blocco è di un utente (le sue notifiche, il suo schermo):
 // con due account sul PC ognuno ha il suo file, e nessuno rimette i valori dell'altro.
@@ -337,10 +356,11 @@ func spostaStatoVecchio() {
 func officeGuardia() {
 	defer guard("ufficio-guardia")
 	// file della versione di prova (24/11): script in AppData che nessuno deve più eseguire
-	if la := cartellaNota(windows.FOLDERID_LocalAppData); la != "" {
-		vecchia := filepath.Join(la, "Tasso", "ufficio")
+	// (dentro appDir senza seguire giunzioni: togliFileApp, file_sicuro.go)
+	if appDir != "" {
+		vecchia := filepath.Join(appDir, "ufficio")
 		for _, n := range []string{"riunione-fine.ps1", "riunione-guardia.ps1"} {
-			_ = os.Remove(filepath.Join(vecchia, n))
+			_ = togliFileApp(filepath.Join(vecchia, n))
 		}
 	}
 	spostaStatoVecchio()

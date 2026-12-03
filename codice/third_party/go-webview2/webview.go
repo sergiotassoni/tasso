@@ -77,6 +77,7 @@ type webview struct {
 	// finestra, non al filo, e un timer le svuota comunque ogni 250 ms (vedi svuotaDispatch).
 	dispatchPronto int32 // 1 = finestra e WebView pronte: Dispatch usa PostMessage alla finestra
 	svuotando      int32 // 1 = svuotaDispatch sta già girando (niente rientri)
+	nascostaPagina int32 // modifica di Tasso: 1 = WebView2 sa che la pagina non si vede (finestra_tasso.go)
 }
 
 // idTimerDispatch: il timer della finestra che svuota la coda di Dispatch (modifica di Tasso).
@@ -127,6 +128,10 @@ type WindowOptions struct {
 	// segno che gli anti-cheat cercano negli overlay dei trucchi), con lo sfondo trasparente (pagina senza colore di fondo + vetro di DWM su tutta
 	// la finestra): si vede solo quello che la pagina disegna. Classe di finestra a parte.
 	Barra bool
+	// Ridotta (modifica di Tasso): nasce già ridotta a icona e senza prendere il fuoco (avvio con
+	// --min: Avvio con Windows, pulizia programmata). Prima si mostrava vuota e attiva per tutto
+	// l'avvio di WebView2 e solo dopo si riduceva: i tasti premuti intanto finivano lì.
+	Ridotta bool
 }
 
 type WebViewOptions struct {
@@ -186,7 +191,7 @@ func NewWithOptions(options WebViewOptions) WebView {
 	chromium.MessageCallback = w.msgcb
 	chromium.DataPath = options.DataPath
 	chromium.Scadenza = options.ScadenzaAvvio
-	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
+	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateDeny)
 
 	w.browser = chromium
 	w.mainthread, _, _ = w32.Kernel32GetCurrentThreadID.Call()
@@ -222,6 +227,8 @@ func NewWithOptions(options WebViewOptions) WebView {
 		_ = settings.PutAreBrowserAcceleratorKeysEnabled(false)
 		_ = settings.PutIsZoomControlEnabled(false)
 	}
+	// Tasso (contrario-09): niente compilazione automatica né password salvate da WebView2
+	settings.SpegniCompilazioneAutomatica()
 
 	return w
 }
@@ -390,6 +397,16 @@ func (w *webview) rispondiSicuro(d rpcMessage) {
 			if PanicHook != nil {
 				PanicHook(d.Method, r, debug.Stack())
 			}
+			// la pagina aspetta ancora la risposta: la chiamata si chiude con un errore, così niente
+			// resta "in caricamento" per sempre (modifica di Tasso). Se il panic è nato dentro Dispatch
+			// o Eval, rispondere qui non deve causarne un altro.
+			id := strconv.Itoa(d.ID)
+			func() {
+				defer func() { _ = recover() }()
+				w.Dispatch(func() {
+					w.Eval("window._rpc[" + id + "] && (window._rpc[" + id + "].reject('errore interno'), delete window._rpc[" + id + "])")
+				})
+			}()
 		}
 	}()
 	w.rispondi(d)
@@ -505,7 +522,27 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
 			return r
 		case w32.WMSize:
+			// Modifica di Tasso: ridotta a icona la pagina non si vede (SIZE_MINIMIZED = 1); ripristinata
+			// o ingrandita (0, 2) si vede di nuovo (finestra_tasso.go)
+			if wp == 1 {
+				w.paginaVisibile(false)
+			} else if wp == 0 || wp == 2 {
+				w.paginaVisibile(true)
+			}
 			w.browser.Resize()
+		case 0x0018: // WM_SHOWWINDOW
+			// Modifica di Tasso: nascosta (la X con l'icona vicino all'orologio) la pagina non si vede;
+			// mostrata di nuovo si vede, se non è ancora ridotta a icona. lp != 0: messaggi di Windows
+			// per le finestre sopra/sotto, non un ShowWindow del programma.
+			if lp == 0 {
+				if wp == 0 {
+					w.paginaVisibile(false)
+				} else if !finestraAIcona(hwnd) {
+					w.paginaVisibile(true)
+				}
+			}
+			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
+			return r
 		case w32.WMActivate:
 			if wp == w32.WAInactive {
 				break
@@ -514,6 +551,24 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 				w.browser.Focus()
 			}
 		case 0x007E, 0x02E0, 0x0047: // WM_DISPLAYCHANGE, WM_DPICHANGED, WM_WINDOWPOSCHANGED
+			if msg == 0x02E0 && !w.fuori && !w.barra && lp != 0 {
+				// Modifica di Tasso: la finestra principale passata su uno schermo con un'altra scala
+				// prende la misura che Windows suggerisce (stessa grandezza a vista, niente pagina
+				// piccola o enorme). SWP_NOZORDER|SWP_NOACTIVATE
+				r := (*[4]int32)(unsafe.Pointer(lp))
+				_, _, _ = w32.User32SetWindowPos.Call(hwnd, 0, uintptr(r[0]), uintptr(r[1]), uintptr(r[2]-r[0]), uintptr(r[3]-r[1]), 0x4|0x10)
+				return 0
+			}
+			if msg == 0x0047 && !w.fuori && !w.barra && lp != 0 {
+				// Modifica di Tasso: anche un SetWindowPos con SWP_HIDEWINDOW / SWP_SHOWWINDOW cambia
+				// se la pagina si vede
+				fl := (*windowPosTasso)(unsafe.Pointer(lp)).flags
+				if fl&0x80 != 0 {
+					w.paginaVisibile(false)
+				} else if fl&0x40 != 0 && !finestraAIcona(hwnd) {
+					w.paginaVisibile(true)
+				}
+			}
 			// Modifica di Tasso: la finestra di lavoro torna fuori se Windows la riporta su uno schermo
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
 			if w.fuori {
@@ -628,18 +683,28 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		windowHeight = 480
 	}
 
-	var posX, posY uint
-	if opts.Center {
-		// get screen size
-		screenWidth, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CXSCREEN)
-		screenHeight, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CYSCREEN)
-		// calculate window position
-		posX = (uint(screenWidth) - windowWidth) / 2
-		posY = (uint(screenHeight) - windowHeight) / 2
+	var posX, posY int32
+	if opts.Center && !opts.FuoriSchermo && !opts.Barra {
+		// Modifica di Tasso (finestra_tasso.go): Width e Height sono punti come a 100%. Diventano
+		// pixel veri con la scala dello schermo, stretti all'area di lavoro e centrati con numeri con
+		// segno (prima 1366x768: (768-800)/2 senza segno metteva la finestra sopra lo schermo).
+		if x, y, ww, hh, ok := misuraCentrata(windowWidth, windowHeight); ok {
+			posX, posY, windowWidth, windowHeight = x, y, uint(ww), uint(hh)
+		} else {
+			sw, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CXSCREEN)
+			sh, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CYSCREEN)
+			x, y, ww, hh := misuraFinestra([4]int32{0, 0, int32(sw), int32(sh) - 48}, 1, windowWidth, windowHeight)
+			posX, posY, windowWidth, windowHeight = x, y, uint(ww), uint(hh)
+		}
+	} else if opts.Center {
+		sw, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CXSCREEN)
+		sh, _, _ := w32.User32GetSystemMetrics.Call(w32.SM_CYSCREEN)
+		posX = (int32(sw) - int32(windowWidth)) / 2
+		posY = (int32(sh) - int32(windowHeight)) / 2
 	} else {
 		// use default position
-		posX = w32.CW_USEDEFAULT
-		posY = w32.CW_USEDEFAULT
+		posX = -0x80000000 // CW_USEDEFAULT (0x80000000 come int32)
+		posY = -0x80000000
 	}
 
 	exStyle, style := uintptr(0), uintptr(0xCF0000) // WS_OVERLAPPEDWINDOW
@@ -648,7 +713,7 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 		// dallo schermo (non a -32000: è il posto delle finestre ridotte a icona)
 		exStyle = 0x80 | 0x08000000
 		fx, fy := posizioneFuori()
-		posX, posY = uint(uintptr(fx)), uint(uintptr(fy))
+		posX, posY = fx, fy
 		w.fuori = true
 	} else if opts.Barra {
 		// modifica di Tasso: TOPMOST|TOOLWINDOW|NOACTIVATE; nasce in alto a sinistra dello schermo
@@ -686,6 +751,8 @@ func (w *webview) CreateWithOptions(opts WindowOptions) bool {
 			_, _, _ = w32.User32SetWindowDisplayAffinity.Call(w.hwnd, 0x11) // WDA_EXCLUDEFROMCAPTURE
 		}
 		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 4) // SW_SHOWNOACTIVATE: "visibile" per WebView2, senza fuoco
+	} else if opts.Ridotta {
+		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, 7) // SW_SHOWMINNOACTIVE: ridotta a icona, senza fuoco
 	} else {
 		_, _, _ = w32.User32ShowWindow.Call(w.hwnd, w32.SWShow)
 		_, _, _ = w32.User32UpdateWindow.Call(w.hwnd)
@@ -952,6 +1019,31 @@ func (w *webview) preparaBarra() {
 			u := strings.ToLower(strings.TrimSpace(uri))
 			return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
 		}
+	}
+}
+
+// SoloPaginaInterna (modifica di Tasso): la finestra mostra solo la pagina data con SetHtml
+// ("data:" o "about:"), come l'isola. Un link o un file trascinato sulla finestra (anche mentre la
+// pagina sta ancora caricando, prima che il suo script blocchi il trascinamento) non deve far
+// navigare WebView2: la pagina nuova avrebbe ancora tutti i bind di Tasso, che gira da amministratore.
+func SoloPaginaInterna(v WebView) {
+	w, ok := v.(*webview)
+	if !ok {
+		return
+	}
+	c, ok := w.browser.(*edge.Chromium)
+	if !ok {
+		return
+	}
+	if ctl := c.GetController(); ctl != nil {
+		if c4 := ctl.GetICoreWebView2Controller4(); c4 != nil {
+			_ = c4.PutAllowExternalDrop(false)
+			c4.Release()
+		}
+	}
+	c.NavigationStartingCallback = func(uri string) bool {
+		u := strings.ToLower(strings.TrimSpace(uri))
+		return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
 	}
 }
 

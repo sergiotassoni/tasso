@@ -48,7 +48,7 @@ func setPerfProfile(on bool) string {
 const perfStateScript = `
 $scheme = ''
 try { $scheme = (powercfg /getactivescheme) | Out-String } catch {}
-$highOn = ($scheme -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') -or ($scheme -match 'Prestazioni elevate') -or ($scheme -match 'High performance') -or ($scheme -match 'Ultimate')
+$highOn = ($scheme -match $TassoPianoMax)
 # Su PC con il solo Bilanciato (o Ryzen X3D) Use-HighPerf mette la modalità "Prestazioni ottimali":
 # conta come accesa, così il pulsante permette di tornare indietro.
 $ov = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
@@ -125,7 +125,7 @@ function Save-PerfPrima {
   $g = [regex]::Match($sch, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
   $ov = [string](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
   # già al massimo (profilo acceso, o messo da una modalità): tengo quello salvato prima
-  $alto = ($sch -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c|Prestazioni elevate|High performance|Ultimate') -or ($ov -match 'ded574b5-45a0-4f42-8737-46345c09c238')
+  $alto = ($sch -match $TassoPianoMax) -or ($ov -match 'ded574b5-45a0-4f42-8737-46345c09c238')
   if (-not $g -or $alto) { return }
   try {
     Remove-Item -Path $PerfKey -Recurse -Force -ErrorAction SilentlyContinue
@@ -180,7 +180,7 @@ $ryzen = Find-Tool @((Join-Path $pf 'AMD\RyzenMaster\bin\AMDRyzenMasterx64.exe')
 $xtu = Find-Tool @((Join-Path $pf 'Intel\Intel(R) Extreme Tuning Utility\Client\PerfTune.exe'), (Join-Path $pf86 'Intel\Intel(R) Extreme Tuning Utility\Client\PerfTune.exe'))
 $scheme = ''
 try { $scheme = (powercfg /getactivescheme) | Out-String } catch {}
-$highOn = ($scheme -match '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c') -or ($scheme -match 'Prestazioni elevate') -or ($scheme -match 'High performance') -or ($scheme -match 'Ultimate')
+$highOn = ($scheme -match $TassoPianoMax)
 $ov = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
 if ([string]$ov -match 'ded574b5-45a0-4f42-8737-46345c09c238') { $highOn = $true }
 $o = [ordered]@{

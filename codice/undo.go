@@ -164,6 +164,7 @@ func fileDaRimettere() []map[string]interface{} {
 // titoliFileUndo: il nome dei file delle riparazioni (Save-Undo e Backup-Reg in steps_*.go) in
 // parole, tradotto (F14-12, F20-12: prima in tutte le lingue restava "viste cartelle", "zip windows"...).
 var titoliFileUndo = map[string]string{
+	"anteprime":                   "Anteprime di foto e documenti",
 	"avvio rapido":                "Avvio rapido di Windows",
 	"barra nascosta":              "Barra delle applicazioni nascosta",
 	"bloc num avvio":              "Bloc Num all'accensione del PC",
@@ -175,6 +176,7 @@ var titoliFileUndo = map[string]string{
 	"formati regionali":           "Formati di data e numeri",
 	"icone desktop":               "Icone del desktop",
 	"icone sistema desktop":       "Icone di sistema del desktop",
+	"menu tasto destro":           "Menu del tasto destro",
 	"modalita gioco":              "Modalità Gioco",
 	"mouse":                       "Mouse",
 	"mouse accelerazione":         "Accelerazione del mouse",
@@ -190,10 +192,18 @@ var titoliFileUndo = map[string]string{
 	"posta predefinita utente":    "Programma di posta predefinito",
 	"proxy":                       "Proxy di internet",
 	"registrazione in sottofondo": "Registrazione in sottofondo dei giochi",
+	"rete chat giochi":            "Rete per la chat dei giochi",
+	"rete giochi":                 "Rete per i giochi",
 	"ricerca windows":             "Ricerca di Windows",
 	"salvaschermo":                "Salvaschermo",
 	"schermo nitido":              "Testo nitido sullo schermo",
+	"servizi xbox":                "Servizi Xbox",
+	"servizio ora":                "Servizio dell'ora di Windows",
+	"servizio ricerca":            "Servizio di ricerca di Windows",
+	"servizio scanner":            "Servizio dello scanner",
+	"spegnimento schermo":         "Spegnimento dello schermo",
 	"tasti accessibilita":         "Tasti di accessibilità",
+	"tastiera predefinita":        "Tastiera predefinita",
 	"tastiera scorciatoie":        "Scorciatoie della tastiera",
 	"tasto stamp":                 "Tasto Stamp",
 	"tasto windows":               "Tasto Windows",
@@ -205,13 +215,16 @@ var titoliFileUndo = map[string]string{
 	"zip windows":                 "File zip di Windows",
 }
 
+// prefissiFileUndo: i nomi con una parte variabile (versione di Office, nome del componente o del servizio).
+var prefissiFileUndo = [][2]string{{"office accesso ", "Accesso a Office "}, {"outlook ", "Outlook: "}, {"anti cheat ", "Anti-cheat: "}}
+
 // titoloFileUndo: il titolo tradotto; i nomi con una parte variabile ("office accesso 16.0",
 // "outlook TeamsAddin.FastConnect") hanno la prima parte tradotta e il resto com'è.
 func titoloFileUndo(nome string) string {
 	if t, ok := titoliFileUndo[strings.ToLower(nome)]; ok {
 		return trGo(t)
 	}
-	for _, p := range [][2]string{{"office accesso ", "Accesso a Office "}, {"outlook ", "Outlook: "}} {
+	for _, p := range prefissiFileUndo {
 		if strings.HasPrefix(strings.ToLower(nome), p[0]) {
 			return trGo(p[1]) + nome[len(p[0]):]
 		}
@@ -263,7 +276,8 @@ func undoChange(kind, id string) {
 		was, ok := settings.StartupOrig[id]
 		setMu.Unlock()
 		parts := strings.SplitN(id, "|", 2)
-		if !ok || len(parts) != 2 {
+		// settings.json si cambia senza permessi: solo i posti che startupSetScript conosce (come restore.go).
+		if !ok || len(parts) != 2 || !scopeAvvioNoto(parts[0]) {
 			msg, riuscito = "Non c'è niente da rimettere.", false
 			break
 		}

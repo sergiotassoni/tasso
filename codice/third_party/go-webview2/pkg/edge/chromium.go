@@ -201,6 +201,16 @@ func (e *Chromium) Hide() error {
 	return e.controller.PutIsVisible(false)
 }
 
+// MettiVisibile (modifica di Tasso): dice a WebView2 se la pagina si vede. Con false (finestra
+// ridotta a icona o nascosta vicino all'orologio) Chromium rallenta timer e animazioni, libera
+// memoria e la pagina vede document.hidden = true. Prima che WebView2 sia pronto non fa niente.
+func (e *Chromium) MettiVisibile(v bool) {
+	if e == nil || e.controller == nil {
+		return
+	}
+	_ = e.controller.PutIsVisible(v)
+}
+
 func (e *Chromium) QueryInterface(_, _ uintptr) uintptr {
 	return 0
 }
