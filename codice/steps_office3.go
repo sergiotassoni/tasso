@@ -189,7 +189,10 @@ Say 'Notifiche di Windows: spente (niente fumetti che coprono lo schermo condivi
 $hp = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 # Piano energetico deciso dall'azienda (criterio ActivePowerScheme): non provo, e dico il motivo vero.
 $polPlan = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings' -Name ActivePowerScheme -ErrorAction SilentlyContinue).ActivePowerScheme
+# fin331-10: a batteria (BatteryStatus 1 = si sta scaricando) il piano al massimo non si mette
+$aBatt = $false; try { $aBatt = @(Get-CimInstance Win32_Battery -ErrorAction Stop | Where-Object { $_.BatteryStatus -eq 1 }).Count -gt 0 } catch {}
 if ($polPlan) { Say 'Alimentazione: la decide l''ufficio, resta com''è.' }
+elseif ($aBatt) { Say 'Alimentazione: sei a batteria, la lascio com''è (il piano al massimo scarica il portatile e fa girare la ventola).' }
 elseif ($s.plan -and $s.plan -ne $hp) {
   & powercfg.exe /setactive $hp 2>$null | Out-Null
   $now = [regex]::Match((& powercfg.exe /getactivescheme | Out-String), '[0-9a-fA-F-]{36}').Value
@@ -236,7 +239,7 @@ if ($od -and $od.Path) {
   Say 'OneDrive: in pausa (riparte da solo a fine riunione; i file restano tutti).'
 } else { Say 'OneDrive: non era acceso.' }
 $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
-Say 'Modalità riunione ACCESA. Con Tasso aperto si spegne da sola 3 minuti dopo la fine della chiamata (quando nessun programma usa più il microfono), al massimo dopo 4 ore; se chiudi Tasso o riavvii il PC, la spegne Tasso alla prossima apertura se la chiamata è finita. Per spegnerla prima premi di nuovo il pulsante.'
+Say 'Modalità riunione ACCESA. Con Tasso aperto si spegne da sola 10 minuti dopo la fine della chiamata (quando nessun programma usa più il microfono), al massimo dopo 4 ore; se chiudi Tasso o riavvii il PC, la spegne Tasso alla prossima apertura se la chiamata è finita. Per spegnerla prima premi di nuovo il pulsante.'
 `)},
 	{ID: "of_new_camlog", Name: "Chi ha usato webcam e microfono", Desc: "Ti fa vedere quali programmi hanno usato la webcam e il microfono negli ultimi 30 giorni (con l'ultima volta di ciascuno) e chi li sta usando adesso. Così scopri se qualcuno ti guarda o ascolta. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs3(`
 $lim = (Get-Date).AddDays(-30); $tot = 0
@@ -350,7 +353,7 @@ func spostaStatoVecchio() {
 }
 
 // officeGuardia: gira dentro Tasso per tutta la sua vita. Se la Modalità riunione è accesa la
-// spegne da sola 3 minuti dopo che nessun programma usa più il microfono (dopo averlo usato),
+// spegne da sola 10 minuti dopo che nessun programma usa più il microfono (dopo averlo usato),
 // oppure dopo 4 ore. Fatta in Go e non con un PowerShell nascosto: gli antivirus d'ufficio
 // bloccano volentieri i PowerShell nascosti da amministratore.
 func officeGuardia() {
@@ -382,7 +385,7 @@ func officeGuardia() {
 		if st.ID != id {
 			// riunione nuova: ricomincio a contare. Se era già accesa da più di 5 minuti (Tasso
 			// riaperto, PC riavviato) conto come se la chiamata ci fosse stata: se il microfono resta
-			// libero per 3 minuti la spengo, invece di aspettare le 4 ore
+			// libero per 10 minuti la spengo, invece di aspettare le 4 ore
 			id, seen, quiet = st.ID, errAt == nil && time.Since(at) > 5*time.Minute, 0
 		}
 		if micInUso() {
@@ -391,7 +394,7 @@ func officeGuardia() {
 			quiet++
 		}
 		perche := ""
-		if quiet >= 6 {
+		if quiet >= 20 { // fin331-10: 10 minuti (20 giri da 30 s), così regge due riunioni una dopo l'altra
 			perche = "fine chiamata"
 		} else if errAt != nil || time.Since(at) > 4*time.Hour {
 			perche = "4 ore"

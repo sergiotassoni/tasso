@@ -49,6 +49,7 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 
 | Versione | Novità |
 |---|---|
+| **3.3.1** | Il **Tasso vivo** nell'isola, che cambia faccia secondo quello che succede (si spegne nelle impostazioni dell'isola). Isola nera piena solo per chi installa adesso: chi aggiorna tiene le sue scelte. Notifiche dell'isola più ordinate (al massimo 30, vanno via da sole dopo 2 ore, niente doppioni). Un tocco su "Serve HWiNFO aperto" apre HWiNFO, se è installato. Nell'isola gli ultimi 5 giochi più "Tutti". **Tasso Zip 1.3.4** e **Tasso PDF 1.1.4** nello stesso installatore, con finestre al centro e della misura giusta. Tante correzioni grafiche e di traduzione. |
 | **3.3** | **Tasso Island** sul bordo dello schermo. Traduttore dei giochi (Beta) migliorato e spento finché non lo scegli. Giochi gratis e in offerta (Epic Games, Steam, GOG). Temperatura del processore da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor. Sospensione ed energia nelle Impostazioni. Un solo installatore con **Tasso Zip 1.3.3** e **Tasso PDF 1.1.3**. Alla prima apertura Tasso chiede **una volta** se vuoi che si apra subito, senza la domanda di Windows ogni volta (si cambia poi nelle Impostazioni; l'installatore non lo decide da solo). **Tolto il bot di Discord** (il comando `!stato`): il report su Discord con l'indirizzo (webhook) del tuo canale resta, in Impostazioni. |
 | 3.2 | **Ottimizza tutto** con la misura prima e dopo, biglietto con il risultato, Tasso ti chiama per nome, Modalità riunione sulla Home, sfondi abbinati al tema, nuovo Voto al PC, Fai aiutare un amico. |
 | 3.1.1 | Pulizia "un clic e esci di casa" (aggiorna Windows e poi riavvia o spegne), aggiornamenti di Windows con l'avanzamento vero. |
@@ -80,6 +81,8 @@ Tasso is a free program for **Windows 10 and 11** (64-bit). It installs with a s
 3. If Windows shows a warning saying "Unknown publisher", don't open the file: download Tasso again from the website.
 
 For offices: `TassoSetup.exe /S` installs with no windows and `"Disinstalla Tasso.exe" /S` removes it.
+
+**New in 3.3.1:** Living Tasso on the island, who changes face depending on what happens (you can turn it off in the island settings); a solid black island only for new installs, while those who update keep their choices; tidier island notifications (at most 30, they go away by themselves after 2 hours, no duplicates); one tap on "Needs HWiNFO open" opens HWiNFO, if it is installed; the last 5 games plus "All" on the island; Tasso Zip 1.3.4 and Tasso PDF 1.1.4 in the same installer, with windows centered and the right size; many visual and translation fixes.
 
 **New in 3.3:** Tasso Island on the edge of the screen; a better in-game translator (Beta), off until you choose it; free games and deals; processor temperature from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor; Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer. The first time you open Tasso, it asks you once whether it should open straight away, without the Windows prompt every time (you can change it in Settings). The Discord bot (the `!stato` command) is gone: the Discord report with your channel's webhook stays, in Settings.
 

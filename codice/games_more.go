@@ -395,6 +395,21 @@ func scanFolders(known map[string]bool, deadline time.Time) []gameEntry {
 		add(filepath.Join(home, "Desktop"), 0, false, true, "Altro")
 		add(filepath.Join(home, "Downloads"), 0, false, true, "Altro")
 	}
+	// fin331-15: le cartelle vere di Windows (il Desktop spostato da OneDrive, i Download su un altro
+	// disco), se sono diverse da quelle qui sopra
+	for _, kf := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Downloads} {
+		if v := cartellaNota(kf); v != "" {
+			gia := false
+			for _, r := range roots {
+				if strings.EqualFold(filepath.Clean(r.path), v) {
+					gia = true
+				}
+			}
+			if !gia {
+				add(v, 0, false, true, "Altro")
+			}
+		}
+	}
 	if la := os.Getenv("LOCALAPPDATA"); la != "" {
 		add(filepath.Join(la, "Programs"), 0, false, false, "Altro")
 	}

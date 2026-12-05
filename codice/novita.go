@@ -27,7 +27,9 @@ func versioneNovita(v string) string {
 func segnaNovita(s *Settings, ver string, oggi time.Time) bool {
 	ver = versioneNovita(ver)
 	if s.NovitaVer != "" && !verNewer(ver, s.NovitaVer) {
-		if _, err := time.Parse("2006-01-02", s.NovitaDal); err == nil {
+		// fin331-15: una data nel futuro (orologio sbagliato alla prima apertura) si rifà, se no le
+		// scritte resterebbero per anni dopo aver rimesso l'ora giusta
+		if d, err := time.Parse("2006-01-02", s.NovitaDal); err == nil && !dataNelFuturo(d, oggi) {
 			return false
 		}
 	}
@@ -50,4 +52,43 @@ func novitaFinoOra() string {
 	setMu.Lock()
 	defer setMu.Unlock()
 	return novitaFino(&settings)
+}
+
+// fin331-18: la scheda "Novità" di una versione di correzioni (3.3.1) ha una finestra di 14 giorni
+// sua, che parte dal primo avvio di QUELLA versione (versione intera, non solo maggiore.minore).
+// Così chi aggiorna dalla 3.3 dopo la fine dei 14 giorni della 3.3 vede lo stesso "Novità della
+// 3.3.1", senza che tornino le schede delle versioni di prima (NovitaVer/NovitaDal non cambiano).
+
+// segnaNovitaPatch: come segnaNovita, sui campi NovitaPatchVer/NovitaPatchDal e con la versione intera.
+func segnaNovitaPatch(s *Settings, ver string, oggi time.Time) bool {
+	ver = strings.TrimSpace(ver)
+	if s.NovitaPatchVer != "" && !verNewer(ver, s.NovitaPatchVer) {
+		if d, err := time.Parse("2006-01-02", s.NovitaPatchDal); err == nil && !dataNelFuturo(d, oggi) {
+			return false
+		}
+	}
+	s.NovitaPatchVer = ver
+	s.NovitaPatchDal = oggi.Format("2006-01-02")
+	return true
+}
+
+// novitaPatchFino: il primo giorno in cui la scheda della versione di correzioni non si vede più.
+func novitaPatchFino(s *Settings) string {
+	d, err := time.Parse("2006-01-02", s.NovitaPatchDal)
+	if err != nil {
+		return ""
+	}
+	return d.AddDate(0, 0, giorniNovita).Format("2006-01-02")
+}
+
+func novitaPatchFinoOra() string {
+	setMu.Lock()
+	defer setMu.Unlock()
+	return novitaPatchFino(&settings)
+}
+
+// dataNelFuturo: la data salvata (giorno) è dopo domani rispetto a oggi (un giorno di margine per i fusi orari).
+func dataNelFuturo(d, oggi time.Time) bool {
+	o, _ := time.Parse("2006-01-02", oggi.Format("2006-01-02"))
+	return d.After(o.AddDate(0, 0, 1))
 }

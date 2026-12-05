@@ -119,7 +119,7 @@ func dockBind(w webview2.WebView) {
 	_ = w.Bind("goDockAzione", func(nome, arg string) string { return dockAzione(nome, arg) })
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
 	_ = w.Bind("goDockAvvisoApri", func(id string) string { return dockAvvisoApri(id) })
-	_ = w.Bind("goDockAvvisiLetti", func() string { dockAvvisiLetti(); return "ok" })
+	_ = w.Bind("goDockAvvisiLetti", func(ids string) string { dockAvvisiLetti(ids); return "ok" }) // fin331-12: solo quelle viste
 	_ = w.Bind("goDockAvvisoTogli", func(id string) string { dockAvvisoTogli(id); return "ok" })
 	_ = w.Bind("goDockLoghi", func() map[string]string { return dockLoghi() })
 	_ = w.Bind("goDockLibreria", func(negozio string) map[string]interface{} { return dockLibreriaNegozio(negozio) })
@@ -145,6 +145,7 @@ func dockBind(w webview2.WebView) {
 			nt := errors.Is(err, errAudioNessunMic) || strings.Contains(strings.ToUpper(err.Error()), "80070490")
 			return map[string]interface{}{"errore": err.Error(), "nonTrovato": nt}
 		}
+		dockMicRicorda(m) // fin331-12: la faccia "Bocca chiusa" a isola chiusa
 		return map[string]interface{}{"muto": m}
 	})
 	// il pannello Energia: i valori veri di Windows, e cambiarli da lì come nelle Impostazioni di Tasso
@@ -217,6 +218,7 @@ var (
 	dkPing    float64 = -1
 	dkPingAt  time.Time
 	dkPingVa  bool
+	dkPingOK  time.Time // ultima risposta buona: un pacchetto perso non toglie il numero (gra331-25)
 	dkCpuMu   sync.Mutex
 	dkCpuT    float64 = -1
 	dkVentole []tempcpu.Ventola
@@ -224,6 +226,52 @@ var (
 	dkCpuAt   time.Time
 	dkCpuDa   time.Time // quando è stata letta la temperatura lenta (ogni 60 s); zero = HWiNFO, sempre fresca
 )
+
+// fin331-12: il microfono muto per l'isola chiusa. Letto con Core Audio (dock_audio.go) in un filo a
+// parte, al massimo ogni 5 secondi (ogni 30 se Windows non dà il microfono): dockDati non aspetta mai.
+var (
+	dkMicMu    sync.Mutex
+	dkMicMuto  bool
+	dkMicNoto  bool      // dkMicMuto è stato letto (false = non si sa: la pagina usa il suo)
+	dkMicLetto time.Time // ultima lettura (o tentativo)
+	dkMicVa    bool      // una lettura è in corso
+)
+
+// dockMicRicorda: il valore appena letto o messo dalla pagina (goDockMicro).
+func dockMicRicorda(muto bool) {
+	dkMicMu.Lock()
+	dkMicMuto, dkMicNoto, dkMicLetto = muto, true, time.Now()
+	dkMicMu.Unlock()
+}
+
+// dockMicMuto: l'ultimo valore conosciuto (ok = false se non si sa ancora) e, se è vecchio, ne
+// chiede uno nuovo in un filo a parte.
+func dockMicMuto() (muto, ok bool) {
+	dkMicMu.Lock()
+	defer dkMicMu.Unlock()
+	ogni := 5 * time.Second
+	if !dkMicNoto && !dkMicLetto.IsZero() {
+		ogni = 30 * time.Second // nessun microfono o Windows non risponde: si riprova piano
+	}
+	if !dkMicVa && time.Since(dkMicLetto) >= ogni {
+		dkMicVa = true
+		dkMicLetto = time.Now()
+		go func() {
+			defer func() { dkMicMu.Lock(); dkMicVa = false; dkMicMu.Unlock() }()
+			defer guard("dock:micMuto")
+			m, err := audioMic(-1)
+			dkMicMu.Lock()
+			dkMicLetto = time.Now()
+			if err != nil {
+				dkMicNoto = false
+			} else {
+				dkMicMuto, dkMicNoto = m, true
+			}
+			dkMicMu.Unlock()
+		}()
+	}
+	return dkMicMuto, dkMicNoto
+}
 
 // dockChiusaScelti: i valori dell'isola chiusa nella modalità di adesso.
 func dockChiusaScelti() []string {
@@ -264,8 +312,23 @@ func dockDati(aperto bool) map[string]interface{} {
 		if f := dockFpsOra(); f > 0 {
 			p["fps"] = f
 		}
+		// 3.3.1 (sw331-01, gra331-25): le facce del Tasso vivo a isola chiusa guardano anche lo
+		// spazio sul disco e il Boost. Costano niente: il disco è già in liveStats, il Boost è in memoria.
+		if _, ok := p["discoLibero"]; !ok {
+			p["discoLibero"] = ls["diskFree"]
+		}
+		b := boostInfo()
+		bg, _ := b["game"].(string)
+		p["boost"] = b["on"] == true || bg != ""
 		gioco, _ := dkGiocoNome.Load().(string)
 		p["gioco"] = gioco
+		// fin331-12: il microfono per la faccia "Bocca chiusa" a isola chiusa (dock.html legge
+		// P.micMuto). Solo con le facce accese; letto al massimo ogni 5 s in un filo a parte.
+		if dockImp().Fa("tassoVivo") {
+			if m, ok := dockMicMuto(); ok {
+				p["micMuto"] = m
+			}
+		}
 		out["piccola"] = p
 		return out
 	}
@@ -454,6 +517,39 @@ func dockGuarda() bool {
 	return dk.stato == dkAperto
 }
 
+var (
+	dkToccoMu sync.Mutex
+	dkTocchi  = map[string]time.Time{}
+)
+
+// dkDoppioTocco: la stessa azione (chiave) è già arrivata meno di "entro" fa. Se no la segna.
+func dkDoppioTocco(chiave string, entro time.Duration) bool {
+	dkToccoMu.Lock()
+	defer dkToccoMu.Unlock()
+	now := time.Now()
+	for k, t := range dkTocchi {
+		if now.Sub(t) > 10*time.Second {
+			delete(dkTocchi, k)
+		}
+	}
+	if t, ok := dkTocchi[chiave]; ok && now.Sub(t) < entro {
+		return true
+	}
+	dkTocchi[chiave] = now
+	return false
+}
+
+// dockMessaggio: un messaggio (in italiano, si traduce qui) per chi ha toccato qualcosa nell'isola.
+// Con l'isola aperta lo scrive l'isola. Chiusa (il gioco è partito, si è aperta una finestra per
+// scegliere) nella finestrella del filo non si leggerebbe e coprirebbe l'isola (gra331-04): va in un
+// avviso di Windows. Senza icona vicino all'orologio, lo riceve l'isola come prima.
+func dockMessaggio(it string) {
+	t := trGo(it)
+	if dockGuarda() || !trayAvvisoTesto("Tasso Island", t) {
+		dockManda("messaggio", t)
+	}
+}
+
 // dockApertaApposta: l'isola è aperta per scelta (clic, Ctrl+Alt+B, o un clic dentro dopo averla
 // aperta col mouse). Aperta solo passandoci sopra no: il mouse che passa non è una richiesta.
 func dockApertaApposta() bool {
@@ -534,11 +630,25 @@ func dockPing() float64 {
 			defer guard("dock:ping")
 			v := icmpEcho(net.IPv4(1, 1, 1, 1), 1500*time.Millisecond)
 			dkPingMu.Lock()
-			dkPing, dkPingAt, dkPingVa = v, time.Now(), false
+			dkPingAt, dkPingVa = time.Now(), false
+			dkPingTieni(v, dkPingAt)
 			dkPingMu.Unlock()
 		}()
 	}
-	if time.Since(dkPingAt) > 15*time.Second {
+	return dkPingValore(time.Now())
+}
+
+// dkPingTieni: 3.3.1 (gra331-25) un ping perso non cancella il numero: si tiene l'ultimo valore
+// buono per 15 s, così l'isola chiusa non si accorcia e si riallarga sopra il gioco. Con dkPingMu preso.
+func dkPingTieni(v float64, ora time.Time) {
+	if v >= 0 {
+		dkPing, dkPingOK = v, ora
+	}
+}
+
+// dkPingValore: il ping da mostrare (-1 = nessuna risposta buona negli ultimi 15 s). Con dkPingMu preso.
+func dkPingValore(ora time.Time) float64 {
+	if dkPingOK.IsZero() || ora.Sub(dkPingOK) > 15*time.Second {
 		return -1
 	}
 	return dkPing
@@ -917,6 +1027,9 @@ func dockAzione(nome, arg string) string {
 			return ecoApri(arg)
 		}
 	case "mia":
+		if dkDoppioTocco("mia:"+arg, 1500*time.Millisecond) {
+			return "ok" // doppio clic: Gmail non si apre in due schede (gra331-21)
+		}
 		return dockApriMia(arg)
 	case "aggiungiApp", "aggiungiCartella", "aggiungiFile":
 		// la finestra per scegliere può restare aperta minuti: in un filo a parte, così gli altri
@@ -940,9 +1053,7 @@ func dockAzione(nome, arg string) string {
 			if r != "" && r != "ok" && r != "no" {
 				// l'isola si è chiusa per lasciar vedere la finestra per scegliere: il messaggio va in
 				// un avviso di Windows, se no nella finestrella del filo non si leggerebbe
-				if !trayAvvisoTesto("Tasso Island", trGo(r)) {
-					dockManda("messaggio", r)
-				}
+				dockMessaggio(r)
 			}
 		}()
 		return "ok"
@@ -960,7 +1071,7 @@ func dockAzione(nome, arg string) string {
 				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 				// il pannello scrive già "Spento": un messaggio solo se qualcosa non è tornato com'era
 				if n := len(msgs); n > 0 && strings.HasPrefix(msgs[n-1], "Qualcosa non si è potuto rimettere") {
-					dockManda("messaggio", trGo(msgs[n-1]))
+					dockMessaggio(msgs[n-1])
 				}
 			})
 		}
@@ -968,11 +1079,11 @@ func dockAzione(nome, arg string) string {
 			msgs, ok := boostOnOK()
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 			if !ok && len(msgs) > 0 {
-				dockManda("messaggio", trGo(msgs[0])) // il Boost NON è partito: questo va detto
+				dockMessaggio(msgs[0]) // il Boost NON è partito: questo va detto
 			} else if ok {
 				for _, m := range msgs {
 					if strings.HasPrefix(m, "Non sono riuscito a mettere la modalità Gaming") {
-						dockManda("messaggio", trGo(m)) // acceso solo a metà: va detto
+						dockMessaggio(m) // acceso solo a metà: va detto
 						break
 					}
 				}
@@ -1043,6 +1154,9 @@ func dockAzione(nome, arg string) string {
 			manda(true, "")
 		})
 	case "gioco":
+		if dkDoppioTocco("gioco:"+arg, 3*time.Second) {
+			return "ok" // Steam e Riot ci mettono qualche secondo: un secondo tocco non lo riavvia (sw331-05)
+		}
 		// "Non riesco ad avviare Gioco A." ha dentro il nome: l'isola non la sa tradurre intera, Go sì (a pezzi)
 		if r := launchGame(arg); r != "ok" {
 			return trGo(r)
@@ -1236,6 +1350,19 @@ func dockAzione(nome, arg string) string {
 
 // dockApriTasso: porta davanti la finestra di Tasso, nella modalità e nella pagina chieste ("" = come sono).
 func dockApriTasso(look, pagina string) {
+	// 3.3.1 (sw331-06): se cambia la modalità (Gaming <-> Ufficio), prima la pagina cambia mentre è
+	// ancora dietro o ridotta a icona, e solo dopo la finestra viene davanti: niente lampo della
+	// modalità vecchia. Da nascosta la pagina salta la dissolvenza (startViewTransition) e cambia subito.
+	if (look == "ufficio" || look == "gioco") && (look == "ufficio") != officeMode() {
+		emit("onDockApri", map[string]interface{}{"look": look, "pagina": pagina})
+		go func() {
+			defer guard("dock:apriTasso")
+			time.Sleep(350 * time.Millisecond)
+			trayApri()
+		}()
+		go dockChiudi()
+		return
+	}
 	trayApri()
 	if look != "" || pagina != "" {
 		go func() {
@@ -1274,11 +1401,30 @@ func dockFpsOra() float64 {
 // tiene acceso PresentMon per tutta la partita (costa, e "sporca" l'1% low): usa gli FPS letti
 // mentre l'isola o Tasso si vedono; se non ce ne sono, scrive solo durata e temperature.
 // Prende setMu e dk.mu: non chiamarla con uno dei due già preso.
+// 3.3.1 (fin331-07 B1/B3): Tasso conta solo se è davanti (non aperto dietro al gioco), e con l'isola
+// chiusa PresentMon gira solo se gli FPS sono fra i valori scelti per l'isola chiusa. La faccia
+// "Preoccupato" e il riepilogo usano gli FPS solo quando ci sono già.
 func dockFpsServe() bool {
 	if gamePid.Load() == 0 || officeMode() {
 		return false
 	}
-	return !dockNascostaOra() || tassoVisibile()
+	if dockGuarda() || tassoDavanti() {
+		return true
+	}
+	if dockNascostaOra() {
+		return false
+	}
+	return fpsFraScelti(dockChiusaScelti())
+}
+
+// fpsFraScelti: gli FPS sono fra i valori dell'isola chiusa.
+func fpsFraScelti(v []string) bool {
+	for _, x := range v {
+		if x == "fps" {
+			return true
+		}
+	}
+	return false
 }
 
 // dockFpsGiro: l'unica regola per chi gira di continuo (partita, isola, finestra di Tasso): PresentMon

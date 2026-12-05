@@ -29,8 +29,18 @@ try {
 } catch { Bad 0 'Programmi all''avvio: non riesco a controllarli' 'Riprova tra poco.' '' }
 
 # File temporanei
-$t = [long](Get-FolderSize $TassoTempUtente) + [long](Get-FolderSize (Join-Path $TassoWin 'Temp'))
-if ($TassoTempOriginale) { $t += [long](Get-FolderSize $TassoTempOriginale) }  # i temporanei spostati altrove (es. D:\Temp)
+# fin331-11: con la stessa regola della pulizia (Clear-Folder ... 24): solo i file con modifica E
+# creazione più vecchie di 24 ore. Così "Una pulizia Normale li toglie" è vero (quelli di oggi restano).
+function Get-OldTempSizeSalute([string]$p) {
+  if (-not $p -or -not (Test-Path -LiteralPath $p)) { return [long]0 }
+  $lim = (Get-Date).AddHours(-24); $n = [long]0
+  foreach ($f in @(Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue)) {
+    if ($f.LastWriteTime -lt $lim -and $f.CreationTime -lt $lim) { $n += [long]$f.Length }
+  }
+  return $n
+}
+$t = [long](Get-OldTempSizeSalute $TassoTempUtente) + [long](Get-OldTempSizeSalute (Join-Path $TassoWin 'Temp'))
+if ($TassoTempOriginale) { $t += [long](Get-OldTempSizeSalute $TassoTempOriginale) }  # i temporanei spostati altrove (es. D:\Temp)
 if ($t -gt 2GB) { Bad 10 ('File temporanei: ' + (Fmt $t)) 'La pulizia Normale li toglie in un paio di minuti.' 'clean' }
 elseif ($t -gt 500MB) { Bad 5 ('File temporanei: ' + (Fmt $t)) 'Una pulizia Normale li toglie.' 'clean' }
 else { Good 'File temporanei: pochi' }

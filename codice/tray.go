@@ -26,6 +26,7 @@ import (
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
 
+	"tasso/dock"
 	"tasso/traduce"
 )
 
@@ -185,6 +186,9 @@ func trayChiusuraX() bool {
 	if no {
 		return false
 	}
+	// fin331-10: con la X il portachiavi si chiude subito (prima restava aperto per altri 5 minuti,
+	// riapribile dall'icona vicino all'orologio senza PIN). In un filo a parte: vaultMu non blocca la finestra.
+	go func() { defer guard("tray.go:vaultChiudi"); vaultChiudiEAvvisa() }()
 	pShowWin.Call(uintptr(wv.Window()), 0) // SW_HIDE
 	if !visto {
 		go func() {
@@ -203,7 +207,49 @@ func mostraFinestra(hwnd uintptr) {
 	if ic, _, _ := pIsIconic.Call(hwnd); ic != 0 {
 		pShowWin.Call(hwnd, 9) // SW_RESTORE
 	}
+	rimettiSulloSchermo(hwnd)
 	pSetFg.Call(hwnd)
+}
+
+// rimettiSulloSchermo (fix331-schermi, fin331-14 punto 7): Tasso nascosta vicino all'orologio può
+// tenere le coordinate di uno schermo che intanto è stato spento o staccato. Se la finestra non
+// tocca più nessuno schermo, torna al centro dello schermo principale (con la sua misura, stretta
+// se non ci sta). Se era ingrandita, si ingrandisce di nuovo sullo schermo principale.
+func rimettiSulloSchermo(hwnd uintptr) {
+	if m, _, _ := dkMonitorFromWnd.Call(hwnd, 0); m != 0 { // MONITOR_DEFAULTTONULL
+		return
+	}
+	var princ dkSchermo
+	trovato := false
+	for _, s := range dkSchermi() {
+		if s.princ {
+			princ, trovato = s, true
+			break
+		}
+	}
+	if !trovato {
+		return
+	}
+	zoom, _, _ := dkIsZoomed.Call(hwnd)
+	if zoom != 0 {
+		pShowWin.Call(hwnd, 9) // SW_RESTORE: prima la misura normale, poi di nuovo ingrandita
+	}
+	var r dock.Rett
+	pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	a := princ.lavoro
+	w, h := r.Larg(), r.Alt()
+	if w <= 0 || w > a.Larg() {
+		w = a.Larg()
+	}
+	if h <= 0 || h > a.Alt() {
+		h = a.Alt()
+	}
+	x, y := a.L+(a.Larg()-w)/2, a.T+(a.Alt()-h)/2
+	// HWND_TOP, SWP_NOZORDER|SWP_NOACTIVATE
+	dkSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0x4|0x10)
+	if zoom != 0 {
+		pShowWin.Call(hwnd, 3) // SW_MAXIMIZE: sullo schermo dove ora si trova
+	}
 }
 
 // trayApri: riapre Tasso (nel filo della finestra).

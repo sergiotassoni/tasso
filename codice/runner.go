@@ -750,6 +750,23 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		}
 		emit("onRunStart", map[string]interface{}{"level": level, "steps": list, "end": fine})
 		logLine(fmt.Sprintf(trGo("Tasso %s - inizio (%d passaggi)"), appVersion, len(sel)))
+		// fin331-17 (6): per il tecnico, solo nel file (non nella finestra): livello, chi l'ha avviata, permessi
+		soloFile := func(s string) {
+			if lf != nil {
+				fmt.Fprintln(lf, time.Now().Format("15:04:05")+"  "+s)
+			}
+		}
+		{
+			chi := "avviata da te"
+			if scheduledRun.Load() || runAuto.Load() {
+				chi = "programmata"
+			}
+			adm := "no"
+			if elevato() {
+				adm = "sì"
+			}
+			soloFile(fmt.Sprintf("   livello %d, %s, amministratore: %s", level, chi, adm))
+		}
 
 		snapOK := true
 		for _, s := range sel {
@@ -793,6 +810,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				fatti.Store(int32(done))
 				problemi++
 				probl.Store(int32(problemi))
+				soloFile("   → saltato")
 				emit("onStepDone", map[string]interface{}{"index": i, "freed": 0, "stato": "saltato"})
 				continue
 			}
@@ -848,6 +866,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			if stato == "errore" && passoChePulisce[s.ID] {
 				errori++
 			}
+			soloFile("   → " + stato) // fin331-17 (6): l'esito di ogni passaggio anche nel file
 			emit("onStepDone", map[string]interface{}{"index": i, "freed": r.Freed, "stato": stato})
 		}
 		// Spazio liberato onesto: oltre alla somma di quello che i passaggi dicono di aver tolto,

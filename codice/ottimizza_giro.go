@@ -94,6 +94,14 @@ func giroOtt(modo string) {
 	elenco := ottimizza.Elenco(modo)
 	emit("onOttStato", map[string]interface{}{"fase": "sistemo", "modo": modo, "totale": len(elenco)})
 	a := ambienteOtt(ctx, logf)
+	// fin331-17 (3): un punto di ripristino una volta, PRIMA di ogni cambio, in Gaming e in Ufficio
+	// (prima c'era solo in Ufficio e dopo i cambi "win"). Se ce n'è già uno delle ultime 24 ore il
+	// passo lo usa senza crearne un altro. Se non riesce vado avanti: ogni voce ha il suo com'era.
+	if !ottStop.Load() {
+		if _, err := (pulVero{ctx: ctx, log: logf}).Pulisci("backup"); err != nil {
+			logf("Punto di ripristino non creato (" + err.Error() + "): vado avanti, ogni modifica ha comunque il suo com'era.")
+		}
+	}
 	var fatteOra []string
 	fatte, pulite, fatti := 0, 0, 0
 	nonRiuscite, saltate, parziali := 0, 0, 0
@@ -343,12 +351,19 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 		pct = 15
 		prog(pct, "Apro i programmi di tutti i giorni…")
 		tAp := time.Now()
-		m.Apertura = aperturaOtt(ctx, func(f float64) {
-			resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
-			prog(15+f*30, "Apro i programmi di tutti i giorni…")
-		}, logf)
-		if ctx.Err() == nil {
-			salvaStimaAperturaOtt(time.Since(tAp).Seconds())
+		if modo == ottimizza.ModoUfficio && inChiamataOtt() {
+			// fin331-10: in chiamata (microfono in uso o riunione di Teams/Zoom) non apro Esplora file,
+			// Blocco note e browser: chi guarda lo schermo condiviso li vedrebbe, e la misura sarebbe falsata
+			logf("Apertura dei programmi: saltata, sei in una chiamata (si vedrebbe sullo schermo condiviso).")
+			m.Apertura = map[string]int{}
+		} else {
+			m.Apertura = aperturaOtt(ctx, func(f float64) {
+				resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
+				prog(15+f*30, "Apro i programmi di tutti i giorni…")
+			}, logf)
+			if ctx.Err() == nil {
+				salvaStimaAperturaOtt(time.Since(tAp).Seconds())
+			}
 		}
 		if p, _, ok := ottimizza.AperturaTotale(m.Apertura, nil); ok {
 			valori["apertura"] = math.Round(p*10) / 10
@@ -798,3 +813,6 @@ func secondiUnaCifra(x float64) string {
 	}
 	return t
 }
+
+// inChiamataOtt: fin331-10, un programma usa il microfono o l'isola vede una riunione (Teams, Zoom…).
+func inChiamataOtt() bool { return micInUso() || dockInRiunione() }

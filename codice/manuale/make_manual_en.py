@@ -120,7 +120,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Cleans, repairs and boosts your PC. In one click.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3  ·  Windows 10 and 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.1  ·  Windows 10 and 11  ·  2026')
     c.restoreState()
 
 
@@ -140,7 +140,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3 manual')
+                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.1 manual')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -590,7 +590,7 @@ faq = [
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.1', 'small')]
 
 doc.build(S)
 print('ok')

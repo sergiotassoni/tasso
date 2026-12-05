@@ -1057,7 +1057,9 @@ func rimettiOtt(id string) ottimizza.Esito {
 	ottMu.Lock()
 	defer ottMu.Unlock()
 	st := caricaOtt()
-	return ottimizza.Rimetti(id, a, st, salvaOtt)
+	e := ottimizza.Rimetti(id, a, st, salvaOtt)
+	scriviRimetti("Ottimizza tutto, Rimetti: "+id, e.Stato != ottimizza.VoceErrore, []string{e.Stato + " " + e.Motivo}) // fin331-17
+	return e
 }
 
 // applicaUnaOtt: riaccende una sola modifica (interruttore riacceso nell'elenco).
@@ -1094,7 +1096,14 @@ func rimettiTuttoOtt(forza bool) ([]ottimizza.Esito, bool) {
 	ottMu.Lock()
 	defer ottMu.Unlock()
 	st = caricaOtt()
-	return ottimizza.RimettiTutto(a, st, salvaOtt)
+	es, ok := ottimizza.RimettiTutto(a, st, salvaOtt)
+	// fin331-17: logs\rimetti.txt, una riga per voce (id, stato, motivo)
+	righe := make([]string, 0, len(es))
+	for _, e := range es {
+		righe = append(righe, strings.TrimSpace(e.ID+" "+e.Stato+" "+e.Motivo))
+	}
+	scriviRimetti("Ottimizza tutto, Rimetti tutto", ok, righe)
+	return es, ok
 }
 
 // attiveOtt: quante modifiche di Ottimizza tutto ci sono da rimettere.

@@ -475,8 +475,14 @@ func TestPuliziaNonRimette(t *testing.T) {
 		t.Fatalf("%+v", es)
 	}
 	p := a.Pul.(*pulFinto)
-	if len(p.fatti) == 0 || p.fatti[0] != "backup" {
-		t.Fatalf("prima il backup (come la pulizia Media): %v", p.fatti)
+	// fin331-17: il punto di ripristino ("backup") si fa una volta all'inizio del giro, non qui
+	if len(p.fatti) == 0 || p.fatti[0] != "temp_user" {
+		t.Fatalf("la pulizia comincia dai temporanei: %v", p.fatti)
+	}
+	for _, f := range p.fatti {
+		if f == "backup" {
+			t.Fatalf("il backup non si ripete nella pulizia: %v", p.fatti)
+		}
 	}
 	if len(st.Attive()) != 0 {
 		t.Fatal("la pulizia non è una voce da rimettere")

@@ -1,4 +1,4 @@
-TASSO 3.3
+TASSO 3.3.1
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
@@ -43,6 +43,30 @@ WHERE IT SAVES ITS STUFF
 The full manual, with step-by-step explanations, is in the file Manual_Tasso_EN.pdf.
 The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.3.1
+------------------------------------------------------------
+- Living Tasso: on the closed island, top left, instead of the word TASSO
+  there is Tasso, who changes face depending on what happens (Boost on,
+  game over, disk almost full, music, microphone off...). The faces are
+  explained in the island settings, under "Tasso's faces". You can also
+  turn it off there.
+- If you install Tasso now, the island is solid black. If you update, you
+  keep your choices: transparency and theme don't change.
+- Tidier island notifications: at most 30, each one goes away by itself
+  after 2 hours and duplicates become one. The message alert is shorter
+  and Tasso winks.
+- "Needs HWiNFO open": one tap and Tasso opens HWiNFO, if it is installed.
+  Without sensors the CPU column shows how busy the processor is.
+- Clip button: the alert comes straight away, and if no game is open Tasso
+  tells you.
+- Games on the island: the last 5 plus "All". A tap on a game opens its
+  page in Tasso.
+- Tasso Zip 1.3.4 and Tasso PDF 1.1.4 in the same installer: windows in the
+  middle and at the right size even on screens with high Windows scaling,
+  and many small fixes.
+- Many visual and translation fixes all over the program.
 
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3

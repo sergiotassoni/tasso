@@ -1,4 +1,4 @@
-TASSO 3.3
+TASSO 3.3.1
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
@@ -41,6 +41,30 @@ DOVE SALVA LE SUE COSE
 Il manuale completo, con le spiegazioni passo passo, è nel file Manuale_Tasso.pdf.
 L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.3.1
+------------------------------------------------------------
+- Il Tasso vivo: nell'isola chiusa, in alto a sinistra, al posto della
+  scritta TASSO c'è il Tasso che cambia faccia secondo quello che succede
+  (Boost acceso, gioco finito, disco quasi pieno, musica, microfono
+  spento...). Le facce sono spiegate nelle impostazioni dell'isola, alla
+  voce "Le facce del Tasso". Lì puoi anche spegnerlo.
+- Chi installa Tasso adesso trova l'isola nera piena. Chi aggiorna tiene
+  le scelte che aveva: trasparenza e tema non cambiano.
+- Notifiche dell'isola più ordinate: al massimo 30, ognuna va via da sola
+  dopo 2 ore e i doppioni diventano uno solo. L'avviso dei messaggi è più
+  corto e il Tasso fa l'occhiolino.
+- "Serve HWiNFO aperto": un tocco e Tasso apre HWiNFO, se è installato.
+  Senza sensori la colonna CPU mostra quanto è usato il processore.
+- Tasto della clip: l'avviso arriva subito, e se non c'è un gioco aperto
+  Tasso lo dice.
+- Giochi nell'isola: gli ultimi 5 più "Tutti". Un tocco su un gioco apre
+  la sua scheda in Tasso.
+- Tasso Zip 1.3.4 e Tasso PDF 1.1.4 nello stesso installatore: finestre al
+  centro e della misura giusta anche su schermi con la scala di Windows
+  alta, e tante piccole correzioni.
+- Tante correzioni grafiche e di traduzione in tutto il programma.
 
 ------------------------------------------------------------
 NOVITÀ DELLA 3.3

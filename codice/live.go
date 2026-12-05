@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unsafe"
@@ -442,6 +443,22 @@ func tassoVisibile() bool {
 	return r == 0 && v != 0
 }
 
+// tassoDavanti (3.3.1, fin331-07 B1): la finestra di Tasso è sullo schermo ED è (o è stata negli
+// ultimi 15 secondi) la finestra in primo piano. Tasso aperto ma coperto dal gioco non conta: prima
+// teneva acceso PresentMon, nvidia-smi e l'analisi per tutta la partita.
+func tassoDavanti() bool {
+	if !tassoVisibile() {
+		return false
+	}
+	if fg, _, _ := pForegroundWin.Call(); fg != 0 && fg == uintptr(wv.Window()) {
+		tassoDavantiAt.Store(time.Now().UnixNano())
+		return true
+	}
+	return time.Since(time.Unix(0, tassoDavantiAt.Load())) < 15*time.Second
+}
+
+var tassoDavantiAt atomic.Int64
+
 // gpuVisto: qualcuno guarda adesso i numeri della scheda video (pannellino, isola sullo schermo,
 // finestra di Tasso). Se no basta leggerla più di rado (vedi startLiveMonitor).
 func gpuVisto() bool {
@@ -464,12 +481,10 @@ func gpuWatched() bool {
 			return true
 		}
 	}
-	if wv == nil {
-		return false
+	if gamePid.Load() != 0 {
+		return tassoDavanti() // 3.3.1 (fin331-07 B1): in partita Tasso conta solo se è davanti
 	}
-	r, _, _ := pIsIconic.Call(uintptr(wv.Window()))
-	v, _, _ := pIsWindowVisible.Call(uintptr(wv.Window())) // nascosta nell'icona vicino all'orologio (tray.go)
-	return r == 0 && v != 0
+	return tassoVisibile() // non a icona e non nascosta nell'icona vicino all'orologio (tray.go)
 }
 
 // il lettore NVIDIA che resta acceso (vedi startLiveMonitor)

@@ -432,6 +432,37 @@ func vaultLock() string {
 	return "ok"
 }
 
+// vaultChiudiEAvvisa: fin331-10, chiude il portachiavi se è aperto (X della finestra, PC bloccato
+// con Win+L) e lo dice alla pagina, che si svuota.
+func vaultChiudiEAvvisa() {
+	vaultMu.Lock()
+	aperto := vaultKey != nil
+	if aperto {
+		vaultLockNow()
+	}
+	vaultMu.Unlock()
+	if aperto {
+		emit("onVaultLocked", nil)
+	}
+}
+
+// vaultAperto: il portachiavi è aperto adesso.
+func vaultAperto() bool {
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	return vaultKey != nil
+}
+
+// potaPortachiaviVecchi: tiene solo gli ultimi n portachiavi-vecchio-*.dat (con il loro .bak).
+func potaPortachiaviVecchi(n int) {
+	l, _ := filepath.Glob(filepath.Join(appDir, "portachiavi-vecchio-*.dat"))
+	sort.Strings(l) // la data nel nome: l'ordine dei nomi è l'ordine nel tempo
+	for i := 0; i < len(l)-n; i++ {
+		_ = togliFileApp(l[i])
+		_ = togliFileApp(l[i] + ".bak")
+	}
+}
+
 // pwStrength: 0 debole, 1 media, 2 forte.
 func pwStrength(pw string) int {
 	var lo, up, dg, sy bool
@@ -658,10 +689,21 @@ func vaultReset() string {
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
 	vaultLockNow()
-	if err := togliFileApp(vaultPath()); err != nil && !os.IsNotExist(err) {
-		return "Non riesco a cancellarlo."
+	// fin331-10: il file cifrato non si cancella, si mette da parte (portachiavi-vecchio-<data>.dat,
+	// gli ultimi 3): se il PIN torna in mente si può ancora riaprire rinominandolo portachiavi.dat.
+	// Cifrato com'è, tenerlo non toglie niente alla sicurezza. Se non si sposta, si cancella come prima.
+	vecchio := filepath.Join(appDir, "portachiavi-vecchio-"+time.Now().Format("20060102-150405")+".dat")
+	if _, err := os.Lstat(vaultPath()); err == nil {
+		if rinominaApp(vaultPath(), vecchio) != nil {
+			if err := togliFileApp(vaultPath()); err != nil && !os.IsNotExist(err) {
+				return "Non riesco a cancellarlo."
+			}
+		}
 	}
-	_ = togliFileApp(vaultPath() + ".bak")
+	if _, err := os.Lstat(vaultPath() + ".bak"); err == nil && rinominaApp(vaultPath()+".bak", vecchio+".bak") != nil {
+		_ = togliFileApp(vaultPath() + ".bak") // se restasse, vaultExists lo riprenderebbe
+	}
+	potaPortachiaviVecchi(3)
 	_ = togliFileApp(vaultPath() + ".tmp")
 	_ = togliFileApp(guardPath())
 	guardScriviReg(vaultGuard{}) // portachiavi nuovo: si riparte da zero anche nella copia in HKLM

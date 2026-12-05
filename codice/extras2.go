@@ -52,7 +52,7 @@ func backup() {
 		fine(ko, "Non riesco a preparare il backup: riprova tra poco.")
 		return
 	}
-	args := `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "` + ps + `"`
+	args := `-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "` + ps + `"` // fin331-06: niente -WindowStyle Hidden, la finestra la nasconde già avviaDaUtente (SW_HIDE)
 	if err := avviaDaUtente(sysExe("powershell.exe"), args, dir, true); err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DISABLED_BY_POLICY) {
 			fine(ko, errScriptBloccati.Error()) // AppLocker vieta powershell.exe

@@ -40,6 +40,9 @@ type Barra struct {
 	MieiPannelli []PannelloMio `json:"mieiPannelli,omitempty"`
 	// SoloTasto (solo Gaming): sopra i giochi niente filo sul bordo, la barra si apre solo col tasto.
 	SoloTasto bool `json:"soloTasto,omitempty"`
+	// SopraFilm (Sergio 5/12): l'isola resta sullo schermo anche sopra film e video a schermo intero
+	// (di base sparisce). Gaming e Ufficio hanno ognuna la sua scelta.
+	SopraFilm bool `json:"sopraFilm,omitempty"`
 	// Grandezza dell'isola aperta: "" o "auto" (si adatta allo schermo), "piccola", "media", "grande",
 	// "moltoGrande". Si somma
 	// all'ingrandimento di Windows (DPI).
@@ -331,7 +334,8 @@ func (p Promemoria) Scade() int64 {
 // fra i quadrati da solo non legge niente, serve il tocco su "Tieni i testi copiati".
 // Si accendono con un tocco dalle impostazioni dell'isola (o da Tasso Island).
 var FunzioniBase = map[string]bool{
-	"caldo": true, "ping": true, "riepilogo": true, "pausa": true, "clip": true, "mirino": false,
+	"tassoVivo": true, // Sergio 5/12: il Tasso dell'isola chiusa cambia faccia (si spegne nelle impostazioni)
+	"caldo":     true, "ping": true, "riepilogo": true, "pausa": true, "clip": true, "mirino": false,
 	"gratis": false, "sconti": false, "download": true,
 	"agenda": false, "micCam": true, "riunione": true, "batteria": true, "appunti": false,
 }
@@ -534,10 +538,10 @@ func TemaValido(t string) bool { return t == "" || temi[t] || t == "nero" } // "
 // MaxTrasparenza: oltre non si leggono più i numeri.
 const MaxTrasparenza = 80
 
-// Trasparenze di base: Gaming più trasparente (si vede il gioco), Ufficio quasi pieno.
+// Trasparenze di base per chi installa da zero: isola nera piena (Sergio 5/12). Chi aveva la 3.3 resta al 30% (settings.go).
 const (
-	TrasparenzaGaming  = 30 // Sergio (1 dic, sera): tutto parte al 30%
-	TrasparenzaUfficio = 30
+	TrasparenzaGaming  = 0 // Sergio 5/12: di base l'isola è "nero nero nero"; la trasparenza la sceglie chi la vuole
+	TrasparenzaUfficio = 0
 )
 
 func normalizzaBarra(b Barra, ufficio bool) Barra {
@@ -1177,24 +1181,88 @@ func IsBrowser(t string) bool { return isBrowser(strings.ToLower(t)) }
 //   - WhatsApp, Telegram, Signal, Messenger, Teams, Skype, Instagram: il titolo è il nome del
 //     gruppo e il testo comincia con "Nome: …" (oppure il titolo è "Nome @ Gruppo");
 //   - Discord: i messaggi dei server hanno il canale nel titolo, "Nome (#canale, Server)".
+//
+// 3.3.1 (fin331-12): EGruppo dice true solo quando è sicuro (" @ ", il "~" di WhatsApp davanti a
+// chi non è in rubrica, il canale di Discord). "Mamma" con "Attenzione: ho cambiato numero" NON è un
+// gruppo: un messaggio privato può cominciare con "Parola: …". Per "Nome: …" serve Gruppi.EGruppo,
+// che guarda se la stessa chat ha mostrato almeno 2 nomi diversi negli ultimi 30 minuti.
 func EGruppo(app, titolo, testo string) bool {
+	sicuro, _ := gruppoIndizi(app, titolo, testo)
+	return sicuro
+}
+
+// gruppoIndizi: sicuro = è un gruppo di sicuro; chi = il nome prima dei ":" ("" se non c'è).
+func gruppoIndizi(app, titolo, testo string) (sicuro bool, chi string) {
 	titolo, testo = strings.TrimSpace(titolo), strings.TrimSpace(testo)
 	switch app {
 	case "discord":
-		return strings.Contains(titolo, "(#") || strings.Contains(titolo, ", #")
+		return strings.Contains(titolo, "(#") || strings.Contains(titolo, ", #"), ""
 	case "whatsapp", "telegram", "signal", "messenger", "teams", "skype", "instagram":
 		if strings.Contains(titolo, " @ ") {
-			return true
+			return true, ""
 		}
 		i := strings.Index(testo, ": ")
 		if i <= 0 || i > 60 || titolo == "" {
-			return false
+			return false, ""
 		}
-		chi := strings.TrimSpace(testo[:i])
+		chi = strings.TrimSpace(testo[:i])
+		// WhatsApp mette "~" davanti a chi scrive in un gruppo e non è in rubrica ("~ Luca: ciao")
+		tilde := app == "whatsapp" && strings.HasPrefix(chi, "~")
+		chi = strings.TrimSpace(strings.TrimLeft(chi, "~"))
 		// un nome: al massimo 4 parole, senza a capo, e diverso da chi scrive in privato (il titolo)
-		return chi != "" && !strings.EqualFold(chi, titolo) && !strings.ContainsAny(chi, "\n\r") && len(strings.Fields(chi)) <= 4
+		if chi == "" || strings.EqualFold(chi, titolo) || strings.ContainsAny(chi, "\n\r") || len(strings.Fields(chi)) > 4 {
+			return false, ""
+		}
+		return tilde, chi
 	}
-	return false
+	return false, ""
+}
+
+// GruppiFinestra: per quanto si ricordano i nomi visti in una chat (secondi).
+const GruppiFinestra = 30 * 60
+
+// Gruppi: i nomi visti prima dei ":" in ogni chat (app + titolo), con l'ora. Nel dubbio si avvisa:
+// una chat è un gruppo solo se negli ultimi 30 minuti ha mostrato almeno 2 nomi diversi. Il primo
+// "Promemoria: …" di una chat privata resta privato. Non è sicuro per più fili: chi lo usa tiene il
+// suo lucchetto (dkAvMu).
+type Gruppi struct {
+	visti map[string]map[string]int64 // chat -> nome (minuscolo) -> ultima volta
+}
+
+// EGruppo: come EGruppo del pacchetto, ma ricorda il nome di chi scrive (ora = ora unix
+// dell'avviso) e dice true dal secondo nome diverso nella stessa chat.
+func (g *Gruppi) EGruppo(app, titolo, testo string, ora int64) bool {
+	sicuro, chi := gruppoIndizi(app, titolo, testo)
+	if g.visti == nil {
+		g.visti = map[string]map[string]int64{}
+	}
+	// pulizia: via i nomi più vecchi di 30 minuti (e le chat rimaste vuote)
+	for k, nomi := range g.visti {
+		for n, t := range nomi {
+			if ora-t > GruppiFinestra || t-ora > GruppiFinestra {
+				delete(nomi, n)
+			}
+		}
+		if len(nomi) == 0 {
+			delete(g.visti, k)
+		}
+	}
+	if sicuro {
+		return true
+	}
+	if chi == "" {
+		return false
+	}
+	k := app + "\x00" + strings.ToLower(strings.TrimSpace(titolo))
+	nomi := g.visti[k]
+	if nomi == nil {
+		nomi = map[string]int64{}
+		g.visti[k] = nomi
+	}
+	if t, ok := nomi[strings.ToLower(chi)]; !ok || ora > t {
+		nomi[strings.ToLower(chi)] = ora
+	}
+	return len(nomi) >= 2
 }
 
 // SchermoAdesso: porta il numero dello schermo salvato a quello di ADESSO, cercando lo schermo per

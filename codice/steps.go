@@ -277,6 +277,8 @@ function Get-SafeRoot([string]$p) {
   $leaf = @($TassoTempUtente, $TassoTempOriginale)
   if ($TassoWin) { $leaf += @(($TassoWin + '\Temp'), ($TassoWin + '\SoftwareDistribution\Download'), ($TassoWin + '\Minidump'), ($TassoWin + '\LiveKernelReports'), ($TassoWin + '\ServiceProfiles\LocalService\AppData\Local\Temp'), ($TassoWin + '\ServiceProfiles\NetworkService\AppData\Local\Temp')) }
   if ($TassoSysDrive) { $leaf += @(($TassoSysDrive + '\AMD'), ($TassoSysDrive + '\NVIDIA')) }
+  # fin331-11: le cache della scheda video dei driver di oggi in AppData\LocalLow (solo queste due, come cancella_sicura.go)
+  if ($TassoProfiloVero) { $leaf += @(($TassoProfiloVero + '\AppData\LocalLow\NVIDIA\PerDriverVersion\DXCache'), ($TassoProfiloVero + '\AppData\LocalLow\Intel\ShaderCache')) }
   # "Contenitori": solo le cartelle che ci sono dentro, mai loro.
   $cont = @($TassoLocal, $TassoRoaming, $TassoPD, $TassoPF, $TassoPF86)
   if ($TassoSysDrive) { $cont += ($TassoSysDrive + '\Intel') }
@@ -710,8 +712,9 @@ $GpuCaches = @(
   (Join-Path $env:LOCALAPPDATA 'AMD\VkCache'),
   (Join-Path $env:LOCALAPPDATA 'Intel\ShaderCache'),
   # driver di oggi: NVIDIA e Intel tengono la cache in AppData\LocalLow (le cartelle in Local restano per i driver vecchi)
-  (Join-Path (Split-Path $env:LOCALAPPDATA) 'LocalLow\NVIDIA\PerDriverVersion\DXCache'),
-  (Join-Path (Split-Path $env:LOCALAPPDATA) 'LocalLow\Intel\ShaderCache')
+  # (dal profilo vero, come Get-SafeRoot e cancella_sicura.go: fin331-11)
+  (Join-Path $(if ($TassoProfiloVero) { $TassoProfiloVero } else { Split-Path (Split-Path $env:LOCALAPPDATA) }) 'AppData\LocalLow\NVIDIA\PerDriverVersion\DXCache'),
+  (Join-Path $(if ($TassoProfiloVero) { $TassoProfiloVero } else { Split-Path (Split-Path $env:LOCALAPPDATA) }) 'AppData\LocalLow\Intel\ShaderCache')
 )
 `
 
@@ -1653,17 +1656,38 @@ function Test-InUso([string]$p, [switch]$Sempre) {
     return ($e -is [IO.IOException] -and ($hr -eq 0x20 -or $hr -eq 0x21))
   }
 }
-function Get-OldTempSize([string]$p, [double]$hours) {
-  # Come Clear-Folder $p $hours: solo i file con modifica E creazione più vecchie di $hours ore, e non in uso.
+function Get-SizePulibile([string]$p, [double]$hours) {
+  # fin331-11: conta solo quello che Clear-Folder toglierebbe davvero. Le stesse prove della pulizia
+  # (cartella fra quelle che Tasso pulisce, niente percorsi di rete, niente giunzioni dalla radice
+  # fidata) e, misurando, non entra nelle giunzioni (la pulizia toglie solo il collegamento).
+  # $hours > 0: solo i file con modifica E creazione più vecchie di $hours ore, e non in uso.
   if (-not $p -or -not (Test-Path -LiteralPath $p)) { return [long]0 }
-  $lim = (Get-Date).AddHours(-$hours); $t = [long]0
-  foreach ($f in @(Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue)) {
-    if ($f.LastWriteTime -ge $lim -or $f.CreationTime -ge $lim) { continue }
-    if (Test-InUso $f.FullName) { continue }
-    $t += [long]$f.Length
+  $root = Get-SafeRoot $p
+  if (-not $root) { return [long]0 }
+  try { $full = [IO.Path]::GetFullPath($p).TrimEnd('\') } catch { return [long]0 }
+  if (-not (Test-NoReparse $full $root)) { return [long]0 }
+  $lim = $null; if ($hours -gt 0) { $lim = (Get-Date).AddHours(-$hours) }
+  $t = [long]0; $st = New-Object System.Collections.Stack
+  try { $st.Push((New-Object IO.DirectoryInfo $full)) } catch { return [long]0 }
+  while ($st.Count) {
+    $d = $st.Pop()
+    try {
+      foreach ($f in $d.EnumerateFiles()) {
+        if ($lim -and ($f.LastWriteTime -ge $lim -or $f.CreationTime -ge $lim)) { continue }
+        if ($lim -and (Test-InUso $f.FullName)) { continue }
+        $t += [long]$f.Length
+      }
+    } catch {}
+    try { foreach ($s in $d.EnumerateDirectories()) { if (-not ($s.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $st.Push($s) } } } catch {}
   }
   return $t
 }
+function Get-OldTempSize([string]$p, [double]$hours) {
+  # Come Clear-Folder $p $hours: solo i file con modifica E creazione più vecchie di $hours ore, e non in uso.
+  return (Get-SizePulibile $p $hours)
+}
+# Le cache che la pulizia svuota per intero (Clear-Folder senza età): stesse prove della pulizia.
+function Get-CacheSize([string]$p) { return (Get-SizePulibile $p 0) }
 $junk = [long]0
 # Tasso 3.1.1: anche i byte per passaggio (chiavi = id dei passaggi), così la finestra di conferma
 # somma solo quello che il livello scelto tocca davvero. junk resta il totale (Home e voto).
@@ -1687,7 +1711,7 @@ foreach ($b in $BrowserRoots) {
   $aperto = @(Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0
   $bs = [long]0
   Get-ChildItem -LiteralPath $b.Root -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
-    foreach ($sub in @('Cache', 'Code Cache', 'GPUCache', 'cache2')) { $bs += Get-FolderSize (Join-Path $_.FullName $sub) }
+    foreach ($sub in @('Cache', 'Code Cache', 'GPUCache', 'cache2')) { $bs += Get-CacheSize (Join-Path $_.FullName $sub) }
   }
   if ($aperto) { $browserOpen += $bs; if ($bs -gt 0 -and $apertiNomi -notcontains $b.Label) { $apertiNomi += $b.Label } } else { $junk += $bs; $cat.browser += $bs }
 }
@@ -1714,7 +1738,7 @@ foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) {
   if ($drvBusy) { break }
 }
 if (-not $drvBusy) {
-  foreach ($p in @((Join-Path ($TassoSysDrive + '\') 'AMD'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA'), (Join-Path ($TassoSysDrive + '\') 'Intel\Logs'), (Join-Path ($TassoSysDrive + '\') 'Intel\ExtremeGraphics'), (Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader'))) { $cat.driver_leftovers += Get-FolderSize $p }
+  foreach ($p in @((Join-Path ($TassoSysDrive + '\') 'AMD'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA'), (Join-Path ($TassoSysDrive + '\') 'Intel\Logs'), (Join-Path ($TassoSysDrive + '\') 'Intel\ExtremeGraphics'), (Join-Path $env:ProgramData 'NVIDIA Corporation\Downloader'))) { $cat.driver_leftovers += Get-CacheSize $p }
 }
 $junk += $cat.driver_leftovers
 # LiveKernelReports: la pulizia toglie solo i rapporti più vecchi di 3 giorni, quindi conto solo quelli.
@@ -1735,11 +1759,11 @@ foreach ($a in @(
   @{ Nome = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
 )) {
   if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) {
-    $as = [long]0; foreach ($p in $a.Paths) { $as += Get-FolderSize $p }
+    $as = [long]0; foreach ($p in $a.Paths) { $as += Get-CacheSize $p }
     if ($as -gt 0) { $appOpen += $as; if ($apertiNomi -notcontains $a.Nome) { $apertiNomi += $a.Nome } }
     continue
   }
-  foreach ($p in $a.Paths) { $cat.app_cache += Get-FolderSize $p }
+  foreach ($p in $a.Paths) { $cat.app_cache += Get-CacheSize $p }
 }
 # Cache di launcher e app (game_cache): stesse cartelle e stesse età del passaggio.
 $cat.game_cache = [long]0
@@ -1760,11 +1784,11 @@ if ($gcSteam) {
 }
 foreach ($a in $gcApps) {
   if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) { continue }
-  foreach ($p in @($a.Paths | Where-Object { $_ })) { if ($a.Age -gt 0) { $cat.game_cache += Get-OldTempSize $p $a.Age } else { $cat.game_cache += Get-FolderSize $p } }
+  foreach ($p in @($a.Paths | Where-Object { $_ })) { if ($a.Age -gt 0) { $cat.game_cache += Get-OldTempSize $p $a.Age } else { $cat.game_cache += Get-CacheSize $p } }
 }
 # Pulizia file di sistema (cleanmgr): rapporti errori e dump, minidump e log più vecchi di 14 giorni.
 $cat.cleanmgr = [long]0
-foreach ($p in @((Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportArchive'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportQueue'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'))) { $cat.cleanmgr += Get-FolderSize $p }
+foreach ($p in @((Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportArchive'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\ReportQueue'), (Join-Path $env:ProgramData 'Microsoft\Windows\WER\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'))) { $cat.cleanmgr += Get-CacheSize $p }
 $cat.cleanmgr += Get-OldTempSize (Join-Path $TassoWin 'Minidump') 336
 try { $dmp = Get-Item -LiteralPath (Join-Path $TassoWin 'MEMORY.DMP') -Force -ErrorAction Stop; if ($dmp.LastWriteTime -lt (Get-Date).AddDays(-14)) { $cat.cleanmgr += [long]$dmp.Length } } catch {}
 # Cache di Ottimizzazione recapito: la toglie lo stesso passaggio (cleanmgr).

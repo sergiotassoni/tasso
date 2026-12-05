@@ -96,3 +96,13 @@ func salvaNonRimesse(nonTornate []string) bool {
 	_ = scriviFileApp(filepath.Join(d, "LEGGIMI.txt"), []byte("\ufeff"+strings.ReplaceAll(trGo(leggimiNonRimesse), "\n", "\r\n")), 0o644)
 	return true
 }
+
+// ciSonoValoriDiPrima: fin331-17 (4) c'è qualcosa di com'era da salvare (foto di Windows, programmi
+// all'avvio, valori delle modalità o del profilo). Serve a "Togli Tasso" senza la spunta "Rimetti
+// anche…": quei valori dopo si cancellano, quindi vanno con le copie di sicurezza.
+func ciSonoValoriDiPrima() bool {
+	setMu.Lock()
+	c := len(settings.Snapshot) > 0 || len(settings.StartupOrig) > 0
+	setMu.Unlock()
+	return c || len(valoriChiaveUtente(`Software\Tasso\PrimaDelleModalita`)) > 0 || len(valoriChiaveUtente(`Software\Tasso\PrimaDelProfilo`)) > 0
+}

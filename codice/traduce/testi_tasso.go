@@ -26,7 +26,7 @@ func testoTasso(it, en string) string {
 		return it
 	}
 	if l := linguaTasso(); l != "en" && l != "it" { // es/fr/de: dal dizionario di Tasso, se c'è
-		if t := trTasso(it); t != it {
+		if t := trTassoIntero(it); t != it { // fin331-04: solo la frase intera, mai a pezzi
 			return t
 		}
 	}
@@ -36,6 +36,16 @@ func testoTasso(it, en string) string {
 // TraduciTasso: il traduttore dei messaggi di Tasso (dizionario i18n), impostato da Tasso.
 // Serve per i messaggi d'errore italiani scritti sopra il gioco quando Tasso è in inglese.
 var TraduciTasso func(string) string
+
+// TraduciTassoIntero: solo la traduzione intera (niente pezzi), impostata da Tasso (fin331-04).
+var TraduciTassoIntero func(string) string
+
+func trTassoIntero(s string) string {
+	if TraduciTassoIntero != nil {
+		return TraduciTassoIntero(s)
+	}
+	return s
+}
 
 func trTasso(s string) string {
 	if TraduciTasso != nil {

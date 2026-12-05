@@ -348,6 +348,9 @@ func applicaModGioco(nome, cartella string) {
 		fallito("Scaricamento non riuscito: " + err.Error())
 		return
 	}
+	// fin331-06: l'avviso sull'antivirus, prima di aggiungere i file (si legge mentre si prepara la copia)
+	passo(60, msgAntivirusMod)
+	time.Sleep(3 * time.Second)
 	passo(62, "Faccio la copia di sicurezza e aggiungo i file accanto al gioco…")
 	var percorsi []string
 	for _, z := range zips {
@@ -378,10 +381,15 @@ func applicaModGioco(nome, cartella string) {
 	if iaPresenteSvelto() && leggiImp().Motore != "mozilla" && iaAdattaPC() {
 		esito += "Le frasi migliorate dal correttore IA si vedono dalla volta dopo. "
 	}
+	// fin331-06: BepInEx mette una winhttp.dll accanto al gioco, e qualche antivirus la segnala: lo dico prima che succeda
+	esito += msgAntivirusMod
 	esito += "Se il gioco si aggiorna, rifai Applica."
 	emetti("guidata", map[string]any{"nome": nome, "percento": 100, "fatto": true, "modo": "file", "testo": esito})
 	emetti("aggiorna", stato())
 }
+
+// msgAntivirusMod: fin331-06, la riga sull'antivirus per la traduzione dentro il gioco (sezione "go" delle lingue).
+const msgAntivirusMod = "Alcuni antivirus possono segnalare il file winhttp.dll che serve alla traduzione: è lo strumento libero BepInEx, si toglie tutto con \"Togli la traduzione\". "
 
 const msgServeAdmin = "Per togliere la traduzione Tasso deve essere aperto come amministratore: chiudilo, riaprilo e accetta la richiesta di Windows."
 

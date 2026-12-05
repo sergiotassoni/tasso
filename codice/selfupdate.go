@@ -3,7 +3,7 @@ package main
 // Aggiornamento di Tasso con un clic: scarica Tasso.zip dal progetto su GitHub, controlla
 // l'impronta SHA-256 pubblicata accanto (Tasso.sha256), mette il nuovo Tasso.exe al posto
 // di quello vecchio e riapre Tasso. Il vecchio resta come Tasso.old.exe e si cancella
-// alla prossima apertura.
+// quando la pagina del nuovo è pronta (se il nuovo non parte, torna lui: aggiornamento_ritorno.go).
 
 import (
 	"archive/zip"
@@ -23,6 +23,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"tasso/traduce"
 )
 
@@ -32,6 +34,10 @@ const shaURL = "https://raw.githubusercontent.com/sergiotassoni/tasso/main/Tasso
 var updateExtras = []string{"Manuale_Tasso.pdf", "LEGGIMI.txt", "INDICE.txt", "LICENZE.txt", "Manual_Tasso_EN.pdf", "README.txt", "INDEX.txt", "LICENSES.txt"}
 
 func updMsg(stage, msg string) {
+	// fin331-17: l'esito dell'aggiornamento resta in logs\avvio.txt per il tecnico (si vedeva solo una volta)
+	if stage == "error" || stage == "done" || stage == "stop" {
+		scriviAvvio("aggiornamento: " + stage + " " + msg)
+	}
 	emit("onSelfUpdate", map[string]interface{}{"stage": stage, "msg": msg})
 }
 
@@ -301,6 +307,11 @@ func selfUpdate() {
 		updMsg("error", "Aggiornato, ma non riesco a riaprirlo: chiudi Tasso e riaprilo tu.")
 		return
 	}
+	// fin331-19: il ritorno automatico alla versione di prima (avviaGuardiaAgg) resta SPENTO nella
+	// 3.3.1: fuori da Programmi un altro programma potrebbe cambiare Tasso.old.exe, e un nuovo che non
+	// parte mai creerebbe un giro di aggiornamenti. Tasso.old.exe resta comunque finché il nuovo non è
+	// pronto, per rimetterlo a mano. Da rifare con controllo e blocco del file nella 3.3.2.
+	scriviAvvio("aggiornamento: aperto Tasso " + latest + ", il vecchio resta come " + filepath.Base(oldPath) + " finché il nuovo non è pronto")
 	trayStop() // tray.go: tolgo l'icona vicino all'orologio, la rimette la copia nuova
 	wv.Dispatch(func() { wv.Terminate() })
 }
@@ -316,21 +327,41 @@ func cleanOldExe() {
 	// resti in Programmi di un controllo della firma o di un "Togli Tasso" interrotti (più vecchi di
 	// 10 minuti: uno in corso adesso non lo tocco)
 	if pf := programFilesDir(); pf != "" {
+		var m []string
 		for _, pat := range []string{"tasso-verifica-*.exe", "togli-tasso-*.cmd"} {
-			m, _ := filepath.Glob(filepath.Join(pf, pat))
-			for _, f := range m {
-				if fi, err := os.Lstat(f); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > 10*time.Minute {
-					_ = os.Remove(f)
-				}
+			g, _ := filepath.Glob(filepath.Join(pf, pat))
+			m = append(m, g...)
+		}
+		for _, d := range cartelleResteVerifica() { // fin331-06: anche in Programmi\Tasso\lavoro\verifica
+			if d != pf {
+				g, _ := filepath.Glob(filepath.Join(d, "tasso-verifica-*.exe"))
+				m = append(m, g...)
+			}
+		}
+		for _, f := range m {
+			if fi, err := os.Lstat(f); err == nil && fi.Mode().IsRegular() && time.Since(fi.ModTime()) > 10*time.Minute {
+				_ = os.Remove(f)
 			}
 		}
 	}
+	// fin331-17: dopo un aggiornamento Tasso.old.exe resta finché la pagina nuova non è pronta (la usa
+	// la guardia che rimette la versione di prima se la nuova non parte: aggiornamento_ritorno.go)
+	for _, a := range os.Args[1:] {
+		if a == "--after-update" {
+			return
+		}
+	}
+	togliOldExe(10)
+}
+
+// togliOldExe: toglie Tasso.old.exe accanto a Tasso.exe (riprova n volte, ogni 2 secondi).
+func togliOldExe(n int) {
 	cur, err := os.Executable()
 	if err != nil {
 		return
 	}
 	old := strings.TrimSuffix(cur, filepath.Ext(cur)) + ".old.exe"
-	for i := 0; i < 10; i++ {
+	for i := 0; i < n; i++ {
 		if _, err := os.Stat(old); err != nil {
 			return
 		}
@@ -489,9 +520,49 @@ func copiaFirmata(exe []byte) bool {
 // verificaN: aggiornamento e copia in Programmi possono verificare insieme: un file a testa.
 var verificaN atomic.Int64
 
-// copiaPerVerifica: il nuovo Tasso in un file di Programmi nuovo di zecca (O_EXCL), per la firma.
-func copiaPerVerifica(exe []byte) (string, error) {
+// cartellaVerifica: fin331-06 (5) dove va la copia per il controllo della firma: Programmi\Tasso\lavoro\verifica
+// (cartellaTasso sta sempre dentro Programmi: ci scrivono solo gli amministratori) invece della radice di
+// Programmi, dove "un exe nuovo con nome a caso" è un segnale che alcuni antivirus guardano. La cartella
+// si crea qui e deve essere vera (non un collegamento o una giunzione), se no si usa la radice come prima.
+func cartellaVerifica() string {
 	pf := programFilesDir()
+	if pf == "" {
+		return ""
+	}
+	base := cartellaTasso()
+	if base != "" && (dentroDi(base, pf) || dentroDi(base, cartellaNota(windows.FOLDERID_ProgramFilesX86))) {
+		d := filepath.Join(base, "lavoro", "verifica")
+		if os.MkdirAll(d, 0o755) == nil {
+			vera := true
+			for _, x := range []string{base, filepath.Join(base, "lavoro"), d} {
+				if fi, err := os.Lstat(x); err != nil || !fi.Mode().IsDir() {
+					vera = false
+				}
+			}
+			if vera {
+				return d
+			}
+		}
+	}
+	return pf
+}
+
+// cartelleResteVerifica: dove possono restare copie "tasso-verifica-*.exe" (la nuova e la radice di
+// Programmi delle versioni di prima), per la pulizia degli avanzi.
+func cartelleResteVerifica() []string {
+	var out []string
+	if pf := programFilesDir(); pf != "" {
+		out = append(out, pf)
+	}
+	if base := cartellaTasso(); base != "" {
+		out = append(out, filepath.Join(base, "lavoro", "verifica"))
+	}
+	return out
+}
+
+// copiaPerVerifica: il nuovo Tasso in un file nuovo di zecca (O_EXCL) in Programmi\Tasso\lavoro\verifica, per la firma.
+func copiaPerVerifica(exe []byte) (string, error) {
+	pf := cartellaVerifica()
 	if pf == "" {
 		return "", os.ErrNotExist
 	}

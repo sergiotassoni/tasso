@@ -26,7 +26,7 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
-const appVersion = "3.3"
+const appVersion = "3.3.1"
 
 var (
 	wv       webview2.WebView
@@ -46,6 +46,10 @@ func main() {
 	hardenProcess()
 	// Partito dall'attività \Tasso\Apri Tasso: tengo solo gli argomenti permessi (apri_admin.go).
 	argomentiDaAttivita()
+	// Tasso.old.exe --guarda-agg=PID: la guardia dell'aggiornamento (aggiornamento_ritorno.go), senza finestra.
+	if guardaAggSeChiesto() {
+		return
+	}
 	// Cancellazione sicura chiesta da uno script di pulizia (cancella_sicura.go): niente finestra,
 	// niente copia unica, fa il lavoro e chiude.
 	if len(os.Args) > 1 && os.Args[1] == argCancellaSicura {
@@ -231,7 +235,8 @@ func main() {
 		if v, _ := webviewloader.GetInstalledVersion(); v != "" {
 			// WebView2 c'è: non mando l'utente a installare una cosa che ha già
 			scriviAvvio("WebView2 installato: " + v)
-			messageBox("La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).", "Tasso")
+			// fin331-17 (9): con il percorso vero della cartella logs (qui non c'è il pulsante "Apri i registri")
+			messageBoxGiaTradotto(trGo("La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).")+"\n\n"+filepath.Join(appDir, "logs", "avvio.txt"), "Tasso")
 			return
 		}
 		// OK apre la pagina Microsoft; Annulla o la X chiudono e basta
@@ -242,6 +247,9 @@ func main() {
 	}
 	wv = w
 	defer w.Destroy()
+	// pacco-14: misura minima della finestra (punti a 100%, il WM_GETMINMAXINFO la moltiplica per la scala):
+	// prima si poteva stringere fino ai tre tasti _ □ X e sotto ~420 px la pagina usciva a destra.
+	w.SetSize(520, 440, webview2.HintMin)
 	// come l'isola: solo la pagina di Tasso, niente navigazioni verso file o siti trascinati sopra
 	webview2.SoloPaginaInterna(w)
 	if daAttivita && !minimized {
@@ -252,7 +260,7 @@ func main() {
 	// SuFinestra, Subito e LentaHook: impostati in init() qui sotto, prima di ogni finestra.
 	bindAll(w)
 	bindTray(w) // tray.go: interruttore "Resta acceso vicino all'orologio"
-	_ = w.Bind("goPronto", func() string { scriviAvvio("pagina pronta"); return "ok" })
+	_ = w.Bind("goPronto", func() string { scriviAvvio("pagina pronta"); prontoDopoAgg(); return "ok" })
 	// Errori della pagina (window.onerror, promesse rifiutate, chiamate senza risposta): una riga in
 	// logs\avvio.txt, al massimo 60 per apertura, così il file resta piccolo.
 	_ = w.Bind("goJsErrore", func(testo string) string {
@@ -299,7 +307,8 @@ func main() {
 	traduce.LinguaTasso = curLang
 	traduce.InUfficio.Store(officeMode())
 	traduce.TraduciTasso = trGo
-	traduce.AltriTasti = altriTastiTasso // tasti_rapidi.go: niente doppioni tra traduzione, autoclick e pannellino
+	traduce.TraduciTassoIntero = trGoIntero // fin331-04: testoTasso solo con la traduzione intera (mai a pezzi)
+	traduce.AltriTasti = altriTastiTasso    // tasti_rapidi.go: niente doppioni tra traduzione, autoclick e pannellino
 	traduce.Prepara(w, filepath.Join(appDir, "WebView2"))
 	if !scheduledRun.Load() {
 		go func() {
@@ -335,10 +344,16 @@ func main() {
 	startGameWatcher()
 	startOverlay()
 	startAnalisiViva() // analisi_viva.go: "Da liberare" si aggiorna da solo
-	startDock()        // dock_finestra.go: Tasso Dock, la barra laterale (3.3)
+	// dock_finestra.go: Tasso Island (3.3). Alla prima apertura aspetta "Come userai questo PC?":
+	// parte da finePrimaConfig, così non spunta mentre Tasso fa la domanda (gra331-35).
+	if !primaConfig.Load() {
+		startDock()
+	}
 	startDiscordReporter()
 	go func() { defer guard("main.go:refreshScheduledTasks"); refreshScheduledTasks() }()
 	go func() { defer guard("main.go:cleanOldExe"); cleanOldExe() }()
+	go guardiaBloccoVault() // vault_blocco.go: fin331-10, il portachiavi si chiude con Win+L
+	go potaBackup()         // registro_rimetti.go: fin331-17 (10), backup e backup-registro non crescono per sempre
 	// Resto di un "Cancella lo spazio libero" interrotto (per es. PC spento a metà): può occupare tanti GB.
 	go func() {
 		defer guard("main.go:153")
@@ -383,15 +398,14 @@ func main() {
 	}()
 	stopDock()                   // dock_finestra.go: la barra si chiude con Tasso
 	apriDisinstallatoreSeServe() // dopo "Togli Tasso dal PC" con l'installatore (uninstall.go)
+	scriviChiusuraCrash()        // fin331-17 (7): logs\crash.txt, chiusura normale
 }
 
 // scriviAvvio: una riga in logs\avvio.txt con i secondi passati dall'apertura di Tasso.
 // Serve a capire cosa rende lenta l'apertura sul PC di chi lo usa (il file resta piccolo).
 func scriviAvvio(cosa string) {
 	p := filepath.Join(appDir, "logs", "avvio.txt")
-	if fi, err := os.Lstat(p); err == nil && fi.Size() > 64<<10 && !èLink(fi) {
-		_ = togliFileApp(p)
-	}
+	giraRegistroBreve(p)                                         // fin331-17: oltre i 64 KB diventa avvio.txt.old (prima si cancellava tutto)
 	f, err := apriLogApp(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND) // sicuro_scrittura.go: niente giunzioni
 	if err != nil {
 		return
@@ -469,8 +483,35 @@ func startCrashLog() {
 	}
 	defer f.Close() // SetCrashOutput tiene una sua copia del file
 	// Una riga a ogni apertura: se poi sotto compare un errore, si sa con quale versione e quando.
-	_, _ = f.WriteString("--- Tasso " + appVersion + " aperto il " + time.Now().Format("02/01/2006 15:04:05") + "\r\n")
+	// fin331-17 (7): con gli argomenti che dicono chi l'ha aperto (pulizia programmata, aggiornamento…)
+	_, _ = f.WriteString("--- Tasso " + appVersion + " aperto il " + time.Now().Format("02/01/2006 15:04:05") + argomentiPerCrash(os.Args[1:]) + "\r\n")
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+// argomentiPerCrash: solo gli argomenti che dicono chi ha aperto Tasso (niente percorsi o altro).
+func argomentiPerCrash(args []string) string {
+	var out []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "--auto=") || a == "--min" || a == "--after-update" || a == "--restart" || a == "--scheduled" || a == "--profile" || a == argControllaAgg {
+			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(out, " ") + ")"
+}
+
+// scriviChiusuraCrash: fin331-17 (7) la riga della chiusura normale in logs\crash.txt. Due "aperto il"
+// di fila senza questa riga in mezzo vogliono dire una chiusura improvvisa (WebView2 caduta, processo
+// chiuso da Gestione attività, PC spento).
+func scriviChiusuraCrash() {
+	f, err := apriLogApp(filepath.Join(appDir, "logs", "crash.txt"), os.O_WRONLY|os.O_CREATE|os.O_APPEND)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString("--- chiuso normalmente il " + time.Now().Format("02/01/2006 15:04:05") + "\r\n")
 }
 
 // Le mappe di go-webview2 si scrivono solo qui, all'avvio, prima di ogni finestra: dopo si
@@ -687,6 +728,13 @@ var jsErroriScritti atomic.Int32
 
 func messageBox(text, title string) {
 	t, _ := windows.UTF16PtrFromString(trGo(text))
+	c, _ := windows.UTF16PtrFromString(title)
+	pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
+}
+
+// messageBoxGiaTradotto: come messageBox, per un testo già tradotto (con dentro un percorso, che non si traduce).
+func messageBoxGiaTradotto(text, title string) {
+	t, _ := windows.UTF16PtrFromString(text)
 	c, _ := windows.UTF16PtrFromString(title)
 	pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
 }

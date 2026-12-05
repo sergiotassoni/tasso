@@ -549,7 +549,7 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	}
 	modeMu.Lock() // come selfUpdate: non chiudo Tasso a metà di un cambio di modalità
 	cmd := exec.Command(setup, "--aggiorna-silenzioso", "--riapri-tasso")
-	cmd.Dir = filepath.Dir(setup)
+	cmd.Dir = programFilesDir() // come prima (la copia era nella radice di Programmi): non dentro la cartella che si aggiorna
 	if err := cmd.Start(); err != nil {
 		modeMu.Unlock()
 		if chiusoStudio {
@@ -585,9 +585,12 @@ func provaSetup(exe string) int {
 // cleanEcoSetup toglie da Programmi le copie dell'installatore rimaste da un aggiornamento
 // (riprova per un po': l'installatore che ha riaperto Tasso si sta ancora chiudendo).
 func cleanEcoSetup() {
-	pf := programFilesDir()
 	for i := 0; i < 15; i++ {
-		resti, _ := filepath.Glob(filepath.Join(pf, "tasso-verifica-*.exe"))
+		var resti []string
+		for _, d := range cartelleResteVerifica() { // fin331-06: Programmi\Tasso\lavoro\verifica e la radice di prima
+			g, _ := filepath.Glob(filepath.Join(d, "tasso-verifica-*.exe"))
+			resti = append(resti, g...)
+		}
 		rimasti := 0
 		for _, p := range resti {
 			if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {

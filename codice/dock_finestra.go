@@ -60,6 +60,7 @@ var (
 	dkGetWindowPid    = dkUser32.NewProc("GetWindowThreadProcessId")
 	dkSetWindowPos    = dkUser32.NewProc("SetWindowPos")
 	dkShowWindow      = dkUser32.NewProc("ShowWindow")
+	dkShowWinAsync    = dkUser32.NewProc("ShowWindowAsync")
 	dkRegisterHotKey  = dkUser32.NewProc("RegisterHotKey")
 	dkUnregHotKey     = dkUser32.NewProc("UnregisterHotKey")
 	dkGetMessage      = dkUser32.NewProc("GetMessageW")
@@ -67,6 +68,7 @@ var (
 	dkKeybdEvent      = dkUser32.NewProc("keybd_event")
 	dkGetDpiForMon    = dkShcore.NewProc("GetDpiForMonitor")
 	dkQueryUserNotifS = dkShell32.NewProc("SHQueryUserNotificationState")
+	dkSHAppBarMessage = dkShell32.NewProc("SHAppBarMessage")
 )
 
 // Stati della finestra del Dock.
@@ -105,6 +107,7 @@ type dockStatoT struct {
 	monTutto    dock.Rett             // com'era quello schermo (intero, senza barra, scala) quando
 	monLavoro   dock.Rett             // l'isola è stata messa: se cambia (risoluzione, DPI, schermi)
 	monScala    float64               // dockGuardaDavanti la rimette a posto
+	monGioco    bool                  // messa sopra un gioco (tutto lo schermo) o sul desktop (senza la barra)
 	motivo      string                // perché è nascosta in automatico ("" = non lo è): per le Impostazioni
 	errore      string                // perché la finestra non è partita ("" = partita)
 	fuoriDa     time.Time             // da quando il mouse è fuori dalla barra aperta
@@ -116,6 +119,8 @@ type dockStatoT struct {
 	tastoOK     bool                  // Ctrl+Alt+B registrato
 	tastoNoto   bool                  // si è già provato a registrarlo (prima tastoOK non vuol dire niente)
 	tastoFilo   uint32                // il filo del tasto (per fermarlo)
+	postoVisto  string                // l'ultimo posto dell'isola (su, sx, giu-dx…) visto da dockVai
+	postoFino   time.Time             // posto appena cambiato: fino a quest'ora la finestra cambia misura subito
 }
 
 var dk = &dockStatoT{stato: dkNascosto}
@@ -135,8 +140,15 @@ func dockImp() dock.Impostazioni {
 // f non deve chiamare officeMode, dockImp, getSettings né altro che prenda setMu, o Tasso si blocca.
 // Ciò che serve va letto prima di chiamare dockSalva.
 func dockSalva(f func(im *dock.Impostazioni)) dock.Impostazioni {
+	out, _ := dockSalvaEsito(f)
+	return out
+}
+
+// dockSalvaEsito: come dockSalva, e dice se settings.json si è scritto davvero (fin331-15: con il
+// disco pieno le scelte dell'isola non devono sembrare salvate).
+func dockSalvaEsito(f func(im *dock.Impostazioni)) (dock.Impostazioni, bool) {
 	var out dock.Impostazioni
-	updateSettings(func(s *Settings) {
+	ok := updateSettings(func(s *Settings) {
 		var im dock.Impostazioni
 		if s.Dock == nil {
 			im = dock.Normalizza(dock.Impostazioni{}, true)
@@ -148,7 +160,7 @@ func dockSalva(f func(im *dock.Impostazioni)) dock.Impostazioni {
 		s.Dock = &im
 		out = im
 	})
-	return out
+	return out, ok
 }
 
 // dockBarra: la barra in uso adesso (quella della modalità di Tasso).
@@ -362,11 +374,21 @@ func dockBoot() map[string]interface{} {
 var dockIconeFS embed.FS
 
 // dockIcone: le icone delle app di Tasso (Gaming e Ufficio col tema in uso), come disegni SVG.
+// 3.3.1: se l'isola ha uno stile suo (Oro, Argento, Neon RGB, Carbonio…) il logo segue quello stile,
+// non il tema di Tasso. Per uno stile senza cartella (Nero) resta l'icona di base.
+// dockImp prende setMu: va chiamata PRIMA di setMu.Lock (sync.Mutex non rientrante).
 func dockIcone() map[string]string {
 	out := map[string]string{}
+	im := dockImp()
 	setMu.Lock()
 	t, tu := settings.Theme, settings.ThemeOffice
 	setMu.Unlock()
+	if im.Gaming.Tema != "" {
+		t = im.Gaming.Tema
+	}
+	if im.Ufficio.Tema != "" {
+		tu = im.Ufficio.Tema
+	}
 	leggi := func(percorsi ...string) string {
 		for _, p := range percorsi {
 			if strings.HasPrefix(p, "assets/") {
@@ -451,6 +473,53 @@ func dkInfoSchermo(h uintptr) (dkSchermo, bool) {
 		}
 	}
 	return s, true
+}
+
+// dkAppBarData: APPBARDATA per SHAppBarMessage.
+type dkAppBarData struct {
+	cbSize           uint32
+	hWnd             uintptr
+	uCallbackMessage uint32
+	uEdge            uint32
+	rc               dock.Rett
+	lParam           uintptr
+}
+
+// dkLiberaBarraNascosta (fix331-schermi, fin331-14 punto 4): con la barra delle applicazioni
+// "nascosta automaticamente" l'area di lavoro è tutto lo schermo, e l'isola toccherebbe proprio il
+// bordo dove Windows aspetta il mouse per far uscire la barra. Per ogni bordo di quello schermo
+// dove c'è una barra nascosta lascia libera una striscia di qualche pixel (scalata).
+func dkLiberaBarraNascosta(s dkSchermo, area dock.Rett) dock.Rett {
+	if dkSHAppBarMessage.Find() != nil {
+		return area
+	}
+	px := int32(math.Round(2 * math.Max(1, s.scala)))
+	for bordo := uint32(0); bordo < 4; bordo++ { // ABE_LEFT, ABE_TOP, ABE_RIGHT, ABE_BOTTOM
+		d := dkAppBarData{cbSize: uint32(unsafe.Sizeof(dkAppBarData{})), uEdge: bordo, rc: s.tutto}
+		// ABM_GETAUTOHIDEBAREX (0x0b): la barra nascosta su quel bordo di quello schermo (0 = nessuna)
+		if hb, _, _ := dkSHAppBarMessage.Call(0x0b, uintptr(unsafe.Pointer(&d))); hb == 0 {
+			continue
+		}
+		switch bordo {
+		case 0:
+			if area.L < s.tutto.L+px {
+				area.L = s.tutto.L + px
+			}
+		case 1:
+			if area.T < s.tutto.T+px {
+				area.T = s.tutto.T + px
+			}
+		case 2:
+			if area.R > s.tutto.R-px {
+				area.R = s.tutto.R - px
+			}
+		case 3:
+			if area.B > s.tutto.B-px {
+				area.B = s.tutto.B - px
+			}
+		}
+	}
+	return area
 }
 
 // dkSchermi: gli schermi nell'ordine di Windows (il principale per primo).
@@ -638,6 +707,16 @@ func dockControlloLoop() {
 		if ora.Sub(ultimoDavanti) >= time.Second {
 			ultimoDavanti = ora
 			dockGuardaDavanti()
+			// L'isola non si riduce mai a icona: con Win+M ("riduci tutto") o con un programma che
+			// riduce le finestre degli altri, Windows la lasciava come una barretta bianca con scritto
+			// "Tasso Island" (Sergio 5/12). La rimetto com'era, senza rubare il fuoco (SW_SHOWNOACTIVATE),
+			// in modo asincrono: il filo dell'isola, se è occupato, non ferma questo giro.
+			dk.mu.Lock()
+			daNascondere := dk.stato == dkNascosto
+			dk.mu.Unlock()
+			if ic, _, _ := dkIsIconic.Call(h); ic != 0 && !daNascondere {
+				dkShowWinAsync.Call(h, 4)
+			}
 		}
 		dockGuardaMouse()
 		dk.mu.Lock()
@@ -729,7 +808,7 @@ func dockGuardaDavanti() {
 		motivo = "esclusivo" // gioco a schermo intero esclusivo: Windows non lascia disegnare sopra
 	case quns == 4:
 		motivo = "presentazione"
-	case film:
+	case film && !b.SopraFilm:
 		motivo = "film"
 	case gioco && b.SoloTasto && !ufficio && tastoOK:
 		// senza Ctrl+Alt+B registrato (lo usa un altro programma) l'isola resterebbe irraggiungibile
@@ -757,7 +836,8 @@ func dockGuardaDavanti() {
 		// schermi, risoluzione o scala (DPI) cambiati: posizione, misura e dk.rett si rifanno
 		dk.mu.Lock()
 		cambiato := stato != "" && stato != dkNascosto && !dk.trascina.Load() &&
-			(dk.monitor != s.h || dk.monTutto != s.tutto || dk.monLavoro != s.lavoro || dk.monScala != s.scala)
+			(dk.monitor != s.h || dk.monTutto != s.tutto || dk.monLavoro != s.lavoro || dk.monScala != s.scala ||
+				(dk.monGioco != gioco && s.lavoro != s.tutto))
 		dk.mu.Unlock()
 		if cambiato {
 			dockVai(stato)
@@ -804,6 +884,9 @@ func dockGuardaMouse() {
 	dk.mu.Lock()
 	stato, r, fisso := dk.stato, dk.rett, dk.fisso
 	dk.mu.Unlock()
+	if stato != dkAperto {
+		dkGiriAperto.Store(0)
+	}
 	switch stato {
 	case dkFilo:
 		// il mouse sopra l'isola per un attimo (0,2 s: chi va solo verso la barra del titolo di una
@@ -839,10 +922,23 @@ func dockGuardaMouse() {
 	case dkAperto:
 		dentro := r.Dentro(p.X, p.Y, 24)
 		premuto := false
-		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 != 0 { // VK_LBUTTON
+		// 0x8000: premuto adesso; 0x0001: premuto dopo l'ultima lettura. Il giro è ogni 120 ms: un clic
+		// veloce fuori (meno di 120 ms) senza il secondo bit si perdeva e l'isola aperta col clic non
+		// rientrava (prova sul PC di Sergio, 5/12).
+		// Il secondo bit non conta nel giro in cui l'isola si è appena spostata (per esempio dopo un
+		// tocco su "Dove sta l'isola"): quel clic era dentro, al posto di prima.
+		// Conta solo dal secondo giro a isola aperta (fin331-05): i clic fatti prima (nel gioco, con
+		// l'isola chiusa o nascosta, quando quei tasti non si leggono) restano nel bit e la
+		// richiuderebbero subito dopo Ctrl+Alt+B.
+		bit := uintptr(0x8001)
+		if dkGiriAperto.Add(1) <= 1 || r != dkUltimoRettAperto {
+			bit = 0x8000
+			dkUltimoRettAperto = r
+		}
+		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&bit != 0 { // VK_LBUTTON
 			premuto = true
 		}
-		if v, _, _ := dkGetAsyncKey.Call(0x02); v&0x8000 != 0 { // VK_RBUTTON
+		if v, _, _ := dkGetAsyncKey.Call(0x02); v&bit != 0 { // VK_RBUTTON
 			premuto = true
 		}
 		dk.mu.Lock()
@@ -856,6 +952,20 @@ func dockGuardaMouse() {
 		}
 		fuori := time.Since(dk.fuoriDa)
 		dk.mu.Unlock()
+		// Aperta col clic e con la tastiera presa: un clic su un'altra finestra la porta davanti; se il
+		// clic è stato troppo veloce per il giro dei 120 ms, lo vedo da qui (prova sul PC di Sergio, 5/12).
+		if fisso {
+			dk.mu.Lock()
+			hIsola := dk.hwnd
+			dk.mu.Unlock()
+			if fg, _, _ := dkGetFg.Call(); fg != 0 && hIsola != 0 {
+				if fg == hIsola {
+					dkFgIsola.Store(true)
+				} else if dkFgIsola.Load() && !r.Dentro(p.X, p.Y, 0) {
+					premuto = true
+				}
+			}
+		}
 		// Aperta col mouse: rientra dopo 0,8 secondi fuori. Aperta col tasto: rientra con un clic fuori.
 		if (!fisso && fuori >= 800*time.Millisecond) || (fisso && premuto && !r.Dentro(p.X, p.Y, 0)) {
 			dockChiudi()
@@ -865,12 +975,23 @@ func dockGuardaMouse() {
 
 // ------------------------------------------------------------------ aprire, chiudere, muovere
 
+// dkUltimoRettAperto: il posto dell'isola aperta al giro di prima (solo dal filo del controllo).
+var dkUltimoRettAperto dock.Rett
+
+// dkGiriAperto: giri del controllo del mouse fatti con l'isola aperta (0 = appena aperta).
+var dkGiriAperto atomic.Int32
+
+// dkFgIsola: da quando è aperta, l'isola è stata la finestra davanti (ha preso la tastiera).
+var dkFgIsola atomic.Bool
+
 // dockApri apre la barra (fisso = col tasto: non rientra togliendo il mouse).
 func dockApri(fisso bool) {
 	defer guard("dock:apri") // parte quasi sempre in un filo suo (go dockApri): un errore non chiude Tasso
 	dk.mu.Lock()
 	dk.fisso, dk.fuoriDa, dk.sopraDa = fisso, time.Time{}, time.Time{}
 	dk.mu.Unlock()
+	dkGiriAperto.Store(0)
+	dkFgIsola.Store(false)
 	dockVai(dkAperto)
 	// aperta apposta (clic, Ctrl+Alt+B) e senza giochi aperti: prende la tastiera (Esc la chiude),
 	// chiudendola torna al programma di prima. Vale anche in Gaming: senza gioco non c'è niente da
@@ -961,19 +1082,32 @@ func dockVai(stato string) {
 	// Sopra un gioco o un film tutto lo schermo; sul desktop senza la barra delle applicazioni.
 	area := s.lavoro
 	dk.mu.Lock()
-	if dk.giocoDav {
+	giocoDav := dk.giocoDav
+	if giocoDav {
 		area = s.tutto
 	}
 	dk.mu.Unlock()
+	if !giocoDav {
+		area = dkLiberaBarraNascosta(s, area) // fix331-schermi: la barra nascosta deve poter uscire
+	}
 	var r dock.Rett
 	dk.mu.Lock()
 	stessoPosto := dk.monitor == s.h && dk.monScala == s.scala && dk.monLavoro == s.lavoro && dk.monTutto == s.tutto
 	dk.mu.Unlock()
 	if stato != dkNascosto {
 		r = dock.PosizionaIsola(area, b.Posto, m[0], m[1], s.scala)
+		// fix331-balla (fin331-14): di lato, con l'isola già aperta sullo stesso schermo, se cambia solo
+		// l'altezza (pannello → Prestazioni, dati nuovi) il bordo alto resta fermo: si muove solo quello
+		// basso. Prima si ricentrava e l'isola andava su e giù a ogni cambio. Si ricentra solo se non ci sta.
+		if (b.Posto == "sx" || b.Posto == "dx") && stato == dkAperto && prima == dkAperto && stessoPosto &&
+			vecchio.Alt() > 0 && vecchio.L == r.L && vecchio.R == r.R && vecchio.Alt() != r.Alt() {
+			if t := vecchio.T; t >= area.T && t+r.Alt() <= area.B {
+				r.T, r.B = t, t+r.Alt()
+			}
+		}
 		dk.mu.Lock()
 		dk.rett, dk.monitor = r, s.h
-		dk.monTutto, dk.monLavoro, dk.monScala = s.tutto, s.lavoro, s.scala
+		dk.monTutto, dk.monLavoro, dk.monScala, dk.monGioco = s.tutto, s.lavoro, s.scala, giocoDav
 		dk.mu.Unlock()
 	}
 	// la pagina sta ferma in un rettangolo fisso dello schermo (e), la finestra ne mostra il pezzo r
@@ -983,47 +1117,62 @@ func dockVai(stato string) {
 		info["fin"] = []int32{r.L - e.L, r.T - e.T, r.Larg(), r.Alt()} // dov'è la finestra nella pagina (pixel veri)
 	}
 	js, _ := json.Marshal(info)
+	// mettiIn mette la finestra nel rettangolo q (la pagina resta ferma in e)
+	mettiIn := func(q dock.Rett) {
+		webview2.VisibileBarra(w, true) // prima di rimostrarla: la pagina torna a disegnarsi
+		// La pagina resta ferma sullo schermo (in e) mentre la finestra cambia posto e misura: si
+		// sposta dentro la finestra nella stessa chiamata. Così l'isola che si apre non compare mai,
+		// nemmeno per un fotogramma, nel punto sbagliato (prima la pagina restava attaccata
+		// all'angolo della finestra finché non si ridisegnava).
+		webview2.VistaBarra(w, e.L-q.L, e.T-q.T, e.Larg(), e.Alt(), false)
+		// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOCOPYBITS
+		dkSetWindowPos.Call(h, ^uintptr(0), uintptr(q.L), uintptr(q.T), uintptr(q.Larg()), uintptr(q.Alt()), 0x10|0x40|0x100)
+		webview2.VistaBarra(w, e.L-q.L, e.T-q.T, e.Larg(), e.Alt(), true) // se la finestra non si è mossa
+	}
 	metti := func() {
 		if stato == dkNascosto {
 			dkShowWindow.Call(h, 0)          // SW_HIDE
 			webview2.VisibileBarra(w, false) // nascosta: WebView2 non disegna (meno lavoro sopra film e giochi)
 			return
 		}
-		webview2.VisibileBarra(w, true) // prima di rimostrarla: la pagina torna a disegnarsi
-		// La pagina resta ferma sullo schermo (in e) mentre la finestra cambia posto e misura: si
-		// sposta dentro la finestra nella stessa chiamata. Così l'isola che si apre non compare mai,
-		// nemmeno per un fotogramma, nel punto sbagliato (prima la pagina restava attaccata
-		// all'angolo della finestra finché non si ridisegnava).
-		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), false)
-		// HWND_TOPMOST, SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOCOPYBITS
-		dkSetWindowPos.Call(h, ^uintptr(0), uintptr(r.L), uintptr(r.T), uintptr(r.Larg()), uintptr(r.Alt()), 0x10|0x40|0x100)
-		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), true) // se la finestra non si è mossa
+		mettiIn(r)
 	}
 	piu := r.Larg() >= vecchio.Larg() && r.Alt() >= vecchio.Alt()
-	// la finestra si stringe solo a fine animazione: prima l'isola si rimpicciolisce (0,2 s
-	// chiudendo, 0,4 s cambiando pannello), così il bordo in basso non viene mai tagliato a metà.
-	// Solo sullo stesso schermo e nello stesso punto: cambiando schermo, scala o lato va subito.
-	attesa := 200 * time.Millisecond
-	if prima == stato {
-		attesa = 420 * time.Millisecond
-		fermaV := vecchio.T == r.T || vecchio.B == r.B
-		fermaO := vecchio.L == r.L || vecchio.R == r.R || absI32((vecchio.L+vecchio.R)-(r.L+r.R)) <= 2
-		if !stessoPosto || !fermaV || !fermaO {
-			attesa = 0
+	// 3.3.1 (gra331-06): posto appena cambiato (isola trascinata da sx a su, posto scelto nelle
+	// Impostazioni): per un secondo nessuna attesa, se no la finestra vecchia (stretta e alta)
+	// taglia l'isola nuova (larga e bassa) per 0,42 s.
+	dk.mu.Lock()
+	if dk.postoVisto != b.Posto {
+		if dk.postoVisto != "" {
+			dk.postoFino = time.Now().Add(time.Second)
 		}
+		dk.postoVisto = b.Posto
 	}
+	postoNuovo := time.Now().Before(dk.postoFino)
+	dk.mu.Unlock()
+	attesa := dkAttesaMisura(prima, stato, vecchio, r, stessoPosto, postoNuovo)
 	if stato == dkNascosto || piu || prima == dkNascosto || attesa == 0 {
 		w.Dispatch(func() {
 			metti()
 			w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");")
 		})
 	} else {
-		w.Dispatch(func() { w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");") })
 		ancora := func() bool {
 			dk.mu.Lock()
 			defer dk.mu.Unlock()
 			return dk.stato == stato && dk.rett == r
 		}
+		// 3.3.1 (gra331-01): la misura nuova non contiene la vecchia (di lato: isola chiusa stretta e
+		// alta, avviso largo e basso). Subito la finestra copre tutte e due (stesso bordo fermo), così
+		// l'animazione non viene tagliata; dopo l'attesa si stringe alla misura giusta.
+		u, okU := dkUnione(vecchio, r)
+		okU = okU && stessoPosto && dkInvolucro(s, b.Posto, u) == e
+		w.Dispatch(func() {
+			if okU && ancora() {
+				mettiIn(u)
+			}
+			w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");")
+		})
 		time.AfterFunc(attesa, func() {
 			if ancora() {
 				w.Dispatch(func() {
@@ -1040,6 +1189,36 @@ func dockVai(stato string) {
 	} else {
 		dockMusicaAvvia()
 	}
+}
+
+// dkAttesaMisura: quanto aspettare prima di stringere la finestra alla misura nuova. La finestra si
+// stringe solo a fine animazione: prima l'isola si rimpicciolisce (0,2 s chiudendo, 0,4 s cambiando
+// pannello), così il bordo non viene mai tagliato a metà. Solo sullo stesso schermo e nello stesso
+// punto: cambiando schermo, scala, lato o posto (postoNuovo) va subito (0).
+func dkAttesaMisura(prima, stato string, vecchio, r dock.Rett, stessoPosto, postoNuovo bool) time.Duration {
+	if postoNuovo {
+		return 0
+	}
+	attesa := 200 * time.Millisecond
+	if prima == stato {
+		attesa = 420 * time.Millisecond
+		fermaV := vecchio.T == r.T || vecchio.B == r.B
+		fermaO := vecchio.L == r.L || vecchio.R == r.R || absI32((vecchio.L+vecchio.R)-(r.L+r.R)) <= 2
+		if !stessoPosto || !fermaV || !fermaO {
+			attesa = 0
+		}
+	}
+	return attesa
+}
+
+// dkUnione: il rettangolo più piccolo che contiene a e b. ok = false se a è vuoto (finestra mai
+// messa) o se l'unione è uguale ad a (la finestra di adesso copre già tutto: niente da fare).
+func dkUnione(a, b dock.Rett) (dock.Rett, bool) {
+	if a.Larg() <= 0 || a.Alt() <= 0 || b.Larg() <= 0 || b.Alt() <= 0 {
+		return dock.Rett{}, false
+	}
+	u := dock.Rett{L: min(a.L, b.L), T: min(a.T, b.T), R: max(a.R, b.R), B: max(a.B, b.B)}
+	return u, u != a
 }
 
 // dkInvolucro: il rettangolo fisso dello schermo dove sta la pagina dell'isola (pixel veri). È
@@ -1075,17 +1254,67 @@ func dkInvolucro(s dkSchermo, posto string, r dock.Rett) dock.Rett {
 	return e
 }
 
+// dkMisDa, dkMisN, dkMisFermo: freno del ridimensionamento (sotto dk.mu).
+var (
+	dkMisDa, dkMisFermo time.Time
+	dkMisN              int
+	dkMisLog            bool
+)
+
 // dockMisura: la pagina dice quanto spazio le serve nello stato in cui è.
 func dockMisura(larg, alt float64, stato string) {
 	dk.mu.Lock()
 	if dk.mis == nil {
 		dk.mis = map[string][2]float64{}
 	}
-	cambia := dk.mis[stato] != [2]float64{larg, alt}
-	dk.mis[stato] = [2]float64{larg, alt}
+	nuova := [2]float64{larg, alt}
+	cambia := dk.mis[stato] != nuova
+	// Freno contro il "ballo" (Sergio 5/12, isola a destra): se la pagina alterna due misure
+	// (la finestra cambia → la pagina si ridispone → misura diversa → la finestra cambia di nuovo),
+	// dopo più di 4 cambi in 2 secondi tengo la misura più grande delle due e smetto di ridimensionare
+	// per 3 secondi. Una misura nuova vera (aprire un pannello) arriva comunque dopo.
+	ora := time.Now()
+	if cambia {
+		if ora.Sub(dkMisDa) > 2*time.Second {
+			dkMisDa, dkMisN = ora, 0
+		}
+		dkMisN++
+		if dkMisN > 4 {
+			if p := dk.mis[stato]; p[0] > nuova[0] || p[1] > nuova[1] {
+				nuova = [2]float64{max(p[0], nuova[0]), max(p[1], nuova[1])}
+			}
+			if ora.Before(dkMisFermo) || dkMisN == 5 {
+				if dkMisN == 5 {
+					dkMisFermo = ora.Add(3 * time.Second)
+					dkMisLog = true
+					// finito il freno, un solo ridimensionamento con l'ultima misura (fin331-19: se no la
+					// finestra poteva restare della misura sbagliata, con un pannello tagliato)
+					time.AfterFunc(3100*time.Millisecond, func() {
+						defer guard("dock:fineFreno")
+						dk.mu.Lock()
+						st2 := dk.stato
+						dk.mu.Unlock()
+						if st2 != dkNascosto && !dk.trascina.Load() {
+							dockVai(st2)
+						}
+					})
+				}
+				cambia = dk.mis[stato] != nuova
+				if ora.Before(dkMisFermo) && dkMisN > 5 {
+					cambia = false
+				}
+			}
+		}
+	}
+	dk.mis[stato] = nuova
 	st := dk.stato
+	scrivi := dkMisLog
+	dkMisLog = false
 	dk.mu.Unlock()
-	if cambia && st == stato && st != dkNascosto {
+	if scrivi { // il registro fuori dal lucchetto (fin331-19)
+		scriviAvvio("isola: misure che si alternano, ridimensionamento fermato 3 secondi")
+	}
+	if cambia && st == stato && st != dkNascosto && !dk.trascina.Load() {
 		dockVai(st)
 	}
 }
@@ -1098,6 +1327,8 @@ func dockMostraAvviso(chiamata bool) {
 	if chiamata {
 		durata = 25 * time.Second
 	}
+	// una chiamata passa anche con "Non disturbare"; con OBS o simili accesi la pagina la mostra
+	// solo col nome dell'app, senza chi chiama (avviso.diretta, fin331-12)
 	if !chiamata && dockAvvisoMeglioDiNo() {
 		return // il puntino si colora lo stesso, e il messaggio resta nella lista
 	}
@@ -1115,20 +1346,27 @@ var dkInDiretta = []string{"obs64.exe", "obs32.exe", "streamlabs obs.exe", "stre
 // qualcun altro o quando hai chiesto silenzio a Windows: "Non disturbare" (o notifiche di Windows
 // spente), presentazione, programma di diretta acceso. L'isola non è esclusa dalle catture.
 func dockAvvisoMeglioDiNo() bool {
-	switch dkStatoNotifiche() {
-	case 4, 6: // QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME (silenzio di Windows)
-		return true
-	}
-	if v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`, "NOC_GLOBAL_SETTING_TOASTS_ENABLED"); ok && v == 0 {
-		return true // Windows 11: "Non disturbare" acceso (o notifiche spente)
-	}
+	s, _ := dockSilenzioDiretta()
+	return s
+}
+
+// dockSilenzioDiretta: silenzio = come dockAvvisoMeglioDiNo; diretta = un programma di diretta
+// acceso (fin331-12: allora anche una chiamata allarga l'isola senza il nome di chi chiama).
+func dockSilenzioDiretta() (silenzio, diretta bool) {
 	acc := processiAccesi()
 	for _, n := range dkInDiretta {
 		if acc[n] {
-			return true
+			return true, true
 		}
 	}
-	return false
+	switch dkStatoNotifiche() {
+	case 4, 6: // QUNS_PRESENTATION_MODE, QUNS_QUIET_TIME (silenzio di Windows)
+		return true, false
+	}
+	if v, ok := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Notifications\Settings`, "NOC_GLOBAL_SETTING_TOASTS_ENABLED"); ok && v == 0 {
+		return true, false // Windows 11: "Non disturbare" acceso (o notifiche spente)
+	}
+	return false, false
 }
 
 // dockMostraAvvisoMusica: un brano nuovo allarga l'isola per 3 secondi (mai sopra un gioco).
@@ -1230,6 +1468,14 @@ func dockTrascinaPallino() {
 	dx, dy := p0.X-r.L, p0.Y-r.T
 	mosso := false
 	inizio := time.Now()
+	monOra, _, _ := dkMonitorFromPt.Call(uintptr(uint32(p0.X))|uintptr(uint32(p0.Y))<<32, 2)
+	scalaOra := 0.0
+	for _, s := range dkSchermi() {
+		if s.h == monOra {
+			scalaOra = s.scala
+		}
+	}
+	scala0 := scalaOra          // la scala dello schermo dove è partito il clic
 	for i := 0; i < 4000; i++ { // al massimo 60 secondi
 		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 == 0 {
 			break
@@ -1238,9 +1484,11 @@ func dockTrascinaPallino() {
 		dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
 		// da aperta serve un movimento più deciso (12 px): un clic con la mano che trema un po'
 		// non deve far rientrare l'isola (Sergio: "clicco e si chiude")
-		soglia := int32(6)
+		// fix331-balla (fin331-14): la soglia segue la scala (6 px veri al 175% erano 3,4 punti: un clic
+		// con la mano che si muove appena diventava un trascinamento)
+		soglia := int32(math.Round(6 * math.Max(1, scala0)))
 		if st != dkFilo {
-			soglia = 12
+			soglia = int32(math.Round(12 * math.Max(1, scala0)))
 		}
 		if !mosso && (abs32(p.X-p0.X) > soglia || abs32(p.Y-p0.Y) > soglia) {
 			mosso = true
@@ -1255,6 +1503,17 @@ func dockTrascinaPallino() {
 			}
 		}
 		if mosso {
+			// entrata in uno schermo con un'altra scala: la finestra prende subito la misura di lì
+			if m, _, _ := dkMonitorFromPt.Call(uintptr(uint32(p.X))|uintptr(uint32(p.Y))<<32, 2); m != monOra {
+				monOra = m
+				for _, s := range dkSchermi() {
+					if s.h == m && s.scala != scalaOra {
+						scalaOra = s.scala
+						r = dockTrascinaSuSchermo(s, p.X, p.Y)
+						dx, dy = r.Larg()/2, r.Alt()/2
+					}
+				}
+			}
 			// SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS
 			dkSetWindowPos.Call(h, 0, uintptr(p.X-dx), uintptr(p.Y-dy), 0, 0, 0x1|0x4|0x10|0x4000)
 		}
@@ -1272,6 +1531,13 @@ func dockTrascinaPallino() {
 	}
 	var p struct{ X, Y int32 }
 	dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	// fix331-balla (fin331-14): un movimento piccolo (meno di 32 punti) vale come clic: l'isola non
+	// cambia posto né schermo (a destra, con un altro schermo accanto, il mouse passava di là e
+	// l'isola si attaccava all'altro schermo)
+	if lim := int32(math.Round(32 * math.Max(1, scala0))); abs32(p.X-p0.X) < lim && abs32(p.Y-p0.Y) < lim {
+		dockApri(true)
+		return
+	}
 	cx, cy := p.X-dx+r.Larg()/2, p.Y-dy+r.Alt()/2
 	m, _, _ := dkMonitorFromPt.Call(uintptr(uint32(cx))|uintptr(uint32(cy))<<32, 2)
 	area := dock.Rett{}
@@ -1299,6 +1565,38 @@ func dockTrascinaPallino() {
 	dk.fisso = false
 	dk.mu.Unlock()
 	dockDopoCambio(prima, im) // rimanda le impostazioni all'isola (il posto nuovo) e la rimette lì
+}
+
+// dockTrascinaSuSchermo: durante il trascinamento l'isola piccola entra in uno schermo con un'altra
+// scala (portatile al 150%, monitor al 100%): la finestra prende la misura giusta per quello schermo,
+// centrata sul mouse, e la pagina il suo pezzo. Senza, l'isola restava tagliata (o con un bordo
+// vuoto che prende i clic) fino al rilascio.
+func dockTrascinaSuSchermo(s dkSchermo, cx, cy int32) dock.Rett {
+	dk.mu.Lock()
+	w, h := dk.wv, dk.hwnd
+	m, ok := dk.mis[dkFilo]
+	dk.mu.Unlock()
+	if !ok {
+		m = dkMisureBase[dkFilo]
+	}
+	pw, ph := int32(math.Ceil(m[0]*s.scala)), int32(math.Ceil(m[1]*s.scala))
+	r := dock.Rett{L: cx - pw/2, T: cy - ph/2}
+	r.R, r.B = r.L+pw, r.T+ph
+	if w == nil || h == 0 {
+		return r
+	}
+	im := dockImp()
+	b, _ := dockBarra(im)
+	e := s.tutto // mentre la trascini la pagina copre tutto lo schermo: l'isola ci sta sempre
+	js, _ := json.Marshal(map[string]interface{}{"stato": dkFilo, "posto": b.Posto, "lato": b.Posto, "prima": dkFilo,
+		"fin": []int32{r.L - e.L, r.T - e.T, pw, ph}})
+	w.Dispatch(func() {
+		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), false)
+		dkSetWindowPos.Call(h, 0, uintptr(r.L), uintptr(r.T), uintptr(pw), uintptr(ph), 0x4|0x10) // SWP_NOZORDER|SWP_NOACTIVATE
+		webview2.VistaBarra(w, e.L-r.L, e.T-r.T, e.Larg(), e.Alt(), true)
+		w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");")
+	})
+	return r
 }
 
 func abs32(v int32) int32 {
@@ -1415,9 +1713,9 @@ func dockImposta(js string) string {
 	nuove.MieApp = dock.TieniMieApp(nuove.MieApp, prima.MieApp) // un programma nuovo solo da "Aggiungi"
 	// i promemoria li cambiano solo le loro azioni (aggiungi, togli, scattato): una copia vecchia
 	// della pagina non deve farne tornare uno già suonato o sparire uno appena aggiunto
-	im := dockSalva(func(im *dock.Impostazioni) { pm := im.Promemoria; *im = nuove; im.Promemoria = pm })
+	im, salvato := dockSalvaEsito(func(im *dock.Impostazioni) { pm := im.Promemoria; *im = nuove; im.Promemoria = pm })
 	dockDopoCambio(prima, im)
-	return "ok"
+	return salvatoOk(salvato) // fin331-15: con il disco pieno lo dice, invece di "ok"
 }
 
 // dockDopoCambio: aggiorna la finestra e le due pagine dopo un cambio delle impostazioni.

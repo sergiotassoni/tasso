@@ -17,6 +17,7 @@ package main
 //     cartelle di Tasso, e la cartella di Tasso resta se non è vuota.
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -116,7 +117,7 @@ func pianoTogliTasso() pianoTogli {
 		// copie a metà di un aggiornamento (installProgramCopy, selfupdate): non sono nell'elenco
 		// dell'installatore, e senza toglierle la cartella non resterebbe mai vuota
 		// chiave-traduzioni: la chiave delle firme degli elenchi dei giochi (traduce/firma_manifesto.go)
-		for _, f := range []string{"Tasso.exe.new", "Tasso.exe.old", "Tasso.new.exe", "Tasso.old.exe", "chiave-traduzioni"} {
+		for _, f := range []string{"Tasso.exe.new", "Tasso.exe.old", "Tasso.new.exe", "Tasso.old.exe", "Tasso.rotto.exe", "chiave-traduzioni"} {
 			p.file = append(p.file, filepath.Join(base, f))
 		}
 		// Tasso.exe, VERSIONE e LICENSE: se li ha messi l'installatore li toglie il suo disinstallatore
@@ -304,7 +305,38 @@ func togliControlliPrima() string {
 	return ""
 }
 
-func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pianoOut *pianoTogli) string {
+func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pianoOut *pianoTogli) (msgFine string) {
+	// fin331-17: i testi dei passi vanno anche in logs\rimetti.txt, scritto prima delle copie di
+	// sicurezza (punto 4), che portano la cartella logs in Documenti: dopo "Togli Tasso" resta la traccia
+	var traccia []string
+	tracciaScritta := false
+	scriviTraccia := func(ok bool) {
+		if tracciaScritta {
+			return
+		}
+		tracciaScritta = true
+		cosa := "Togli Tasso dal PC"
+		if silenzioso {
+			cosa += " (dal disinstallatore)"
+		}
+		if rimetti {
+			cosa += ", con \"Rimetti anche le impostazioni di Windows\""
+		} else {
+			cosa += ", senza rimettere le impostazioni di Windows"
+		}
+		scriviRimetti(cosa, ok, traccia)
+	}
+	defer func() {
+		if msgFine != "" {
+			traccia = append(traccia, "Fermato: "+msgFine)
+			scriviTraccia(false)
+		}
+	}()
+	passoVero := passo
+	passo = func(i int, t string) {
+		traccia = append(traccia, t)
+		passoVero(i, t)
+	}
 	avviso := func(i int, t string) { passo(i, avvisoTogli+t) }
 	// 0. prima i controlli che possono fermare tutto: se mi fermo, non ho ancora cambiato niente
 	if msg := togliControlliPrima(); msg != "" {
@@ -340,6 +372,11 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 		}
 	} else {
 		passo(0, "Boost, clic automatico, modalità dell'Ufficio e modifiche di Ottimizza tutto rimessi com'erano (le altre impostazioni restano come sono)")
+		// fin331-17 (4): i valori di com'era (foto di Windows, programmi all'avvio, modalità) sotto si
+		// cancellano: anche senza la spunta vanno con le copie di sicurezza, per chi dovrà aiutarti
+		if ciSonoValoriDiPrima() && salvaNonRimesse([]string{"Hai scelto di non rimettere le impostazioni di Windows"}) {
+			passo(0, msgNonRimesseSalvate)
+		}
 	}
 	if sfondoAvviso != "" {
 		passo(0, sfondoAvviso)
@@ -351,6 +388,10 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 		} else {
 			passo(0, m)
 		}
+	}
+	// fin331-17 (13): il piano di Tasso che è ancora quello in uso resta: lo dico (prima non si diceva niente)
+	if pianoCreatoInUso() {
+		passo(0, msgPianoRestaAttivo)
 	}
 	// Ottimizza tutto e l'Ufficio degli altri account non bloccano mai: quello che non è tornato va
 	// con le copie di sicurezza (o in un file sul Desktop di quell'account) e lo dico
@@ -428,6 +469,7 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 	}
 
 	// 4. copie di sicurezza in Documenti (backup del registro, plugin dei giochi messi da parte)
+	scriviTraccia(true) // prima delle copie: così rimetti.txt va in Documenti con la cartella logs
 	if nonSalvate, altrove := salvaCopieDiSicurezza(); len(nonSalvate) > 0 {
 		return msgCopieNonSalvate(nonSalvate)
 	} else if len(altrove) > 0 {
@@ -437,6 +479,7 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 	togliRimettiAlProssimoAccesso() // main.go: la voce RunOnce del Boost non deve restare dopo Tasso
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`)
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelProfilo`)
+	fixRestoreFreq() // fin331-17 (5): prima rimette la frequenza dei punti di ripristino (pulizia interrotta), poi il segno va via
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\PuntoRipristino`)
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\Portachiavi`) // il conto dei PIN sbagliati (vault.go)
 	adottaRegolaDriver32()                                                       // drivers.go: la regola della 3.2 (senza segno) su un PC di casa
@@ -448,6 +491,9 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 		if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Tasso`, registry.SET_VALUE); err == nil {
 			_ = k.DeleteValue("PianoAltoAggiunto") // il segno del piano aggiunto dalle modalità (3.2)
 			_ = k.DeleteValue("OfficeCacheAvviso") // il segno di "Word o Excel non salvano su OneDrive" (steps_office2.go)
+			// fin331-17 (13): anche questi due segni sono solo di Tasso (apri_admin.go, traduce/main_windows.go)
+			_ = k.DeleteValue("PermessiNegati")
+			_ = k.DeleteValue("AvvisoTraduceGiunzione")
 			k.Close()
 		}
 	} else {
@@ -694,6 +740,20 @@ func salvaCopieDiSicurezza() (nonSalvate, altrove []string) {
 	}
 	// R3-3: i valori di com'era che Windows non ha lasciato rimettere (uninstall_copia_prima.go)
 	salva(cartellaNonRimesse(), in(nomeNonRimesseDocumenti), nomeNonRimesseDocumenti, false)
+	// fin331-17 (2): i registri di Tasso (pulizie, Ottimizza tutto, avvio, crash, rimetti.txt) per il
+	// tecnico. Solo una COPIA (Tasso li sta ancora usando; la cartella dati si cancella dopo la
+	// chiusura) e mai bloccante: se non si copia, la disinstallazione va avanti lo stesso.
+	if lg := filepath.Join(appDir, "logs"); appDir != "" {
+		if voci, _ := os.ReadDir(lg); len(voci) > 0 {
+			if a := in("registri di Tasso"); dest != "" && strada(dest, a) {
+				_ = copiaPoiRinomina(lg, a)
+			} else if riserva != "" {
+				if r := nomeCopiaLibero(riserva, "registri di Tasso", time.Now(), esisteVoce); strada(riserva, r) {
+					_ = copiaPoiRinomina(lg, r)
+				}
+			}
+		}
+	}
 	// copie dei giochi: tutto quello che resta (plugin messi da parte, originali di giochi che non
 	// ho potuto sistemare perché disinstallati o su un disco staccato, elenchi illeggibili)
 	// (dalla 3.2 in Programmi\Tasso\lavoro; guardo anche il posto vecchio in AppData)
@@ -970,7 +1030,8 @@ func cancellaDopoLaChiusura(piano pianoTogli) (esitoFile, string, error) {
 	}
 	exe, err := os.Executable()
 	if _, ok := percorsoLocale(exe); err != nil || !ok {
-		return fileNiente, "", fmt.Errorf("non trovo il file di Tasso (%v)", err)
+		scriviAvvio("Togli Tasso: non trovo il file di Tasso: " + err.Error()) // fin331-15: il dettaglio tecnico solo nel registro
+		return fileNiente, "", errors.New("non trovo il file di Tasso")
 	}
 	args := argomentiTogli(v, os.Getpid(), curLang())
 	const nuovoGruppo, fuoriDalJob = 0x00000200, 0x01000000 // CREATE_NEW_PROCESS_GROUP, CREATE_BREAKAWAY_FROM_JOB
@@ -986,7 +1047,8 @@ func cancellaDopoLaChiusura(piano pianoTogli) (esitoFile, string, error) {
 	if err != nil {
 		// il job non lascia uscire: va bene solo se non chiude i suoi processi insieme a Tasso
 		if jobChiudeTutto() {
-			return fileNiente, "", fmt.Errorf("la copia che cancella si chiuderebbe insieme a Tasso (%v)", err)
+			scriviAvvio("Togli Tasso: la copia che cancella non è partita: " + err.Error()) // fin331-15: solo nel registro
+			return fileNiente, "", errors.New("la copia che cancella si chiuderebbe insieme a Tasso")
 		}
 		if c, err = avvia(nuovoGruppo); err != nil {
 			return fileNiente, "", err
@@ -1369,4 +1431,22 @@ func sistema32() string {
 		return d
 	}
 	return `C:\Windows\System32`
+}
+
+// msgPianoRestaAttivo: fin331-17 (13), sezione "go" delle lingue.
+const msgPianoRestaAttivo = "Il piano energetico \"Prestazioni elevate\" aggiunto da Tasso resta, perché è quello in uso: se vuoi, scegline un altro e toglilo in Pannello di controllo > Opzioni risparmio energia."
+
+// pianoCreatoInUso: il piano "Prestazioni elevate" aggiunto da Tasso c'è ancora ed è quello attivo.
+func pianoCreatoInUso() bool {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	g, _, err := k.GetStringValue("PianoCreato")
+	k.Close()
+	if err != nil || !snapGUID.MatchString(g) {
+		return false
+	}
+	out, err := runHidden(filepath.Join(sistema32(), "powercfg.exe"), "/getactivescheme")
+	return err == nil && strings.Contains(strings.ToLower(out), strings.ToLower(g))
 }

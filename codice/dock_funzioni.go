@@ -114,7 +114,9 @@ func dockFunzioniLoop() {
 		dockFzPartita(im)
 		dockFzPomodoro()
 		dockFzPromemoria(im)
-		if giro%2 == 0 {
+		// microfono e webcam: ogni 2 s; col gioco davanti ogni 6 s (3.3.1, fin331-07 C2: in partita
+		// meno letture del registro)
+		if giro%2 == 0 && (giro%6 == 0 || !gameInFront()) {
 			dockFzUso(im)
 		}
 		dockFzAppunti(im)
@@ -369,6 +371,11 @@ func dockAvvisoAutomatico(cosa string) bool {
 	return true
 }
 
+// dockEventoDaTacere: gli avvisi che con "Non disturbare" non allargano l'isola (fin331-10).
+func dockEventoDaTacere(cosa string) bool {
+	return cosa == "pulizia" || cosa == "caldo" || cosa == "riepilogo"
+}
+
 func dockEvento(cosa string, dati interface{}, durata time.Duration, maiInGioco bool) {
 	go func() {
 		defer guard("dock:evento")
@@ -387,6 +394,12 @@ func dockEventoMostra(cosa string, dati interface{}, durata time.Duration, maiIn
 	if dockGuarda() {
 		dockManda("evento", ev)
 		return true // isola aperta: la pagina lo scrive in alto
+	}
+	// fin331-10: con "Non disturbare", presentazione o notifiche spente gli avvisi automatici di Tasso
+	// (esito della pulizia, caldo, riepilogo della partita) non allargano l'isola davanti a tutti.
+	// La pulizia ha la sua notifica di riserva; caldo e riepilogo restano nei dati dell'isola.
+	if dockEventoDaTacere(cosa) && dockAvvisoMeglioDiNo() {
+		return false
 	}
 	// la pagina riceve l'evento solo se l'isola si allarga davvero: un evento rifiutato (sopra un
 	// gioco, in riunione) non sostituisce quello che si sta già mostrando
@@ -1345,14 +1358,32 @@ func dockClipBatteriaNo() bool {
 	return !ok || v != 1
 }
 
-// antiCheatAcceso: gira un anti-cheat in kernel (Vanguard, FACEIT, Easy Anti-Cheat, BattlEye, ESEA,
-// EA Javelin)? Con loro i tasti premuti da un programma possono essere presi per un trucco.
-func antiCheatAcceso() bool {
-	for p := range processiAccesi() {
-		if p == "vgc.exe" || p == "faceit.exe" || p == "faceitservice.exe" {
+// antiCheatPartita (3.3.1, fin331-09): c'è un anti-cheat che riguarda la partita di adesso? Il gioco
+// davanti ha l'anti-cheat, oppure gira un servizio che parte solo con il gioco (Easy Anti-Cheat,
+// BattlEye, EA Javelin, Valorant aperto). Non contano Vanguard nel vassoio e il client FACEIT, che
+// restano accesi tutto il giorno anche senza giocare.
+func antiCheatPartita() bool {
+	if primoPianoConAntiCheat() {
+		return true
+	}
+	return antiCheatPartitaDa(filepath.Base(processPath(foregroundPid())), processiAccesi())
+}
+
+// antiCheatPartitaDa: la regola di antiCheatPartita senza Windows (per i test). davanti è il nome del
+// programma in primo piano, accesi i nomi minuscoli dei programmi accesi.
+func antiCheatPartitaDa(davanti string, accesi map[string]bool) bool {
+	if davanti != "" {
+		for _, e := range antiCheatExes {
+			if strings.EqualFold(e, davanti) {
+				return true
+			}
+		}
+	}
+	for p := range accesi {
+		if p == "valorant-win64-shipping.exe" {
 			return true
 		}
-		for _, pre := range []string{"easyanticheat", "beservice", "esea", "eaanticheat"} {
+		for _, pre := range []string{"easyanticheat", "beservice", "eaanticheat"} {
 			if strings.HasPrefix(p, pre) {
 				return true
 			}
@@ -1411,10 +1442,18 @@ func dockClip() {
 		return
 	}
 	// con un anti-cheat in kernel acceso non premo tasti finti nel gioco: Win+Alt+G lo premi tu
-	if antiCheatAcceso() || antiCheatRunning() { // le due liste: quella dell'isola e quella dell'autoclic
+	// 3.3.1 (fin331-09): contano solo il gioco davanti e i servizi che esistono solo durante una partita.
+	// Prima bastava l'icona di Vanguard o il client FACEIT accesi tutto il giorno per bloccare la clip in
+	// ogni gioco, anche in Minecraft.
+	if antiCheatPartita() {
 		dockEvento("clip", map[string]interface{}{"ok": false, "perche": "anticheat"}, 6*time.Second, false)
 		return
 	}
+	// 3.3.1 (Sergio 5/12: "clicco la videocamera e non succede nulla"): "Salvo la clip…" esce
+	// subito. Dura più dell'attesa del file (15 s contro 12,6): è l'esito a prenderne il posto, così
+	// l'isola non si chiude e si riapre (sw331-04/10). Si manda prima di premere i tasti e senza
+	// goroutine, così non può arrivare dopo l'esito.
+	dockEventoMostra("clip", map[string]interface{}{"ok": false, "perche": "inCorso"}, dkClipAttesa+3*time.Second, false)
 	dir := cartellaCatture()
 	prima := map[string]bool{}
 	if es, err := os.ReadDir(dir); err == nil {
@@ -1430,7 +1469,7 @@ func dockClip() {
 	dkKeybdEvent.Call(0x47, 0, 0x2, 0)
 	dkKeybdEvent.Call(0x12, 0, 0x2, 0)
 	dkKeybdEvent.Call(0x5B, 0, 0x1|0x2, 0)
-	for time.Since(inizio) < 12*time.Second {
+	for time.Since(inizio) < dkClipAttesa {
 		time.Sleep(700 * time.Millisecond)
 		es, err := os.ReadDir(dir)
 		if err != nil {
@@ -1446,7 +1485,22 @@ func dockClip() {
 			}
 		}
 	}
-	dockEvento("clip", map[string]interface{}{"ok": false, "perche": "nessunFile"}, 6*time.Second, false)
+	// la Game Bar non ha salvato niente. Se non c'era un gioco (né quello visto ogni 5 s né uno
+	// cercato adesso) lo dico: "apri un gioco e riprova". Prima si prova sempre: la Game Bar ha una
+	// lista sua e salva anche giochi che Tasso non conosce (Roblox, Minecraft Java, emulatori; sw331-04).
+	g, _ := dkGiocoNome.Load().(string)
+	dockEvento("clip", map[string]interface{}{"ok": false, "perche": clipPerche(g != "" || runningGame() != "")}, 6*time.Second, false)
+}
+
+// dkClipAttesa: quanto si aspetta il file della clip nella cartella delle catture.
+const dkClipAttesa = 12 * time.Second
+
+// clipPerche: il motivo di una clip non arrivata. Senza nessun gioco aperto è "nessunGioco".
+func clipPerche(gioco bool) string {
+	if gioco {
+		return "nessunFile"
+	}
+	return "nessunGioco"
 }
 
 // dockApriCatture: apre la cartella delle clip.

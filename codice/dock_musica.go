@@ -332,8 +332,12 @@ func smtcLeggi(ctx context.Context, manda func(dkSmtc)) error {
 	copChiave, cop, copID, copProve := "\x00", "", "", 0
 	t := time.NewTicker(900 * time.Millisecond)
 	defer t.Stop()
-	for {
-		manda(smtcStato(ctx, g, &copChiave, &cop, &copID, &copProve))
+	for n := 0; ; n++ {
+		// 3.3.1 (fin331-07 C4): col gioco davanti ogni ~2,7 s invece di 0,9 (le onde sono ferme e il
+		// titolo non si vede)
+		if n%3 == 0 || !gameInFront() {
+			manda(smtcStato(ctx, g, &copChiave, &cop, &copID, &copProve))
+		}
 		select {
 		case <-ctx.Done():
 			return nil
@@ -365,6 +369,7 @@ var (
 	dkSmFili  int    // fili lettori ancora vivi (uno fermato può metterci un attimo a finire)
 	dkSmCop   string // l'id della copertina già mandata alla pagina
 	dkSmBrano string // per allargare l'isola quando cambia brano
+	dkSmAllA  time.Time // fix331-balla: ultimo allargamento per un brano nuovo
 )
 
 // dockMusicaAvvia: accende il lettore di Windows (se non c'è già). Lo chiama dockVai quando
@@ -457,7 +462,22 @@ func dockMusicaNuova(m dkSmtc, gen int) {
 	if brano != "" {
 		dkSmBrano = brano
 	}
+	// fix331-balla: due programmi che suonano (browser e un'altra app) si danno il cambio: al massimo
+	// un allargamento ogni 10 secondi, se no l'isola chiusa si allarga e si stringe di continuo.
+	if nuovo {
+		if time.Since(dkSmAllA) < 10*time.Second {
+			nuovo = false
+		} else {
+			dkSmAllA = time.Now()
+		}
+	}
 	dkSmMu.Unlock()
+	if nuovo {
+		dk.mu.Lock()
+		film := dk.filmDav
+		dk.mu.Unlock()
+		nuovo = !film // sopra un film (Netflix a schermo intero) niente avviso del brano
+	}
 	if nuovo {
 		go dockMostraAvvisoMusica()
 	}

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
@@ -510,6 +511,9 @@ func overlayShow(show bool) string {
 // scatti nel gioco). Dopo 3 letture vuote (o zona termica sempre uguale) PowerShell si ferma per
 // tutta la sessione: riprovo solo se si apre LibreHardwareMonitor o OpenHardwareMonitor (controllo i
 // processi, senza PowerShell). HWiNFO si controlla sempre: aprire la memoria condivisa non costa niente.
+// cpuTempRiprova: chiesto da accendiTempCPU (un tocco su "Temp. CPU").
+var cpuTempRiprova atomic.Bool
+
 func cpuTempLoop() {
 	var last, lastH, procCheck, gameCheck time.Time
 	inGioco := false
@@ -598,10 +602,23 @@ func cpuTempLoop() {
 			time.Sleep(2 * time.Second)
 			continue
 		}
+		// 3.3.1 (fin331-07 B5): in partita la temperatura del processore viene solo da HWiNFO (memoria
+		// condivisa, letta in Go). Niente PowerShell ogni minuto: darebbe piccoli scatti nel gioco.
+		// L'avviso di caldo e il riepilogo usano la sola °GPU.
+		if inPartita {
+			time.Sleep(2 * time.Second)
+			continue
+		}
 		// 2) e 3) con PowerShell: solo se l'utente ha scelto di vederla (un tocco su "Temp. CPU")
 		if !tempCPUScelta() {
 			time.Sleep(2 * time.Second)
 			continue
+		}
+		// un tocco su "Temp. CPU": si riprova subito. Prima, se PowerShell si era fermato, la tessera
+		// restava su "Sto leggendo…" per sempre (prova sul PC di Sergio 5/12, HWiNFO non installato).
+		if cpuTempRiprova.Swap(false) {
+			stopped, empty, acpiSame, acpiLast, src = false, 0, 0, 0, ""
+			last = time.Time{}
 		}
 		if stopped || src == tempcpu.FonteZona {
 			// niente letture inutili: controllo solo (ogni 10 secondi) se è comparso un programma di monitoraggio
@@ -681,7 +698,9 @@ func accendiTempCPU() string {
 	cpuTempProvato = false
 	hwWatchAt = time.Now() // la prima lettura parte subito, anche se nessuna pagina è aperta
 	ovMu.Unlock()
+	cpuTempRiprova.Store(true) // il giro rifà subito una lettura anche se si era fermato (3 letture vuote)
 	ovTempStart.Do(func() { go func() { defer guard("overlay.go:cpuTempLoop"); cpuTempLoop() }() })
+	go avvisaSensori() // 3.3.1: se HWiNFO/LibreHardwareMonitor sono installati ma chiusi, si aprono da soli
 	return "ok"
 }
 

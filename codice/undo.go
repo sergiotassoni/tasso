@@ -121,6 +121,10 @@ var nonSiRimette = []string{
 	"I programmi disinstallati, le app di Windows tolte e i resti tolti (cartelle nel Cestino, registro nel backup .reg).",
 	"I driver e gli aggiornamenti di Windows installati: per quelli c'è il punto di ripristino di Windows.",
 	"Le tracce cancellate (file recenti, cronologia di Esegui, appunti).",
+	// fin331-17 (12): tre cambi che si rimettono solo a mano
+	"La frequenza dello schermo confermata con \"Tengo\": si cambia in Impostazioni di Windows > Schermo > Schermo avanzato.",
+	"La Protezione sistema accesa per creare il punto di ripristino: si spegne da Pannello di controllo > Sistema > Protezione sistema.",
+	"Lo sfondo del desktop messo da Tasso: il tuo torna con Impostazioni di Tasso > Aspetto > \"Rimetti il mio\" (e da solo togliendo Tasso).",
 }
 
 // fileDaRimettere: i file "per tornare come prima" che lasciano le riparazioni (Save-Undo e
@@ -184,6 +188,7 @@ var titoliFileUndo = map[string]string{
 	"notifiche app":               "Notifiche delle app",
 	"notifiche windows":           "Notifiche di Windows",
 	"office grafica":              "Grafica di Office",
+	"ottimizza tutto":             "Ottimizza tutto (valori di prima)", // fin331-17 (11): ottimizza-tutto_*.reg
 	"ora server":                  "Sincronizzazione dell'ora",
 	"outlook classico":            "Outlook classico",
 	"outlook componenti spenti":   "Componenti di Outlook spenti",
@@ -332,5 +337,6 @@ func undoChange(kind, id string) {
 	default:
 		return
 	}
+	scriviRimetti("Torna indietro: "+kind+" "+id, riuscito, []string{msg}) // fin331-17: logs\rimetti.txt
 	emit("onUndoDone", map[string]interface{}{"msg": msg, "ok": riuscito, "changes": changesList(), "settings": getSettings()})
 }

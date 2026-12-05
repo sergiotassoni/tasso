@@ -438,6 +438,9 @@ func filoMotore(url string) {
 		mozTimeout.Store(0)
 		mozillaPronto(ok, errore)
 		emetti("aggiorna", stato())
+		if ok {
+			go func() { defer guard("traduce:scalda"); scaldaCoppia() }()
+		}
 		return "ok"
 	})
 	_ = m.Bind("goMozFatto", func(id int64, testo, errore string) string { moz.fatto(id, testo, errore); return "ok" })
@@ -733,6 +736,10 @@ func collega(w webview2.WebView) {
 		salvaImp()
 		if cambiata {
 			linguaRilevata.Store("") // nuova scelta: riparto da zero con il riconoscimento
+		}
+		// fix331 (sw331-17): coppia nuova → carico subito il suo modello, così il primo F7 è svelto
+		if cambiata && mozOK.Load() {
+			go func() { defer guard("traduce:scalda"); scaldaCoppia() }()
 		}
 		return "ok"
 	})

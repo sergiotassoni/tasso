@@ -296,7 +296,7 @@ func officeAltriAccount() (avvisi []string) {
 		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: ho rimesso io le impostazioni di prima di quell'account (notifiche, screensaver, aggiornamenti e alimentazione).")
 	}
 	if conReg > 0 {
-		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: aggiornamenti e alimentazione li ho rimessi io, notifiche e screensaver di quell'account no (Tasso non può cambiarli da qui). Per rimetterli: entra in Windows con quell'account, fai doppio clic sul file \"Tasso - rimetti com'era…\" che trovi sul suo Desktop, rispondi Sì, poi esci e rientra.")
+		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: aggiornamenti e alimentazione li ho rimessi io, notifiche e screensaver di quell'account no (Tasso non può cambiarli da qui). Per rimetterli: entra in Windows con quell'account, fai doppio clic sul file \"Tasso - rimetti com'era…\" che trovi sul suo Desktop, rispondi Sì, poi esci e rientra. Se non lo trovi sul Desktop (succede se il Desktop è in OneDrive), guarda nella cartella personale di quell'account: in Esplora file, Disco locale (C:) > Utenti > nome dell'account, e lì nella cartella Desktop.")
 	}
 	if senzaReg > 0 {
 		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: aggiornamenti e alimentazione li ho rimessi io, ma non ho potuto lasciare un file nella cartella di quell'account. Se l'account c'è ancora, entra in Windows con lui e controlla le notifiche (Impostazioni > Sistema > Notifiche) e lo screensaver (Impostazioni > Personalizzazione > Schermata di blocco > Screensaver). I valori di prima vanno con le copie di sicurezza in Documenti.")

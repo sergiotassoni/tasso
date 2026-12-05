@@ -195,7 +195,7 @@ type PC struct {
 }
 
 // Pulitore: la pulizia di Tasso (passaggi di "Pulisci"), per i file inutili dell'Ufficio. Non si
-// rimette com'era: i file tolti non servono più. Prima si fa il backup come nella pulizia Media.
+// rimette com'era: i file tolti non servono più. Il punto di ripristino si fa una volta all'inizio del giro (fin331-17).
 type Pulitore interface {
 	Pulisci(id string) (liberati int64, err error)
 }

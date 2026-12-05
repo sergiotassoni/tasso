@@ -372,6 +372,14 @@ func restoreAndMaybePause(pause bool) string {
 				msgs = append(msgs, strings.TrimPrefix(r, "ok:")) // un'attività pianificata non si è tolta: lo dico
 			}
 		}
+		// fin331-17: la traccia per il tecnico (logs\rimetti.txt), anche quando non è tornato tutto
+		cosa := "Rimetti tutto com'era prima di Tasso"
+		if nulla {
+			cosa += " (non c'era niente da rimettere)"
+		} else if paused {
+			cosa += " e metti in pausa"
+		}
+		scriviRimetti(cosa, ok, msgs)
 		// "nulla": non c'era niente da rimettere, quindi la finestra non scrive "Fatto: rimesse" (F14-3)
 		emit("onRestoreDone", map[string]interface{}{"msgs": msgs, "ok": ok, "nulla": nulla, "paused": paused, "settings": getSettings()})
 	})

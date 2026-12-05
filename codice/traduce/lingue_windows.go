@@ -6,6 +6,7 @@ package traduce
 
 import (
 	"context"
+	"encoding/json"
 
 	"golang.org/x/sys/windows"
 	"os/exec"
@@ -97,8 +98,26 @@ func scaricaLingue(ctx context.Context, da, a string, avanz func(int)) error {
 }
 
 // ricaricaMozilla: la pagina rilegge l'elenco dei modelli (dopo uno scaricamento).
+// pacco-19: con la coppia di lingue di adesso, così la pagina carica subito anche quel modello.
 func ricaricaMozilla() {
-	evalMotore("window.tt && window.tt.ricaricaModelli && window.tt.ricaricaModelli()")
+	evalMotore("window.tt && window.tt.ricaricaModelli && window.tt.ricaricaModelli(" + coppiaJS() + ")")
+}
+
+// scaldaCoppia (pacco-19): appena il traduttore veloce è pronto carica anche il modello della coppia
+// scelta, se non è inglese → italiano (quello lo carica già la pagina) e se i modelli ci sono.
+// fix331 (sw331-17): niente se le due lingue sono uguali (Go non traduce mai da una lingua a sé stessa).
+func scaldaCoppia() {
+	if da, a := coppiaAttiva(); da != a && !(da == "en" && a == "it") && coppiaPronta(da, a) {
+		evalMotore("window.tt && window.tt.scalda && window.tt.scalda(" + coppiaJS() + ")")
+	}
+}
+
+// coppiaJS: "da", "a" come testo JavaScript sicuro.
+func coppiaJS() string {
+	da, a := coppiaAttiva()
+	bd, _ := json.Marshal(da)
+	ba, _ := json.Marshal(a)
+	return string(bd) + "," + string(ba)
 }
 
 // ---- lettura dello schermo nella lingua giusta

@@ -138,6 +138,23 @@ func traduciTasso() bool { return curLang() != "it" }
 
 // trGo traduce un messaggio di Go: prima tutto intero, poi pezzo per pezzo
 // (per i messaggi con dentro numeri o nomi).
+// trGoIntero: fin331-04, solo la traduzione intera di s (sezione "go" o "ps"), mai a pezzi: se non
+// c'è restituisce s. Per le scritte del traduttore dei giochi, che senza traduzione intera vanno in
+// inglese (una frase mezza italiana e mezza tradotta non si legge).
+func trGoIntero(s string) string {
+	d := curDiz()
+	if s == "" || d == nil {
+		return s
+	}
+	if v, ok := d.Go[s]; ok {
+		return v
+	}
+	if v, ok := d.PS[s]; ok {
+		return v
+	}
+	return s
+}
+
 func trGo(s string) string {
 	if s == "" {
 		return s
@@ -316,19 +333,20 @@ func lavoroCheBlocca() bool {
 // datiPagina: quello che la pagina riceve all'apertura (window.__TASSO_BOOT__).
 func datiPagina(autoLevel int, controllaAgg bool) map[string]interface{} {
 	return map[string]interface{}{
-		"version":      appVersion,
-		"lang":         curLang(),
-		"autoLevel":    autoLevel,
-		"cassetta":     strings.HasPrefix(cassettaURL, "https://"),
-		"settings":     getSettings(),
-		"novitaFino":   novitaFinoOra(), // novita.go: le scritte "NUOVO" si vedono fino al giorno prima
-		"steps":        stepList(),
-		"modoFisso":    modalitaFissa(), // ecosistema.go: "gioco"/"ufficio" = niente menu per cambiare modalità
-		"nome":         nomeInfo(),      // nome_utente.go: "Il tuo nome" e il biglietto (anche dopo un cambio di lingua)
-		"eco":          ecoInfo(),       // ecoupdate.go: Tasso, Zip e PDF installati con l'installatore (nil se no)
-		"controllaAgg": controllaAgg,
-		"altroUtente":  altroUtenteOtt(), // F20-11: Tasso da amministratore con l'account di un altro (UAC)
-		"senzaAdmin":   !elevato(),       // c11: account normale (o UAC spento): niente pulizie né riparazioni
+		"version":         appVersion,
+		"lang":            curLang(),
+		"autoLevel":       autoLevel,
+		"cassetta":        strings.HasPrefix(cassettaURL, "https://"),
+		"settings":        getSettings(),
+		"novitaFino":      novitaFinoOra(),      // novita.go: le scritte "NUOVO" si vedono fino al giorno prima
+		"novitaPatchFino": novitaPatchFinoOra(), // novita.go: la scheda della versione di correzioni (fin331-18)
+		"steps":           stepList(),
+		"modoFisso":       modalitaFissa(), // ecosistema.go: "gioco"/"ufficio" = niente menu per cambiare modalità
+		"nome":            nomeInfo(),      // nome_utente.go: "Il tuo nome" e il biglietto (anche dopo un cambio di lingua)
+		"eco":             ecoInfo(),       // ecoupdate.go: Tasso, Zip e PDF installati con l'installatore (nil se no)
+		"controllaAgg":    controllaAgg,
+		"altroUtente":     altroUtenteOtt(), // F20-11: Tasso da amministratore con l'account di un altro (UAC)
+		"senzaAdmin":      !elevato(),       // c11: account normale (o UAC spento): niente pulizie né riparazioni
 	}
 }
 

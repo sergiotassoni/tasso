@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -167,6 +169,10 @@ type Settings struct {
 	// 3.2 (novita.go): giorno del primo avvio della versione NovitaVer; le scritte "NUOVO" durano 14 giorni.
 	NovitaDal string `json:"novitaDal,omitempty"`
 	NovitaVer string `json:"novitaVer,omitempty"`
+	// 3.3.1 (fin331-18, novita.go): la finestra di 14 giorni della scheda "Novità" della versione di
+	// correzioni (versione intera), separata da quella di maggiore.minore qui sopra.
+	NovitaPatchVer string `json:"novitaPatchVer,omitempty"`
+	NovitaPatchDal string `json:"novitaPatchDal,omitempty"`
 	// Portachiavi > Compila (vault_compila.go): finestrella sui campi di login (0 accesa di base,
 	// 2 spenta), scorciatoia (modificatori<<16|tasto, 0 = spenta), avviso già letto, ci sono account.
 	VtSuggest  int    `json:"vtSuggest,omitempty"`
@@ -355,14 +361,24 @@ func setTheme(id, look string) string {
 		return "tema sconosciuto"
 	}
 	// Gaming e Ufficio ricordano ognuna il suo tema (look arriva dall'interfaccia: "ufficio" o "gioco").
-	updateSettings(func(s *Settings) {
+	// fin331-15: con il disco pieno non dice "ok": la pagina rimette il tema di prima e lo dice, e
+	// anche in memoria torna quello di prima (come setAutoUpdate)
+	setMu.Lock()
+	primaT, primaU := settings.Theme, settings.ThemeOffice
+	setMu.Unlock()
+	ok := updateSettings(func(s *Settings) {
 		if look == "ufficio" || (look == "" && s.Profile == "ufficio") {
 			s.ThemeOffice = id
 		} else {
 			s.Theme = id
 		}
 	})
-	return "ok"
+	if !ok {
+		setMu.Lock()
+		settings.Theme, settings.ThemeOffice = primaT, primaU
+		setMu.Unlock()
+	}
+	return salvatoOk(ok)
 }
 
 // setLook cambia solo la modalità di Tasso (Gaming o Ufficio): schermate, tema e strumenti
@@ -478,6 +494,22 @@ func loadSettings() {
 			// niente reset: le scelte che si leggono restano, il resto prende i valori di base
 			if !daPrima {
 				scriviAvvio("attenzione: settings.json era rovinato in parte: tenute le scelte leggibili, copia com'era in settings.json.bad")
+				// fin331-15: file tagliato a metà: i campi dopo il taglio li riprendo dalla copia buona
+				// di prima (settings.json.prima), così nessuna scelta torna ai valori di base. Il file
+				// nuovo vince dove si legge (conserva.RiempiTaglio).
+				if pb, e := leggiFileApp(settingsPath() + ".prima"); e == nil && settingsGrezzo != nil {
+					var o Settings
+					if g2, es2 := conserva.Leggi(pb, &o); es2 == conserva.Intero {
+						if fatti := conserva.RiempiTaglio(reflect.TypeOf(Settings{}), settingsGrezzo, g2); len(fatti) > 0 {
+							if r, e := json.Marshal(settingsGrezzo); e == nil {
+								nuove := Settings{Mode: "normale"}
+								conserva.Leggi(r, &nuove)
+								settings = nuove
+								scriviAvvio("settings.json tagliato: ripresi dalla copia di prima (settings.json.prima) " + strconv.Itoa(len(fatti)) + " campi dopo il taglio: " + strings.Join(fatti, ", "))
+							}
+						}
+					}
+				}
 			}
 		}
 		if segretiDopoLettura(&settings) && !settingsReadOnly {
@@ -512,7 +544,32 @@ func loadSettings() {
 		settings.TempCPUSi = true
 		scriviAvvio("aggiornamento: temperatura del processore tenuta accesa (era nel pannellino o nel report di Discord)")
 	}
-	if segnaNovita(&settings, appVersion, time.Now()) && (err == nil || os.IsNotExist(err)) && !settingsReadOnly {
+	// 3.3.1 (controllo sw331-12): nella 3.3 l'isola partiva al 30% di trasparenza e, finché non si
+	// toccava, le sue impostazioni non si salvavano. Dalla 3.3.1 la base è 0 (nera piena), ma solo per
+	// chi installa da zero: chi aveva la 3.3 tiene quello che vedeva (le scelte non cambiano con gli
+	// aggiornamenti). Una volta sola: dopo, Dock non è più vuoto.
+	// Chi installa da zero (o arriva da prima della 3.3, NovitaVer vuota o 3.2) prende subito la base
+	// della 3.3.1 e la salva: al secondo avvio NovitaVer vale "3.3" anche per lui (segnaNovita tiene
+	// solo maggiore.minore) e senza questo verrebbe scambiato per uno che aveva la 3.3.
+	if !settingsReadOnly && settings.Dock == nil && settings.NovitaVer != "3.3" {
+		im := dock.Normalizza(dock.Impostazioni{}, true)
+		settings.Dock = &im
+		if err == nil {
+			saveSettings()
+		}
+	}
+	if err == nil && !settingsReadOnly && settings.Dock == nil && settings.NovitaVer == "3.3" {
+		im := dock.Normalizza(dock.Impostazioni{}, true)
+		im.Gaming.Trasparenza, im.Ufficio.Trasparenza = 30, 30
+		settings.Dock = &im
+		scriviAvvio("aggiornamento: isola tenuta al 30% di trasparenza come nella 3.3")
+		saveSettings() // scritta una volta nel file: una versione futura senza queste righe non la cambia (fin331-18)
+	}
+	cambiateNovita := segnaNovita(&settings, appVersion, time.Now())
+	if segnaNovitaPatch(&settings, appVersion, time.Now()) { // fin331-18: la scheda della 3.3.1 ha i suoi 14 giorni
+		cambiateNovita = true
+	}
+	if cambiateNovita && (err == nil || os.IsNotExist(err)) && !settingsReadOnly {
 		saveSettings() // la data delle novità si salva subito: il conto dei 14 giorni parte da qui
 	}
 }
@@ -733,10 +790,12 @@ func setProfile(p string) string {
 	if !modalitaPermessa(p) {
 		return trGo(msgModalitaFissa) // ecosistema.go: l'installatore ha messo solo l'altra modalità
 	}
-	updateSettings(func(s *Settings) {
+	if !updateSettings(func(s *Settings) {
 		s.Onboarded = true
 		s.Profile = p
-	})
+	}) {
+		return trGo(msgSalvaImpossibile) // fin331-15: disco pieno, la scelta non è salvata: la pagina lo dice e resta qui
+	}
 	finePrimaConfig() // analisi_viva.go: dopo Continua partono le letture rimandate
 	lookChanged(p == "ufficio")
 	if r := profiloPC(p); r != "ok" {

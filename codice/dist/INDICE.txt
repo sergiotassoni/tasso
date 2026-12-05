@@ -1,4 +1,4 @@
-﻿TASSO 3.3 - INDICE DELLE FUNZIONI
+﻿TASSO 3.3.1 - INDICE DELLE FUNZIONI
 =================================
 
 1. PULIZIA
@@ -203,6 +203,20 @@
      cosa e uno per tutto. Spegnere o riavviare il PC non rimette niente da solo
    - Avvio con Windows
    - Avvisi intelligenti (mentre giochi con il Boost solo temperatura e salute dei dischi)
+
+NOVITÀ DELLA 3.3.1
+   - Il Tasso vivo nell'isola chiusa (in alto a sinistra, al posto della scritta TASSO):
+     cambia faccia secondo quello che succede; le facce sono spiegate nelle impostazioni
+     dell'isola ("Le facce del Tasso"), dove si può anche spegnere
+   - Isola nera piena per chi installa adesso; chi aggiorna tiene trasparenza e tema
+   - Notifiche dell'isola: al massimo 30, via da sole dopo 2 ore, doppioni uniti;
+     avviso dei messaggi più corto, con l'occhiolino del Tasso
+   - Un tocco su "Serve HWiNFO aperto" apre HWiNFO, se è installato;
+     senza sensori la colonna CPU mostra l'uso del processore
+   - Tasto della clip con l'avviso subito; se non c'è un gioco aperto, Tasso lo dice
+   - Ultimi 5 giochi più "Tutti" nell'isola; un tocco apre la scheda del gioco
+   - Tasso Zip 1.3.4 e Tasso PDF 1.1.4 nello stesso installatore
+   - Tante correzioni grafiche e di traduzione
 
 NOVITÀ DELLA 3.3
    - Tasso Island: l'isola sul bordo dello schermo (Ctrl+Alt+B), con numeri veri del PC,

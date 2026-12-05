@@ -190,6 +190,9 @@ func msgSenzaRete(solito string, err error) string {
 	if soloProxyAutomatico() {
 		return "La rete dell'ufficio usa un proxy automatico che Tasso non sa usare: chiedi all'assistenza (IT) l'indirizzo del proxy."
 	}
+	if orologioSbagliato(err) { // fin331-15 (orologio_sbagliato.go): internet va, è la data del PC
+		return msgOrologioSbagliato
+	}
 	return solito
 }
 
@@ -407,7 +410,7 @@ func wifiRisultato(v interface{}) interface{} {
 
 func diskMap() {
 	r := runPS(diskMapScript, 20*time.Minute, func(m string) { emit("onDiskMapProgress", m) })
-	emit("onDiskMap", decodeJSON(r.JSON))
+	emitRaw("onDiskMap", decodeJSON(r.JSON)) // pacco-09: nomi di cartella non tradotti ("Musica" resta "Musica"); i gruppi li traduce già trPS
 }
 
 // ---------------- Modalità gioco automatica ----------------
@@ -435,6 +438,10 @@ var notGameExe = map[string]bool{
 	"agent.exe": true, "eadesktop.exe": true, "upc.exe": true, "unitycrashhandler64.exe": true, "crashreportclient.exe": true,
 	"easyanticheat.exe": true, "vanguard.exe": true, "vgc.exe": true, "socialclubhelper.exe": true, "launcher.exe": true,
 	"obs64.exe": true, "obs32.exe": true, // OBS Studio (anche quello di Steam, in steamapps\common\OBS Studio)
+	// 3.3.1 (fin331-09): programmi d'appoggio che stanno nelle cartelle dei giochi: il nuovo launcher di Riot,
+	// Lossless Scaling, Soundpad e SteamVR. Presi per giochi, rubavano il posto al gioco vero.
+	"riot client.exe": true, "losslessscaling.exe": true, "soundpad.exe": true,
+	"vrmonitor.exe": true, "vrserver.exe": true, "vrcompositor.exe": true, "vrdashboard.exe": true, "vrstartup.exe": true,
 }
 
 var knownGameExe = map[string]bool{
@@ -688,17 +695,66 @@ func setAutoGame(on bool) string {
 // gamePid: il processo del gioco aperto (serve al pannellino per sapere se il gioco è davanti).
 var gamePid atomic.Uint32
 
-// runningGame restituisce il nome del primo gioco aperto, oppure "".
+// runningGame restituisce il nome del gioco aperto, oppure "".
+// 3.3.1 (fin331-07 C1): lo chiedono 4-5 giri diversi (isola, modalità gioco, Boost, guardia di
+// Ottimizza, temperatura): la risposta vale 3 secondi, così in partita il lavoro si fa una volta sola.
 func runningGame() string {
+	rgMu.Lock()
+	defer rgMu.Unlock()
+	if !rgQuando.IsZero() && time.Since(rgQuando) < 3*time.Second {
+		if rgNome != "" {
+			gamePid.Store(rgPid)
+		}
+		return rgNome
+	}
+	rgNome, rgPid = runningGameOra()
+	rgQuando = time.Now()
+	if rgNome != "" {
+		gamePid.Store(rgPid)
+	}
+	return rgNome
+}
+
+var (
+	rgMu     sync.Mutex
+	rgNome   string
+	rgPid    uint32
+	rgQuando time.Time
+)
+
+// sceltaGioco (3.3.1, fin331-09): fra i programmi presi per giochi sceglie quello in primo piano;
+// se nessuno è davanti, quello già scelto prima (il gioco non "salta" da un programma all'altro);
+// altrimenti il primo trovato. Restituisce l'indice in pids, o -1 se pids è vuoto.
+func sceltaGioco(pids []uint32, davanti, prima uint32) int {
+	if len(pids) == 0 {
+		return -1
+	}
+	for _, want := range []uint32{davanti, prima} {
+		if want == 0 {
+			continue
+		}
+		for i, p := range pids {
+			if p == want {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
+// runningGameOra: il controllo vero, senza la memoria di 3 secondi.
+func runningGameOra() (string, uint32) {
 	withWin := pidsWithBigWindow()
 	libDirs, libExes := libraryGamePaths()
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
-		return ""
+		return "", 0
 	}
 	defer windows.CloseHandle(snap)
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
+	var pids []uint32
+	var nomi []string
 	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
 		exe := strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))
 		if notGameExe[exe] || !strings.HasSuffix(exe, ".exe") || !withWin[pe.ProcessID] {
@@ -709,11 +765,15 @@ func runningGame() string {
 			continue
 		}
 		if isGamePath(path, exe, libDirs, libExes) {
-			gamePid.Store(pe.ProcessID)
-			return strings.TrimSuffix(windows.UTF16ToString(pe.ExeFile[:]), ".exe")
+			pids = append(pids, pe.ProcessID)
+			nomi = append(nomi, strings.TrimSuffix(windows.UTF16ToString(pe.ExeFile[:]), ".exe"))
 		}
 	}
-	return ""
+	i := sceltaGioco(pids, foregroundPid(), gamePid.Load())
+	if i < 0 {
+		return "", 0
+	}
+	return nomi[i], pids[i]
 }
 
 // isGamePath: il programma (percorso e nome in minuscolo) è un gioco? Sì se sta in una cartella
