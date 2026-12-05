@@ -42,7 +42,7 @@
     var s=f,t0=performance.now(),dur=420+280*Math.abs(t-s);
     function step(now){var k=Math.min(1,(now-t0)/dur);k=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;f=s+(t-s)*k;apply();if(k<1)anim=requestAnimationFrame(step);else{anim=0;done();}}
     anim=requestAnimationFrame(step);}
-  function down(e){if(e.button>0)return;stop();press={x:e.clientX,id:e.pointerId,onKnob:!!(e.target.closest&&e.target.closest('.knob'))};moved=false;try{d.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();}
+  function down(e){if(e.button>0)return;var onK=!!(e.target.closest&&e.target.closest('.knob'));if(anim&&!onK)return;stop();press={x:e.clientX,id:e.pointerId,onKnob:onK};moved=false;try{d.setPointerCapture(e.pointerId);}catch(_){}e.preventDefault();}
   function move(e){if(!press)return;if(!moved){if(Math.abs(e.clientX-press.x)<5)return;moved=true;root.classList.add('drag');layout('h');}
     f=Math.max(0,Math.min(1,e.clientX/W()));schedule();}
   function up(e){if(!press)return;var p=press;press=null;root.classList.remove('drag');
