@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https://tassopc.goatcounter.com; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Giochi più fluidi su PC: come misurare e aumentare gli FPS in modo sicuro · Tasso</title>
+<meta name="description" content="Giochi più fluidi su PC Windows, senza rischi: cosa sono FPS medi e 1% low, 7 passi reversibili e il Test Boost di Tasso che misura senza e con il Boost.">
+<meta name="robots" content="index,follow,max-image-preview:large">
+<meta name="color-scheme" content="light dark">
+<meta name="author" content="Sergio Tassoni">
+<link rel="canonical" href="https://sergiotassoni.github.io/tasso/guide/aumentare-fps-giochi-pc.html">
+<link rel="icon" type="image/png" href="../img/tasso-256.png">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="Tasso">
+<meta property="og:title" content="Giochi più fluidi su PC: come misurare e aumentare gli FPS in modo sicuro · Tasso">
+<meta property="og:description" content="Giochi più fluidi su PC Windows, senza rischi: cosa sono FPS medi e 1% low, 7 passi reversibili e il Test Boost di Tasso che misura senza e con il Boost.">
+<meta property="og:url" content="https://sergiotassoni.github.io/tasso/guide/aumentare-fps-giochi-pc.html">
+<meta property="og:image" content="https://sergiotassoni.github.io/tasso/img/og-tasso332-it.jpg">
+<meta property="og:locale" content="it_IT">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Article", "@id": "https://sergiotassoni.github.io/tasso/guide/aumentare-fps-giochi-pc.html#article", "headline": "Giochi più fluidi su PC: come misurare e aumentare gli FPS in modo sicuro", "description": "Giochi più fluidi su PC Windows, senza rischi: cosa sono FPS medi e 1% low, 7 passi reversibili e il Test Boost di Tasso che misura senza e con il Boost.", "inLanguage": "it", "datePublished": "2026-12-12", "dateModified": "2026-12-13", "mainEntityOfPage": "https://sergiotassoni.github.io/tasso/guide/aumentare-fps-giochi-pc.html", "image": "https://sergiotassoni.github.io/tasso/img/og-tasso332-it.jpg", "author": {"@type": "Person", "name": "Sergio Tassoni", "url": "https://github.com/sergiotassoni"}, "publisher": {"@type": "Person", "name": "Sergio Tassoni"}, "about": {"@type": "SoftwareApplication", "name": "Tasso", "operatingSystem": "Windows 10, Windows 11 (64-bit)", "applicationCategory": "UtilitiesApplication", "url": "https://sergiotassoni.github.io/tasso/", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "EUR"}}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Tasso", "item": "https://sergiotassoni.github.io/tasso/"}, {"@type": "ListItem", "position": 2, "name": "Giochi più fluidi su PC: come misurare e aumentare gli FPS in modo sicuro", "item": "https://sergiotassoni.github.io/tasso/guide/aumentare-fps-giochi-pc.html"}]}]}</script>
+<style>@font-face{font-family:'Archivo';font-style:normal;font-weight:400 900;font-stretch:62% 125%;font-display:swap;src:url(../fonts/archivo.woff2) format('woff2')}
+@font-face{font-family:'Onest';font-style:normal;font-weight:400 700;font-display:swap;src:url(../fonts/onest.woff2) format('woff2')}
+@font-face{font-family:'JetBrains Mono';font-style:normal;font-weight:500;font-display:swap;src:url(../fonts/jetbrains-mono.woff2) format('woff2')}
+:root{--display:'Archivo','Segoe UI Variable Display','Segoe UI',system-ui,sans-serif;--body:'Onest','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;--mono:'JetBrains Mono','Cascadia Mono',Consolas,monospace;--bg:#fff;--ink:#0A0B0D;--mut:#4F5460;--line:#C9CDD4;--acc:#2F6FEB}
+@media (prefers-color-scheme:dark){:root{--bg:#050506;--ink:#F4F5F7;--mut:#A3A8B4;--line:#262932;--acc:#2FF3A6}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.65 var(--body);-webkit-font-smoothing:antialiased}
+a{color:inherit;text-underline-offset:3px}a:hover{color:var(--acc)}:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
+.wrap{max-width:860px;margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+header{border-bottom:1px solid var(--line)}.top{display:flex;align-items:center;gap:16px;height:62px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:800 19px var(--display);font-stretch:112%}.brand img{width:30px;height:30px}
+.top nav{margin-left:auto;display:flex;gap:10px;flex-wrap:wrap}.top nav a{font:600 13px var(--mono);text-decoration:none;color:var(--mut);padding:8px 10px;border:1px solid var(--line);border-radius:8px;white-space:nowrap}
+main{padding:clamp(40px,6vw,80px) 0 40px}
+.eyebrow{font:500 13px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--mut)}
+h1{font:800 clamp(36px,6vw,64px)/1 var(--display);font-stretch:110%;letter-spacing:-.035em;margin:16px 0 0}
+.lead{font:500 clamp(19px,2.2vw,23px)/1.45 var(--display);margin:22px 0 0;max-width:46ch}
+.when{font:500 13px var(--mono);color:var(--mut);margin:18px 0 0}
+h2{font:800 clamp(24px,3vw,32px)/1.15 var(--display);font-stretch:106%;letter-spacing:-.02em;margin:56px 0 0;padding-top:24px;border-top:1px solid var(--line)}
+h3{font:700 19px/1.3 var(--display);margin:30px 0 0}
+p{margin:12px 0 0}ul{margin:12px 0 0;padding-left:22px}li{margin:6px 0}
+.box{border:1px solid var(--line);border-radius:12px;padding:18px 22px;margin:22px 0 0}.box ul{margin-top:6px}
+dl.it{margin:14px 0 0;display:grid;grid-template-columns:150px 1fr;gap:6px 18px}dl.it dt{font:500 13px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mut);padding-top:4px}dl.it dd{margin:0}
+@media (max-width:600px){dl.it{grid-template-columns:1fr}dl.it dd{margin-bottom:8px}}
+code{font:500 .88em var(--mono);overflow-wrap:anywhere}
+footer{border-top:1px solid var(--line);margin-top:56px}.foot{display:flex;flex-wrap:wrap;gap:20px 28px;align-items:center;padding-top:32px;padding-bottom:calc(40px + env(safe-area-inset-bottom,0px));font-size:15px;color:var(--mut)}.foot a{text-decoration:none}.foot .sp{margin-left:auto}
+.top nav a,.foot a,.brand{position:relative}.top nav a::after,.foot a::after,.brand::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+ol{margin:12px 0 0;padding-left:24px}ol li{margin:8px 0}.cta{display:inline-block;margin-top:14px;padding:12px 22px;border-radius:10px;background:var(--ink);color:var(--bg);text-decoration:none;font-weight:600}.cta:hover{color:var(--bg);opacity:.9}.toc a{color:var(--mut)}
+</style>
+</head>
+<body>
+<header><div class="wrap top"><a class="brand" href="../"><img src="../img/tasso-256.png" alt=""><span>Tasso</span></a><nav><a href="../">Sito</a><a href="../#scarica">Scarica</a></nav></div></header>
+<main class="wrap">
+<p class="eyebrow">Guida · Giochi su PC</p>
+<h1>Giochi più fluidi su PC: come misurare e aumentare gli FPS in modo sicuro</h1>
+<p class="lead">Prima si misura, poi si cambia una cosa alla volta. Ecco come, con gli strumenti di Windows e con il Test Boost di Tasso.</p>
+<p class="when">Guida di Sergio Tassoni · aggiornata il 13 dicembre 2026 · Tasso 3.3.2 · per Windows 11 (quasi tutto vale anche per Windows 10)</p>
+
+<div class="box toc"><b>In questa guida</b><ol>
+<li><a href="#misura">Prima misura, poi cambia</a></li>
+<li><a href="#fps">FPS medi e "1% low": cosa sono</a></li>
+<li><a href="#passi">7 passi sicuri e reversibili</a></li>
+<li><a href="#testboost">Misurare con il Test Boost di Tasso</a></li>
+<li><a href="#onesto">Cosa aspettarsi, onestamente</a></li>
+</ol></div>
+
+<h2 id="misura">1. Prima misura, poi cambia</h2>
+<p>Il modo più sicuro per avere più FPS è cambiare <b>una cosa alla volta</b> e misurare prima e dopo, sempre nello stesso punto del gioco. Se una modifica non aiuta, rimettila com'era.</p>
+<p>Per vedere gli FPS senza installare niente puoi usare la <b>Xbox Game Bar</b> di Windows: premi <b>Win + G</b> e apri il riquadro <b>Prestazioni</b>. Anche molti giochi e i launcher (Steam, per esempio) hanno un contatore degli FPS nelle impostazioni.</p>
+
+<h2 id="fps">2. FPS medi e "1% low": cosa sono</h2>
+<ul>
+<li><b>FPS medi</b>: quante immagini al secondo fa il gioco, in media.</li>
+<li><b>1% low</b>: la media dell'1% di fotogrammi più lenti. Dice quanto sono forti gli <b>scatti</b>. Un gioco con 120 FPS medi ma 1% low a 30 si sente "a scatti" anche se la media è alta.</li>
+</ul>
+<p>Per giocare bene contano tutti e due: un buon risultato è quello che alza o tiene fermi entrambi.</p>
+
+<h2 id="passi">3. 7 passi sicuri e reversibili</h2>
+<ol>
+<li><b>Driver della scheda video aggiornato</b>, preso dal sito ufficiale di NVIDIA, AMD o Intel. È spesso il cambiamento che aiuta di più nei giochi nuovi.</li>
+<li><b>Modalità gioco accesa</b>: <b>Impostazioni → Gioco → Modalità gioco</b>. Windows dà la precedenza al gioco e non installa aggiornamenti mentre giochi.</li>
+<li><b>Chiudi i programmi pesanti in sottofondo</b> prima di giocare (browser con tante schede, programmi che scaricano, sincronizzazioni). Guarda in <b>Gestione attività</b> (Ctrl + Maiusc + Esc) cosa usa CPU e disco.</li>
+<li><b>Alimentazione</b>: sul portatile gioca <b>in carica</b> e scegli <b>Prestazioni migliori</b> in <b>Impostazioni → Sistema → Alimentazione e batteria</b>.</li>
+<li><b>Impostazioni grafiche del gioco</b>: è qui che si guadagnano più FPS. Abbassa prima ombre, nuvole volumetriche e riflessi; prova DLSS, FSR o XeSS se il gioco li ha. Annota i valori di prima.</li>
+<li><b>Schermo giusto</b>: in <b>Impostazioni → Sistema → Schermo → Schermo avanzato</b> controlla che la frequenza di aggiornamento sia quella del tuo monitor (per esempio 144 Hz), non 60.</li>
+<li><b>Temperature</b>: se il PC scalda troppo, processore e scheda video rallentano da soli. Pulisci la polvere dalle ventole e lascia spazio per l'aria.</li>
+</ol>
+<p>Tutti questi passi si rimettono com'erano dalle stesse schermate. Nessuno tocca il registro di sistema.</p>
+
+<h2 id="testboost">4. Misurare con il Test Boost di Tasso</h2>
+<p>Tasso ha un <b>Boost</b> da accendere prima di giocare: rallenta i programmi noti in sottofondo, mette in pausa la Ricerca di Windows e ti dice cosa ha fatto davvero. <b>Non tocca la priorità del gioco</b> e si rimette sempre com'era: con <b>Rimetti com'era</b>, chiudendo Tasso o da solo dopo 30 minuti senza giochi.</p>
+<p>Cosa aspettarsi: <b>partite più fluide e stabili, FPS più regolari, meno scatti</b>. Sui PC che fanno fatica può dare anche qualche FPS in più.</p>
+<p>Per sapere se il Boost aiuta <b>sul tuo PC e nel tuo gioco</b>, c'è il <b>Test Boost</b> (dalla versione 3.3.2):</p>
+<ol>
+<li>Apri il gioco e mettiti in un punto dove puoi giocare per qualche minuto.</li>
+<li>In Tasso avvia il <b>Test Boost</b> e torna nel gioco: hai 10 secondi.</li>
+<li>Tasso misura <b>60 secondi senza Boost</b>. Poi accende il Boost, aspetta 10 secondi che tutto si sistemi (questi non contano) e misura <b>60 secondi con il Boost</b>. In tutto circa <b>2 minuti e mezzo</b>.</li>
+<li>Alla fine ti dice in una frase se aiuta. I numeri veri (FPS medi e 1% low, senza e con) sono in <b>Dettagli</b>.</li>
+</ol>
+<p>Per misurare gli FPS Tasso usa <b>PresentMon</b>, uno strumento gratuito e open source fatto da Intel. Se la differenza è piccola (tra -10% e +5%) Tasso scrive "Nessuna differenza misurabile". Se con il Boost va peggio, te lo dice e ti consiglia di giocare senza.</p>
+
+<h2 id="onesto">5. Cosa aspettarsi, onestamente</h2>
+<p>Non esiste un pulsante che "raddoppia gli FPS". Su un PC pulito con pochi programmi aperti il Boost può non cambiare niente: è normale, e il Test Boost serve proprio a scoprirlo invece di crederci sulla parola. Le differenze più grandi arrivano quasi sempre da <b>driver</b>, <b>impostazioni grafiche</b> e <b>temperature</b>.</p>
+<div class="box"><p><b>Tasso in due righe.</b> Tasso è un programma gratis e open source (GPL-3.0) per Windows 10 e 11 a 64 bit. Niente pubblicità, niente account. È firmato: quando Windows chiede il permesso, come editore vedi <b>Open Source Developer Sergio Tassoni</b>.</p>
+<a class="cta" href="../#scarica" data-goatcounter-click="guida-fps-scarica">Scarica Tasso gratis</a></div>
+<h2>Altre guide</h2>
+<ul>
+<li><a href="../tutto-su-tasso.html">Tutto su Tasso: cosa fa, per chi è, sicurezza e domande</a></li><li><a href="velocizzare-windows-11-senza-registro.html">Velocizzare Windows 11 senza toccare il registro</a></li><li><a href="risolvere-problemi-stampante-wifi-audio-teams.html">Stampante, Wi-Fi, audio e Teams: i problemi più comuni</a></li><li><a href="../privacy.html">Privacy di Tasso: cosa esce dal PC e quando</a></li></ul>
+</main>
+<footer><div class="wrap foot"><a class="brand" href="../"><img src="../img/tasso-256.png" alt=""><span>Tasso</span></a><span>di Sergio Tassoni</span><a class="sp" href="../">Torna al sito</a><a href="https://github.com/sergiotassoni/tasso" rel="noopener">GitHub</a><a href="mailto:tasso.services@proton.me">tasso.services@proton.me</a></div></footer>
+<script src="../js/conta.js" async></script></body>
+</html>

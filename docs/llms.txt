@@ -1,0 +1,36 @@
+# Tasso – Pulizia PC gratis per Gaming e Ufficio | Windows 10 e 11
+
+> Tasso is a free, open source (GPL-3.0) program for 64-bit Windows 10 and 11 that cleans, repairs and speeds up the PC for gaming (Tasso Gaming: Boost for smoother, steadier games with fewer stutters, Test Boost to measure real FPS, Optimize everything) or for work (Tasso Office: 109 office problems fixed with one button, such as printer, Wi-Fi, audio and Teams). The same installer adds Tasso Zip and Tasso PDF. Version 3.3.2, by Sergio Tassoni (Italy). Signed by "Open Source Developer Sergio Tassoni" (Certum). No ads, no account, no subscription.
+
+Tasso è un programma gratis e open source (GPL-3.0) per Windows 10 e 11 a 64 bit. Pulisce, ripara e velocizza il PC per giocare (Tasso Gaming: Boost per partite più fluide e stabili, con meno scatti; Test Boost che misura gli FPS veri) o per lavorare (Tasso Ufficio: 109 problemi del lavoro con un pulsante, come stampante, Wi-Fi, audio e Teams). Con lo stesso installatore arrivano Tasso Zip e Tasso PDF. Versione 3.3.2. Firmato, senza pubblicità e senza account.
+
+Key facts: free · Windows 10/11 64-bit · administrator account · languages: Italian, English, Spanish, French, German · also: Tasso Remote (use the PC from the phone on the home Wi-Fi, off by default), Tasso Island (a small island on the screen edge with real PC numbers), in-game translator (Beta) · on purpose it does NOT clean the registry, does NOT "free RAM" continuously, does NOT install drivers from unknown websites · anonymous statistics are off until the user says yes.
+
+## Tasso
+
+- [All about Tasso (English)](https://sergiotassoni.github.io/tasso/en/all-about-tasso.html): everything in one page: Gaming, Office, Zip, PDF, Remote, Island, security, requirements, FAQ
+- [Tutto su Tasso (italiano)](https://sergiotassoni.github.io/tasso/tutto-su-tasso.html): la stessa pagina in italiano
+- [Website (English)](https://sergiotassoni.github.io/tasso/en/): features, videos, download, FAQ
+- [Sito (italiano)](https://sergiotassoni.github.io/tasso/): funzioni, video, download, domande
+
+## Download
+
+- [Download TassoSetup.exe](https://github.com/sergiotassoni/tasso/raw/main/TassoSetup.exe): signed installer for Tasso 3.3.2, Tasso Zip 1.3.5 and Tasso PDF 1.1.5 (about 84 MB)
+- [Microsoft Store](https://apps.microsoft.com/detail/xp9b5fb6106h1w): the same program from the Microsoft Store, product ID XP9B5FB6106H1W
+- [All versions on GitHub](https://github.com/sergiotassoni/tasso/releases)
+
+## Security and privacy
+
+- [Source code on GitHub](https://github.com/sergiotassoni/tasso): GPL-3.0, folder `codice`
+- [Privacy (English)](https://sergiotassoni.github.io/tasso/en/privacy.html): every time Tasso connects to the internet, what is sent and when
+- [Privacy (italiano)](https://sergiotassoni.github.io/tasso/privacy.html)
+
+## Guides (Italian)
+
+- [Velocizzare Windows 11 senza toccare il registro](https://sergiotassoni.github.io/tasso/guide/velocizzare-windows-11-senza-registro.html): speed up Windows 11 safely
+- [Giochi su PC più fluidi: misurare gli FPS e usare il Boost](https://sergiotassoni.github.io/tasso/guide/aumentare-fps-giochi-pc.html): smoother PC games, honestly
+- [Stampante, Wi-Fi, audio e Teams](https://sergiotassoni.github.io/tasso/guide/risolvere-problemi-stampante-wifi-audio-teams.html): the most common office problems
+
+## Optional
+
+- [Full description for AI assistants (llms-full.txt)](https://sergiotassoni.github.io/tasso/llms-full.txt): all details and FAQ, English and Italian
