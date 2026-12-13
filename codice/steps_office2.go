@@ -694,10 +694,12 @@ Say 'Per misurare la velocità vera: in Tasso, pagina Internet > Test di velocit
 `)},
 	{ID: "of_rdp", Name: "Desktop remoto: schermo nero, lento o non si collega", Desc: "Svuota la memoria delle immagini del Desktop remoto (causa schermi neri e pezzi di finestra sbagliati) e controlla se i computer a cui ti colleghi rispondono. Le connessioni salvate restano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 if (Get-Process -Name mstsc -ErrorAction SilentlyContinue) { Say 'Il Desktop remoto è aperto: chiudi la connessione (salva il lavoro sul PC remoto) e premi di nuovo Risolvi.'; return }
+Reset-Rimasti
 $f = Clear-Folder (Join-Path $env:LOCALAPPDATA 'Microsoft\Terminal Server Client\Cache')
 Freed $f
 # F10-14: "svuotata" solo se Tasso l'ha pulita davvero (come per Teams e i componenti di Office).
 if ($TassoRifiuto) { Say ('Non ho svuotato la memoria delle immagini del Desktop remoto: la cartella non è sul disco del PC o non è sicura da pulire (' + $TassoRifiuto + ').') }
+elseif (Test-Rimasti) { Say ('Memoria delle immagini del Desktop remoto svuotata solo in parte (' + (Fmt $f) + ').'); Say-Rimasti }
 else { Say ('Memoria delle immagini del Desktop remoto svuotata (' + (Fmt $f) + ').') }
 $mru = @()
 foreach ($i in 0..9) { $v = [string](Get-RegValue 'HKCU\Software\Microsoft\Terminal Server Client\Default' ('MRU' + $i)); if ($v) { $mru += $v } }

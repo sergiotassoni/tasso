@@ -54,8 +54,9 @@ func profileCopy() *gameProfile {
 	return &p
 }
 
-func saveProfile(p *gameProfile) {
-	updateSettings(func(s *Settings) { c := *p; s.GameProfile = &c })
+// saveProfile: false = settings.json non salvato (correzioni-3, BUG-C3-02: chi lo chiama lo dice).
+func saveProfile(p *gameProfile) bool {
+	return updateSettings(func(s *Settings) { c := *p; s.GameProfile = &c })
 }
 
 func cleanCmds(in []string) []string {
@@ -176,14 +177,36 @@ func profileOn(p *gameProfile) []string {
 	}
 	p.On = true
 	p.Since = time.Now().Format("02/01/2006 15:04")
-	saveProfile(p)
+	if !saveProfile(p) {
+		// acceso adesso, ma senza settings.json salvato dopo il riavvio non si rimette: non lo prometto
+		profileTask(true)
+		return append([]string{"Profilo gioco acceso", msgSalvaImpossibile}, msgs...)
+	}
 	profileTask(true)
 	return append([]string{"Profilo gioco acceso. Resta acceso anche quando spegni o riavvii il PC, finché non lo spegni tu."}, msgs...)
 }
 
 func profileOff(p *gameProfile) []string {
+	msgs, _ := profileOffEsito(p)
+	return msgs
+}
+
+// profileOffEsito: come profileOff, e dice se è tornato tutto com'era (correzioni-5, gaming-B: la frase
+// "ho rimesso le cose com'erano" solo se è vero; se no il motivo, con frasi che ci sono già).
+func profileOffEsito(p *gameProfile) ([]string, bool) {
+	var falliti []string
+	aggiungi := func(m string) {
+		for _, x := range falliti {
+			if x == m {
+				return
+			}
+		}
+		falliti = append(falliti, m)
+	}
 	for _, id := range p.Added {
-		gamingSet(id, false)
+		if r := gamingSet(id, false); !strings.HasPrefix(r, "ok:") {
+			aggiungi(r)
+		}
 	}
 	setMu.Lock()
 	cur := settings.Mode
@@ -193,8 +216,8 @@ func profileOff(p *gameProfile) []string {
 		if _, ok := modeScripts[back]; !ok {
 			back = "normale"
 		}
-		if back != p.Mode {
-			setModeBoost(back)
+		if back != p.Mode && !setModeBoost(back) {
+			aggiungi("Non sono riuscito a rimettere la modalità di prima: sceglila tu in Avvio del PC.")
 		}
 	}
 	if p.Overlay && !p.PrevOverlay {
@@ -209,9 +232,16 @@ func profileOff(p *gameProfile) []string {
 		}
 	}
 	p.On, p.Added, p.Since, p.LastFix = false, nil, "", nil
-	saveProfile(p)
+	ok := saveProfile(p)
 	profileTask(false)
-	return []string{"Profilo gioco spento: ho rimesso le cose com'erano prima di accenderlo."}
+	msgs := []string{"Profilo gioco spento: ho rimesso le cose com'erano prima di accenderlo."}
+	if len(falliti) > 0 {
+		msgs = falliti
+	}
+	if !ok {
+		msgs = append(msgs, msgSalvaImpossibile)
+	}
+	return msgs, len(falliti) == 0
 }
 
 var profileMu sync.Mutex
@@ -258,8 +288,16 @@ func profileSet(on bool, mode string, cmds []string, overlay, autoGame, standby 
 	} else if p.On {
 		msgs = profileOff(p)
 	} else {
-		saveProfile(p)
-		msgs = []string{"Profilo salvato. Accendilo quando vuoi giocare."}
+		setMu.Lock()
+		prima := settings.GameProfile
+		setMu.Unlock()
+		if saveProfile(p) {
+			msgs = []string{"Profilo salvato. Accendilo quando vuoi giocare."}
+		} else {
+			// come le altre scelte: in memoria torna il profilo di prima (la pagina lo ridisegna)
+			rimettiInMemoria(func(s *Settings) { s.GameProfile = prima })
+			msgs = []string{msgSalvaImpossibile}
+		}
 	}
 	info := profileInfo()
 	info["msgs"] = msgs
@@ -317,15 +355,25 @@ func profileCheck() []string {
 	return fixed
 }
 
-// profileOffNow: spegne il profilo (da "Torna indietro"), solo se è acceso.
-func profileOffNow() string {
+// profileOffNowStato: spegne il profilo (da "Torna indietro"), solo se è acceso. Dice anche se è tornato
+// tutto com'era (correzioni-5: se no la finestra lo mostra con il colore degli avvisi).
+func profileOffNowStato() (string, bool) {
 	profileMu.Lock()
 	defer profileMu.Unlock()
 	p := profileCopy()
 	if !p.On {
-		return "Il profilo gioco era già spento."
+		return "Il profilo gioco era già spento.", true
 	}
-	return strings.Join(profileOff(p), " ")
+	return profileOffNowEsito(p)
+}
+
+// profileOffNowEsito: il messaggio (il primo: si traduce intero) e se è tornato tutto com'era.
+func profileOffNowEsito(p *gameProfile) (string, bool) {
+	msgs, tutto := profileOffEsito(p)
+	if tutto {
+		return strings.Join(msgs, " "), true
+	}
+	return msgs[0], false
 }
 
 // profileForget: quando rimetti tutto com'era, il profilo si spegne (senza rimettere niente: ci pensa il ripristino).
@@ -453,7 +501,16 @@ func setGamePower(id, mode string) map[string]interface{} {
 		res["list"] = gamePowerList()
 		return res
 	}
-	updateSettings(func(s *Settings) {
+	var pGP map[string]gamePower
+	var pAG, pT bool
+	if !updateSettings(func(s *Settings) {
+		pAG, pT, pGP = s.AutoGame, s.AutoGameTune, nil
+		if s.GamePower != nil {
+			pGP = make(map[string]gamePower, len(s.GamePower))
+			for k, v := range s.GamePower {
+				pGP[k] = v
+			}
+		}
 		if s.GamePower == nil {
 			s.GamePower = map[string]gamePower{}
 		}
@@ -466,7 +523,13 @@ func setGamePower(id, mode string) map[string]interface{} {
 		if !s.AutoGame {
 			s.AutoGame, s.AutoGameTune = true, true
 		}
-	})
+	}) {
+		// BUG-C2-02: non salvata: la potenza del gioco resta quella di prima, anche in memoria
+		rimettiInMemoria(func(s *Settings) { s.GamePower, s.AutoGame, s.AutoGameTune = pGP, pAG, pT })
+		res["error"] = trGo(msgSalvaImpossibile)
+		res["list"] = gamePowerList()
+		return res
+	}
 	res["ok"] = true
 	res["removed"] = mode == ""
 	res["list"] = gamePowerList()

@@ -126,12 +126,19 @@ func vaultFillCfg() map[string]interface{} {
 }
 
 func vaultFillSuggest(on bool) string {
-	updateSettings(func(s *Settings) {
+	// correzioni-3 (BUG-C3-01): settings.json non salvato → in memoria torna la scelta di prima e la pagina
+	// riceve il messaggio vero (non cambia l'interruttore), come le altre scelte (correzioni-2, UFF-01)
+	var prima int
+	if !updateSettings(func(s *Settings) {
+		prima = s.VtSuggest
 		s.VtSuggest = 0
 		if !on {
 			s.VtSuggest = 2
 		}
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) { s.VtSuggest = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	if !on {
 		vtNascondi()
 	}
@@ -205,7 +212,10 @@ func vaultFillKey(c uint32) string {
 	setMu.Lock()
 	old := settings.VtKey
 	setMu.Unlock()
-	updateSettings(func(s *Settings) { s.VtKey = c })
+	if !updateSettings(func(s *Settings) { s.VtKey = c }) {
+		rimettiInMemoria(func(s *Settings) { s.VtKey = old }) // BUG-C2-02: resta la scorciatoia di prima
+		return trGo(msgSalvaImpossibile)
+	}
 	if c != 0 && !vtRegistraTasto() {
 		updateSettings(func(s *Settings) { s.VtKey = old })
 		vtRegistraTasto()

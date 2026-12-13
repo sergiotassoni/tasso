@@ -375,9 +375,9 @@ func readTemps() tempRead {
 const fpsCheckScript = `
 $mem = @(Get-CimInstance Win32_PhysicalMemory -ErrorAction SilentlyContinue)
 $gpus = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)
-$bat = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+# giro 10 (G10-02): portatile = la decisione di Ottimizza tutto (un UPS in USB non fa del fisso un portatile)
 $o = [ordered]@{
-  laptop = ($bat.Count -gt 0)
+  laptop = [bool]($TassoPortatile -and -not $TassoPortatileDubbio)
   ram = @($mem | ForEach-Object { [ordered]@{ type = [int]$_.SMBIOSMemoryType; speed = [int]$_.Speed; conf = [int]$_.ConfiguredClockSpeed; size = [long]$_.Capacity; part = ([string]$_.PartNumber).Trim() } })
   gpus = @($gpus | ForEach-Object { [ordered]@{ name = [string]$_.Name; date = $(if ($_.DriverDate) { $_.DriverDate.ToString('yyyy-MM-dd') } else { '' }) } })
 }

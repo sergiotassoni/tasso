@@ -182,6 +182,9 @@ type PC struct {
 	HAGS          bool     // la scheda video e il driver permettono la pianificazione GPU hardware
 	HAGSAcceso    bool     // la pianificazione GPU hardware è già accesa (anche di base, dal driver)
 	Giochi        []string // programmi dei giochi trovati da Tasso (percorsi completi .exe)
+	// CPU (giro 9, G9-01): il nome del processore. Sui Ryzen X3D con due gruppi di core AMD vuole il
+	// piano Bilanciato (RyzenX3DDoppio): Ottimizza tutto non mette "Prestazioni elevate".
+	CPU string
 
 	// PianoUtente: il piano energetico dell'utente quando ne è acceso uno per un po' (Modalità
 	// riunione, una modalità di Tasso): le impostazioni della batteria vanno lì, così valgono anche

@@ -553,7 +553,7 @@ func TestConfronta(t *testing.T) {
 		t.Fatal("+1 FPS e +1 voto: deve dire che era già messo bene")
 	}
 	// PC debole (sorpresa-53): 29,6/18,5 -> 29,4/18,4 è -0,7%: niente 30 -> 29 = -3,3%, un decimale,
-	// e 29,4 -> 29,6 non è "meglio" (+0,7% sotto la soglia del 3%)
+	// e 29,4 -> 29,6 non è "meglio" (+0,7% sotto la soglia del 5%, giro 9)
 	r = Risultato{Modo: ModoGioco, Prima: Misura{FPSOk: true, FPSMedi: 29.6, FPSBassi: 18.5}, Dopo: &Misura{FPSOk: true, FPSMedi: 29.4, FPSBassi: 18.4}}
 	if righe, piccolo := Confronta(r); len(righe) != 2 || righe[0].Prima != 29.6 || righe[0].Dopo != 29.4 || righe[1].Prima != 18.5 || righe[1].Dopo != 18.4 || righe[0].Meglio || !piccolo {
 		t.Fatalf("PC debole: %+v %v", righe, piccolo)

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	maiu "tasso/maiuscole"
 )
 
 type GiocoRiconosciuto struct {
@@ -86,16 +88,15 @@ func riconosciGioco(percorso string) (GiocoRiconosciuto, bool) {
 
 func riconosciGiocoDaCapo(percorso string) (GiocoRiconosciuto, bool) {
 	p := strings.ReplaceAll(percorso, "/", `\`)
-	basso := strings.ToLower(p)
 	if nonGiochiNegozi[strings.ToLower(filepath.Base(strings.ReplaceAll(p, `\`, "/")))] {
 		return GiocoRiconosciuto{}, false
 	}
 	for _, n := range negozi {
-		i := strings.Index(basso, n.segno)
+		i, f := maiu.Indice(p, n.segno) // indici del testo vero, non del minuscolo (D2)
 		if i < 0 {
 			continue
 		}
-		resto := p[i+len(n.segno):]
+		resto := p[f:]
 		cartella, _, ok := strings.Cut(resto, `\`)
 		if !ok || cartella == "" { // l'exe deve stare dentro la cartella di un gioco
 			continue
@@ -103,7 +104,7 @@ func riconosciGiocoDaCapo(percorso string) (GiocoRiconosciuto, bool) {
 		if cartelleNonGiochi[strings.ToLower(cartella)] { // installatori e redistribuibili dei negozi
 			return GiocoRiconosciuto{}, false
 		}
-		g := GiocoRiconosciuto{Nome: nomeLeggibile(cartella), Piattaforma: n.piattaforma, Cartella: p[:i+len(n.segno)] + cartella}
+		g := GiocoRiconosciuto{Nome: nomeLeggibile(cartella), Piattaforma: n.piattaforma, Cartella: p[:f] + cartella}
 		if n.piattaforma == "Microsoft Store" {
 			g.Nome = nomePacchetto(cartella)
 			if g.Nome == "" {
@@ -111,7 +112,8 @@ func riconosciGiocoDaCapo(percorso string) (GiocoRiconosciuto, bool) {
 			}
 		}
 		if n.piattaforma == "Steam" {
-			if nome := nomeSteam(p[:i+len(`\steamapps\`)], cartella); nome != "" {
+			_, fs := maiu.Indice(p[i:], `\steamapps\`)
+			if nome := nomeSteam(p[:i+max(fs, 0)], cartella); fs > 0 && nome != "" {
 				g.Nome = nome
 			}
 		}
@@ -441,12 +443,13 @@ var lingueSteam = map[string]string{
 // "" se non è un gioco Steam o la lingua non è nota.
 func linguaSteam(cartella string) string {
 	c := strings.ReplaceAll(cartella, `\`, "/")
-	i := strings.LastIndex(strings.ToLower(c), "/steamapps/common/")
+	i, f := maiu.UltimoIndice(c, "/steamapps/common/") // indici del testo vero (D2)
 	if i < 0 {
 		return ""
 	}
-	dir := filepath.FromSlash(c[:i+len("/steamapps")])
-	gioco := c[i+len("/steamapps/common/"):]
+	_, fs := maiu.Indice(c[i:], "/steamapps")
+	dir := filepath.FromSlash(c[:i+fs])
+	gioco := c[f:]
 	gioco, _, _ = strings.Cut(gioco, "/")
 	file, _ := filepath.Glob(filepath.Join(dir, "appmanifest_*.acf"))
 	for _, f := range file {

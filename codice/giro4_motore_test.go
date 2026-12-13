@@ -6,10 +6,11 @@ import (
 	"testing"
 )
 
-// Giro 4: niente "-0%" nel confronto del Boost (1% low da 200 a 199 = -0,5 → "-1%").
+// Giro 4: niente "-0%" nel confronto del Boost. Giro 9: il giudizio è una frase sola (boostpiu.Giudizio)
+// e i numeri veri sono nei dettagli: -6% sui medi è "nessuna differenza misurabile".
 func TestFpsCompareSenzaMenoZero(t *testing.T) {
-	a := &fpsResult{Game: "x", Avg: 100, Low1: 200}
-	b := &fpsResult{Game: "x", Avg: 94, Low1: 199}
+	a := &fpsResult{Game: "x", Avg: 100, Low1: 200, Hz: 144}
+	b := &fpsResult{Game: "x", Avg: 94, Low1: 199, Hz: 144}
 	o := fpsCompare(a, b)
 	v := ""
 	for _, x := range o {
@@ -17,8 +18,11 @@ func TestFpsCompareSenzaMenoZero(t *testing.T) {
 			v += s
 		}
 	}
-	if strings.Contains(v, "-0%") || !strings.Contains(v, "-1%") {
-		t.Fatalf("verdetto: %q", v)
+	if strings.Contains(v, "-0%") || o["tipo"] != "uguale" || !strings.Contains(v, "Nessuna differenza misurabile") || o["dettagli"] != "Senza Boost: 100 FPS · Con Boost: 94 FPS" {
+		t.Fatalf("confronto: %v", o)
+	}
+	if o := fpsCompare(&fpsResult{Game: "x", Avg: 150, Low1: 90, Hz: 144}, &fpsResult{Game: "x", Avg: 160.5, Low1: 95, Hz: 144}); o["tipo"] != "aiuta" || o["verdict"] != "Il Boost aiuta: +7% FPS." {
+		t.Fatalf("+7%%: %v", o)
 	}
 }
 

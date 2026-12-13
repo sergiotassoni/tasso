@@ -36,6 +36,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"tasso/ecoagg"
+	"tasso/promemoria"
 	"tasso/traduce"
 )
 
@@ -108,10 +109,18 @@ func checkEcoUpdate() map[string]interface{} {
 	setMu.Lock()
 	t := settings.EcoTentata
 	setMu.Unlock()
-	if sha, quando, ok := strings.Cut(t, "|"); ok && sha == m.SHA256 {
-		if n, err := strconv.ParseInt(quando, 10, 64); err == nil && time.Since(time.Unix(n, 0)) < ecoRiprova {
-			res["tentata"] = true // ci ho già provato da poco con questo stesso installatore e non è andata
-		}
+	// G7-04: un'ora salvata nel futuro (orologio avanti) vale come adesso e si salva corretta: si riprova
+	// dopo un giorno, non quando l'orologio arriva a quella data
+	tentata, nuova := promemoria.EcoTentata(t, m.SHA256, time.Now(), ecoRiprova)
+	if nuova != "" {
+		updateSettings(func(s *Settings) {
+			if s.EcoTentata == t {
+				s.EcoTentata = nuova
+			}
+		})
+	}
+	if tentata {
+		res["tentata"] = true // ci ho già provato da poco con questo stesso installatore e non è andata
 	}
 	return res
 }
@@ -549,7 +558,11 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	}
 	modeMu.Lock() // come selfUpdate: non chiudo Tasso a metà di un cambio di modalità
 	cmd := exec.Command(setup, "--aggiorna-silenzioso", "--riapri-tasso")
-	cmd.Dir = programFilesDir() // come prima (la copia era nella radice di Programmi): non dentro la cartella che si aggiorna
+	// 3.3.2: parte dalla sua cartella (Programmi\Tasso\lavoro\verifica, dove copiaPerVerifica l'ha messo,
+	// come provaSetup) e non più dalla radice di Programmi: un programma che parte da lì è uno dei segnali
+	// che alcuni antivirus guardano. La cartella è già bloccata dal file dell'installatore stesso, quindi
+	// non blocca niente in più di quello che si aggiorna.
+	cmd.Dir = filepath.Dir(setup)
 	if err := cmd.Start(); err != nil {
 		modeMu.Unlock()
 		if chiusoStudio {

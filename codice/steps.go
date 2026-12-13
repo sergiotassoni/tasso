@@ -2,7 +2,12 @@ package main
 
 // I passaggi di pulizia e regolazione: l'elenco con nome, descrizione e script di ognuno.
 
-import "time"
+import (
+	"time"
+
+	"tasso/ottimizza"
+	"tasso/pulizia"
+)
 
 type Step struct {
 	ID      string
@@ -229,7 +234,7 @@ function Wait-Servicing([int]$maxSec = 120) {
 function SteamHtmlCache {
   # La cache del negozio e della comunità di Steam (browser interno): le versioni vecchie la tengono
   # in %LOCALAPPDATA%\Steam\htmlcache, quelle nuove nella cartella di Steam (config\htmlcache).
-  # Solo le cartelle di cache: accessi e impostazioni (Cookies, Local Storage...) restano.
+  # Solo le cartelle di cache: accessi e impostazioni restano.
   $roots = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache'))
   # la cartella di Steam che la cancellazione ammette (HKLM): così il conto e la pulizia guardano la stessa
   $sp = $TassoSteam
@@ -328,13 +333,26 @@ function Test-NoReparse([string]$p, [string]$root = '') {
   return $true
 }
 $TassoRifiuto = ''
+# giro 3 (G3-01): quello che Tasso.exe ha lasciato (riga "SALTATI a b c"): per l'ultima chiamata e in
+# totale da Reset-Rimasti, così una riparazione dice "svuotata" solo se è vero.
+$TassoInUso = 0; $TassoProtetti = 0
+$TassoTotInUso = 0; $TassoTotProtetti = 0; $TassoTotFermato = $false; $TassoTotRifiuto = ''
+function Reset-Rimasti { $script:TassoTotInUso = 0; $script:TassoTotProtetti = 0; $script:TassoTotFermato = $false; $script:TassoTotRifiuto = '' }
+function Test-Rimasti { return ($TassoTotInUso -gt 0 -or $TassoTotProtetti -gt 0 -or $TassoTotFermato -or [bool]$TassoTotRifiuto) }
+function Say-Rimasti {
+  # Il perché di "solo in parte", con parole semplici (una frase per motivo).
+  if ($TassoTotRifiuto) { Say ('Una cartella non l''ho toccata (' + $TassoTotRifiuto + ').') }
+  if ($TassoTotInUso -gt 0) { Say 'Qualche file era in uso o bloccato da Windows ed è rimasto: chiudi il programma (o riavvia il PC) e riprova.' }
+  if ($TassoTotProtetti -gt 0) { Say 'Alcuni file sono rimasti apposta perché protetti (dati personali o salvataggi).' }
+  if ($TassoTotFermato) { Say 'Mi sono fermato prima di finire perché ci voleva troppo tempo: riprova per togliere il resto.' }
+}
 function Invoke-TassoCancella([string[]]$a) {
   # La cancellazione vera la fa Tasso (cancella_sicura.go): apre ogni cartella partendo da quella
   # sopra, già aperta, senza mai seguire giunzioni o collegamenti, e controlla dove si trova davvero.
   # Così un programma che sostituisce una cartella con una giunzione mentre pulisco non mi porta in
   # System32. Restituisce i byte liberati, o $null se Tasso ha rifiutato (non ha toccato niente).
-  $script:TassoRifiuto = ''
-  if (-not $TassoExe -or -not [IO.File]::Exists($TassoExe)) { $script:TassoRifiuto = 'non trovo Tasso.exe'; return $null }
+  $script:TassoRifiuto = ''; $script:TassoInUso = 0; $script:TassoProtetti = 0
+  if (-not $TassoExe -or -not [IO.File]::Exists($TassoExe)) { $script:TassoRifiuto = 'non trovo Tasso.exe'; $script:TassoTotRifiuto = $script:TassoRifiuto; return $null }
   $out = ''
   try {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -353,12 +371,18 @@ function Invoke-TassoCancella([string[]]$a) {
     $er = $pr.StandardError.ReadToEndAsync()
     $out = $pr.StandardOutput.ReadToEnd()
     $pr.WaitForExit()
-  } catch { $script:TassoRifiuto = $_.Exception.Message; return $null }
+  } catch { $script:TassoRifiuto = $_.Exception.Message; $script:TassoTotRifiuto = $script:TassoRifiuto; return $null }
   foreach ($l in @($out -split "\r?\n")) {
+    if ($l -match '^SALTATI (\d+) (\d+) (\d+)\s*$') {
+      $script:TassoInUso = [int]$Matches[1]; $script:TassoProtetti = [int]$Matches[2]
+      $script:TassoTotInUso += [int]$Matches[1]; $script:TassoTotProtetti += [int]$Matches[2]
+      if ($Matches[3] -ne '0') { $script:TassoTotFermato = $true }
+      continue
+    }
     if ($l -match '^LIBERATI (\d+)\s*$') { return [long]$Matches[1] }
-    if ($l -match '^RIFIUTO (.*)$') { $script:TassoRifiuto = Tr-Rifiuto $Matches[1].Trim(); return $null }
+    if ($l -match '^RIFIUTO (.*)$') { $script:TassoRifiuto = Tr-Rifiuto $Matches[1].Trim(); $script:TassoTotRifiuto = $script:TassoRifiuto; return $null }
   }
-  $script:TassoRifiuto = 'nessuna risposta'
+  $script:TassoRifiuto = 'nessuna risposta'; $script:TassoTotRifiuto = $script:TassoRifiuto
   return $null
 }
 function Tr-Rifiuto([string]$m) {
@@ -499,12 +523,28 @@ function Clear-Folder([string]$p, [double]$minAgeHours = 0) {
   # c'è il perché (vuoto = tutto normale, anche se non c'era niente da togliere).
   $script:TassoRifiuto = ''
   $root = Get-SafeRoot $p
-  if (-not $root) { $script:TassoRifiuto = 'non è fra le cartelle che Tasso pulisce'; return [long]0 }
+  if (-not $root) { $script:TassoRifiuto = 'non è fra le cartelle che Tasso pulisce'; $script:TassoTotRifiuto = $script:TassoRifiuto; return [long]0 }
   $full = [IO.Path]::GetFullPath($p).TrimEnd('\')
   if (-not (Test-Path -LiteralPath $full)) { return [long]0 }
-  if (-not (Test-NoReparse $full $root)) { $script:TassoRifiuto = 'c''è una giunzione o un collegamento'; return [long]0 }  # finirei nella cartella a cui punta
+  if (-not (Test-NoReparse $full $root)) { $script:TassoRifiuto = 'c''è una giunzione o un collegamento'; $script:TassoTotRifiuto = $script:TassoRifiuto; return [long]0 }  # finirei nella cartella a cui punta
   if ($minAgeHours -lt 0) { $minAgeHours = 0 }
   $r = Invoke-TassoCancella @('svuota', $root, $full, ([string]$minAgeHours))
+  if ($null -eq $r) { return [long]0 }
+  return [long]$r
+}
+function Clear-FolderIntera([string]$p) {
+  # giro 3 (G3-01): solo per le riparazioni esplicite. Svuota TUTTA la cartella del browser interno di
+  # un'app (Steam, nuovo Teams), come nella 3.3.1. Tasso.exe accetta solo le sue cartelle precise
+  # (pulizia.RiparazioniIntere e RiparazioniSteam) e rifiuta tutto il resto.
+  # giro 4 (G4-01): se non la tocco lo dico sempre (motivo in $TassoRifiuto e $TassoTotRifiuto), così
+  # Test-Rimasti è vero e il passo non dice "svuotata" (cartella in rete, percorso che non si legge).
+  $script:TassoRifiuto = ''
+  if ([string]::IsNullOrWhiteSpace($p)) { return [long]0 }
+  if ($p.StartsWith('\\')) { $script:TassoRifiuto = 'non so dove si trova davvero la cartella (in rete?)'; $script:TassoTotRifiuto = $script:TassoRifiuto; return [long]0 }
+  try { $full = [IO.Path]::GetFullPath($p).TrimEnd('\') } catch { $script:TassoRifiuto = 'la cartella non è dove dovrebbe'; $script:TassoTotRifiuto = $script:TassoRifiuto; return [long]0 }
+  if ($full.StartsWith('\\')) { $script:TassoRifiuto = 'non so dove si trova davvero la cartella (in rete?)'; $script:TassoTotRifiuto = $script:TassoRifiuto; return [long]0 }
+  if (-not (Test-Path -LiteralPath $full -PathType Container)) { return [long]0 }
+  $r = Invoke-TassoCancella @('svuota-intera', $full)
   if ($null -eq $r) { return [long]0 }
   return [long]$r
 }
@@ -525,12 +565,15 @@ function Run-Hidden([string]$file, [string]$argline) {
     $psi.WindowStyle = [System.Diagnostics.ProcessWindowStyle]::Hidden
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
+    $script:RunHiddenOut = ''
     $p = [System.Diagnostics.Process]::Start($psi)
     $o = $p.StandardOutput.ReadToEndAsync()
     $e = $p.StandardError.ReadToEndAsync()
     # Mai per sempre: al massimo fino a poco prima della fine del passaggio, poi chiudo lui e i suoi figli.
     $script:TassoLento = $false
     if (-not $p.WaitForExit((Get-Limit 0) * 1000)) { Stop-Tree $p.Id; $script:TassoLento = $true; return -2 }
+    # 3.3.2: l'uscita del programma resta a disposizione dello script (le ultime righe di winget vanno nel registro)
+    try { if ($o.Wait(3000)) { $script:RunHiddenOut = [string]$o.Result }; if ($e.Wait(1000)) { $script:RunHiddenOut += [Environment]::NewLine + [string]$e.Result } } catch {}
     return $p.ExitCode
   } catch { return -1 }
 }
@@ -718,17 +761,31 @@ $GpuCaches = @(
 )
 `
 
-// psBrowserRoots: le cartelle dei browser, solo negli script che puliscono o misurano la loro cache
-// (prima stava nel preludio di OGNI script: agli antivirus uno script qualsiasi che elenca le cartelle
-// dei browser sembra un programma che ruba password).
-const psBrowserRoots = `
-$BrowserRoots = @(
-  @{ Label = 'Chrome';  Proc = 'chrome'; Root = (Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data') },
-  @{ Label = 'Edge';    Proc = 'msedge';  Root = (Join-Path $env:LOCALAPPDATA 'Microsoft\Edge\User Data') },
-  @{ Label = 'Brave';   Proc = 'brave';   Root = (Join-Path $env:LOCALAPPDATA 'BraveSoftware\Brave-Browser\User Data') },
-  @{ Label = 'Opera';   Proc = 'opera';   Root = (Join-Path $env:APPDATA 'Opera Software') },
-  @{ Label = 'Opera';   Proc = 'opera';   Root = (Join-Path $env:LOCALAPPDATA 'Opera Software') },
-  @{ Label = 'Firefox'; Proc = 'firefox'; Root = (Join-Path $env:LOCALAPPDATA 'Mozilla\Firefox\Profiles') }
+// psBrowserRoots: le cartelle dei browser e le sole sottocartelle di cache che si svuotano (in
+// pulizia/pulizia.go, così i test che le controllano girano anche su Linux).
+const psBrowserRoots = pulizia.PSBrowserRoots
+
+// psAppCaches: le cache delle app (passaggio app_cache e anteprima "Da liberare": la stessa lista).
+// Solo cartelle di cache: accessi, chat e impostazioni restano.
+const psAppCaches = `
+function Get-WebViewCaches([string]$ebw) {
+  # Le app fatte con WebView2 (il nuovo Teams): solo Cache, Code Cache e GPUCache di ogni profilo.
+  $l = @()
+  if (-not (Test-Path -LiteralPath $ebw)) { return $l }
+  foreach ($d in @(Get-ChildItem -LiteralPath $ebw -Directory -Force -ErrorAction SilentlyContinue)) {
+    if ($d.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
+    foreach ($n in @('Cache', 'Code Cache', 'GPUCache')) { $l += (Join-Path $d.FullName $n) }
+  }
+  return $l
+}
+$AppCaches = @(
+  @{ Label = 'Discord';    Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
+  @{ Label = 'Discord PTB'; Proc = 'DiscordPTB';       Paths = @((Join-Path $env:APPDATA 'discordptb\Cache'), (Join-Path $env:APPDATA 'discordptb\Code Cache'), (Join-Path $env:APPDATA 'discordptb\GPUCache')) },
+  @{ Label = 'Discord Canary'; Proc = 'DiscordCanary'; Paths = @((Join-Path $env:APPDATA 'discordcanary\Cache'), (Join-Path $env:APPDATA 'discordcanary\Code Cache'), (Join-Path $env:APPDATA 'discordcanary\GPUCache')) },
+  @{ Label = 'Steam';      Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
+  @{ Label = 'Teams';      Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
+  @{ Label = 'Teams';      Proc = @('ms-teams', 'msteams'); Paths = @(Get-WebViewCaches (Join-Path $env:LOCALAPPDATA 'Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView')) },
+  @{ Label = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
 )
 `
 
@@ -954,41 +1011,42 @@ $tc = @(Get-ChildItem -LiteralPath $dir -Filter 'thumbcache_*.db' -Force -File -
 if ($tc.Count) { $f += Remove-SafeMany $tc }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
-	{ID: "browser", Name: "Cache dei browser", Desc: "Chrome, Edge, Brave, Opera, Firefox: solo la cache. Password e cookie restano.", Level: 1, Minutes: 0.8, Timeout: 10 * time.Minute, Script: psBrowserRoots + `
+	{ID: "browser", Name: "Cache dei browser", Desc: "Chrome, Edge, Brave, Vivaldi, Opera, Opera GX e Firefox: solo la cache (pagine, immagini e grafica salvate). Password, cookie, cronologia e preferiti restano.", Level: 1, Minutes: 0.8, Timeout: 10 * time.Minute, Script: psBrowserRoots + `
 foreach ($b in $BrowserRoots) {
   if (-not (Test-Path -LiteralPath $b.Root)) { continue }
   # Conta solo se ha una finestra aperta: Edge e Chrome spesso restano accesi in background senza finestre.
-  if (@(Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0) { Say ($b.Label + ' è aperto: lo salto. Chiudilo e ripeti per pulirlo.'); continue }
+  if (@(Get-MyProcess $b.Proc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0) { Say ($b.Label + ' è aperto: lo salto. Chiudilo e ripeti per pulirlo.'); continue }
   $f = [long]0
-  Get-ChildItem -LiteralPath $b.Root -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
-    foreach ($sub in @('Cache', 'Code Cache', 'GPUCache', 'cache2')) {
-      $p = Join-Path $_.FullName $sub
-      if (Test-Path -LiteralPath $p) { $f += Clear-Folder $p }
-    }
+  Reset-Rimasti
+  foreach ($p in @(Get-BrowserCacheDirs $b)) { $f += Clear-Folder $p }
+  # 3.3.2: la cache dei siti installati (Service Worker) solo con il browser chiuso del tutto, anche in
+  # sottofondo, e solo i file di più di 7 giorni: i siti la rifanno da soli.
+  $sw = @(Get-BrowserSwDirs $b)
+  if ($sw.Count) {
+    if (@(Get-MyProcess $b.Proc).Count -eq 0) { foreach ($p in $sw) { $f += Clear-Folder $p 168 } }
+    else { Say ($b.Label + ' è ancora acceso in sottofondo: la cache dei siti installati la lascio.') }
   }
   Freed $f; Say ('Cache ' + $b.Label + ': ' + (Fmt $f))
+  Say-Rimasti  # giro 3: se qualcosa è rimasto (in uso, cartella rifiutata) lo dico
 }
 `},
 	{ID: "dns", Name: "Cache DNS", Desc: "Svuota la memoria degli indirizzi dei siti (cache DNS): aiuta se qualche sito non si apre bene.", Level: 1, Minutes: 0.1, Timeout: 2 * time.Minute, Script: `
-[void](Invoke-Limited { Clear-DnsClientCache } 60)
-if ($TassoLento) { Say 'Il servizio DNS non risponde: salto, non è importante.' } else { Say 'Cache DNS svuotata.' }
+# giro 4: "svuotata" solo se Windows l'ha fatto davvero (errore o troppo lento = non svuotata)
+$dnsR = Invoke-Limited { try { Clear-DnsClientCache -ErrorAction Stop; 'ok' } catch { 'no' } } 60
+if ($TassoLento -or [string]$dnsR -notmatch 'ok') { Say 'Il servizio DNS non risponde: salto, non è importante.' } else { Say 'Cache DNS svuotata.' }
 `},
-	{ID: "app_cache", Name: "Cache delle app", Desc: "Discord, Steam, Teams ed Epic Games: solo la cache, accessi e impostazioni restano.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
-$apps = @(
-  @{ Label = 'Discord';    Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
-  @{ Label = 'Steam';      Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
-  @{ Label = 'Teams';      Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
-  @{ Label = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
-)
+	{ID: "app_cache", Name: "Cache delle app", Desc: "Discord, Steam, Teams (anche il nuovo) ed Epic Games: solo la cache, accessi, chat e impostazioni restano. Un'app aperta si salta.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: psAppCaches + `
 $any = $false
-foreach ($a in $apps) {
-  $exist = @($a.Paths | Where-Object { Test-Path -LiteralPath $_ })
+foreach ($a in $AppCaches) {
+  $exist = @($a.Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
   if ($exist.Count -eq 0) { continue }
   $any = $true
   if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { Say ($a.Label + ' è aperto: lo salto.'); continue }
   $f = [long]0
+  Reset-Rimasti
   foreach ($p in $exist) { $f += Clear-Folder $p }
   Freed $f; Say ('Cache ' + $a.Label + ': ' + (Fmt $f))
+  Say-Rimasti  # giro 3: se qualcosa è rimasto (in uso, cartella rifiutata) lo dico
 }
 if (-not $any) { Say 'Nessuna di queste app trovata.' }
 `},
@@ -998,7 +1056,10 @@ foreach ($p in $GpuCaches) { if (Test-Path -LiteralPath $p) { $f += Clear-Folder
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
 	{ID: "wu_cache", Name: "Cache di Windows Update", Desc: "File degli aggiornamenti già scaricati. Se ne serve ancora uno, Windows lo riscarica da solo.", Level: 2, Minutes: 1, Timeout: 8 * time.Minute, Script: `
-if ((Get-Process -Name TiWorker, MoUsoCoreWorker, TrustedInstaller -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { Say 'Windows sta installando degli aggiornamenti proprio adesso: salto, per non disturbarlo. Rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
+# 3.3.2: $TassoWUOccupato lo decide Tasso (wu_occupato_windows.go): riavvio in attesa, o TiWorker /
+# MoUsoCoreWorker che lavorano davvero. TrustedInstaller acceso da solo non basta più.
+if ($TassoWUOccupato -eq 'riavvio') { Say 'Windows aspetta un riavvio per finire un aggiornamento: salto, per non disturbarlo. Rifallo dopo il riavvio.'; [Console]::Out.WriteLine('SKIPPED'); return }
+if ($TassoWUOccupato) { Say 'Windows sta installando degli aggiornamenti proprio adesso: salto, per non disturbarlo. Rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 # Stop-Service aspetterebbe per sempre un servizio bloccato: al massimo 45 secondi ciascuno.
 if (-not (Stop-ServiceLimited @('wuauserv', 'bits') 45)) { Start-ServiceQuick @('wuauserv', 'bits'); Say 'Windows Update non si ferma (forse sta lavorando): salto, rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 $f = Clear-Folder (Join-Path $TassoWin 'SoftwareDistribution\Download')
@@ -1017,7 +1078,7 @@ if (Test-Path -LiteralPath $md) { $f += Clear-Folder $md 336 }
 $dmp = Join-Path $TassoWin 'MEMORY.DMP'
 if ((Test-Path -LiteralPath $dmp) -and (Get-Item -LiteralPath $dmp -Force).LastWriteTime -lt (Get-Date).AddDays(-14)) { $len = (Get-Item -LiteralPath $dmp -Force).Length; Remove-Item -LiteralPath $dmp -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $dmp)) { $f += $len } }
 $old = (Get-Date).AddDays(-14)
-foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DISM'), (Join-Path $TassoWin 'Logs\WindowsUpdate'), (Join-Path $TassoWin 'Panther'))) {
+foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DISM'), (Join-Path $TassoWin 'Logs\WindowsUpdate'), (Join-Path $TassoWin 'Panther'), (Join-Path $TassoWin 'Logs\MoSetup'), (Join-Path $TassoWin 'Logs\SIH'), (Join-Path $TassoWin 'Logs\waasmedic'), (Join-Path $TassoWin 'Logs\NetSetup'))) {
   if (-not (Test-Path -LiteralPath $d)) { continue }
   Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $old -and $_.Extension -in @('.log','.cab','.etl','.txt') } | ForEach-Object {
     $len = $_.Length; Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $_.FullName)) { $f += $len }
@@ -1215,8 +1276,9 @@ foreach ($x in @($disks)) {
 if (Skip-AutoOnBattery) { return }
 $drive = Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))
 $before = [long]$drive.Free
-if (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
-if (-not (Wait-Servicing 120)) { Say 'Windows sta ancora installando aggiornamenti: salto la pulizia dei componenti, rifalla più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
+# 3.3.2: stesso controllo della cache di Windows Update ($TassoWUOccupato, deciso da Tasso).
+if ($TassoWUOccupato -eq 'riavvio') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
+if ($TassoWUOccupato) { Say 'Windows sta ancora installando aggiornamenti: salto la pulizia dei componenti, rifalla più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Pulizia componenti in corso (5-20 minuti)...'
 $code = Run-Watch 'dism.exe' '/Online /English /Cleanup-Image /StartComponentCleanup' 'DISM' 2280
 $after = [long](Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))).Free
@@ -1226,15 +1288,7 @@ if ($TassoLento) { Say ('Pulizia componenti fermata perché troppo lenta: libera
 elseif ($code -eq 0 -or $code -eq 3010) { Say ('Fatto, liberati ' + (Fmt $f)) }
 else { Say ('DISM non è riuscito a finire la pulizia dei componenti (codice ' + $code + '), liberati ' + (Fmt $f) + '. Riprova dopo un riavvio.'); [Console]::Out.WriteLine('FAILED') }
 `},
-	{ID: "devices", Name: "Controllo periferiche", Desc: "Verifica che audio, rete, video e USB funzionino.", Level: 4, Minutes: 0.2, Timeout: 3 * time.Minute, Script: `
-$bad = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) })
-if ($bad.Count -eq 0) { Say 'Tutte le periferiche funzionano correttamente.' }
-else {
-  Say ('ATTENZIONE: ' + $bad.Count + ' periferiche con problemi:')
-  foreach ($d in $bad) { Say (' - ' + $d.Name + ' (codice ' + $d.ConfigManagerErrorCode + ')') }
-  Say 'Per queste conviene scaricare il driver dal sito del produttore.'
-}
-`},
+	{ID: "devices", Name: "Controllo periferiche", Desc: "Verifica che audio, rete, video e USB funzionino.", Level: 4, Minutes: 0.5, Timeout: 6 * time.Minute, Script: devicesScript()}, // 3.3.2: prova a sistemarle da sola (periferiche.go)
 	{ID: "programs", Name: "Controllo di ogni programma", Desc: "Ripara le app di Windows danneggiate e trova i programmi rotti.", Level: 4, Minutes: 3, Timeout: 15 * time.Minute, Script: `
 # 3.1: solo le app di questo account e solo quelle rotte davvero (non quelle che si stanno aggiornando);
 # nella pulizia programmata non le tocco, perché Windows potrebbe aggiornarle proprio in quel momento.
@@ -1452,14 +1506,14 @@ Say 'Se ancora non senti nulla: clic sull''icona del volume e controlla quale us
 `},
 	{ID: "fix_net", Name: "Risolvi problemi di internet", Desc: "Svuota la cache, rinnova la connessione e ripristina le impostazioni di rete. Internet si stacca per qualche secondo.", Level: 0, Minutes: 0.5, Timeout: 8 * time.Minute, Script: ofs(`
 Say 'Svuoto la cache DNS...'
-Clear-DnsClientCache -ErrorAction SilentlyContinue
+$dnsOk = $true; try { Clear-DnsClientCache -ErrorAction Stop } catch { $dnsOk = $false }
 # ipconfig /flushdns va anche senza i permessi da amministratore.
-if (-not $TassoAdmin) { [void](Run-Hidden 'ipconfig.exe' '/flushdns') }
+if (-not $TassoAdmin -or -not $dnsOk) { if ((Run-Hidden 'ipconfig.exe' '/flushdns') -eq 0) { $dnsOk = $true } }
 # Wi-Fi con pagina di accesso (hotel, treno, aeroporto): non è un guasto della rete, si accede dal browser.
 if (Test-Portale) { Say 'Questo Wi-Fi chiede di accedere da una sua pagina (hotel, treno, aeroporto): apri il browser e accedi. Tasso non cambia la rete.'; return }
 # Se internet funziona già non cambio niente: il ripristino della rete non si può annullare
 # (azzera il catalogo Winsock, dove si agganciano filtri web, controlli per i ragazzi e vecchie VPN).
-if (Test-Internet) { Say 'Internet funziona già: ho solo svuotato la cache DNS. Non tocco le impostazioni di rete.'; Say 'Se non si apre un solo sito: prova un altro browser, oppure in Ufficio "Un sito di lavoro è bloccato senza motivo".'; return }
+if (Test-Internet) { if ($dnsOk) { Say 'Internet funziona già: ho solo svuotato la cache DNS. Non tocco le impostazioni di rete.' } else { Say 'Internet funziona già: non tocco le impostazioni di rete.' }; Say 'Se non si apre un solo sito: prova un altro browser, oppure in Ufficio "Un sito di lavoro è bloccato senza motivo".'; return }
 # Senza permessi Windows rifiuta ipconfig /release e /renew e il ripristino della rete (senza dirlo): niente "ho rinnovato" falso.
 if (-not $TassoAdmin) { Say 'Internet non va. Rinnovare l''indirizzo e ripristinare la rete lo può fare solo un amministratore: riavvia il PC e il modem; sul PC dell''ufficio chiedi all''assistenza (IT).'; [Console]::Out.WriteLine('FAILED'); return }
 # Con una VPN accesa "/release" staccherebbe anche la VPN (per esempio OpenVPN con DHCP): lo salto.
@@ -1508,7 +1562,12 @@ Say 'Per completare il ripristino serve un riavvio.'
 Say 'Fermo il servizio di stampa...'
 Stop-Service -Name Spooler -Force -ErrorAction SilentlyContinue
 $q = Join-Path $TassoWin 'System32\spool\PRINTERS'
-if (Test-Path -LiteralPath $q) { Get-ChildItem -LiteralPath $q -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }; Say 'Coda di stampa svuotata.' }
+if (Test-Path -LiteralPath $q) {
+  Get-ChildItem -LiteralPath $q -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
+  # giro 4: "svuotata" solo se dentro non è rimasto niente
+  if (@(Get-ChildItem -LiteralPath $q -Force -ErrorAction SilentlyContinue).Count) { Say 'Coda di stampa svuotata solo in parte: qualche file è ancora bloccato. Riavvia il PC e riprova.' }
+  else { Say 'Coda di stampa svuotata.' }
+}
 $sv = Get-Service -Name Spooler -ErrorAction SilentlyContinue
 if ($sv -and [string]$sv.StartType -eq 'Disabled') {
   Say 'Il servizio di stampa è disattivato in Windows (qualcuno l''ha spento apposta): Tasso non lo riaccende. Se non stampi va bene così. Per stampare: Start > scrivi "Servizi" > Spooler di stampa > Tipo di avvio: Automatico > Avvia.'
@@ -1637,7 +1696,7 @@ if ($messo) { Say 'Quando non ti serve più, Windows File Recovery si toglie da 
 	{ID: "privacy_undo", Name: "Privacy: ripristina", Desc: "Rimette le impostazioni di privacy com'erano prima di Tasso.", Level: 0, Minutes: 0.2, Timeout: 3 * time.Minute},
 }
 
-const analyzeScript = psBrowserRoots + `
+const analyzeScript = psBrowserRoots + psAppCaches + `
 # L'anteprima conta con le stesse regole dei passaggi di pulizia (Tasso 3.1.1): se no promette spazio
 # che la pulizia poi lascia apposta (file nuovi o in uso, Cestino recente, Windows Update al lavoro).
 # Prova "in uso" come la pulizia (che apre il file per cancellarlo e, se un altro programma lo tiene
@@ -1700,7 +1759,7 @@ $junk += $cat.temp_user + $cat.temp_win
 # (o aspetta il riavvio) la pulizia la salta: la cifra va a parte (wuBusy), non nei file da togliere.
 $wuBusy = [long]0
 $wuSize = Get-FolderSize (Join-Path $TassoWin 'SoftwareDistribution\Download')
-if ((Get-Process -Name TiWorker, MoUsoCoreWorker, TrustedInstaller -ErrorAction SilentlyContinue) -or (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { $wuBusy = $wuSize } else { $junk += $wuSize; $cat.wu_cache = $wuSize }
+if ($TassoWUOccupato) { $wuBusy = $wuSize } else { $junk += $wuSize; $cat.wu_cache = $wuSize }
 # Le cache della scheda video (shader) non si contano: nessun livello di pulizia le toglie (solo il passaggio a mano gpu_cache).
 # Cache dei browser: un browser con una finestra aperta viene saltato dal passaggio "browser" (stesso test): a parte (browserOpen).
 $browserOpen = [long]0
@@ -1708,11 +1767,11 @@ $browserOpen = [long]0
 $apertiNomi = @(); $appOpen = [long]0
 foreach ($b in $BrowserRoots) {
   if (-not (Test-Path -LiteralPath $b.Root)) { continue }
-  $aperto = @(Get-Process -Name $b.Proc -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0
+  $aperto = @(Get-MyProcess $b.Proc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0
   $bs = [long]0
-  Get-ChildItem -LiteralPath $b.Root -Directory -Force -ErrorAction SilentlyContinue | ForEach-Object {
-    foreach ($sub in @('Cache', 'Code Cache', 'GPUCache', 'cache2')) { $bs += Get-CacheSize (Join-Path $_.FullName $sub) }
-  }
+  # le stesse cartelle del passaggio "browser" (Get-BrowserCacheDirs, e i siti installati solo a browser spento del tutto)
+  foreach ($p in @(Get-BrowserCacheDirs $b)) { $bs += Get-CacheSize $p }
+  if (@(Get-MyProcess $b.Proc).Count -eq 0) { foreach ($p in @(Get-BrowserSwDirs $b)) { $bs += Get-OldTempSize $p 168 } }
   if ($aperto) { $browserOpen += $bs; if ($bs -gt 0 -and $apertiNomi -notcontains $b.Label) { $apertiNomi += $b.Label } } else { $junk += $bs; $cat.browser += $bs }
 }
 # Cestino: recycle resta il totale; nei file da togliere solo quello buttato più di 7 giorni fa (come il passaggio "recycle").
@@ -1750,20 +1809,16 @@ $junk += $cat.extra_junk
 # Questi numeri vanno solo nella cifra per passaggio ($cat), non in junk (il voto resta come prima).
 # Le liste sono le stesse dei passaggi app_cache, game_cache, cleanmgr ed extra_junk: se cambi una, cambia anche l'altra.
 foreach ($p in @((Join-Path $TassoWin 'ServiceProfiles\LocalService\AppData\Local\Temp'), (Join-Path $TassoWin 'ServiceProfiles\NetworkService\AppData\Local\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\IE'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\Low'))) { $cat.extra_junk += Get-OldTempSize $p 24 }
+$cat.extra_junk += Get-OldTempSize (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir') 168
 # Cache delle app: un'app aperta la pulizia la salta, quindi non la conto.
 $cat.app_cache = [long]0
-foreach ($a in @(
-  @{ Nome = 'Discord'; Proc = 'Discord';           Paths = @((Join-Path $env:APPDATA 'discord\Cache'), (Join-Path $env:APPDATA 'discord\Code Cache'), (Join-Path $env:APPDATA 'discord\GPUCache')) },
-  @{ Nome = 'Steam'; Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
-  @{ Nome = 'Teams'; Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
-  @{ Nome = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
-)) {
+foreach ($a in $AppCaches) {
   if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) {
-    $as = [long]0; foreach ($p in $a.Paths) { $as += Get-CacheSize $p }
-    if ($as -gt 0) { $appOpen += $as; if ($apertiNomi -notcontains $a.Nome) { $apertiNomi += $a.Nome } }
+    $as = [long]0; foreach ($p in @($a.Paths | Where-Object { $_ })) { $as += Get-CacheSize $p }
+    if ($as -gt 0) { $appOpen += $as; if ($apertiNomi -notcontains $a.Label) { $apertiNomi += $a.Label } }
     continue
   }
-  foreach ($p in $a.Paths) { $cat.app_cache += Get-CacheSize $p }
+  foreach ($p in @($a.Paths | Where-Object { $_ })) { $cat.app_cache += Get-CacheSize $p }
 }
 # Cache di launcher e app (game_cache): stesse cartelle e stesse età del passaggio.
 $cat.game_cache = [long]0
@@ -1776,7 +1831,7 @@ $gcApps = @(
   @{ Proc = @('UbisoftConnect', 'upc'); Age = 0; Paths = @($(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\http' }), $(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\assets' })) },
   @{ Proc = 'GalaxyClient'; Age = 0;  Paths = @((Join-Path $env:ProgramData 'GOG.com\Galaxy\webcache')) },
   @{ Proc = '';             Age = 48; Paths = @((Join-Path $env:LOCALAPPDATA 'Riot Games\Riot Client\Logs')) },
-  @{ Proc = 'Spotify';      Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data')) }
+  @{ Proc = 'Spotify';      Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data'), (Join-Path $env:LOCALAPPDATA 'Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data')) }
 )
 if ($gcSteam) {
   $gcApps += @{ Proc = '';      Age = 168; Paths = @((Join-Path $gcSteam 'dumps'), (Join-Path $gcSteam 'logs')) }
@@ -1794,7 +1849,7 @@ try { $dmp = Get-Item -LiteralPath (Join-Path $TassoWin 'MEMORY.DMP') -Force -Er
 # Cache di Ottimizzazione recapito: la toglie lo stesso passaggio (cleanmgr).
 try { $cat.cleanmgr += [long](Get-DeliveryOptimizationPerfSnap -ErrorAction Stop).CacheSizeBytes } catch {}
 $cmOld = (Get-Date).AddDays(-14)
-foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DISM'), (Join-Path $TassoWin 'Logs\WindowsUpdate'), (Join-Path $TassoWin 'Panther'))) {
+foreach ($d in @((Join-Path $TassoWin 'Logs\CBS'), (Join-Path $TassoWin 'Logs\DISM'), (Join-Path $TassoWin 'Logs\WindowsUpdate'), (Join-Path $TassoWin 'Panther'), (Join-Path $TassoWin 'Logs\MoSetup'), (Join-Path $TassoWin 'Logs\SIH'), (Join-Path $TassoWin 'Logs\waasmedic'), (Join-Path $TassoWin 'Logs\NetSetup'))) {
   if (-not (Test-Path -LiteralPath $d)) { continue }
   foreach ($f in @(Get-ChildItem -LiteralPath $d -File -Force -ErrorAction SilentlyContinue)) { if ($f.LastWriteTime -lt $cmOld -and $f.Extension -in @('.log','.cab','.etl','.txt')) { $cat.cleanmgr += [long]$f.Length } }
 }
@@ -1820,7 +1875,6 @@ $os = Get-CimInstance Win32_OperatingSystem
 $mem = @(Get-CimInstance Win32_PhysicalMemory)
 $speed = ($mem | Measure-Object -Property ConfiguredClockSpeed -Maximum).Maximum
 if (-not $speed) { $speed = ($mem | Measure-Object -Property Speed -Maximum).Maximum }
-$bat = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
 $disks = @()
 foreach ($d in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
   $r = $d | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
@@ -1834,7 +1888,7 @@ $o = [ordered]@{
   cpu = [ordered]@{ name = ($cpu.Name -replace '\s+', ' ').Trim(); cores = $cpu.NumberOfCores; threads = $cpu.NumberOfLogicalProcessors; mhz = $cpu.MaxClockSpeed }
   gpus = $gl
   board = [ordered]@{ maker = $board.Manufacturer; model = $board.Product; bios = $bios.SMBIOSBIOSVersion; biosDate = $(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('dd/MM/yyyy') } else { '' }) }
-  pc = [ordered]@{ maker = $sys.Manufacturer; model = $sys.Model; family = [string]$sys.SystemFamily; laptop = ($bat.Count -gt 0) }
+  pc = [ordered]@{ maker = $sys.Manufacturer; model = $sys.Model; family = [string]$sys.SystemFamily; laptop = [bool]($TassoPortatile -and -not $TassoPortatileDubbio) }
   ram = [ordered]@{ total = [long]$sys.TotalPhysicalMemory; modules = $mem.Count; speed = $speed }
   os = [ordered]@{ name = $os.Caption; version = $os.Version; build = $os.BuildNumber; arch = $os.OSArchitecture }
   disks = $disks
@@ -1855,7 +1909,8 @@ function Use-HighPerf {
   # Ryzen X3D con due gruppi di core (7900X3D, 7950X3D, 9900X3D, 9950X3D): AMD vuole il piano Bilanciato
   # per mettere i giochi sui core con la cache 3D. "Prestazioni elevate" qui farebbe perdere FPS.
   $cpuN = ''; try { $cpuN = [string](Get-CimInstance Win32_Processor -ErrorAction Stop | Select-Object -First 1).Name } catch {}
-  if ($cpuN -match '(?i)\b(7900|7950|9900|9950)X3D|\b(7945|9955|9945)HX3D') {
+  # La regola è ottimizza.RegolaRyzenX3DDoppio (la stessa di Ottimizza tutto): non 9950X3D2 e simili.
+  if ($cpuN -match '` + ottimizza.RegolaRyzenX3DDoppio + `') {
     [void](Use-Plan $BAL)
     powercfg /overlaysetactive ded574b5-45a0-4f42-8737-46345c09c238 2>$null | Out-Null
     Say 'Piano energetico: Bilanciato con "Prestazioni ottimali". Sul tuo Ryzen X3D è il più veloce per i giochi (lo consiglia AMD).'
@@ -1927,17 +1982,31 @@ function Save-Prev32([string]$plan, [bool]$vecchio) {
   $v = Get-PowerIdx 'SUB_SLEEP' 'STANDBYIDLE' $plan; if ($v) { New-ItemProperty -Path $PrevKey -Name 'StandbyDc' -Value $v[1] -PropertyType DWord -Force | Out-Null }
   $v = Get-PowerIdx 'SUB_VIDEO' 'VIDEOIDLE' $BAL; if ($v) { New-ItemProperty -Path $PrevKey -Name 'BalMonitorDc' -Value $v[1] -PropertyType DWord -Force | Out-Null }
   $v = Get-PowerIdx 'SUB_SLEEP' 'STANDBYIDLE' $BAL; if ($v) { New-ItemProperty -Path $PrevKey -Name 'BalStandbyDc' -Value $v[1] -PropertyType DWord -Force | Out-Null }
-  foreach ($x in @(@('Bal', $BAL), @('Saver', $SAVER))) {
+  # correzioni-5 (G5B-01): anche Prestazioni elevate (Gaming e FPS lo mettono al 100% anche se non era il piano di prima)
+  foreach ($x in @(@('Bal', $BAL), @('Saver', $SAVER), @('High', $HIGH))) {
     $v = Get-PowerIdx 'SUB_PROCESSOR' 'PROCTHROTTLEMAX' $x[1]
     if (-not $v) { continue }
     # salvato da una versione di prima: 70 e 70 è il limite lasciato da Silenzioso, quello vero è 100
-    if ($vecchio -and $v[0] -eq 70 -and $v[1] -eq 70) { $v = @(100, 100) }
+    if ($vecchio -and $x[0] -ne 'High' -and $v[0] -eq 70 -and $v[1] -eq 70) { $v = @(100, 100) }
     New-ItemProperty -Path $PrevKey -Name ($x[0] + 'CpuAc') -Value $v[0] -PropertyType DWord -Force | Out-Null
     New-ItemProperty -Path $PrevKey -Name ($x[0] + 'CpuDc') -Value $v[1] -PropertyType DWord -Force | Out-Null
   }
   New-ItemProperty -Path $PrevKey -Name 'V32' -Value 1 -PropertyType DWord -Force | Out-Null
 }
-function Save-Prev {
+function Save-Prev([bool]$PrendePiano = $true) {
+  # correzioni-3 (UFF3-01): una modalità di Tasso accesa durante la Modalità riunione prende il piano. Da qui
+  # la fine della riunione non lo tocca più (planTasso vuoto, regola di Fine-Riunione): lo rimette "Normale".
+  # correzioni-4 (O4-01): solo se la modalità cambia davvero il piano. La modalità gioco automatica a batteria
+  # ($TassoNoPiano) lo lascia com'era: allora la fine della riunione rimette quello di prima, come sempre.
+  if ($PrendePiano -and $TassoInMeeting -and $TassoMeetFile -and (Test-Path -LiteralPath $TassoMeetFile)) {
+    try {
+      $ms = Get-Content -LiteralPath $TassoMeetFile -Raw | ConvertFrom-Json
+      if ([string]$ms.planTasso -or -not $ms.PSObject.Properties['planTasso']) {
+        $ms | Add-Member -NotePropertyName 'planTasso' -NotePropertyValue '' -Force
+        $ms | ConvertTo-Json | Set-Content -LiteralPath $TassoMeetFile -Encoding UTF8
+      }
+    } catch {}
+  }
   # Salvo com'era il PC solo la prima volta: così "Normale" rimette le TUE impostazioni, non quelle di fabbrica.
   if (-not $TassoCanSave) { return }
   $old = Get-ItemProperty -Path $PrevKey -ErrorAction SilentlyContinue
@@ -1950,8 +2019,10 @@ function Save-Prev {
   try {
     New-Item -Path $PrevKey -Force | Out-Null
     $g = [regex]::Match((@(powercfg /getactivescheme 2>$null) -join ' '), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
-    # Modalità riunione accesa: il piano di adesso l'ha messo lei, salvo quello di prima della riunione.
-    if ($TassoInMeeting -and $TassoMeetPlan) { $g = [string]$TassoMeetPlan }
+    # Modalità riunione accesa: se il piano di adesso l'ha messo lei, salvo quello di prima della riunione.
+    # Se l'hai cambiato tu durante la riunione (o lei non l'aveva cambiato) il tuo è quello di adesso.
+    # File di una versione di prima ('*') o piano di adesso non leggibile: come prima.
+    if ($TassoInMeeting -and $TassoMeetPlan -and ($TassoMeetPlanTasso -eq '*' -or -not $g -or ($TassoMeetPlanTasso -and $g -ieq $TassoMeetPlanTasso))) { $g = [string]$TassoMeetPlan }
     if ($g) { New-ItemProperty -Path $PrevKey -Name 'Plan' -Value $g -PropertyType String -Force | Out-Null }
     Save-Prev32 $g $false
     $v = Get-PowerIdx 'SUB_VIDEO' 'VIDEOIDLE'; if ($v) { New-ItemProperty -Path $PrevKey -Name 'Monitor' -Value $v[0] -PropertyType DWord -Force | Out-Null }
@@ -2021,6 +2092,8 @@ function Restore-Prev {
   if ($null -ne $p.BalCpuDc) { powercfg /setdcvalueindex $BAL SUB_PROCESSOR PROCTHROTTLEMAX $p.BalCpuDc 2>$null | Out-Null }
   if ($null -ne $p.SaverCpuAc) { powercfg /setacvalueindex $SAVER SUB_PROCESSOR PROCTHROTTLEMAX $p.SaverCpuAc 2>$null | Out-Null }
   if ($null -ne $p.SaverCpuDc) { powercfg /setdcvalueindex $SAVER SUB_PROCESSOR PROCTHROTTLEMAX $p.SaverCpuDc 2>$null | Out-Null }
+  if ($null -ne $p.HighCpuAc) { powercfg /setacvalueindex $HIGH SUB_PROCESSOR PROCTHROTTLEMAX $p.HighCpuAc 2>$null | Out-Null }
+  if ($null -ne $p.HighCpuDc) { powercfg /setdcvalueindex $HIGH SUB_PROCESSOR PROCTHROTTLEMAX $p.HighCpuDc 2>$null | Out-Null }
   if (-not ($p.Plan -and (Use-Plan $p.Plan))) { [void](Use-Plan $BAL) }
   if ($null -ne $p.CpuAc) { powercfg /setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX $p.CpuAc 2>$null | Out-Null }
   if ($null -ne $p.CpuDc) { powercfg /setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX $p.CpuDc 2>$null | Out-Null }
@@ -2055,10 +2128,107 @@ function Restore-Prev {
   Remove-Item -Path $PrevKey -Recurse -Force -ErrorAction SilentlyContinue
   return $true
 }
+# 3.3.2 Silenziosa: turbo del processore spento e ricerca di Windows in pausa. Quello che c'era prima
+# va in SilenziosaPrima PRIMA di cambiarlo; ogni altra modalità (e "Rimetti com'era") lo rimette
+# con Exit-Silenziosa, anche dopo un blocco di Tasso o un riavvio del PC (il registro resta).
+$SilKey = 'HKCU:\Software\Tasso\SilenziosaPrima'
+function Get-PowerIdxH([string]$sub, [string]$set, [string]$scheme) {
+  $v = Get-PowerIdx $sub $set $scheme
+  if ($v) { return $v }
+  # Impostazione nascosta in Windows: /qh la legge e basta (gli attributi non si toccano).
+  $m = @([regex]::Matches((@(powercfg /qh $scheme $sub $set 2>$null) -join "\n"), '0x[0-9a-fA-F]{8}'))
+  if ($m.Count -lt 2) { return $null }
+  return @([Convert]::ToInt32($m[$m.Count-2].Value, 16), [Convert]::ToInt32($m[$m.Count-1].Value, 16))
+}
+function Undo-Turbo {
+  # Rimette il turbo (PERFBOOSTMODE) salvato nel piano dove la Silenziosa l'ha spento.
+  $p = Get-ItemProperty -Path $SilKey -ErrorAction SilentlyContinue
+  if (-not $p -or $null -eq $p.TurboPlan) { return $false }
+  $g = [string]$p.TurboPlan
+  if ($g -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') {
+    # un piano cancellato nel frattempo non ha niente da rimettere
+    powercfg /query $g SUB_PROCESSOR PROCTHROTTLEMAX 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+      $a = $p.TurboAc -as [int]; $d = $p.TurboDc -as [int]
+      if ($null -ne $a -and $a -ge 0 -and $a -le 6) { powercfg /setacvalueindex $g SUB_PROCESSOR PERFBOOSTMODE $a 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { return $false } }
+      if ($null -ne $d -and $d -ge 0 -and $d -le 6) { powercfg /setdcvalueindex $g SUB_PROCESSOR PERFBOOSTMODE $d 2>$null | Out-Null; if ($LASTEXITCODE -ne 0) { return $false } }
+      powercfg /setactive SCHEME_CURRENT 2>$null | Out-Null
+    }
+  }
+  Remove-ItemProperty -Path $SilKey -Name 'TurboPlan', 'TurboAc', 'TurboDc' -ErrorAction SilentlyContinue
+  return $true
+}
+function Set-TurboOff {
+  # Turbo spento (0 = Disattivato) con la corrente e a batteria nel piano attivo della Silenziosa.
+  $g = [regex]::Match((@(powercfg /getactivescheme 2>$null) -join ' '), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
+  if (-not $g) { return $false }
+  $p = Get-ItemProperty -Path $SilKey -ErrorAction SilentlyContinue
+  if ($p -and $null -ne $p.TurboPlan -and [string]$p.TurboPlan -ne $g) {
+    # spento prima in un altro piano: lo rimetto lì; se non ci riesco non tocco niente
+    if (-not (Undo-Turbo)) { return $false }
+    $p = $null
+  }
+  if (-not ($p -and $null -ne $p.TurboPlan)) {
+    $v = Get-PowerIdxH 'SUB_PROCESSOR' 'PERFBOOSTMODE' $g
+    if (-not $v) { return $false } # non so com'era: non lo cambio
+    if ($v[0] -eq 0 -and $v[1] -eq 0) { return $true } # era già spento: niente da salvare
+    try {
+      if (-not (Test-Path -LiteralPath $SilKey)) { New-Item -Path $SilKey -Force -ErrorAction Stop | Out-Null }
+      New-ItemProperty -Path $SilKey -Name 'TurboAc' -Value $v[0] -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $SilKey -Name 'TurboDc' -Value $v[1] -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+      New-ItemProperty -Path $SilKey -Name 'TurboPlan' -Value $g -PropertyType String -Force -ErrorAction Stop | Out-Null
+    } catch { return $false }
+  }
+  powercfg /setacvalueindex $g SUB_PROCESSOR PERFBOOSTMODE 0 2>$null | Out-Null; $ok = ($LASTEXITCODE -eq 0)
+  powercfg /setdcvalueindex $g SUB_PROCESSOR PERFBOOSTMODE 0 2>$null | Out-Null; $ok = $ok -and ($LASTEXITCODE -eq 0)
+  powercfg /setactive SCHEME_CURRENT 2>$null | Out-Null
+  return $ok
+}
+function Pause-Ricerca {
+  # Indicizzazione della ricerca in pausa come nel Boost: solo se gira e parte da sola con Windows,
+  # mai il tipo di avvio cambiato (al riavvio del PC Windows la riaccende comunque).
+  $sv = Get-Service -Name WSearch -ErrorAction SilentlyContinue
+  if (-not $sv) { return $false }
+  $mia = [bool](Get-ItemProperty -Path $SilKey -Name 'Ricerca' -ErrorAction SilentlyContinue).Ricerca
+  # ferma dal Boost (che adesso la lascia a me) o da una Silenziosa di prima: resta in pausa
+  if ([string]$sv.Status -eq 'Stopped' -and ($mia -or $TassoRicercaDalBoost)) { $mia = $true }
+  elseif ([string]$sv.Status -ne 'Running' -or [string]$sv.StartType -ne 'Automatic') { return $false }
+  # un servizio che dipende dalla ricerca ed è acceso (Condivisione di Windows Media): non la fermo
+  if (@($sv.DependentServices | Where-Object { [string]$_.Status -ne 'Stopped' }).Count) { return $false }
+  try {
+    if (-not (Test-Path -LiteralPath $SilKey)) { New-Item -Path $SilKey -Force -ErrorAction Stop | Out-Null }
+    New-ItemProperty -Path $SilKey -Name 'Ricerca' -Value 1 -PropertyType DWord -Force -ErrorAction Stop | Out-Null
+  } catch { return $false }
+  if ([string]$sv.Status -eq 'Stopped') { return $true }
+  try { $sv.Stop(); $sv.WaitForStatus('Stopped', [TimeSpan]::FromSeconds(15)) } catch {}
+  $sv.Refresh()
+  if ([string]$sv.Status -eq 'Running') { Remove-ItemProperty -Path $SilKey -Name 'Ricerca' -ErrorAction SilentlyContinue; return $false }
+  return $true
+}
+function Resume-Ricerca {
+  # Riprende la ricerca messa in pausa dalla Silenziosa (se nel frattempo non l'hai disattivata tu).
+  if (-not (Get-ItemProperty -Path $SilKey -Name 'Ricerca' -ErrorAction SilentlyContinue).Ricerca) { return $false }
+  $sv = Get-Service -Name WSearch -ErrorAction SilentlyContinue
+  if ($sv -and [string]$sv.StartType -ne 'Disabled' -and [string]$sv.Status -eq 'Stopped') {
+    try { $sv.Start(); $sv.WaitForStatus('Running', [TimeSpan]::FromSeconds(15)) } catch {}
+    $sv.Refresh()
+    if ([string]$sv.Status -eq 'Stopped') { return $false } # resta segnata: la riprende la prossima modalità
+  }
+  Remove-ItemProperty -Path $SilKey -Name 'Ricerca' -ErrorAction SilentlyContinue
+  return $true
+}
+function Exit-Silenziosa {
+  $t = Undo-Turbo
+  $r = Resume-Ricerca
+  $k = Get-Item -LiteralPath $SilKey -ErrorAction SilentlyContinue
+  if ($k -and $k.ValueCount -eq 0) { Remove-Item -LiteralPath $SilKey -Recurse -Force -ErrorAction SilentlyContinue }
+  return ($t -or $r)
+}
 `
 
 var modeScripts = map[string]string{
 	"normale": modeBase + `
+[void](Exit-Silenziosa) # 3.3.2: turbo e ricerca come prima della Silenziosa
 powercfg /overlaysetactive 00000000-0000-0000-0000-000000000000 2>$null | Out-Null
 $rp = Restore-Prev
 Remove-HighAdded # 3.2 (correttore L): il piano aggiunto da Tasso se ne va quando non serve più
@@ -2071,7 +2241,8 @@ elseif ($rp) { Say 'Modalità Normale: ho rimesso piano energetico, mouse, notif
 else { Say 'Modalità Normale: equilibrio tra velocità e consumi, notifiche attive.' }
 `,
 	"gaming": modeBase + `
-Save-Prev
+Save-Prev (-not $TassoNoPiano)
+[void](Exit-Silenziosa)
 Undo-FpsMouse
 Use-PianoGioco
 Set-Toasts 0
@@ -2081,7 +2252,8 @@ if ($script:TassoPianoAlto) { Say 'Modalità Gaming pronta: piano energetico al 
 else { Say 'Modalità Gaming pronta: notifiche in pausa e Modalità Gioco accesa (il piano energetico resta com''era).' }
 `,
 	"fps": modeBase + `
-Save-Prev
+Save-Prev (-not $TassoNoPiano)
+[void](Exit-Silenziosa)
 Use-PianoGioco
 Set-Toasts 0
 SetDw 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1
@@ -2091,6 +2263,7 @@ Say 'Modalità FPS competitivo pronta. Consiglio: nel gioco usa la frequenza mas
 `,
 	"film": modeBase + `
 Save-Prev
+[void](Exit-Silenziosa)
 Undo-FpsMouse
 [void](Use-Plan $BAL)
 powercfg /overlaysetactive 00000000-0000-0000-0000-000000000000 2>$null | Out-Null
@@ -2109,7 +2282,13 @@ Save-Prev
 Undo-FpsMouse
 if (-not (Use-Plan $SAVER)) { [void](Use-Plan $BAL); powercfg /overlaysetactive 961cc777-2547-4f9d-8174-7d86181b8a7a 2>$null | Out-Null }
 Set-CpuMax 70
-Say 'Modalità Silenziosa: processore limitato al 70%, meno calore e ventole più tranquille.'
+$turbo = Set-TurboOff
+$ricerca = Pause-Ricerca
+if ($turbo -and $ricerca) { Say 'Modalità Silenziosa: processore senza turbo e al massimo al 70%, ricerca di Windows in pausa: meno calore dal processore.' }
+elseif ($turbo) { Say 'Modalità Silenziosa: processore senza turbo e al massimo al 70%: meno calore dal processore.' }
+elseif ($ricerca) { Say 'Modalità Silenziosa: processore al massimo al 70%, ricerca di Windows in pausa: meno calore dal processore.' }
+else { Say 'Modalità Silenziosa: processore al massimo al 70%: meno calore dal processore.' }
+Say 'Le ventole della scheda video e la pompa del raffreddamento a liquido si regolano dal BIOS o dal loro programma.'
 if ($TassoInMeeting) { Say 'Notifiche: restano spente finché è accesa la Modalità riunione. Quando la spegni tornano come prima.' }
 else { Set-Toasts 1 }
 `,

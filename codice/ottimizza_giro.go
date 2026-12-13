@@ -18,7 +18,9 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"tasso/maiuscole"
 	"tasso/ottimizza"
+	"tasso/promemoria"
 	"tasso/votopc"
 )
 
@@ -105,6 +107,7 @@ func giroOtt(modo string) {
 	var fatteOra []string
 	fatte, pulite, fatti := 0, 0, 0
 	nonRiuscite, saltate, parziali := 0, 0, 0
+	giaAPosto, daTe := 0, 0 // giro 9: solo per il registro "Fine"
 	for _, c := range ottimizza.Categorie(modo) {
 		if ottStop.Load() {
 			break
@@ -126,6 +129,7 @@ func giroOtt(modo string) {
 				e := ottimizza.Esito{ID: m.ID, Stato: ottimizza.VoceSaltata, Motivo: "Saltata da te: resta com'era."}
 				fatti++
 				saltate++
+				daTe++
 				emit("onOttPasso", map[string]interface{}{"id": m.ID, "cat": c.ID, "fase": "fine", "esito": e, "fatti": fatti, "totale": len(elenco)})
 				continue
 			}
@@ -145,6 +149,9 @@ func giroOtt(modo string) {
 			// F04-6: anche quelle già messe da Tasso in un giro di prima (restano attive, con l'interruttore)
 			if e.Stato == ottimizza.VoceFatta || e.Stato == ottimizza.VoceAPosto && e.Motivo == ottimizza.MsgGiaFatta {
 				fatte++
+			}
+			if e.Stato == ottimizza.VoceAPosto {
+				giaAPosto++ // giro 9: per il registro "Fine" (anche quelle già messe da Tasso in un giro di prima)
 			}
 			if e.Stato == ottimizza.VocePulita {
 				pulite++
@@ -208,7 +215,10 @@ func giroOtt(modo string) {
 	st.Risultati[modo] = r
 	_ = salvaOtt(st)
 	ottMu.Unlock()
-	logf(fmt.Sprintf("Fine: %d modifiche fatte su %d.", fatte, len(elenco)))
+	// giro 9 (reparto Gaming ⚪): il registro distingue le modifiche fatte adesso da quelle già a posto e
+	// da quelle che su questo PC non servono (prima "10 fatte su 19" sembrava un lavoro a metà).
+	logf(fmt.Sprintf("Fine: %d cambiate adesso, %d già a posto, %d non servono su questo PC, %d saltate da te, %d non riuscite, %d pulizie (in tutto %d).",
+		len(fatteOra), giaAPosto, saltate-daTe, daTe, nonRiuscite, pulite, len(elenco)))
 	emit("onOttStato", map[string]interface{}{"fase": "fine", "info": infoOtt()})
 }
 
@@ -591,6 +601,18 @@ func accensioneDopoOtt() bool {
 	if err != nil {
 		return false
 	}
+	// G7-04: Ottimizza tutto fatto con l'orologio avanti: vale come adesso (e si salva), se no la prima
+	// accensione dopo non si trovava finché l'orologio arrivava a quella data
+	if ora, futura := promemoria.OraNonFutura(fatto, time.Now()); futura {
+		fatto = ora
+		ottMu.Lock()
+		st = caricaOtt()
+		if r2 := st.Risultati[ottimizza.ModoUfficio]; r2 != nil && r2.Quando == r.Quando {
+			r2.Quando = ora.Format(time.RFC3339)
+			_ = salvaOtt(st)
+		}
+		ottMu.Unlock()
+	}
 	l, _ := leggiAccensioniOtt()
 	a, ok := ottimizza.AccensioneDopo(l, fatto)
 	if !ok {
@@ -690,8 +712,8 @@ func browserOtt() string {
 			if i := strings.Index(cmd[1:], `"`); i > 0 {
 				exe = cmd[1 : 1+i]
 			}
-		} else if i := strings.Index(strings.ToLower(cmd), ".exe"); i > 0 {
-			exe = cmd[:i+4]
+		} else if i, f := maiuscole.Indice(cmd, ".exe"); i > 0 { // indici del testo vero (D2)
+			exe = cmd[:f]
 		}
 		if strings.HasSuffix(strings.ToLower(exe), ".exe") {
 			return strings.ToLower(filepath.Base(exe))

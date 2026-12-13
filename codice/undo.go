@@ -305,7 +305,7 @@ func undoChange(kind, id string) {
 			msg, riuscito = r, false
 		}
 	case "profile":
-		msg = profileOffNow()
+		msg, riuscito = profileOffNowStato() // correzioni-5: se qualcosa non è tornato, colore degli avvisi
 	case "tune":
 		if gameTuneBusy(id) {
 			msg, riuscito = "Il gioco è aperto: chiudilo e riprova, così le sue impostazioni tornano com'erano davvero.", false

@@ -274,6 +274,9 @@ const avvisoTogli = "\x00avviso\x00"
 func togliTassoPassi(rimetti, silenzioso bool, passo func(int, string)) (piano pianoTogli, msg string, fatto *bool) {
 	fatto = new(bool)
 	msg = togliTassoPassiDentro(rimetti, silenzioso, passo, &piano)
+	if msg == "" {
+		chiudiHwinfoDiTasso() // giro 4 bis: HWiNFO sistemato da Tasso (strumenti\HWiNFO) chiuso, così la cartella si cancella
+	}
 	return piano, msg, fatto
 }
 
@@ -348,8 +351,20 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 	uffAvvisi := officeAltriAccount() // riunione e blocco di un altro account: non fermano più (F14-4)
 	ottAvvisi := ottSpegniTutto()     // Ottimizza tutto (3.2): le sue modifiche tornano com'erano, come la riunione
 	sfondoAvviso := sfondoPerTogli()  // lo sfondo di Tasso se ne va con Tasso: rimetto quello di prima
+	// giro 16 (G16-01): le frasi "rimesse com'erano" del passo 1 si dicono solo alla fine del passo, se è vero
+	diciRimesse := false
 	if rimetti {
 		msgs, ok, avvioNo := restoreOriginalDett()
+		// giro 14 (G14-02): il turbo della Silenziosa non è tornato. SilenziosaPrima sotto si cancella:
+		// lo dico e i valori di prima vanno con le copie di sicurezza (mai "rimesse com'erano" se non è vero)
+		// giro 15 (G15-01): lo stesso per porte USB, regolazioni per giocare e Privacy (valoriDiPrimaRimasti)
+		var rimasti []string
+		if ok {
+			rimasti = valoriDiPrimaRimasti()
+			for _, m := range rimasti {
+				avviso(0, trGo(m))
+			}
+		}
 		switch {
 		case !ok && silenzioso:
 			// dal disinstallatore non mi fermo: dico cosa non è tornato com'era
@@ -364,14 +379,20 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 		case len(avvioNo) > 0:
 			// un programma all'avvio che non torna com'era non blocca la disinstallazione: avviso e vado avanti
 			avviso(0, msgAvvioFallitiTogli(avvioNo))
-			if salvaNonRimesse(avvioNo) { // R3-3: com'erano, prima che settings.json si cancelli
+			if salvaNonRimesse(append(append([]string(nil), avvioNo...), rimasti...)) { // R3-3: com'erano, prima che settings.json si cancelli
+				avviso(0, msgNonRimesseSalvate)
+			}
+		case len(rimasti) > 0: // giro 14 (G14-02), giro 15 (G15-01)
+			if salvaNonRimesse(rimasti) {
 				avviso(0, msgNonRimesseSalvate)
 			}
 		default:
-			passo(0, "Impostazioni di Windows rimesse com'erano")
+			// giro 16 (G16-01): si dice dopo il Boost (sotto), e solo se anche Boost e Ottimizza tutto sono tornati
+			diciRimesse = true
 		}
 	} else {
-		passo(0, "Boost, clic automatico, modalità dell'Ufficio e modifiche di Ottimizza tutto rimessi com'erano (le altre impostazioni restano come sono)")
+		// giro 16 (G16-01): "Boost… e Ottimizza tutto rimessi com'erano" si dice sotto, dopo il Boost, e solo se è vero
+		diciRimesse = true
 		// fin331-17 (4): i valori di com'era (foto di Windows, programmi all'avvio, modalità) sotto si
 		// cancellano: anche senza la spunta vanno con le copie di sicurezza, per chi dovrà aiutarti
 		if ciSonoValoriDiPrima() && salvaNonRimesse([]string{"Hai scelto di non rimettere le impostazioni di Windows"}) {
@@ -410,13 +431,34 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 		}
 	}()
 	autoClickStop()
-	boostOff(true) // come "Rimetti com'era" del Boost (se non era acceso non fa niente)
+	// giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
+	provaFermaPerTogliTasso()
+	// come "Rimetti com'era" del Boost (se non era acceso non fa niente). Giro 15 (G15-01): se qualcosa
+	// non torna lo dico (prima si taceva; le sue regolazioni per giocare sono già nel file delle copie di
+	// sicurezza, con gamingPrev)
+	boostRimasto := false
+	for _, m := range boostOff(true) {
+		if strings.HasPrefix(m, "Qualcosa non si è potuto rimettere") {
+			boostRimasto = true
+			avviso(0, trGo(msgBoostRimasto))
+		}
+	}
 	officeSpegniTutto()
 	// Se la Modalità riunione o il blocco del PC di QUESTO account sono ancora accesi, le loro
 	// impostazioni di prima stanno solo in quei file: cancellando le cartelle non si potrebbero più
 	// rimettere. Mi fermo qui. (Quelli degli altri account li ha già sistemati officeAltriAccount.)
 	if ufficioAncoraAcceso() {
 		return "Non sono riuscito a spegnere la Modalità riunione o il blocco del PC di questo account. Passa alla modalità Ufficio e, in Risolvi un problema, premi di nuovo \"Modalità riunione\" o \"Blocca il PC quando ti alzi\", poi riprova. Tasso non è stato tolto."
+	}
+	// giro 16 (G16-01): prima queste frasi si dicevano all'inizio, anche se poi il Boost non tornava
+	// ("Boost: Windows non ha lasciato rimettere…") o Ottimizza tutto restava con valori di Tasso (il suo
+	// avviso diceva il contrario). Adesso solo se Boost, Ufficio e Ottimizza tutto sono davvero tornati.
+	if diciRimesse && !boostRimasto && attiveOtt() == 0 {
+		if rimetti {
+			passo(0, "Impostazioni di Windows rimesse com'erano")
+		} else {
+			passo(0, "Boost, clic automatico, modalità dell'Ufficio e modifiche di Ottimizza tutto rimessi com'erano (le altre impostazioni restano come sono)")
+		}
 	}
 
 	// 2. traduzioni dentro i giochi: se un gioco è aperto mi fermo qui (l'ho già controllato
@@ -478,6 +520,7 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 	piano := pianoTogliTasso()
 	togliRimettiAlProssimoAccesso() // main.go: la voce RunOnce del Boost non deve restare dopo Tasso
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`)
+	_ = registry.DeleteKey(registry.CURRENT_USER, chiaveSilenziosa) // 3.3.2 (silenziosa.go)
 	_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\PrimaDelProfilo`)
 	fixRestoreFreq() // fin331-17 (5): prima rimette la frequenza dei punti di ripristino (pulizia interrotta), poi il segno va via
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\PuntoRipristino`)
@@ -1337,7 +1380,7 @@ func togliSicuro(p string, cartella bool) bool {
 	if c == 2 && !cartella {
 		return false
 	}
-	(&cancellatore{}).togli(hp, nome, 0)
+	(&cancellatore{}).togli(hp, nome, padre, 0) // proteggi spento: sono i file di Tasso
 	return esisteSotto(hp, nome) < 0
 }
 

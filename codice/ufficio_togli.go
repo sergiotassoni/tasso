@@ -53,6 +53,8 @@ type statoRiunioneUff struct {
 	Plan   string `json:"plan"`
 	WU     bool   `json:"wu"`
 	WUFine string `json:"wufine"`
+	// PlanTasso: il piano messo dalla riunione (correzioni-2); nil = file di una versione di prima
+	PlanTasso *string `json:"planTasso"`
 }
 
 type statoBloccoUff struct {
@@ -225,14 +227,23 @@ func togliPausaAggUff(fine string) bool {
 }
 
 // rimettiPianoUff: il piano di alimentazione di prima, solo se adesso c'è ancora "Prestazioni
-// elevate" messo dalla riunione (il piano attivo è di tutto il PC).
-func rimettiPianoUff(piano string) {
+// elevate" messo dalla riunione (il piano attivo è di tutto il PC). correzioni-3 (UFF3-01): la stessa
+// regola di Fine-Riunione: planTasso vuoto (la riunione non l'aveva cambiato, o l'ha preso una
+// modalità di Tasso) → resta com'è; file di una versione di prima (senza planTasso) → come prima.
+func rimettiPianoUff(piano string, planTasso *string) {
 	if !reGUIDUff.MatchString(piano) || strings.EqualFold(piano, pianoMassimoUff) {
 		return
 	}
+	atteso := pianoMassimoUff
+	if planTasso != nil {
+		if !reGUIDUff.MatchString(*planTasso) {
+			return
+		}
+		atteso = *planTasso
+	}
 	pc := filepath.Join(sistema32(), "powercfg.exe")
 	out, err := runHidden(pc, "/getactivescheme")
-	if err != nil || !strings.EqualFold(reGUIDIn.FindString(out), pianoMassimoUff) {
+	if err != nil || !strings.EqualFold(reGUIDIn.FindString(out), atteso) {
 		return
 	}
 	_, _ = runHidden(pc, "/setactive", piano)
@@ -265,7 +276,7 @@ func officeAltriAccount() (avvisi []string) {
 					if s.WU && !togliPausaAggUff(s.WUFine) {
 						pausaNo = true
 					}
-					rimettiPianoUff(s.Plan)
+					rimettiPianoUff(s.Plan, s.PlanTasso)
 					valori = valoriRiunioneUff(s)
 				}
 			} else {

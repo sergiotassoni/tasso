@@ -40,7 +40,8 @@ M = 18 * mm
 
 st = {
     'h1': ParagraphStyle('h1', fontName='PopB', fontSize=22, leading=27, textColor=INK, spaceBefore=4, spaceAfter=8),
-    'h2': ParagraphStyle('h2', fontName='PopB', fontSize=13.5, leading=18, textColor=INK, spaceBefore=12, spaceAfter=4),
+    # GR-04 (3.3.2): keepWithNext, un titolo non resta mai da solo in fondo alla pagina
+    'h2': ParagraphStyle('h2', fontName='PopB', fontSize=13.5, leading=18, textColor=INK, spaceBefore=12, spaceAfter=4, keepWithNext=1),
     'p': ParagraphStyle('p', fontName='Pop', fontSize=10, leading=15, textColor=INK, spaceAfter=6),
     'small': ParagraphStyle('small', fontName='Pop', fontSize=8.8, leading=12.5, textColor=MUTED),
     'li': ParagraphStyle('li', fontName='Pop', fontSize=10, leading=14.5, textColor=INK, leftIndent=14, bulletIndent=2, spaceAfter=3),
@@ -120,7 +121,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Cleans, repairs and boosts your PC. In one click.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.1  ·  Windows 10 and 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.2  ·  Windows 10 and 11  ·  2026')
     c.restoreState()
 
 
@@ -140,7 +141,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.1 manual')
+                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.2 manual')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -298,7 +299,7 @@ SCHEDE = [
     ('fix_game_ping', 'High ping or online lag', '"Ping" is the time it takes for your command to reach the game server. Tasso clears the internet address memory, puts Windows networking back the way it should be, stops the hidden sharing of updates, and tells you if Wi-Fi is slowing you down.'),
     ('fix_game_launcher', "Steam, Epic or other launchers won't open", 'The "launcher" is the program you open your games from (Steam, Epic, EA, Battle.net, Riot, Ubisoft, GOG). If it stays white, black or won\'t open, Tasso closes it and clears its saved pages. Games, accounts and saves are not touched.'),
     ('fix_game_screen', 'Black screen or wrong resolution', 'Tries to restart the graphics card without restarting the PC (the screen flickers) and explains the keys to put the game back in full screen or on the right screen.'),
-    ('fix_game_fps', 'Low FPS (the game runs slowly)', '"FPS" means frames per second: the more there are, the smoother the game. Tasso picks the fastest power plan for your PC, turns on Game Mode and tells you what\'s stealing power (battery, full memory, heavy programs).'),
+    ('fix_game_fps', 'Low FPS (the game runs slowly)', '"FPS" means frames per second: the more there are, the smoother the game. On desktop PCs Tasso picks the fastest power plan (on laptops it doesn\'t change it, like Optimize everything), turns on Game Mode and tells you what\'s stealing power (battery, full memory, heavy programs).'),
     ('fix_game_xbox', 'Xbox app and Game Pass not working', "When Game Pass games won't install, won't start or keep asking you to sign in: Tasso restarts the Windows Xbox services and repairs the Xbox app and the Store."),
     ('fix_game_anticheat', 'Anti-cheat error', '"Anti-cheat" is the program that stops cheaters in online games (Vanguard for LoL and Valorant, Easy Anti-Cheat for Fortnite and Apex, BattlEye). If another program turned it off, the game won\'t start: Tasso fixes it without touching its files.'),
     ('fix_game_mouse', "Mouse aim isn't precise", 'Turns off Windows pointer "acceleration": the same mouse movement always moves your aim by the same amount, slow or fast. You can undo it with a double-click.'),
@@ -416,9 +417,12 @@ S += [P('<b>Boost</b>', 'h2'),
       P('Press <b>BOOST</b> (on Home, on the Games page or in the menu of the icon next to the clock). Tasso:')]
 S += bullets(['switches to <b>Gaming</b> mode (power plan at maximum, Windows Game Mode, notifications paused);',
               'turns off Windows background recording and turns on optimizations for windowed games;',
-              'gently closes sync and chat programs left open <b>in the background, with no window</b> (such as OneDrive, Dropbox, Teams, Zoom). It never closes Discord, OBS and streaming programs, Spotify, Steam and other launchers, browsers or anything with an open window. In <b>What the Boost closes</b> you can mark programs to always leave open.'])
-S += [P('With Boost on, <b>after two minutes of play</b> Tasso measures FPS (average FPS, drops and stutters) with Intel PresentMon, from outside, without going inside the game. Boost <b>turns itself off after 15 minutes with no games open</b>; <b>Put it back</b> turns it off right away: the previous mode comes back and the closed programs reopen. With <b>Auto Boost</b> (Tasso settings) it starts by itself when you open a game.')]
-S += [box('Honestly', ['Windows tweaks usually give only a few more FPS (often 0 to 10%), mostly on PCs with many programs open and on laptops. Boost does not add power your PC doesn\'t have: it gets it ready and then puts everything back.'], AMBER, AMBER_BG)]
+              'gently closes sync and chat programs left open <b>in the background, with no window</b> (such as OneDrive, Dropbox, Teams, Zoom). It never closes Discord, OBS and streaming programs, Spotify, Steam and other launchers, browsers or anything with an open window. In <b>What the Boost closes</b> you can mark programs to always leave open;',
+              'gives a lower priority to known background programs (sync, launchers, updaters) and takes back the memory they don\'t use; pauses <b>Windows Search</b>. It does not touch the game\'s priority: Windows already handles it well.'])
+S += [P('Right after you turn it on, the Boost card shows <b>what it really did</b>, with the real figures (for example "Memory freed: 312 MB", "3 background programs slowed down", "Windows Search paused"). If there was nothing to change you read "Boost on: the PC was already set up". While it is on you see for how many minutes.')]
+S += [P('<b>Test Boost</b>: with the game open it measures 60 seconds without and 60 seconds with the Boost and tells you in one sentence how it went: "Boost helps", "No measurable difference" or "With this game the Boost doesn\'t help: better to play without it". The real numbers are under <b>Details</b>.')]
+S += [P('With Boost on, <b>after two minutes of play</b> Tasso measures FPS (average FPS, drops and stutters) with Intel PresentMon, from outside, without going inside the game. Boost <b>turns itself off after 30 minutes with no games open</b>; <b>Put it back</b> turns it off right away: the previous mode comes back and the closed programs reopen. With <b>Auto Boost</b> (Tasso settings) it starts by itself when you open a game.')]
+S += [box('Honestly', ['Boost does not promise more FPS: on many PCs the game already runs at its best. It helps mostly on PCs with many programs open. It does not add power your PC doesn\'t have: it gets it ready and then puts everything back. With <b>Test Boost</b> you measure it in your own game.'], AMBER, AMBER_BG)]
 S += [P('<b>The Games page</b>', 'h2')]
 S += [table([['Tab', 'What\'s there'],
              ['<b>My games</b>', 'All the games on the PC (Steam, Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Riot and those added by hand with <b>Add a game</b>). Covers of Steam games come from Steam; for the others only with <b>Game covers from the internet</b> on.'],
@@ -498,13 +502,13 @@ for g, lst in UFFICIO:
         rows.append(['<b>%s</b>' % _esc(n), _esc(d)])
 S += tableS(rows, [56 * mm, W - 2 * M - 56 * mm], insieme=gruppi)
 S += [P('<b>Drivers for the whole PC</b>', 'h2'),
-      P('At the bottom of Fix a problem. <b>Check devices</b> and <b>Look for new drivers</b>: Tasso updates what it can from Windows Update (drivers certified by Microsoft) and for the rest opens the manufacturer\'s official website; for NVIDIA cards it can install the driver from the NVIDIA website, only when you ask and after checking NVIDIA\'s signature. Never use programs that "update all drivers" or "free driver" websites.')]
+      P('At the bottom of Fix a problem. <b>Check devices</b> and <b>Look for new drivers</b>: Tasso updates what it can from Windows Update (drivers certified by Microsoft) and for the rest opens the manufacturer\'s official website; for NVIDIA cards it can install the driver from the NVIDIA website, only when you ask and after checking NVIDIA\'s signature. Never use programs that "update all drivers" or "free driver" websites. If a device will not start (<b>code 10</b>), the step-by-step guide also explains the <b>complete shutdown</b> (Windows fast startup does not switch off completely): unplug the power for 30 seconds and turn it back on. With <b>Shut down the PC completely</b> Tasso does it, always after you confirm and never while it is working or Boost is on.')]
 
 # 7 Other pages
 S += chapter(7, 'The other Clean & fix pages', 'know and fix your PC')
 S += tableS([['Page', 'What it does'],
              ['<b>PC startup</b>', '<b>Startup apps</b>: a switch for each; the fewer there are, the sooner the PC is ready. Tasso tells you if a new one is added. PC <b>Modes</b>: Normal, Gaming, Competitive FPS, Movie, Quiet (in Office: Normal, Movie and Quiet). For gaming, use Boost.'],
-             ['<b>Programs</b>', 'Uninstall programs <b>properly</b>: afterwards Tasso looks for leftover folders and lets you move them to the Recycle Bin. <b>Preinstalled apps</b>: the little games and advertising apps Windows installs (<b>Remove selected</b>). <b>Program updates</b> with winget: <b>Check for updates</b>, then <b>Update selected</b>. Don\'t uninstall games and launchers, or work programs, from here.'],
+             ['<b>Programs</b>', 'Uninstall programs <b>properly</b>: afterwards Tasso looks for leftover folders and lets you move them to the Recycle Bin. <b>Preinstalled apps</b>: the little games and advertising apps Windows installs (<b>Remove selected</b>). <b>Program updates</b> with winget: <b>Check for updates</b>, then <b>Update selected</b>. If a program does not update, under the name Tasso tells you why and there is <b>Exclude from updates</b>: excluded programs go to the bottom, tick them again to get them back. Don\'t uninstall games and launchers, or work programs, from here.'],
              ['<b>Internet</b>', '<b>Speed test</b> (about 30 seconds), <b>Game server ping</b> (about 20 seconds), <b>Your connection</b> with a few tips, <b>Saved Wi-Fi networks and passwords</b>: passwords are hidden with dots and appear only with <b>Show</b>.'],
              ['<b>Hardware</b>', 'Live component usage, the component list, drives, the <b>Motherboard BIOS</b> (<b>Find the official page</b>: Tasso never updates the BIOS by itself) and the graphics card, with the NVIDIA or AMD panel. The processor temperature appears with HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor open.'],
              ['<b>Performance+</b> (Gaming only)', 'More power with safety checks: Tasso looks at your components and suggests what to do. It never changes frequencies or voltages by itself: it opens the official tools and guides you.'],
@@ -546,6 +550,7 @@ S += tableS([['Setting', 'What it does'],
              ['<b>Appearance</b>', 'Themes: tap a card and Tasso changes colour right away. Gaming and Office each remember their theme. If you want, <b>Use the theme\'s background</b> for the desktop; <b>Put mine back</b> restores yours. Here you also find <b>Show all features</b> and <b>Game covers from the internet</b> (off).'],
              ['<b>Alerts</b>', 'Choose what you want Tasso to warn you about; turn off what doesn\'t interest you.'],
              ['<b>Backup and shortcuts</b>', '<b>Back up photos and documents</b> copies (doesn\'t move) Pictures, Documents, Desktop, Videos and Music where you choose. <b>Desktop shortcut</b>.'],
+             ['<b>Processor temperatures</b>', '<b>Start HWiNFO automatically for temperatures</b> (on by default, also for those who update): if the temperature doesn\'t arrive, Tasso opens the HWiNFO you already have by itself, only with the right signature. Windows may ask for your permission until you use <b>Set up HWiNFO</b>: this button copies HWiNFO into a protected Tasso folder (Program Files\\Tasso\\strumenti\\HWiNFO) and from there it always opens it without prompts. Your HWiNFO stays where it is. If you download a newer HWiNFO, Tasso updates the copy by itself, or <b>Update the HWiNFO copy</b> appears. If you close HWiNFO yourself, Tasso won\'t reopen it for 12 hours. <b>How to get temperatures</b> opens the official HWiNFO page.'],
              ['<b>Switches</b>', '<b>Tasso on</b>, <b>Start with Windows</b>, <b>Open Tasso without the Windows prompt</b>, <b>Stay on next to the clock</b>, <b>Auto Boost</b> (in Gaming), <b>Smart alerts</b> (small alerts at the bottom right, for example disk almost full; while you play with Boost only temperature and drive health).'],
              ['<b>PC status on Discord</b>', 'Off by default. Tasso sends the PC report to a Discord channel of yours every few hours and after every cleanup. You need the channel\'s address (webhook): the guide is inside Tasso. From Discord you can only read, not control the PC.'],
              ['<b>Help improve Tasso</b>', 'Anonymous statistics, off until you say yes. No name, no files.'],
@@ -586,11 +591,28 @@ faq = [
     ('Where does it save its stuff?', 'In the <b>%LOCALAPPDATA%\\Tasso</b> folder: settings, logs of every cleanup and the encrypted Vault.'),
     ('A cleanup takes a long time: is that normal?', 'Yes for Deep and Extreme: Windows updates, repair and defragmentation can take time. If a step hangs too long, Tasso skips it and moves on.'),
     ('A white window or a message about WebView2 appears.', 'A free Microsoft component is missing: agree to open the official page, install it, then reopen Tasso.'),
+    ('Can I use the PC from my phone?', 'Yes, with <b>Tasso Remote</b> (new in 3.3.2). You find it in the menu on the left, under <b>Settings &gt; Remote</b>: it is off until you turn it on and it only works with Tasso open with administrator permissions. When it is on, Tasso shows a QR code: scan it with your phone camera (on the same Wi-Fi network) and you see the PC screen live, and you touch it with your fingers; there are also a mouse, a keyboard, a remote for Netflix and YouTube and Tasso\'s buttons. Every phone has its own key: <b>Disconnect</b> logs it out at once and changes the QR code (it can only come back by scanning the new QR code or typing the 6-digit code), <b>Disconnect all</b> logs everyone out and changes the QR code. At most 8 devices. If the PC has several screens, at the top of the phone you choose which one to see and use. Don\'t show the QR code live or in photos: it is like a key.'),
+    ('HWiNFO opens by itself and Windows asks for permission: is that normal?', 'Yes. If the processor temperature doesn\'t arrive, Tasso opens the HWiNFO you already have by itself (only with its author\'s right signature), and HWiNFO asks for administrator permissions. To stop seeing the prompt use <b>Set up HWiNFO</b> in <b>Settings &gt; Processor temperatures</b>. If you don\'t want it, turn off <b>Start HWiNFO automatically for temperatures</b> there.'),
     ('I have a problem or an idea: who do I tell?', 'Use <b>Write to us</b> inside Tasso or email <b>tasso.services@proton.me</b>.'),
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3.1', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.2', 'small')]
 
+# GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
+# subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).
+import io
+from reportlab.pdfgen.canvas import Canvas
+_misura = Canvas(io.BytesIO())
+S2 = []
+for i, f in enumerate(S):
+    if isinstance(f, Paragraph) and f.style.name == 'h2' and not (S2 and isinstance(S2[-1], CondPageBreak)):
+        nxt = S[i + 1] if i + 1 < len(S) else None
+        serve = 30 * mm
+        if nxt is not None and not isinstance(nxt, Paragraph):  # tabella o riquadro: non si spezza, serve tutto
+            serve = min(nxt.wrapOn(_misura, W - 2 * M, H)[1], 120 * mm) + 14 * mm
+        S2.append(CondPageBreak(serve))
+    S2.append(f)
+S = S2
 doc.build(S)
 print('ok')

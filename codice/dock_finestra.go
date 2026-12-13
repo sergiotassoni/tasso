@@ -163,6 +163,17 @@ func dockSalvaEsito(f func(im *dock.Impostazioni)) (dock.Impostazioni, bool) {
 	return out, ok
 }
 
+// dockSalvaAvvisa (correzioni-5, island-A ⚪): come dockSalva, per le scelte fatte senza la pagina (menu
+// dell'icona, Ctrl+Alt+B, trascinamento): col disco pieno lo dice vicino all'orologio (in memoria la scelta vale
+// lo stesso, ma dopo un riavvio tornerebbe com'era).
+func dockSalvaAvvisa(f func(im *dock.Impostazioni)) dock.Impostazioni {
+	im, ok := dockSalvaEsito(f)
+	if !ok {
+		trayAvviso("Tasso Island", msgSalvaImpossibile, false)
+	}
+	return im
+}
+
 // dockBarra: la barra in uso adesso (quella della modalità di Tasso).
 func dockBarra(im dock.Impostazioni) (dock.Barra, bool) {
 	if officeMode() {
@@ -195,6 +206,7 @@ func startDock() {
 		dockControlloLoop()
 	}()
 	go func() {
+		defer guard("dock_finestra.go:funzioni") // giro 2 (N-03): ogni goroutine con guard
 		time.Sleep(4 * time.Second)
 		dockFunzioniLoop()
 	}()
@@ -242,11 +254,28 @@ func dockFinestraLoop() {
 		dk.mu.Lock()
 		dk.wv, dk.hwnd, dk.errore, dk.pronta, dk.stato = w, h, "", false, dkNascosto
 		dk.mu.Unlock()
+		dkInitLingua.Store(0) // finestra nuova: un solo Init, quello qui sotto
 		dockBind(w)
+		ricariche, primaRicarica := 0, time.Time{}
 		webview2.SuProcessoCaduto(w, func(tipo uint32) {
-			scriviAvvio(fmt.Sprintf("Tasso Dock: processo di WebView2 caduto (%d)", tipo))
+			// Officina SW-03: si scrive anche se Windows si sta spegnendo, per distinguere le cadute di
+			// notte (Windows Update che riavvia il PC) dalle cadute vere.
+			fine := ""
+			if spegnimentoInCorso() {
+				fine = ", Windows si sta spegnendo"
+			}
+			scriviAvvio(fmt.Sprintf("Tasso Dock: processo di WebView2 caduto (%d%s)", tipo, fine))
 			switch tipo {
 			case 1, 2: // pagina caduta o bloccata: la ricarico
+				// assemblaggio 3.3.2 (Caccia ⚪-5): al massimo 5 ricariche in 10 minuti; se la pagina cade
+				// ancora la finestra si rifà da capo (il ciclo qui sotto, con il suo limite di tentativi).
+				if time.Since(primaRicarica) > 10*time.Minute {
+					ricariche, primaRicarica = 0, time.Now()
+				}
+				if ricariche++; ricariche > 5 {
+					w.Destroy()
+					return
+				}
 				w.SetHtml(dockPagina())
 			case 0: // browser caduto: la finestra non si usa più, il ciclo la rifà
 				w.Destroy()
@@ -271,6 +300,10 @@ func dockFinestraLoop() {
 		if time.Since(inizio) > 5*time.Minute {
 			tentativi = -1 // è rimasta viva a lungo: una caduta ogni tanto non la spegne per sempre
 		}
+		perLingua := dkRifaiPerLingua.Swap(false)
+		if perLingua {
+			tentativi-- // chiusa apposta per il cambio di lingua (Caccia ⚪-6): non è una caduta
+		}
 		dk.mu.Lock()
 		dk.wv, dk.hwnd, dk.pronta, dk.stato = nil, 0, false, dkNascosto
 		chiusura := dockChiusura.Load()
@@ -279,7 +312,9 @@ func dockFinestraLoop() {
 		if chiusura {
 			return
 		}
-		time.Sleep(3 * time.Second)
+		if !perLingua {
+			time.Sleep(3 * time.Second)
+		}
 	}
 	// mi arrendo: le Impostazioni lo dicono. Il gioco aperto lo segue sempre dockControlloLoop
 	// (dockAggiornaGioco gira anche senza finestra), così le ore di gioco restano vere.
@@ -352,9 +387,10 @@ func dockBoot() map[string]interface{} {
 	dock.SchermoAdesso(&im.Gaming, nomiSc)
 	dock.SchermoAdesso(&im.Ufficio, nomiSc)
 	setMu.Lock()
-	tema, temaU := settings.Theme, settings.ThemeOffice
+	tema, temaU, tvGiorno := settings.Theme, settings.ThemeOffice, settings.TvGiorno
 	setMu.Unlock()
 	return map[string]interface{}{
+		"tvGiorno":  tvGiorno, // 3.3.2: giorno dell'ultimo "Buongiorno" (era nel localStorage)
 		"imp":       im,
 		"ufficio":   officeMode(),
 		"temaTasso": tema, "temaUfficio": temaU,
@@ -561,7 +597,50 @@ func dkSchermoScelto(n int, nome string) (dkSchermo, bool) {
 	if len(sc) == 0 {
 		return dkSchermo{}, false
 	}
-	return schermoScelto(sc, n, nome), true
+	return schermoSceltoOra(sc, n, nome), true
+}
+
+// 3.3.2: "Apri le facce del Tasso" (pagina Tasso Island) apre l'isola sullo schermo dove sta la
+// finestra di Tasso, solo per quella volta: quando l'isola si chiude torna sullo schermo scelto.
+var (
+	dkSchermoTempMu sync.Mutex
+	dkSchermoTemp   string // \\.\DISPLAYn dello schermo della finestra di Tasso, "" = quello scelto
+)
+
+func dkSchermoTempMetti(nome string) {
+	dkSchermoTempMu.Lock()
+	dkSchermoTemp = nome
+	dkSchermoTempMu.Unlock()
+}
+
+// dkSchermoDiTasso: il nome dello schermo dove sta la finestra di Tasso ("" se non si sa).
+func dkSchermoDiTasso() string {
+	if wv == nil {
+		return ""
+	}
+	h, _, _ := dkMonitorFromWnd.Call(uintptr(wv.Window()), 2) // MONITOR_DEFAULTTONEAREST
+	if h == 0 {
+		return ""
+	}
+	if s, ok := dkInfoSchermo(h); ok {
+		return s.nome
+	}
+	return ""
+}
+
+// schermoSceltoOra: lo schermo scelto, o per questa volta quello della finestra di Tasso (vedi sopra).
+func schermoSceltoOra(sc []dkSchermo, n int, nome string) dkSchermo {
+	dkSchermoTempMu.Lock()
+	t := dkSchermoTemp
+	dkSchermoTempMu.Unlock()
+	if t != "" {
+		for _, s := range sc {
+			if strings.EqualFold(s.nome, t) {
+				return s
+			}
+		}
+	}
+	return schermoScelto(sc, n, nome)
 }
 
 func schermoScelto(sc []dkSchermo, n int, nome string) dkSchermo {
@@ -769,7 +848,7 @@ func dockGuardaDavanti() {
 	if len(sc) == 0 {
 		return
 	}
-	s := schermoScelto(sc, b.Schermo, b.SchermoNome)
+	s := schermoSceltoOra(sc, b.Schermo, b.SchermoNome)
 	// la lista degli schermi è cambiata (staccato, attaccato, cambiato il principale o la
 	// risoluzione): la pagina Tasso Island, se è aperta, rifà numeri e "principale". Una volta per
 	// cambio, non ogni secondo.
@@ -1032,7 +1111,7 @@ func dockTasto() {
 		return
 	}
 	if dockImp().Nascosta {
-		im := dockSalva(func(im *dock.Impostazioni) { im.Nascosta = false })
+		im := dockSalvaAvvisa(func(im *dock.Impostazioni) { im.Nascosta = false })
 		dockManda("imp", dockBoot())
 		emitRaw("onDock", dockInfo())
 		if im.AvvisiSi {
@@ -1057,6 +1136,9 @@ func dockVai(stato string) {
 	dk.mu.Unlock()
 	if w == nil || h == 0 {
 		return
+	}
+	if stato != dkAperto && prima == dkAperto {
+		dkSchermoTempMetti("") // 3.3.2: isola chiusa, torna sullo schermo scelto
 	}
 	if stato == dkAperto && prima != dkAperto {
 		dockCopertineDaRimandare() // isola che si apre: le copertine dei giochi recenti si rimandano
@@ -1184,11 +1266,8 @@ func dockVai(stato string) {
 		})
 	}
 	dockFpsGiro() // l'isola piccola mostra gli FPS del gioco; nascosta, li usano ancora riepilogo o Tasso
-	if stato == dkNascosto {
-		dockMusicaFerma()
-	} else {
-		dockMusicaAvvia()
-	}
+	// 3.3.2: il lettore della musica resta acceso anche se lo vuole la modalità TV del Telecomando
+	dockMusicaIsola(stato != dkNascosto)
 }
 
 // dkAttesaMisura: quanto aspettare prima di stringere la finestra alla misura nuova. La finestra si
@@ -1259,22 +1338,63 @@ var (
 	dkMisDa, dkMisFermo time.Time
 	dkMisN              int
 	dkMisLog            bool
+	dkAntiballo         map[string]*dock.Antiballo // 3.3.2: per stato (sotto dk.mu)
+	dkMisUltimo         string                     // 3.3.2: lo stato (correzioni-7b: con il verso) dell'ultima misura contata nel freno
+	dkProntaDa          time.Time                  // 3.3.2: quando la pagina dell'isola è pronta (sotto dk.mu)
 )
+
+// dkMisContaNelFreno: 3.3.2 (avvio.txt a ogni apertura: "misure che si alternano"). All'avvio la pagina
+// manda una dopo l'altra la prima misura di ogni stato (filo, piccola, aperta) e qualche ritocco mentre
+// carica caratteri e icone: non è un ballo. Contano solo i cambi di uno stato che aveva già una misura,
+// dello stesso stato del cambio prima, e non nei primi 3 secondi di vita della pagina.
+func dkMisContaNelFreno(prima [2]float64, stato, ultimo string, daPronta time.Duration) bool {
+	return prima != [2]float64{} && stato == ultimo && daPronta >= 3*time.Second
+}
+
+// dkOrdineMis: correzioni-6, solo le misure più nuove e del verso giusto (vedi goDockMisura).
+var dkOrdineMis dock.OrdineMisure
+
+// dkCodaMis: correzioni-7b (C7-03), le misure tenute si applicano in ordine da un solo lavoratore.
+var dkCodaMis dock.CodaMisure
 
 // dockMisura: la pagina dice quanto spazio le serve nello stato in cui è.
 func dockMisura(larg, alt float64, stato string) {
+	// correzioni-6: il freno antiballo è per stato E per verso (in alto/in basso o di lato): l'isola chiusa
+	// larga e bassa e quella stretta e alta non si mescolano mai
+	b, _ := dockBarra(dockImp())
+	chiave := dock.ChiaveMisura(stato, b.Posto)
 	dk.mu.Lock()
 	if dk.mis == nil {
 		dk.mis = map[string][2]float64{}
 	}
 	nuova := [2]float64{larg, alt}
+	// 3.3.2: misure che si alternano entro 2 secondi (A, B, A, B): tengo la più grande (dock.Antiballo)
+	if dkAntiballo == nil {
+		dkAntiballo = map[string]*dock.Antiballo{}
+	}
+	if dkAntiballo[chiave] == nil {
+		dkAntiballo[chiave] = &dock.Antiballo{}
+	}
+	nuova = dkAntiballo[chiave].Misura(nuova, time.Now())
 	cambia := dk.mis[stato] != nuova
 	// Freno contro il "ballo" (Sergio 5/12, isola a destra): se la pagina alterna due misure
 	// (la finestra cambia → la pagina si ridispone → misura diversa → la finestra cambia di nuovo),
 	// dopo più di 4 cambi in 2 secondi tengo la misura più grande delle due e smetto di ridimensionare
 	// per 3 secondi. Una misura nuova vera (aprire un pannello) arriva comunque dopo.
 	ora := time.Now()
+	var daPronta time.Duration // pagina non ancora pronta: 0 (niente freno)
+	if !dkProntaDa.IsZero() {
+		daPronta = ora.Sub(dkProntaDa)
+	}
+	// correzioni-7b (C7-02): anche qui stato E verso (chiave): alto <-> lato veloce non è un ballo
+	conta := cambia && dkMisContaNelFreno(dk.mis[stato], chiave, dkMisUltimo, daPronta)
+	if cambia && !conta && chiave != dkMisUltimo {
+		dkMisN = 0 // un altro stato o un altro verso: il conto ricomincia
+	}
 	if cambia {
+		dkMisUltimo = chiave
+	}
+	if conta {
 		if ora.Sub(dkMisDa) > 2*time.Second {
 			dkMisDa, dkMisN = ora, 0
 		}
@@ -1554,7 +1674,7 @@ func dockTrascinaPallino() {
 	posto := dock.AttaccaIsola(area, cx, cy)
 	uff := officeMode() // fuori da dockSalva: dentro c'è già setMu
 	prima := dockImp()
-	im := dockSalva(func(im *dock.Impostazioni) {
+	im := dockSalvaAvvisa(func(im *dock.Impostazioni) {
 		b := &im.Gaming
 		if uff {
 			b = &im.Ufficio
@@ -1775,6 +1895,14 @@ func dockRicaricaLingua() {
 	if w == nil {
 		return
 	}
+	// Caccia ⚪-6 (3.3.2): ogni Init resta nella finestra per sempre (~1 MB di testi a ogni cambio di lingua).
+	// Dopo dkMaxInitLingua cambi la finestra dell'isola si rifà da capo (come dopo una caduta, ma senza
+	// contare come tentativo fallito): la finestra nuova ha un solo Init, con la lingua di adesso.
+	if dkInitLingua.Add(1) > dkMaxInitLingua {
+		dkRifaiPerLingua.Store(true)
+		w.Destroy()
+		return
+	}
 	b, _ := json.Marshal(dockBoot())
 	js := "window.__DOCK_BOOT__ = " + string(b) + "; window.__TASSO_I18N__ = " + uiDictJSON() + ";"
 	w.Dispatch(func() {
@@ -1782,6 +1910,15 @@ func dockRicaricaLingua() {
 		w.SetHtml(dockPagina())
 	})
 }
+
+// dkInitLingua: quanti Init di lingua ha la finestra dell'isola di adesso; dkRifaiPerLingua: la finestra
+// è stata chiusa apposta per il cambio di lingua (il ciclo la rifà subito, senza contarla come caduta).
+const dkMaxInitLingua = 3
+
+var (
+	dkInitLingua     atomic.Int32
+	dkRifaiPerLingua atomic.Bool
+)
 
 // dockPagina: ui/dock.html con i caratteri di Tasso (le @font-face di ui/index.html, già nell'exe):
 // così la barra usa le stesse scritte della finestra senza una seconda copia dei caratteri.

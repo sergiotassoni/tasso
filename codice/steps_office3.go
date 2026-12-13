@@ -90,7 +90,21 @@ function Fine-Riunione([string]$perche) {
     $ora = $null; try { $ora = (Get-Item -LiteralPath $kv[0] -ErrorAction Stop).GetValue($kv[1], $null) } catch {}
     if ($kv[2] -match '^[01]$') { if ($ora -eq $null -or [string]$ora -ne $kv[2]) { $parz = $true } } elseif ($ora -ne $null) { $parz = $true }
   }
-  if ([string]$s.plan -match '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$') { & (Join-Path $TassoSys32 'powercfg.exe') /setactive ([string]$s.plan) | Out-Null }
+  # correzioni-2 (Ufficio-2 O2): il piano di prima torna solo se adesso c'è ancora quello messo da Tasso
+  # (planTasso). Se Tasso non l'aveva cambiato (a batteria, deciso dall'ufficio, già al massimo) o se
+  # durante la riunione l'hai cambiato tu, resta quello di adesso. File di una versione di prima (senza
+  # planTasso): come prima, il piano torna sempre.
+  $guid = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+  $rimettiPiano = $true
+  $pt = $s.PSObject.Properties['planTasso']
+  if ($pt) {
+    $rimettiPiano = $false
+    if ([string]$pt.Value -match $guid) {
+      $pOra = [regex]::Match((& (Join-Path $TassoSys32 'powercfg.exe') /getactivescheme | Out-String), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
+      $rimettiPiano = ($pOra -and $pOra -ieq [string]$pt.Value)
+    }
+  }
+  if ($rimettiPiano -and [string]$s.plan -match $guid) { & (Join-Path $TassoSys32 'powercfg.exe') /setactive ([string]$s.plan) | Out-Null }
   if ($s.wu -eq $true) {
     # tolgo la pausa solo se è ancora quella messa da Tasso (se nel frattempo l'hai cambiata tu, resta)
     $u = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
@@ -175,7 +189,7 @@ if (Test-Path -LiteralPath $f) {
 }
 $n = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
 $t = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
-$s = @{ noc = ''; toast = ''; plan = ''; wu = $false; wufine = ''; od = ''; at = (Get-Date).ToUniversalTime().ToString('o'); id = [guid]::NewGuid().ToString('N') }
+$s = @{ noc = ''; toast = ''; plan = ''; planTasso = ''; wu = $false; wufine = ''; od = ''; at = (Get-Date).ToUniversalTime().ToString('o'); id = [guid]::NewGuid().ToString('N') }
 try { $s.noc = [string](Get-ItemProperty -LiteralPath $n -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -ErrorAction Stop).NOC_GLOBAL_SETTING_TOASTS_ENABLED } catch {}
 try { $s.toast = [string](Get-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -ErrorAction Stop).ToastEnabled } catch {}
 $m = [regex]::Match((& powercfg.exe /getactivescheme | Out-String), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}')
@@ -194,10 +208,13 @@ $aBatt = $false; try { $aBatt = @(Get-CimInstance Win32_Battery -ErrorAction Sto
 if ($polPlan) { Say 'Alimentazione: la decide l''ufficio, resta com''è.' }
 elseif ($aBatt) { Say 'Alimentazione: sei a batteria, la lascio com''è (il piano al massimo scarica il portatile e fa girare la ventola).' }
 elseif ($s.plan -and $s.plan -ne $hp) {
+  # prima su disco (planTasso = il piano che mette Tasso), poi lo cambio: a fine riunione il piano di prima
+  # torna solo se c'è ancora questo (se lo cambi tu durante la riunione, resta il tuo)
+  $s.planTasso = $hp; $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
   & powercfg.exe /setactive $hp 2>$null | Out-Null
   $now = [regex]::Match((& powercfg.exe /getactivescheme | Out-String), '[0-9a-fA-F-]{36}').Value
-  if ($now -eq $hp) { Say 'Alimentazione: al massimo (prestazioni elevate).' } else { Say 'Alimentazione: questo PC non ha il piano "Prestazioni elevate", resta com''è.' }
-} else { Say 'Alimentazione: già al massimo.' }
+  if ($now -eq $hp) { Say 'Alimentazione: al massimo (prestazioni elevate).' } else { $s.planTasso = ''; $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8; Say 'Alimentazione: questo PC non ha il piano "Prestazioni elevate", resta com''è.' }
+} elseif ($s.plan) { Say 'Alimentazione: già al massimo.' } # correzioni-3 (Ufficio-3 O2): Windows non ha detto il piano: non so com'è, non dico niente
 $u = 'HKLM:\SOFTWARE\Microsoft\WindowsUpdate\UX\Settings'
 # una pausa qualsiasi già messa (tutti gli aggiornamenti, solo le funzionalità o solo i mensili): non la tocco
 $already = $false
@@ -400,7 +417,14 @@ func officeGuardia() {
 			perche = "4 ore"
 		}
 		if perche != "" {
-			runPS(ofRiunioneFine+"\n[void](Fine-Riunione '"+perche+"')\n", time.Minute, nil)
+			// correzioni-4 (U4-O3): non mentre lo script di una modalità usa (e riscrive) il file della riunione
+			for !riunioneModo.RiunioneInizia() {
+				time.Sleep(200 * time.Millisecond)
+			}
+			func() {
+				defer riunioneModo.RiunioneFine() // correzioni-5: anche se runPS va in errore grave
+				runPS(ofRiunioneFine+"\n[void](Fine-Riunione '"+perche+"')\n", time.Minute, nil)
+			}()
 			emit("onOfficeStati", officeStati())
 			id, seen, quiet = "", false, 0
 		}
@@ -470,7 +494,14 @@ func micInUso() bool {
 func officeSpegniTutto() {
 	spostaStatoVecchio() // riunione.json / blocco.json della 3.1.1: diventano quelli di questo utente
 	if _, err := os.Stat(fileUfficio("riunione")); err == nil {
-		runPS(ofRiunioneFine+"\n[void](Fine-Riunione 'Tasso tolto dal PC')\n", time.Minute, nil)
+		// correzioni-5: come la guardia a fine chiamata, mai insieme al pulsante o allo script di una modalità
+		for !riunioneModo.RiunioneInizia() {
+			time.Sleep(200 * time.Millisecond)
+		}
+		func() {
+			defer riunioneModo.RiunioneFine()
+			runPS(ofRiunioneFine+"\n[void](Fine-Riunione 'Tasso tolto dal PC')\n", time.Minute, nil)
+		}()
 	}
 	if _, err := os.Stat(fileUfficio("blocco")); err == nil {
 		for _, st := range allSteps {

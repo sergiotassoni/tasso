@@ -338,6 +338,7 @@ var FunzioniBase = map[string]bool{
 	"caldo":     true, "ping": true, "riepilogo": true, "pausa": true, "clip": true, "mirino": false,
 	"gratis": false, "sconti": false, "download": true,
 	"agenda": false, "micCam": true, "riunione": true, "batteria": true, "appunti": false,
+	"feste": true, // 3.3.2: "Feste del Tasso", faccia o accessorio nei giorni di festa (solo grafica: acceso di base)
 }
 
 // Fa: la funzione k è accesa.

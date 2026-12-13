@@ -76,7 +76,7 @@ $apps = @(
   @{ Label = 'Ubisoft Connect'; Proc = @('UbisoftConnect', 'upc'); Age = 0;   Paths = @((Join-Path $pf86 'Ubisoft\Ubisoft Game Launcher\cache\http'), (Join-Path $pf86 'Ubisoft\Ubisoft Game Launcher\cache\assets')) },
   @{ Label = 'GOG Galaxy';      Proc = 'GalaxyClient';   Age = 0;   Paths = @((Join-Path $env:ProgramData 'GOG.com\Galaxy\webcache')) },
   @{ Label = 'Riot (registri)'; Proc = '';               Age = 48;  Paths = @((Join-Path $env:LOCALAPPDATA 'Riot Games\Riot Client\Logs')) },
-  @{ Label = 'Spotify';         Proc = 'Spotify';        Age = 0;   Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data')) }
+  @{ Label = 'Spotify';         Proc = 'Spotify';        Age = 0;   Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data'), (Join-Path $env:LOCALAPPDATA 'Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data')) }
 )
 if ($steam) {
   $apps += @{ Label = 'Steam (registri e dump)'; Proc = ''; Age = 168; Paths = @((Join-Path $steam 'dumps'), (Join-Path $steam 'logs')) }
@@ -90,14 +90,16 @@ foreach ($a in $apps) {
   $any = $true
   if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) { Say ($a.Label + ' è aperto: lo salto.'); continue }
   $x = [long]0
+  Reset-Rimasti
   foreach ($p in $exist) { $x += Clear-Folder $p $a.Age }
   $f += $x
   Say ($a.Label + ': ' + (Fmt $x))
+  Say-Rimasti  # giro 3: se qualcosa è rimasto (in uso, cartella rifiutata) lo dico
 }
 if (-not $any) { Say 'Nessuno di questi launcher trovato.' }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
-	{ID: "extra_junk", Name: "Altri file inutili di Windows", Desc: "Rapporti di blocco del kernel, temporanei dei servizi di Windows, vecchia cache internet e registri vecchi degli aggiornamenti.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
+	{ID: "extra_junk", Name: "Altri file inutili di Windows", Desc: "Rapporti di blocco del kernel, temporanei dei servizi di Windows, vecchia cache internet e registri vecchi degli aggiornamenti e di winget.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
 $f = [long]0
 $list = @(
   @{ Label = 'Rapporti di blocco (LiveKernelReports)'; Path = (Join-Path $TassoWin 'LiveKernelReports'); Age = 72 },
@@ -106,7 +108,9 @@ $list = @(
   # Solo IE e Low: in Content.Outlook, Content.MSO e Content.Word ci sono allegati e documenti di Office
   # aperti e modificati, che a volte sono l'unica copia. Quelli non li tocco mai.
   @{ Label = 'Vecchia cache internet (INetCache)';     Path = (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\IE'); Age = 24 },
-  @{ Label = 'Vecchia cache internet (INetCache Low)'; Path = (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\Low'); Age = 24 }
+  @{ Label = 'Vecchia cache internet (INetCache Low)'; Path = (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\INetCache\Low'); Age = 24 },
+  # 3.3.2: i registri di winget (lo strumento degli aggiornamenti dei programmi) di più di 7 giorni
+  @{ Label = 'Registri vecchi di winget';             Path = (Join-Path $env:LOCALAPPDATA 'Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe\LocalState\DiagOutputDir'); Age = 168 }
 )
 foreach ($it in $list) {
   if (-not (Test-Path -LiteralPath $it.Path)) { continue }
@@ -161,19 +165,15 @@ Freed $f; Say ('Liberati ' + (Fmt $f))
 $ok = 0; $warn = 0
 function Ok([string]$m) { $script:ok++; Say ('OK  ' + $m) }
 function Warn([string]$m) { $script:warn++; Say ('DA SISTEMARE  ' + $m) }
-$fw3 = @(); try { $fw3 = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName FirewallProduct -ErrorAction Stop | Where-Object { $_.displayName -notmatch 'Windows' }) } catch {}
-try { $off = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled }); if ($off.Count -eq 0) { Ok 'Firewall acceso su tutte le reti' } elseif ($fw3.Count -gt 0) { Ok ('Firewall: lo gestisce ' + (($fw3 | ForEach-Object { $_.displayName }) -join ', ')) } else { Warn ('Firewall spento: ' + (($off | ForEach-Object { $_.Name }) -join ', ') + '. Riaccendilo da Sicurezza di Windows.') } } catch {}
-try {
-  $mp = Get-MpComputerStatus -ErrorAction Stop
-  $other = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Where-Object { $_.displayName -notmatch 'Defender' -and (([int]$_.productState -band 0x1000) -ne 0) })
-  if ($other.Count -or ($mp.AMRunningMode -and [string]$mp.AMRunningMode -ne 'Normal')) {
-    # C'è un altro antivirus acceso: Defender è a riposo apposta, i suoi aggiornamenti non contano.
-    Ok ('Antivirus attivo: ' + $(if ($other.Count) { [string]$other[0].displayName } else { 'un altro antivirus' }))
-  } else {
-    if ($mp.RealTimeProtectionEnabled) { Ok 'Antivirus in tempo reale acceso' } else { Warn 'Antivirus in tempo reale spento.' }
-    if ($mp.AntivirusSignatureAge -le 7) { Ok 'Antivirus aggiornato' } else { Warn ('Antivirus non aggiornato da ' + $mp.AntivirusSignatureAge + ' giorni.') }
-  }
-} catch {}
+# Antivirus e firewall: lo stesso giudizio della Salute del PC ($TassoSicAV/$TassoSicFW, sicurezza_windows.go).
+function Sicurezza-Riga([string]$stato, [string]$title, [string]$tip) {
+  if (-not $stato -or -not $title) { Say 'INFO  Sicurezza: non riesco a controllarla. Guarda in Sicurezza di Windows.'; return }
+  if ($stato -eq 'ok') { Ok $title }
+  elseif ($stato -eq 'problema') { Warn ($title + '. ' + $tip) }
+  else { Say ('INFO  ' + $title + '. ' + $tip) }
+}
+Sicurezza-Riga $TassoSicFW $TassoSicFWTitolo $TassoSicFWConsiglio
+Sicurezza-Riga $TassoSicAV $TassoSicAVTitolo $TassoSicAVConsiglio
 try {
   $pol = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction Stop
   if ($pol.EnableLUA -eq 0) { Warn 'Controllo account utente (UAC) spento: i programmi possono cambiare il PC senza chiedere.' }
@@ -224,11 +224,16 @@ if (Test-Path -LiteralPath $rec) {
   if ($rl.Count) { [void](Remove-SafeMany $rl); $n = @($rl | Where-Object { -not (Test-Path -LiteralPath $_) }).Count }
 }
 Say ('File recenti: tolti ' + $n + ' collegamenti dall''elenco.')
+$restoMru = 0
 foreach ($k in @('HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\RunMRU', 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\TypedPaths')) {
   $it = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
   if ($it) { foreach ($v in $it.GetValueNames()) { if ($v) { Remove-ItemProperty -LiteralPath $k -Name $v -ErrorAction SilentlyContinue } } }
+  # giro 4: "cancellata" solo se non è rimasto niente
+  $it = Get-Item -LiteralPath $k -ErrorAction SilentlyContinue
+  if ($it) { $restoMru += @($it.GetValueNames() | Where-Object { $_ }).Count }
 }
-Say 'Cronologia di Esegui e della barra di Esplora file: cancellata.'
+if ($restoMru -gt 0) { Say 'Cronologia di Esegui e della barra di Esplora file: cancellata solo in parte (Windows non mi ha lasciato togliere tutto).' }
+else { Say 'Cronologia di Esegui e della barra di Esplora file: cancellata.' }
 try { Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Clipboard]::Clear(); Say 'Appunti: svuotati.' } catch {}
 try {
   $null = [Windows.ApplicationModel.DataTransfer.Clipboard, Windows.ApplicationModel.DataTransfer, ContentType = WindowsRuntime]

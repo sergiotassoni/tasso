@@ -532,12 +532,19 @@ func (prefVere) NotificheGioco() bool {
 }
 
 func (prefVere) ImpostaNotificheGioco(on bool) error {
-	updateSettings(func(s *Settings) { s.OttNotifGioco = on })
+	var prima bool
+	if !updateSettings(func(s *Settings) { prima, s.OttNotifGioco = s.OttNotifGioco, on }) {
+		// BUG-C2-02: non salvata: in memoria resta com'era e Ottimizza lo conta come non riuscito
+		rimettiInMemoria(func(s *Settings) { s.OttNotifGioco = prima })
+		return errImpostazioneNonSalvata
+	}
 	if !on {
 		ottNotificheFine()
 	}
 	return nil
 }
+
+var errImpostazioneNonSalvata = errors.New("impostazione non salvata")
 
 // pulVero: i passaggi di "Pulisci" (gli stessi script), uno alla volta. "backup" prima salva la
 // foto di com'era Windows, come la pulizia Media (passoConFoto).
@@ -714,8 +721,9 @@ func modoTassoOtt() string {
 // pianoUtenteOtt (F05-5): il piano energetico dell'utente quando ne è acceso uno per un po', perché le
 // impostazioni della batteria vadano lì e valgano anche dopo. Con una modalità di Tasso è quello
 // salvato prima della modalità (Save-Prev, lo rimette "Normale"); con la Modalità riunione quello
-// salvato nel suo file (lo rimette la fine della riunione). ignoto=true: ne è acceso uno per un po'
-// ma non si sa qual è quello dell'utente (le voci della batteria si saltano e lo dicono).
+// salvato nel suo file se la fine della riunione lo rimetterà (ottimizza.PianoUtenteRiunione).
+// ignoto=true: ne è acceso uno per un po' ma non si sa qual è quello dell'utente (le voci della
+// batteria si saltano e lo dicono).
 func pianoUtenteOtt(modo string) (piano string, ignoto bool) {
 	const prima = `Software\Tasso\PrimaDelleModalita`
 	if modo != "" {
@@ -731,34 +739,56 @@ func pianoUtenteOtt(modo string) (piano string, ignoto bool) {
 		return "", false // niente riunione accesa: il piano acceso è il suo
 	}
 	var r struct {
-		Plan string `json:"plan"`
+		Plan      string  `json:"plan"`
+		PlanTasso *string `json:"planTasso"` // nil: file di una versione di prima
 	}
 	if json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\uFEFF")), &r) != nil {
 		return "", true
 	}
-	if r.Plan == "" {
-		return "", false // la riunione non ha cambiato il piano
+	// correzioni-3 (UFF3-01): il piano che la fine della riunione lascerà acceso (regola di Fine-Riunione)
+	pt := ""
+	if r.PlanTasso != nil {
+		pt = *r.PlanTasso
 	}
-	if p := strings.ToLower(r.Plan); ottimizza.GUIDValido(p) {
-		return p, false
-	}
-	return "", true
+	return ottimizza.PianoUtenteRiunione(r.Plan, r.PlanTasso != nil, pt, pianoAttivoOra)
 }
 
 // altroUtenteOtt: Tasso da amministratore con un altro account (UAC con la password di un altro
 // amministratore). Le impostazioni dell'utente collegato non sono raggiungibili da qui.
 func altroUtenteOtt() bool { return elevato() && utenteDiverso(sidUtente()) }
 
+// portatileDa: la decisione "è un portatile?" di Ottimizza tutto, l'unica di Tasso (giro 10, G10-02):
+// votopc.Portatile (tipo di PC, telaio, batteria solo se non è un gruppo di continuità) e, se Windows
+// non ha risposto, DecidiPortatile (nel dubbio portatile, con dubbio=true). La usano Ottimizza tutto
+// (pcOtt) e gli script ($TassoPortatile, psPortatile).
+func portatileDa(in infoPC) (portatile, dubbio bool) {
+	letto := in.RAMGB > 0 || in.PCType != 0 || len(in.Telai) > 0
+	return ottimizza.DecidiPortatile(letto, in.Portatile, batteriaOtt())
+}
+
+// psPortatile (G10-02): $TassoPortatile e $TassoPortatileDubbio solo negli script che li usano (come
+// $TassoWUOccupato): la prima volta servono i dati del PC (leggiInfoPC, poi dalla memoria). Lo script
+// che legge quei dati (infoPCScript) non li usa, quindi qui non si richiama mai da solo.
+// Regola per gli script: per NON cambiare il piano energetico basta $TassoPortatile (nel dubbio non si
+// cambia); per DIRE "è un portatile" serve $TassoPortatile -and -not $TassoPortatileDubbio.
+func psPortatile(script string) string {
+	if !strings.Contains(script, "$TassoPortatile") {
+		return ""
+	}
+	p, d := portatileDa(leggiInfoPC())
+	b := map[bool]string{true: "$true", false: "$false"}
+	return "\n$TassoPortatile = " + b[p] + "\n$TassoPortatileDubbio = " + b[d]
+}
+
 func pcOtt() ottimizza.PC {
 	in := leggiInfoPC()
-	letto := in.RAMGB > 0 || in.PCType != 0 || len(in.Telai) > 0
 	setMu.Lock()
 	boostFinestra := settings.GamingCmds["winopt"]
 	setMu.Unlock()
 	pc := ottimizza.PC{Admin: elevato(), Caricatore: !onBattery(), Build: winBuild(), Giochi: giochiOtt(),
 		AltroUtente: altroUtenteOtt(), ModoTasso: modoTassoOtt(), BoostFinestra: boostFinestra,
-		ClipIsola: dockImp().Fa("clip")}
-	pc.Portatile, pc.PortatileDubbio = ottimizza.DecidiPortatile(letto, in.Portatile, batteriaOtt())
+		ClipIsola: dockImp().Fa("clip"), CPU: in.CPU}
+	pc.Portatile, pc.PortatileDubbio = portatileDa(in)
 	pc.PianoUtente, pc.PianoTemporaneo = pianoUtenteOtt(pc.ModoTasso)
 	for _, a := range adattatoriOtt() {
 		if a.software {
@@ -1469,6 +1499,9 @@ func ottNotificheInizio() {
 	defer ottNotifMu.Unlock()
 	if altroUtenteOtt() {
 		return // i fumetti sono dell'utente collegato, non dell'account di Tasso
+	}
+	if riunioneModo.Riunione() {
+		return // correzioni-5 (F5-UB-01): la Modalità riunione sta salvando o rimettendo i fumetti
 	}
 	f := fileNotificheOtt()
 	if _, err := os.Stat(f); err == nil {

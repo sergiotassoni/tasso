@@ -456,10 +456,21 @@ func overlayGameEnded() {
 }
 
 func setOverlay(on bool, pos string) string {
+	r, _ := setOverlayConIndietro(on, pos)
+	return r
+}
+
+// setOverlayConIndietro: come setOverlay, e in più la funzione che rimette in memoria i valori di
+// prima. BUG-C2-02: se settings.json non si salva la risposta lo dice. Per il profilo gioco (già
+// acceso) la scelta resta in memoria; dalla pagina setOverlayPagina la rimette com'era.
+func setOverlayConIndietro(on bool, pos string) (string, func()) {
 	if pos != "sx" && pos != "sxb" && pos != "dxb" {
 		pos = "dx"
 	}
-	updateSettings(func(s *Settings) {
+	var pOn, pAG, pT bool
+	var pPos string
+	ok := updateSettings(func(s *Settings) {
+		pOn, pPos, pAG, pT = s.OverlayOn, s.OverlayPos, s.AutoGame, s.AutoGameTune
 		s.OverlayOn = on
 		s.OverlayPos = pos
 		// Il pannellino appare da solo quando la modalità gioco automatica vede un gioco aperto. Prima
@@ -473,7 +484,24 @@ func setOverlay(on bool, pos string) string {
 		}
 	})
 	ovPost()
-	return "ok"
+	indietro := func() {
+		rimettiInMemoria(func(s *Settings) { s.OverlayOn, s.OverlayPos, s.AutoGame, s.AutoGameTune = pOn, pPos, pAG, pT })
+		ovPost()
+	}
+	if !ok {
+		return trGo(msgSalvaImpossibile), indietro
+	}
+	return "ok", indietro
+}
+
+// setOverlayPagina: l'interruttore del pannellino nella pagina. Se settings.json non si salva il
+// pannellino resta com'era anche in memoria (la pagina non lo cambia e mostra il messaggio).
+func setOverlayPagina(on bool, pos string) string {
+	r, indietro := setOverlayConIndietro(on, pos)
+	if r != "ok" {
+		indietro()
+	}
+	return r
 }
 
 func overlayShow(show bool) string {
@@ -835,7 +863,10 @@ func setAutoClickKey(vk, mods uint32) string {
 	setMu.Lock()
 	oldVK, oldMods := settings.AcVK, settings.AcMods
 	setMu.Unlock()
-	updateSettings(func(s *Settings) { s.AcVK, s.AcMods = vk, mods&0xF })
+	if !updateSettings(func(s *Settings) { s.AcVK, s.AcMods = vk, mods&0xF }) {
+		rimettiInMemoria(func(s *Settings) { s.AcVK, s.AcMods = oldVK, oldMods }) // BUG-C2-02
+		return trGo(msgSalvaImpossibile)
+	}
 	ovMu.Lock()
 	h := ovHwnd
 	ovMu.Unlock()

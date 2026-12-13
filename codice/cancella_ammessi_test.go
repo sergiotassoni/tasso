@@ -20,6 +20,12 @@ func TestPercorsoAmmesso(t *testing.T) {
 		`C:\Program Files\Steam`, `C:\ProgramData\Microsoft`, `C:\Users\a\Documents`, `C:\Users\a\Desktop\foto.jpg`,
 		`C:\Users\b\AppData\Local\Temp`, `D:\SteamLibrary\steamapps\downloading`, `C:\`, `D:\`, ``,
 		`C:\Users\a\AppData\Local\..\..\Documents`, `C:\$Recycle.Bin`, `C:\$Recycle.Bin\S-1-5-21-1-2-3-1001`,
+		// 3.3.2: dentro AppData, ma dati personali dei browser o salvataggi (pulizia.PercorsoPersonale)
+		`C:\Users\a\AppData\Local\Google\Chrome\User Data\Default\Network\Cookies`,
+		`C:\Users\a\AppData\Local\Google\Chrome\User Data\Default\Login Data`,
+		`C:\Users\a\AppData\Local\Microsoft\Edge\User Data\Default\History`,
+		`C:\Users\a\AppData\Roaming\Mozilla\Firefox\Profiles\x.default\logins.json`,
+		`C:\Users\a\AppData\Local\Gioco\Saved\SaveGames`,
 	}
 	for _, p := range si {
 		if !percorsoAmmesso(p, a) {
@@ -119,6 +125,24 @@ func TestPercorsoAmmessoMai(t *testing.T) {
 	for _, p := range []string{`C:\Program Files\Tasso\lavoro\copie-giochi\g\originali\a.dll`, `C:\Program Files\Tasso\lavoro\COPIE-GIOCHI`, `C:\Program Files\Tasso\lavoro`} {
 		if percorsoAmmesso(p, a) {
 			t.Errorf("%s ammesso", p)
+		}
+	}
+}
+
+// giro 2 (N-06): dentro una cartella ammessa la seconda rete rifiuta estensioni, dati dell'account,
+// File System, Service Worker\Database e nomi corti 8.3 dentro i browser (Windows: togliElemento chiede
+// prima il nome lungo con GetLongPathName, togli controlla il percorso vero della maniglia).
+func TestPercorsoAmmessoGiro2(t *testing.T) {
+	a := cartelleAmmesse{dentro: []string{`C:\Users\a\AppData\Local`}}
+	ch := `C:\Users\a\AppData\Local\Google\Chrome\User Data\Default\`
+	for _, p := range []string{ch + `Extensions`, ch + `Account Web Data`, ch + `File System`, ch + `Service Worker\Database`, ch + `LOGIND~1`, `C:\Users\a\AppData\Local\Gioco\SaveData`} {
+		if percorsoAmmesso(p, a) {
+			t.Errorf("deve essere rifiutato: %s", p)
+		}
+	}
+	for _, p := range []string{ch + `Cache`, ch + `Service Worker\CacheStorage`, `C:\Users\a\AppData\Local\Temp\abc~1.tmp`} {
+		if !percorsoAmmesso(p, a) {
+			t.Errorf("deve essere ammesso: %s", p)
 		}
 	}
 }

@@ -17,6 +17,8 @@ import (
 	"time"
 	"unsafe"
 
+	"tasso/dock"
+
 	"golang.org/x/sys/windows"
 )
 
@@ -234,17 +236,88 @@ func startLiveMonitor() {
 	}()
 }
 
+// 3.3.2 (prova sul PC di Sergio, avvio.txt: 17 righe "chiamata senza risposta dopo 8 s: goLive"):
+// goLive deve rispondere sempre subito. Lo spazio del disco si legge in sottofondo (al massimo ogni
+// 5 s, una lettura alla volta) e goLive dà l'ultima lettura: un disco occupato (antivirus, Windows
+// Update) non ferma più i numeri dal vivo.
+var (
+	liveDiscoMu                  sync.Mutex
+	liveDiscoFree, liveDiscoTot  uint64
+	liveDiscoOk, liveDiscoInCors bool
+	liveDiscoAt                  time.Time
+)
+
+// liveDisco: l'ultimo spazio libero letto del disco di Windows; se è vecchio ne chiede uno nuovo
+// in sottofondo. Alla prima chiamata la lettura parte e la pagina mostra "—" per 2 s.
+func liveDisco() (free, total uint64, ok bool) {
+	liveDiscoMu.Lock()
+	defer liveDiscoMu.Unlock()
+	if !liveDiscoInCors && time.Since(liveDiscoAt) >= 5*time.Second {
+		liveDiscoInCors = true
+		go func() {
+			// giro 3 (G3-06): se la lettura va in panic (guard la ferma) il flag torna giù lo stesso e si
+			// riprova fra poco: prima restava "in corso" per sempre e lo spazio non si aggiornava più.
+			finito := false
+			defer func() {
+				if !finito {
+					liveDiscoMu.Lock()
+					liveDiscoInCors, liveDiscoAt = false, liveDiscoRiprova(time.Now())
+					liveDiscoMu.Unlock()
+				}
+			}()
+			defer guard("live.go:liveDisco")
+			var f, t, tf uint64
+			root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + "\\")
+			ok := windows.GetDiskFreeSpaceEx(root, &f, &t, &tf) == nil && t > 0
+			liveDiscoMu.Lock()
+			d := liveDiscoDopo(liveDiscoLettura{liveDiscoFree, liveDiscoTot, liveDiscoOk}, f, t, ok, time.Now())
+			liveDiscoFree, liveDiscoTot, liveDiscoOk, liveDiscoAt, liveDiscoInCors = d.l.free, d.l.tot, d.l.ok, d.at, false
+			finito = true
+			liveDiscoMu.Unlock()
+		}()
+	}
+	return liveDiscoFree, liveDiscoTot, liveDiscoOk
+}
+
+// liveUfficio: come officeMode, ma senza aspettare: se le impostazioni sono occupate (un salvataggio
+// lento su disco) vale l'ultima risposta.
+var liveUfficioUltimo atomic.Bool
+
+func liveUfficio() bool {
+	if setMu.TryLock() {
+		u := settings.Profile == "ufficio"
+		setMu.Unlock()
+		liveUfficioUltimo.Store(u)
+		return u
+	}
+	return liveUfficioUltimo.Load()
+}
+
+// liveFpsGiro: un solo giro di dockFpsGiro alla volta (goLive arriva ogni 2 s: se un giro resta
+// fermo su un lucchetto, non se ne accumulano altri).
+var liveFpsInCorso atomic.Bool
+
+func liveFpsGiro() {
+	if !liveFpsInCorso.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer liveFpsInCorso.Store(false)
+		defer guard("main.go:dockFpsGiro")
+		dockFpsGiro()
+	}()
+}
+
 func liveStats() map[string]interface{} {
 	m := memStatus{Length: uint32(unsafe.Sizeof(memStatus{}))}
 	pGlobalMem.Call(uintptr(unsafe.Pointer(&m)))
-	var free, total, totalFree uint64
-	root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + "\\")
-	discoOk := windows.GetDiskFreeSpaceEx(root, &free, &total, &totalFree) == nil && total > 0
+	free, total, discoOk := liveDisco()
+	ufficio := liveUfficio()
 	liveMu.Lock()
 	defer liveMu.Unlock()
 	// FPS del gioco aperto (Gaming): li legge lo stesso lettore dell'isola, 0 = nessuna lettura vera.
 	fps, gioco := 0.0, ""
-	if !officeMode() && gamePid.Load() != 0 {
+	if !ufficio && gamePid.Load() != 0 {
 		// solo lettura: il lettore degli FPS lo avvia chi ne ha bisogno (dockFpsServe)
 		fps = dockFpsOra()
 		gioco, _ = dkGiocoNome.Load().(string)
@@ -473,6 +546,14 @@ func gpuWatched() bool {
 	ov := ovShown
 	ovMu.Unlock()
 	if ov || dockGuarda() {
+		return true
+	}
+	// correzioni-10 (Sergio 13/12): anche con l'isola chiusa ma visibile sullo schermo. Prima la scheda
+	// video si leggeva solo a isola aperta: a isola chiusa la Temp. GPU mancava, il suo grafichino aveva
+	// dei buchi e all'apertura il numero arrivava qualche istante dopo gli altri. È la stessa lettura
+	// leggera dell'isola aperta (AMD/contatori di Windows ogni 4 s, NVIDIA un solo nvidia-smi che legge
+	// ogni 4 s); con l'isola nascosta o spenta non si legge, come prima.
+	if dock.GPUChiusaServe(!dockNascostaOra()) {
 		return true
 	}
 	// in partita l'isola piccola mostra °GPU, e l'avviso di caldo e il riepilogo ne hanno bisogno

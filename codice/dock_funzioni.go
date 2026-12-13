@@ -476,7 +476,7 @@ func dockPromemoriaAggiungi(js string) string {
 		return "Ci sono già 20 promemoria: togline uno."
 	}
 	prima := dockImp()
-	im := dockSalva(func(im *dock.Impostazioni) {
+	im, salvato := dockSalvaEsito(func(im *dock.Impostazioni) {
 		// millisecondi: un numero che JavaScript tiene preciso (i nanosecondi no)
 		p.ID = time.Now().UnixMilli()
 		for _, x := range im.Promemoria {
@@ -487,13 +487,14 @@ func dockPromemoriaAggiungi(js string) string {
 		im.Promemoria = append(im.Promemoria, p)
 	})
 	dockDopoCambio(prima, im)
-	return "ok"
+	// correzioni-3 (BUG-C3-03): con il disco pieno lo dice (dopo un riavvio il promemoria non ci sarebbe)
+	return salvatoOk(salvato)
 }
 
 func dockPromemoriaTogli(id string) string {
 	prima := dockImp()
 	tolto := false
-	im := dockSalva(func(im *dock.Impostazioni) {
+	im, salvato := dockSalvaEsito(func(im *dock.Impostazioni) {
 		var l []dock.Promemoria
 		for _, p := range im.Promemoria {
 			// anche l'ID come lo vede JavaScript (i vecchi ID in nanosecondi arrivano arrotondati)
@@ -509,7 +510,7 @@ func dockPromemoriaTogli(id string) string {
 	if !tolto {
 		return "Promemoria non trovato."
 	}
-	return "ok"
+	return salvatoOk(salvato) // correzioni-3 (BUG-C3-03)
 }
 
 func dockFzPromemoria(im dock.Impostazioni) {
@@ -1486,10 +1487,10 @@ func dockClip() {
 		}
 	}
 	// la Game Bar non ha salvato niente. Se non c'era un gioco (né quello visto ogni 5 s né uno
-	// cercato adesso) lo dico: "apri un gioco e riprova". Prima si prova sempre: la Game Bar ha una
+	// cercato adesso, anche ridotto a icona: giocoAlClic) lo dico: "apri un gioco e riprova". Prima si prova sempre: la Game Bar ha una
 	// lista sua e salva anche giochi che Tasso non conosce (Roblox, Minecraft Java, emulatori; sw331-04).
 	g, _ := dkGiocoNome.Load().(string)
-	dockEvento("clip", map[string]interface{}{"ok": false, "perche": clipPerche(g != "" || runningGame() != "")}, 6*time.Second, false)
+	dockEvento("clip", map[string]interface{}{"ok": false, "perche": clipPerche(g != "" || giocoAlClic() != "")}, 6*time.Second, false)
 }
 
 // dkClipAttesa: quanto si aspetta il file della clip nella cartella delle catture.

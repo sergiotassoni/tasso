@@ -56,23 +56,17 @@ try {
   if ($s -gt 1GB) { Bad 5 ('Cestino pieno: ' + (Fmt $s) + ' buttati più di 7 giorni fa') 'Se non ti servono più, toglili.' 'recycle' }
 } catch { Bad 0 'Cestino: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
-# Antivirus: lo stato lo legge Tasso da Centro sicurezza di Windows ($TassoAV, salute_wsc.go), senza
-# elencare i prodotti antivirus installati. Solo se Windows non risponde guardo Defender.
-if ($TassoAV -eq 'ok') { Good 'Antivirus attivo e aggiornato' }
-elseif ($TassoAV -eq 'off') { Bad 20 'Nessun antivirus attivo' 'Riaccendi Microsoft Defender da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
-else {
-  # 'poor' (spento o non aggiornato) o '' (Windows non ha risposto): il dettaglio lo so dare solo se
-  # l'antivirus è Defender (AMRunningMode Normal); con un altro antivirus non tiro a indovinare.
-  $mp = $null; try { $mp = Get-MpComputerStatus -ErrorAction Stop } catch {}
-  if ($mp -and [string]$mp.AMRunningMode -eq 'Normal') {
-    if (-not $mp.RealTimeProtectionEnabled) { Bad 20 'Antivirus in tempo reale spento' 'Riaccendilo da Sicurezza di Windows, oppure controlla che il tuo antivirus funzioni.' 'defender' }
-    elseif ($mp.AntivirusSignatureAge -gt 7) { Bad 8 ('Antivirus non aggiornato da ' + $mp.AntivirusSignatureAge + ' giorni') 'Fai gli aggiornamenti di Windows.' 'winupdate' }
-    elseif ($TassoAV -eq 'poor') { Bad 20 'Antivirus spento o non aggiornato' 'Apri Sicurezza di Windows > Protezione da virus e minacce e segui quello che dice.' 'defender' }
-    else { Good 'Antivirus attivo e aggiornato' }
-  }
-  elseif ($TassoAV -eq 'poor') { Bad 20 'Antivirus spento o non aggiornato' 'Apri Sicurezza di Windows > Protezione da virus e minacce e segui quello che dice.' 'defender' }
-  else { Bad 0 'Antivirus: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Protezione da virus e minacce.' 'defender' }
+# Antivirus e firewall: il giudizio lo dà Tasso, uguale in tutta Tasso (sicurezza/, sicurezza_windows.go).
+# Il Centro sicurezza di Windows è solo il primo indizio: con "poor" (succede per qualche minuto dopo
+# l'accensione) Tasso guarda Defender, i profili del firewall e il servizio. Problema = punti tolti;
+# incerto (Windows sta ancora partendo) o non letto = 0 punti.
+function Sicurezza-Voce([string]$stato, [int]$pts, [string]$title, [string]$tip, [string]$action) {
+  if (-not $stato -or -not $title) { Bad 0 'Sicurezza: non riesco a controllarla' 'Guarda in Sicurezza di Windows.' 'avopen'; return }
+  if ($stato -eq 'ok') { Good $title }
+  elseif ($stato -eq 'problema') { Bad $pts $title $tip $action }
+  else { Bad 0 $title $tip $action }
 }
+Sicurezza-Voce $TassoSicAV $TassoSicAVPunti $TassoSicAVTitolo $TassoSicAVConsiglio $TassoSicAVAzione
 
 # Aggiornamenti di Windows
 try {
@@ -96,24 +90,15 @@ try {
   else { Good 'Riavviato di recente' }
 } catch { Bad 0 'Ultimo riavvio: non riesco a controllarlo' 'Riprova tra poco.' '' }
 
-# Firewall: anche questo da Centro sicurezza di Windows ($TassoFW), che conta anche i firewall non Microsoft.
-if ($TassoFW -eq 'ok') { Good 'Firewall acceso' }
-elseif ($TassoFW -eq 'poor' -or $TassoFW -eq 'off') { Bad 10 'Firewall spento' 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
-else {
-  try {
-    $off = @(Get-NetFirewallProfile -ErrorAction Stop | Where-Object { -not $_.Enabled })
-    # Acceso nelle impostazioni ma con il servizio Windows Firewall fermo non protegge niente.
-    $svc = $null; try { $svc = Get-Service -Name mpssvc -ErrorAction Stop } catch {}
-    if ($svc -and [string]$svc.Status -ne 'Running') { Bad 10 'Firewall spento (il servizio Windows Firewall è fermo)' 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
-    elseif ($off.Count -gt 0) { Bad 10 ('Firewall spento (' + (($off | ForEach-Object { $_.Name }) -join ', ') + ')') 'Riaccendilo da Sicurezza di Windows > Firewall e protezione rete.' 'security' }
-    else { Good 'Firewall acceso' }
-  } catch { Bad 0 'Firewall: non riesco a controllarlo' 'Guarda in Sicurezza di Windows > Firewall e protezione rete.' 'security' }
-}
+# Firewall: stesso giudizio di tutta Tasso (vedi Antivirus sopra).
+Sicurezza-Voce $TassoSicFW $TassoSicFWPunti $TassoSicFWTitolo $TassoSicFWConsiglio $TassoSicFWAzione
 
 # Periferiche
 try {
   $bd = @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) })
-  if ($bd.Count -gt 0) { Bad 6 ($bd.Count.ToString() + ' periferiche con problemi') ('Ad esempio: ' + $bd[0].Name + '. Il controllo periferiche ti dice quali.') 'devices' }
+  # Singolare e plurale giusti; Controlla apre la guida delle periferiche (perif/guida.go).
+  if ($bd.Count -eq 1) { Bad 6 '1 periferica con problemi' ([string]$bd[0].Name + '. ' + 'Premi Controlla: Tasso ti spiega come sistemarla.') 'devices' }
+  elseif ($bd.Count -gt 1) { Bad 6 ($bd.Count.ToString() + ' periferiche con problemi') ('Ad esempio: ' + $bd[0].Name + '. ' + 'Premi Controlla: Tasso ti spiega come sistemarle.') 'devices' }
   else { Good 'Periferiche funzionanti' }
 } catch { Bad 0 'Periferiche: non riesco a controllarle' 'Il controllo periferiche ti dice di più.' 'devices' }
 

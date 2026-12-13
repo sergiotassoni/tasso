@@ -21,6 +21,8 @@ import (
 var (
 	linguaRilevata atomic.Value // codice della lingua vista sullo schermo (se "auto")
 	muOCRLingue    sync.Mutex
+	muOCRLettura   sync.Mutex      // assemblaggio 3.3.2 (Officina SW-01): una lettura con PowerShell alla volta
+	ocrGen         uint64          // sotto muOCRLingue: cresce quando si chiede di rileggere (lingua aggiunta)
 	ocrLingue      map[string]bool // tag OCR installati in Windows (es. "it-IT")
 	ocrLetteAlle   time.Time       // quando ho letto ocrLingue
 	ocrRileggiFino time.Time       // dopo "Apri le Impostazioni di Windows": rileggo per qualche minuto
@@ -147,12 +149,30 @@ func ocrDaRileggere() bool {
 }
 
 // caricaLingueOCR: quali lingue sa leggere Windows su questo PC (aspetta la lettura, se serve).
+// Assemblaggio 3.3.2 (Officina SW-01): PowerShell (fino a 20 s) gira FUORI da muOCRLingue, sotto
+// muOCRLettura (una lettura alla volta): così lingueOCRSubito (ttLingue, la pagina) non aspetta mai
+// PowerShell e non ferma la fila dei pulsanti. Chi chiama caricaLingueOCR aspetta la lettura come prima.
+// Se mentre PowerShell legge qualcuno chiede di rileggere (ocrGen: lingua appena aggiunta), il
+// risultato vecchio non si salva e si rilegge.
 func caricaLingueOCR() map[string]bool {
+	muOCRLettura.Lock()
+	defer muOCRLettura.Unlock()
+	for giro := 0; giro < 3; giro++ {
+		muOCRLingue.Lock()
+		serve, gen := ocrDaRileggere(), ocrGen
+		muOCRLingue.Unlock()
+		if !serve {
+			break
+		}
+		m := leggiLingueOCR()
+		muOCRLingue.Lock()
+		if gen == ocrGen {
+			ocrLingue, ocrLetteAlle = m, time.Now()
+		}
+		muOCRLingue.Unlock()
+	}
 	muOCRLingue.Lock()
 	defer muOCRLingue.Unlock()
-	if ocrDaRileggere() {
-		ocrLingue, ocrLetteAlle = leggiLingueOCR(), time.Now()
-	}
 	return ocrLingue
 }
 
@@ -258,6 +278,7 @@ func installaLetturaOCR(codice string) string {
 		installaOCRIn.Store("")
 		muOCRLingue.Lock()
 		ocrLingue, ocrLetteAlle = nil, time.Time{} // rileggo subito cosa sa leggere Windows
+		ocrGen++                                   // una lettura già in corso è vecchia: non si salva
 		muOCRLingue.Unlock()
 		letta := false
 		for t := range caricaLingueOCR() {

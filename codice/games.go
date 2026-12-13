@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"tasso/maiuscole"
 	"tasso/traduce"
 )
 
@@ -229,8 +230,8 @@ func epicExe() string {
 		if i := strings.Index(v[1:], `"`); i > 0 {
 			v = v[1 : i+1]
 		}
-	} else if i := strings.Index(strings.ToLower(v), ".exe"); i > 0 {
-		v = v[:i+4]
+	} else if i, f := maiuscole.Indice(v, ".exe"); i > 0 { // indici del testo vero (D2)
+		v = v[:f]
 	}
 	if !fileExists(v) {
 		return ""

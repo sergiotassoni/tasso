@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"tasso/ottimizza"
+	"tasso/promemoria"
 )
 
 const (
@@ -175,7 +176,8 @@ func gamingTargets(id string) []regPrev {
 	switch id {
 	case "gamedvr":
 		// Solo la registrazione in background: AppCaptureEnabled (tutte le catture della Game Bar,
-		// anche Win+Alt+R) non si tocca più.
+		// anche Win+Alt+R) non si tocca più. GameDVR_Enabled si salva ancora (giro 9: non si cambia più
+		// accendendo, ma le versioni di prima lo spegnevano e "com'era" lo deve rimettere).
 		add(false, `System\GameConfigStore`, "GameDVR_Enabled")
 		add(false, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
 	case "mmcss":
@@ -248,9 +250,10 @@ func gamingRestore(id string) bool {
 
 func gamingState() map[string]interface{} {
 	st := map[string]interface{}{}
-	dvr, ok1 := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled")
+	// giro 9 (G9-04): come Ottimizza tutto (voce "registrazione") conta solo la registrazione in
+	// background: dopo Ottimizza tutto l'interruttore risulta acceso. GameDVR_Enabled non si legge più.
 	hist, ok2 := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
-	st["gamedvr"] = ok1 && dvr == 0 && (!ok2 || hist == 0)
+	st["gamedvr"] = ok2 && hist == 0
 	sr, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness")
 	pr, _ := regDword(registry.LOCAL_MACHINE, gamesTask, "Priority")
 	st["mmcss"] = sr == 10 && pr == 6
@@ -269,6 +272,16 @@ func gamingState() map[string]interface{} {
 	when := settings.HagsReboot
 	setMu.Unlock()
 	if t, err := time.Parse(time.RFC3339, when); err == nil {
+		// G7-04: salvata con l'orologio avanti = adesso (e si salva): se no l'avviso restava anche dopo
+		// i riavvii, finché l'orologio arrivava a quella data
+		if ora, futura := promemoria.OraNonFutura(t, time.Now()); futura {
+			t = ora
+			updateSettings(func(s *Settings) {
+				if s.HagsReboot == when {
+					s.HagsReboot = ora.Format(time.RFC3339)
+				}
+			})
+		}
 		up, _, _ := pTick64.Call()
 		boot := time.Now().Add(-time.Duration(up) * time.Millisecond)
 		if boot.After(t) {
@@ -354,13 +367,17 @@ func gamingSet(id string, on bool) string {
 	}
 	switch id {
 	case "gamedvr":
-		v := uint32(1)
+		// giro 9 (G9-04): spegnendo tocco SOLO la registrazione in background (come Ottimizza tutto),
+		// mai l'interruttore generale GameDVR_Enabled: così Win+Alt+R funziona davvero ancora.
+		// Riaccendendo senza una copia di com'era: registrazione in background accesa e interruttore
+		// generale acceso (il valore di Windows), così la frase "riaccesa" è vera.
 		if on {
-			v = 0
-		}
-		err = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", v)
-		if err == nil && on { // spegnendo tocco solo la registrazione in background, mai le catture a mano
 			err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 0)
+		} else {
+			err = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", 1)
+			if err == nil {
+				err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 1)
+			}
 		}
 		msg = map[bool]string{true: "Registrazione in background spenta (Win+Alt+R per registrare a mano funziona ancora). Aiuta solo se era accesa.", false: "Registrazione in background di Windows riaccesa."}[on]
 	case "mmcss":
@@ -541,7 +558,7 @@ var pNtSetSysInfo = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtSetSystemIn
 // ore di gioco: Windows la riempie di nuovo da solo, ed è normale.
 func purgeStandby() string {
 	var tok windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok); err != nil {
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES, &tok); err != nil { // G6-03: TOKEN_QUERY serve solo con PreviousState
 		return "Non ho i permessi per farlo."
 	}
 	defer tok.Close()

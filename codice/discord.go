@@ -65,10 +65,18 @@ func setDiscord(url string, on bool) string {
 			return "Windows non mi lascia proteggere l'indirizzo del webhook: non lo salvo."
 		}
 	}
-	updateSettings(func(s *Settings) {
+	var pW, pE, pV string
+	var pOn bool
+	if !updateSettings(func(s *Settings) {
+		pW, pE, pV, pOn = s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio, s.DiscordOn
 		s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio = url, enc, ""
 		s.DiscordOn = on
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) {
+			s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio, s.DiscordOn = pW, pE, pV, pOn
+		})
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -76,7 +84,11 @@ func setDiscordEvery(h int) string {
 	if !discordEveryOK[h] {
 		return "Scegli 3, 6, 12 o 24 ore."
 	}
-	updateSettings(func(s *Settings) { s.DiscordEvery = h })
+	var prima int
+	if !updateSettings(func(s *Settings) { prima, s.DiscordEvery = s.DiscordEvery, h }) {
+		rimettiInMemoria(func(s *Settings) { s.DiscordEvery = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -629,7 +641,7 @@ func modeName(m string) string {
 	case "film":
 		return "Film"
 	case "silenzioso":
-		return "Silenzioso"
+		return "Silenziosa"
 	case "", "normale":
 		return "Normale"
 	case "originale":

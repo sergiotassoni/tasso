@@ -444,10 +444,30 @@ func checkUpdateSignature(cur, newExe string) string {
 	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &res) != nil {
 		return "Non riesco a controllare la firma digitale del nuovo Tasso: per sicurezza non aggiorno. Scarica lo zip a mano: Impostazioni, \"oppure scarica lo zip\"."
 	}
-	if msg := sigDecision(res.Cur.sigInfo, res.New.sigInfo); msg != "" {
+	return firmaAggDecisione(res.Cur, res.New)
+}
+
+// firmaAggDecisione: la regola intera per accettare il nuovo Tasso (o TassoSetup), separata per poterla
+// provare. Assemblaggio 3.3.2 (Caccia BUG-02, "a tempo"): prima il soggetto del certificato doveva
+// essere identico, anche città e provincia. Il certificato di oggi scade il 9/11/2027: al rinnovo
+// basta che cambi un campo e ogni Tasso 3.3.2 avrebbe rifiutato per sempre gli aggiornamenti.
+// Adesso, se il soggetto non è identico, si accetta SOLO se:
+//   - le due firme sono valide per Windows (Status "Valid": firma intatta e catena fino a
+//     un'autorità fidata da Windows, controllata da Windows stesso);
+//   - il CN di tutti e due è ESATTAMENTE "Open Source Developer Sergio Tassoni" (maiuscole comprese,
+//     un solo CN, virgolette lette bene: "…Tassoni Fake" o un nome con la virgola non passano);
+//   - l'emittente del nuovo è Certum (e, come prima, se questo Tasso è di Certum anche il nuovo).
+//
+// Come già fanno Tasso Zip e Tasso PDF (firmatario.go) e la copia in Programmi (copiaFirmata).
+// Per chiunque altro resta la regola di prima (soggetto identico).
+func firmaAggDecisione(cur, nw sigFull) string {
+	if msg := sigDecision(cur.sigInfo, nw.sigInfo); msg != "" {
 		return msg
 	}
-	return issuerDecision(res.Cur.Issuer, res.New.Issuer)
+	if cur.Subject != nw.Subject && !isCertum(nw.Issuer) {
+		return "Il nuovo Tasso è firmato con un certificato di un'altra autorità: per sicurezza non lo installo."
+	}
+	return issuerDecision(cur.Issuer, nw.Issuer)
 }
 
 // issuerDecision: se il certificato di questo Tasso è di Certum, anche quello del nuovo deve
@@ -484,7 +504,7 @@ func sigDecision(cur, nw sigInfo) string {
 	if nw.Status != "Valid" {
 		return "Il nuovo Tasso non ha una firma digitale valida: per sicurezza non lo installo."
 	}
-	if nw.Subject != cur.Subject {
+	if nw.Subject != cur.Subject && !(soggettoDiTasso(cur.Subject) && soggettoDiTasso(nw.Subject)) {
 		return "Il nuovo Tasso è firmato da qualcun altro: per sicurezza non lo installo."
 	}
 	return ""
@@ -514,7 +534,7 @@ func copiaFirmata(exe []byte) bool {
 	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &res) != nil {
 		return false
 	}
-	return res.New.Status == "Valid" && isCertum(res.New.Issuer) && strings.Contains(res.New.Subject, "Sergio Tassoni")
+	return res.New.Status == "Valid" && isCertum(res.New.Issuer) && soggettoDiTasso(res.New.Subject) // giro 4: CN esatto
 }
 
 // verificaN: aggiornamento e copia in Programmi possono verificare insieme: un file a testa.

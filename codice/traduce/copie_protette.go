@@ -116,7 +116,9 @@ func scriviLogCopie(s string) {
 	if dirApp == "" {
 		return
 	}
-	f, err := apriLogDati(filepath.Join(dirApp, "logs", "copie-giochi.txt"))
+	p := filepath.Join(dirApp, "logs", "copie-giochi.txt")
+	ruotaLogDati(p, 256<<10) // assemblaggio 3.3.2 (Officina SW-05): come motore.txt, mai senza limite
+	f, err := apriLogDati(p)
 	if err != nil {
 		return
 	}

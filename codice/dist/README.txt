@@ -1,4 +1,4 @@
-TASSO 3.3.1
+TASSO 3.3.2
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
@@ -43,6 +43,81 @@ WHERE IT SAVES ITS STUFF
 The full manual, with step-by-step explanations, is in the file Manual_Tasso_EN.pdf.
 The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.3.2
+------------------------------------------------------------
+- Tasso Remote: use your PC from your phone, on your home Wi-Fi, without
+  installing any app. Scan the QR code and you see the PC screen live, and
+  you touch it with your fingers like your phone's screen; there are also a
+  mouse, a keyboard, a remote for Netflix, YouTube and the others, and
+  Tasso's buttons. It stays off until you turn it on: you find it in the
+  menu on the left, under Settings > Remote. It only works with Tasso open
+  with administrator permissions. Every phone has its own key: "Disconnect"
+  logs it out at once and changes the QR code (it can only come back by
+  scanning the new QR code or typing the 6-digit code), "Disconnect all"
+  logs everyone out and changes the QR code. At most 8 devices.
+- Program updates: a bar shows how far along you are. If you turn on
+  "Update everything automatically", Tasso asks you to confirm once, then
+  installs the ticked programs by itself.
+- Programs that do not update: under the name Tasso tells you why, in plain
+  words (for example "it updates itself when you open it" or "it is
+  installed in a way winget cannot update"), and there is the "Exclude from
+  updates" button. Excluded programs stay at the bottom of the list, also
+  after a restart or a Tasso update: tick them again to get them back.
+- Device that will not start (code 10): in the step-by-step guide Tasso
+  explains the complete shutdown (Windows fast startup does not switch off
+  completely) and, if you want, does it with "Shut down the PC completely",
+  always after you confirm and never while Tasso is working or Boost is on.
+- Movies and series: on the island Netflix, Prime Video, Disney+ and
+  Paramount+ show with their name and the island no longer grows at every
+  episode.
+- Living Tasso: 10 new faces and holiday faces (Christmas, New Year,
+  Easter, Halloween and the others). Holidays can be turned off in the
+  island settings.
+- Processor temperature: if HWiNFO is open but the temperature doesn't
+  arrive, Tasso reopens it by itself with the right options. If that's not
+  enough, it tells you why. An HWiNFO found on the Desktop, in Downloads or
+  in Documents only opens if it has its author's digital signature.
+- HWiNFO starts by itself: if the processor temperature doesn't arrive,
+  Tasso opens the HWiNFO you already have by itself (only with the right
+  signature). It is on by default, also for those who update: Windows may
+  ask for your permission until you use "Set up HWiNFO". You turn it off
+  in Settings > Processor temperatures ("Start HWiNFO automatically for
+  temperatures"). If you close HWiNFO yourself, Tasso won't reopen it for
+  12 hours. A tap on "CPU temp." always opens it.
+- Set up HWiNFO: in Settings > Processor temperatures, a button copies
+  HWiNFO into a protected Tasso folder (Program Files\Tasso\strumenti\
+  HWiNFO), after checking the copy's signature. From there Tasso always
+  opens it without Windows prompts; your HWiNFO stays where it is. If you
+  later download a newer HWiNFO, Tasso updates the copy by itself (with
+  HWiNFO closed), or shows you "Update the HWiNFO copy".
+- Remote with several screens: if the PC has several screens, at the top
+  of the phone you choose which one to see and use (1, 2, 3...).
+- Windows update files (Windows Update cache): if Windows is updating,
+  Tasso waits and cleans them at the end of the cleanup.
+- Steadier island: it no longer jumps when the size of what it shows
+  changes.
+- More complete cleanup: it cleans more browsers and more apps. Passwords,
+  cookies, logins and game saves are never touched.
+- Stronger Boost: it slows down known background programs, pauses
+  Windows Search and tells you what it really did, with the real figures.
+  It does not touch the game's priority. It always puts everything back
+  as it was (with "Put it back", closing Tasso or after 30 minutes
+  without games).
+- Test Boost: with the game open it measures the real FPS without and with
+  the Boost (about 2 and a half minutes) and tells you in one sentence if
+  it helps. The real numbers are under "Details".
+- Do you like Tasso?: give a rating with Tasso's faces (also from
+  Settings). Only the face, the note, the version and the language are
+  sent.
+- Tasso Zip 1.3.5 and Tasso PDF 1.1.5 in the same installer. Tasso Zip:
+  if you had turned off the right-click menu or the double-click on
+  archives, they stay off after the update too; with "Extract here" two
+  files with the same name no longer overwrite each other (the second one
+  becomes "(2)"). Tasso PDF: Redact also removes hidden text from the file
+  (scripts, metadata, form data) and Repair removes scripts and links that
+  start programs.
 
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3.1

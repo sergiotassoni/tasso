@@ -148,10 +148,9 @@ function Restore-PerfPrima {
 
 const perfScript = `
 $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
-# Portatile: lo dice il tipo di PC (2 = mobile) o il telaio, non la batteria (anche un UPS USB è una "batteria").
-$isLaptop = $false
-try { if ([int](Get-CimInstance Win32_ComputerSystem -ErrorAction Stop).PCSystemType -eq 2) { $isLaptop = $true } } catch {}
-try { foreach ($c in @((Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes)) { if (@(8,9,10,11,12,14,30,31,32) -contains [int]$c) { $isLaptop = $true } } } catch {}
+# Portatile: la decisione di Ottimizza tutto (giro 10, G10-02: votopc.Portatile da Go; tipo di PC, telaio e
+# la batteria solo se non è un UPS USB). Nel dubbio non lo dico (come prima).
+$isLaptop = [bool]($TassoPortatile -and -not $TassoPortatileDubbio)
 # Prima la scheda video vera (NVIDIA, Radeon, Arc), poi quella dentro il processore.
 $gpu = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'NVIDIA|AMD|Radeon|GeForce|RTX|GTX|Arc|Intel' } | Sort-Object { if ($_.Name -match 'NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Arc\(TM\) [AB]|Arc [AB]') { 0 } else { 1 } }) | Select-Object -First 1
 $bb = Get-CimInstance Win32_BaseBoard -ErrorAction SilentlyContinue | Select-Object -First 1

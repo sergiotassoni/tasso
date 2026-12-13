@@ -80,3 +80,34 @@ func TestAttesaHWiNFO(t *testing.T) {
 		t.Error("permesso dato dopo 60 s: HWiNFO partito, niente messaggio di errore")
 	}
 }
+
+// 3.3.2: HWiNFO portatile (es. sul Desktop): si riapre dallo stesso percorso solo se è proprio HWiNFO ed esiste.
+func TestHWiNFODaRiaprire(t *testing.T) {
+	c := map[string]bool{`C:\Users\x\Desktop\HWiNFO64.EXE`: true, `C:\Users\x\Desktop\altro.exe`: true}
+	esiste := func(p string) bool { return c[p] }
+	if hwinfoDaRiaprire(`C:\Users\x\Desktop\HWiNFO64.EXE`, esiste) == "" {
+		t.Error("copia portatile di HWiNFO sul Desktop: deve riaprirla")
+	}
+	for _, p := range []string{"", `C:\Users\x\Desktop\altro.exe`, `C:\Users\x\Desktop\hwinfo32.exe`, `HWiNFO64.exe`, `C:\a"b\HWiNFO64.exe`} {
+		if hwinfoDaRiaprire(p, esiste) != "" {
+			t.Errorf("%q: non deve riaprire niente", p)
+		}
+	}
+}
+
+// 3.3.2: le prime misure di ogni stato all'avvio e i primi 3 secondi non fanno scattare il freno dell'isola.
+func TestFrenoMisureAvvio(t *testing.T) {
+	a := [2]float64{300, 40}
+	if dkMisContaNelFreno([2]float64{}, "filo", "filo", time.Minute) {
+		t.Error("prima misura di uno stato: non deve contare")
+	}
+	if dkMisContaNelFreno(a, "piccola", "filo", time.Minute) {
+		t.Error("cambio di stato: non deve contare")
+	}
+	if dkMisContaNelFreno(a, "filo", "filo", time.Second) {
+		t.Error("primo secondo di vita della pagina: non deve contare")
+	}
+	if !dkMisContaNelFreno(a, "filo", "filo", 5*time.Second) {
+		t.Error("stesso stato che cambia misura a pagina pronta: deve contare (ballo vero)")
+	}
+}

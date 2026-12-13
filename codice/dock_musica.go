@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
@@ -364,12 +365,21 @@ var (
 	dkSm      dkSmtc
 	dkSmAt    time.Time // quando è arrivata l'ultima riga
 	dkSmStop  context.CancelFunc
-	dkSmGen   int    // cambia a ogni fermata: un filo vecchio che finisce tardi non tocca quello nuovo
-	dkSmNo    int    // quante volte non è partito: dopo 3 resta il modo vecchio
-	dkSmFili  int    // fili lettori ancora vivi (uno fermato può metterci un attimo a finire)
-	dkSmCop   string // l'id della copertina già mandata alla pagina
-	dkSmBrano string // per allargare l'isola quando cambia brano
+	dkSmGen   int       // cambia a ogni fermata: un filo vecchio che finisce tardi non tocca quello nuovo
+	dkSmNo    int       // quante volte non è partito: dopo 3 resta il modo vecchio
+	dkSmFili  int       // fili lettori ancora vivi (uno fermato può metterci un attimo a finire)
+	dkSmCop   string    // l'id della copertina già mandata alla pagina
+	dkSmBrano string    // per allargare l'isola quando cambia brano
 	dkSmAllA  time.Time // fix331-balla: ultimo allargamento per un brano nuovo
+	dkSmFilm  string    // 3.3.2: il servizio di film e serie che suona ("" = musica)
+	dkSmDiaA  time.Time // 3.3.2: ultima riga di diagnosi dei film in avvio.txt (al massimo una ogni 5 minuti)
+	dkSmDiaR  string    // B-03: l'ultima riga scritta (si scrive solo se cambia)
+	dkSmIsola bool      // 3.3.2: l'isola è sullo schermo (e vuole la musica)
+	dkSmTel   time.Time // 3.3.2: la modalità TV del Telecomando vuole la musica fino a quest'ora
+	dkSmTelT  *time.Timer
+
+	dkBrAt     time.Time // dockTitoliBrowser: ultima lettura (sotto dkMusMu)
+	dkBrTitoli []string
 )
 
 // dockMusicaAvvia: accende il lettore di Windows (se non c'è già). Lo chiama dockVai quando
@@ -441,12 +451,63 @@ func dockMusicaFerma() {
 	dkSmMu.Unlock()
 }
 
+// dockMusicaIsola (3.3.2): l'isola compare (on) o sparisce. Il lettore resta acceso finché lo vuole
+// l'isola o la modalità TV del Telecomando (dockMusicaTel).
+func dockMusicaIsola(on bool) {
+	dkSmMu.Lock()
+	dkSmIsola = on
+	tv := time.Now().Before(dkSmTel)
+	dkSmMu.Unlock()
+	if on || tv {
+		dockMusicaAvvia()
+	} else {
+		dockMusicaFerma()
+	}
+}
+
+// dockMusicaTel (3.3.2): la modalità TV del telefono chiede cosa suona (ogni pochi secondi). Il
+// lettore si accende anche con l'isola nascosta e si spegne 20 secondi dopo l'ultima richiesta
+// (se intanto l'isola non è comparsa).
+func dockMusicaTel() {
+	const per = 20 * time.Second
+	dkSmMu.Lock()
+	dkSmTel = time.Now().Add(per)
+	if dkSmTelT == nil {
+		var controlla func()
+		controlla = func() {
+			defer guard("isola:musica-telecomando") // collaudo 3.3.2 (D3): un panic qui non chiude Tasso
+			dkSmMu.Lock()
+			if resta := time.Until(dkSmTel); resta > 0 {
+				dkSmTelT = time.AfterFunc(resta+time.Second, controlla)
+				dkSmMu.Unlock()
+				return
+			}
+			dkSmTelT = nil
+			isola := dkSmIsola
+			dkSmMu.Unlock()
+			if !isola {
+				dockMusicaFerma()
+			}
+		}
+		dkSmTelT = time.AfterFunc(per+time.Second, controlla)
+	}
+	dkSmMu.Unlock()
+	dockMusicaAvvia()
+}
+
 // dockMusicaNuova: quello che Windows ha appena detto sulla musica. gen = la generazione del filo
 // che legge: se nel frattempo dockMusicaFerma l'ha fermato, la riga non conta più (controllato
 // sotto lo stesso lucchetto, così non può riscrivere un brano appena cancellato).
 func dockMusicaNuova(m dkSmtc, gen int) {
 	if !m.Ok {
 		return
+	}
+	// 3.3.2: è un film anche quando lo dice solo il titolo della finestra del browser (Netflix in
+	// Chrome passa a Windows il titolo della puntata, senza il nome del servizio)
+	filmOra := dock.ServizioFilm(m.App, m.Titolo, m.Artista, nil) != ""
+	if !filmOra && m.Stato == "Playing" && m.Titolo != "" && dock.FamigliaBrowser(m.App) != "" {
+		f, _, _ := dockFilmDi(m)
+		filmOra = f != ""
 	}
 	dkSmMu.Lock()
 	if dkSmGen != gen {
@@ -464,8 +525,17 @@ func dockMusicaNuova(m dkSmtc, gen int) {
 	}
 	// fix331-balla: due programmi che suonano (browser e un'altra app) si danno il cambio: al massimo
 	// un allargamento ogni 10 secondi, se no l'isola chiusa si allarga e si stringe di continuo.
+	// 3.3.2: ogni 60 secondi (anti-spam), e mai per un film o una serie (Netflix e gli altri), né
+	// quando quello che suonava prima era un film (finestre dei browser lette da dockMusicaSmtc).
+	if nuovo && (filmOra || dkSmFilm != "") {
+		nuovo = false
+	}
+	// 3.3.2: lettore acceso solo per la modalità TV del Telecomando (isola nascosta): niente avvisi
+	if !dkSmIsola {
+		nuovo = false
+	}
 	if nuovo {
-		if time.Since(dkSmAllA) < 10*time.Second {
+		if time.Since(dkSmAllA) < 60*time.Second {
 			nuovo = false
 		} else {
 			dkSmAllA = time.Now()
@@ -492,6 +562,17 @@ func dockMusicaSmtc() (map[string]interface{}, bool) {
 	if at.IsZero() || time.Since(at) > 15*time.Second {
 		return nil, false
 	}
+	// 3.3.2: film e serie (Netflix, Prime Video, Disney+, Paramount+): il nome del servizio al posto
+	// del lettore; la pagina mette il colore e il segno del servizio (film: true). Dai dati della
+	// sessione o, se non bastano, dal titolo delle finestre visibili (dock/film.go).
+	film, nomeFilm, daSessione := dockFilmDi(m)
+	dockFilmDiagnosi(m, film)
+	dkSmMu.Lock()
+	dkSmFilm = film
+	dkSmMu.Unlock()
+	if film != "" && !daSessione {
+		return dockFilmSoloFinestra(film, nomeFilm), true
+	}
 	if m.Titolo == "" || (m.Stato != "Playing" && m.Stato != "Paused") {
 		return map[string]interface{}{"titolo": "", "artista": "", "da": ""}, true
 	}
@@ -507,10 +588,167 @@ func dockMusicaSmtc() (map[string]interface{}, bool) {
 		}
 	}
 	da := dockNomeLettore(m.App, m.Titolo)
+	if film != "" {
+		da = film
+	}
 	return map[string]interface{}{
 		"titolo": m.Titolo, "artista": m.Artista, "da": da, "loghi": dockChiaviLogo(dock.Riconosci(da, m.App, "").ID, m.App),
-		"suona": m.Stato == "Playing", "cop": cop, "pos": m.Pos, "dur": m.Dur,
+		"suona": m.Stato == "Playing", "cop": cop, "pos": m.Pos, "dur": m.Dur, "film": film != "",
 	}, true
+}
+
+// dockFilmSoloFinestra (3.3.2): un film visto solo dal titolo della finestra (Netflix nel browser
+// senza sessione multimediale, o l'app dello Store): il servizio, e il titolo se la finestra lo dice.
+// Senza titolo l'isola mostra il nome del servizio.
+func dockFilmSoloFinestra(film, nome string) map[string]interface{} {
+	tit := nome
+	if tit == "" {
+		tit = film
+	}
+	if r := []rune(tit); len(r) > 120 {
+		tit = string(r[:120])
+	}
+	return map[string]interface{}{
+		"titolo": tit, "artista": "", "da": film, "loghi": dockChiaviLogo(dock.Riconosci(film, "", "").ID, ""),
+		"suona": true, "cop": "", "pos": 0, "dur": 0, "film": true,
+	}
+}
+
+// dockFilmDi (3.3.2): il servizio di film e serie per quello che dice Windows (m), "" se non è un
+// film. nome = il titolo del film o della serie ("" se non si sa). daSessione = i dati di m (titolo,
+// copertina, tempo) sono del film; se no il film si vede solo dalla finestra.
+func dockFilmDi(m dkSmtc) (servizio, nome string, daSessione bool) {
+	sessione := m.Titolo != "" && (m.Stato == "Playing" || m.Stato == "Paused")
+	if sessione {
+		if s := dock.ServizioFilm(m.App, m.Titolo, m.Artista, nil); s != "" {
+			return s, m.Titolo, true
+		}
+	}
+	ff := dockFinestreFilm()
+	if !sessione {
+		s, n := dock.FilmDalleFinestre("", "", "", "", ff)
+		return s, n, false
+	}
+	s, n := dock.FilmDalleFinestre(m.App, m.Titolo, m.Artista, m.Stato, ff)
+	return s, n, s != "" && dock.FamigliaBrowser(m.App) != "" && n == m.Titolo
+}
+
+// dockFilmDiagnosi (3.3.2): una riga in avvio.txt per capire sul PC vero perché Netflix non compare.
+// Collaudo 3.3.2 (B-03): mai titolo, artista o album (dicono cosa guardi e ascolti: sono dati
+// personali). Solo il programma, lo stato e se un servizio è stato riconosciuto (sì/no). E poche
+// righe: solo quando una di queste cose cambia, e al massimo una ogni 5 minuti (avvio.txt gira a
+// 64 KB e le righe vere dell'avvio non devono sparire).
+func dockFilmDiagnosi(m dkSmtc, film string) {
+	browser := dock.FamigliaBrowser(m.App) != ""
+	if !browser && film == "" {
+		return
+	}
+	riga := dockFilmRiga(m.App, m.Stato, film)
+	dkSmMu.Lock()
+	scrivi := riga != dkSmDiaR && time.Since(dkSmDiaA) >= 5*time.Minute
+	if scrivi {
+		dkSmDiaA, dkSmDiaR = time.Now(), riga
+	}
+	dkSmMu.Unlock()
+	if scrivi {
+		scriviAvvio(riga)
+	}
+}
+
+// dockFilmRiga: la riga di diagnosi, senza dati personali (solo il nome del programma: msedge.exe,
+// chrome.exe...; mai titoli).
+func dockFilmRiga(app, stato, film string) string {
+	riconosciuto := "no"
+	if film != "" {
+		riconosciuto = "sì"
+	}
+	if app == "" {
+		return "Isola, film: nessuna sessione multimediale; servizio riconosciuto dalla finestra: " + riconosciuto
+	}
+	if r := []rune(app); len(r) > 60 {
+		app = string(r[:60])
+	}
+	return fmt.Sprintf("Isola, film: app=%q stato=%q; servizio riconosciuto: %s", app, stato, riconosciuto)
+}
+
+// dockFinestreFilm (3.3.2): le finestre visibili dei browser e quelle col nome di un servizio (app
+// dello Store), al massimo ogni 2 secondi. Le finestre nascoste da Windows (cloaked) non ci sono;
+// quelle ridotte a icona sì, segnate (contano solo per la sessione del browser che suona).
+func dockFinestreFilm() []dock.FinestraFilm {
+	dkFfMu.Lock()
+	defer dkFfMu.Unlock()
+	if time.Since(dkFfAt) < 2*time.Second {
+		return dkFf
+	}
+	dkFfAt = time.Now()
+	dkFfDav, _, _ = pForegroundWin.Call()
+	dkFfRac = nil
+	dkEnumWindows.Call(dkFfB, 0)
+	// slice nuova ogni volta: quella di prima può essere ancora in mano a chi l'ha chiesta
+	dkFf, dkFfRac = dkFfRac, nil
+	return dkFf
+}
+
+var (
+	dkFfMu  sync.Mutex
+	dkFfAt  time.Time
+	dkFf    []dock.FinestraFilm
+	dkFfRac []dock.FinestraFilm // raccolta durante EnumWindows (sotto dkFfMu)
+	dkFfDav uintptr             // la finestra in primo piano
+	dkFfB   = windows.NewCallback(func(h, lp uintptr) uintptr {
+		if v, _, _ := dkIsVisible.Call(h); v == 0 || len(dkFfRac) >= 60 {
+			return 1
+		}
+		var cloaked uint32
+		if r, _, _ := vtpDwmAttr.Call(h, 14, uintptr(unsafe.Pointer(&cloaked)), 4); r == 0 && cloaked != 0 {
+			return 1 // DWMWA_CLOAKED: app dello Store chiusa o su un altro desktop
+		}
+		n, _, _ := dkGetWindowTextLen.Call(h)
+		if n == 0 || n > 400 {
+			return 1
+		}
+		b := make([]uint16, n+1)
+		dkGetWindowText.Call(h, uintptr(unsafe.Pointer(&b[0])), n+1)
+		t := windows.UTF16ToString(b)
+		// il programma si chiede solo per le finestre che possono essere un browser o un servizio
+		cl := dkClasse(h)
+		if !strings.HasPrefix(cl, "Chrome_WidgetWin_") && cl != "MozillaWindowClass" && cl != "ApplicationFrameWindow" &&
+			!dock.TitoloHaServizio(t) {
+			return 1
+		}
+		exe := strings.ToLower(filepath.Base(processPath(dkPid(h))))
+		if dock.FamigliaBrowser(exe) == "" && !dock.TitoloHaServizio(t) {
+			return 1 // Discord, VS Code e le altre app fatte come Chrome
+		}
+		ic, _, _ := vtpIsIconic.Call(h)
+		dkFfRac = append(dkFfRac, dock.FinestraFilm{Exe: exe, Titolo: t, Davanti: h == dkFfDav, Ridotta: ic != 0})
+		return 1
+	})
+)
+
+// dockTitoliBrowser: i titoli delle finestre dei browser (la scheda attiva di ognuna), al massimo
+// ogni 3 secondi.
+func dockTitoliBrowser() []string {
+	dkMusMu.Lock()
+	defer dkMusMu.Unlock()
+	if time.Since(dkBrAt) < 3*time.Second {
+		return dkBrTitoli
+	}
+	dkBrAt = time.Now()
+	dkTitoli = nil
+	dkEnumWindows.Call(dkTitoliB, 0)
+	titoli := dkTitoli
+	dkTitoli = nil
+	// slice nuova ogni volta: quella di prima può essere ancora in mano a chi l'ha chiesta (fuori dal lock)
+	nuovi := make([]string, 0, len(titoli))
+	for _, x := range titoli {
+		exe, t, _ := strings.Cut(x, "\x00")
+		if dockNomeLettore(exe, "") == "Browser" {
+			nuovi = append(nuovi, t)
+		}
+	}
+	dkBrTitoli = nuovi
+	return dkBrTitoli
 }
 
 // dockNomeLettore: il nome da mostrare per il programma che suona.

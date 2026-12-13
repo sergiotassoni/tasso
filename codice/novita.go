@@ -81,6 +81,10 @@ func novitaPatchFino(s *Settings) string {
 	return d.AddDate(0, 0, giorniNovita).Format("2006-01-02")
 }
 
+// novitaPatchAppena: in questa apertura Tasso è passato a una versione nuova (la pagina mostra una
+// volta l'avviso con il tasto per le novità; collaudo 3.3.2, D-12).
+var novitaPatchAppena bool
+
 func novitaPatchFinoOra() string {
 	setMu.Lock()
 	defer setMu.Unlock()

@@ -272,7 +272,8 @@ try {
   $mem = [int](100 - 100 * $os.FreePhysicalMemory / $os.TotalVisibleMemorySize)
   $c1 = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average; Start-Sleep -Seconds 2; $c2 = (Get-CimInstance Win32_Processor | Measure-Object LoadPercentage -Average).Average
   if ([math]::Min($c1, $c2) -gt 90 -or $mem -gt 92) { F 'of_slow_now' 'p' ('Il PC è sotto sforzo adesso (processore ' + [int]$c2 + '%, memoria ' + $mem + '%).') }
-  if (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue) {
+  # giro 10 (G10-02): solo sui portatili (decisione di Ottimizza tutto): un UPS in USB è una "batteria" ma non del portatile
+  if ($TassoPortatile -and (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)) {
     $fc = (Get-CimInstance -Namespace root\wmi -ClassName BatteryFullChargedCapacity -ErrorAction SilentlyContinue | Select-Object -First 1).FullChargedCapacity
     $dc = (Get-CimInstance -Namespace root\wmi -ClassName BatteryStaticData -ErrorAction SilentlyContinue | Select-Object -First 1).DesignedCapacity
     if ($fc -and $dc -and ($fc / $dc) -lt 0.6) { F 'of_battery' 'p' ('La batteria tiene solo il ' + [int](100 * $fc / $dc) + '% della carica che aveva da nuova.') }

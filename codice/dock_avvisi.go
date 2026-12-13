@@ -284,6 +284,7 @@ func dockAvvisiGiro(ferma chan struct{}) bool {
 	defer job.close()
 	finito := make(chan struct{})
 	go func() {
+		defer guard("dock_avvisi.go:ferma") // giro 2 (N-03)
 		select {
 		case <-ferma:
 			job.kill()

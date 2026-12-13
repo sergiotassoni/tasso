@@ -218,3 +218,41 @@ func bentornatoFinestra(pronto, partitoNascosto, puliziaAutomatica, schermoInter
 	}
 	return bentFinestraApri
 }
+
+// Richiesta di Sergio (12/12, guida periferiche, codice 10): "Spegni del tutto il PC". Con l'avvio rapido
+// di Windows "Arresta il sistema" non spegne davvero le schede (Wi-Fi/Bluetooth Intel col codice 10 spesso
+// ripartono solo così). shutdown.exe /s /t 0 spegne senza avvio rapido: secondo la guida ufficiale di
+// Microsoft del comando shutdown l'avvio rapido si prepara solo con /hybrid (correzioni-2: tolto "/full",
+// che quella guida non elenca). Se shutdown.exe non accetta, ExitWindowsEx (EWX_POWEROFF senza
+// EWX_HYBRID_SHUTDOWN è già uno spegnimento completo).
+const (
+	msgSpegniBoost   = "Prima spegni il Boost (rimette tutto com'era), poi riprova."
+	msgSpegniNonVa   = "Windows non ha accettato lo spegnimento: spegni dal menu Start."
+	confermaSpegnere = "conferma"
+)
+
+// argsSpegniDelTutto: gli argomenti di shutdown.exe per lo spegnimento completo, subito.
+var argsSpegniDelTutto = []string{"/s", "/t", "0"}
+
+// spegniDelTuttoCon: mai senza la conferma della finestra, mai mentre Tasso lavora (pulizia, aggiornamenti,
+// ottimizzazioni: lo dice) né con il Boost acceso (lo dice: spegnendolo si rimette tutto com'era).
+// "ok" = Windows si sta spegnendo; "no" = senza conferma; altrimenti la frase da mostrare (italiano).
+func spegniDelTuttoCon(conferma string, occupato, boostAcceso func() bool, d fineDeps) string {
+	if conferma != confermaSpegnere {
+		return "no"
+	}
+	if occupato() {
+		return "Tasso sta lavorando: riprova quando ha finito."
+	}
+	if boostAcceso() {
+		return msgSpegniBoost
+	}
+	if shutdownConRiprova(d.shutdown, argsSpegniDelTutto).OK {
+		d.arma(time.Duration(riservaSecondi) * time.Second)
+		return "ok"
+	}
+	if d.esci() == nil {
+		return "ok"
+	}
+	return msgSpegniNonVa
+}

@@ -21,6 +21,9 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"tasso/aspettagioco"
+	"tasso/modipc"
 )
 
 // ---------------- Salute del PC ----------------
@@ -458,6 +461,14 @@ var (
 // gameTarget: la modalità che Tasso ha messo da solo all'apertura del gioco.
 var gameTarget atomic.Value
 
+// modoMano (giro 12, G12-02): durante la partita in corso l'utente ha scelto una modalità a mano
+// (modoCambia): cambiando gioco la modalità gioco automatica non la toglie più da sola. Si azzera
+// quando comincia una partita nuova.
+var modoMano atomic.Bool
+
+// modoManoSegna: una modalità scelta a mano (finestra, isola, menu dell'icona).
+func modoManoSegna() { modoMano.Store(true) }
+
 // gameResumeDone: al primo giro dopo l'avvio controllo se era rimasta in sospeso una partita
 // (PC spento in gioco): in quel caso rimetto la modalità di prima.
 var gameResumeDone atomic.Bool
@@ -544,7 +555,17 @@ func gameTick() {
 			}
 			setMu.Lock()
 			before := settings.ModeBeforeGame
+			vecchio := settings.GameTarget
 			setMu.Unlock()
+			if t, _ := gameTarget.Load().(string); t != "" {
+				vecchio = t
+			}
+			// giro 12 (G12-02): una modalità scelta a mano durante la partita (es. Silenziosa) non si toglie
+			// da sola: si cambia solo se quella di adesso è ancora quella messa per la partita.
+			if prev != target && !modipc.GiocoNuovoCambia(prev, target, vecchio, before, modoMano.Load()) {
+				emit("onGameMode", map[string]interface{}{"active": true, "game": name, "mode": prev, "tua": true})
+				return
+			}
 			if prev != target {
 				back := before
 				if back == "" { // il primo gioco non aveva cambiato niente: ricordo la modalità di adesso
@@ -563,6 +584,7 @@ func gameTick() {
 		if !gameActive {
 			gameActive, gameName = true, name
 			gameMu.Unlock()
+			modoMano.Store(false) // partita nuova: conta solo una scelta fatta da adesso
 			// Modalità scelta per questo gioco (Potenza per ogni gioco o Regola con Tasso), altrimenti Gaming.
 			target, m := gameModeTarget(name)
 			// Con una scelta per questo gioco la metto sempre; senza, non abbasso FPS a Gaming, e non
@@ -669,7 +691,8 @@ func aspettaModoGioco(max time.Duration) {
 // senza Tasso aperto nessuno la rimetterebbe a fine partita. Aspetta la fine (Tasso sta per chiudersi).
 // Se non riesce, ModeBeforeGame resta e la rimette il prossimo avvio di Tasso.
 func modalitaGiocoPerUscita() {
-	aspettaModoGioco(150 * time.Second) // setMode dura al massimo 2 minuti
+	// correzioni-5 (gaming-B): setMode dura al massimo 2 minuti, più l'attesa della Modalità riunione (setModeOpt: al massimo 3)
+	aspettaModoGioco(5*time.Minute + 30*time.Second)
 	setMu.Lock()
 	back, cur, saved := settings.ModeBeforeGame, settings.Mode, settings.GameTarget
 	setMu.Unlock()
@@ -688,7 +711,12 @@ func modalitaGiocoPerUscita() {
 }
 
 func setAutoGame(on bool) string {
-	updateSettings(func(s *Settings) { s.AutoGame, s.AutoGameTune = on, false })
+	// BUG-C2-02: la risposta dice se settings.json si è salvato. In memoria la scelta resta (chi chiama è
+	// il Boost automatico o il profilo gioco, già accesi in questa sessione: togliere qui la modalità
+	// gioco automatica li farebbe lavorare a metà).
+	if !updateSettings(func(s *Settings) { s.AutoGame, s.AutoGameTune = on, false }) {
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -744,7 +772,15 @@ func sceltaGioco(pids []uint32, davanti, prima uint32) int {
 
 // runningGameOra: il controllo vero, senza la memoria di 3 secondi.
 func runningGameOra() (string, uint32) {
-	withWin := pidsWithBigWindow()
+	return trovaGioco(pidsWithBigWindow())
+}
+
+// trovaGioco: fra i processi con una finestra (withWin) quello che è un gioco (stessa lista e regole
+// di sempre: cartelle dei giochi, libreria di Tasso, notGameExe).
+func trovaGioco(withWin map[uint32]bool) (string, uint32) {
+	if len(withWin) == 0 {
+		return "", 0
+	}
 	libDirs, libExes := libraryGamePaths()
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -774,6 +810,66 @@ func runningGameOra() (string, uint32) {
 		return "", 0
 	}
 	return nomi[i], pids[i]
+}
+
+// giocoAlClic (3.3.2, Test Boost con LoL): il gioco aperto quando premi un pulsante in Tasso. Come
+// runningGame, ma vale anche un gioco con la finestra ridotta a icona o nascosta (schermo intero
+// esclusivo lasciato con Alt+Tab: in quel momento davanti c'è Tasso). Non tocca la memoria di
+// runningGame: per il resto di Tasso un gioco nascosto non è "aperto".
+func giocoAlClic() string {
+	if g := runningGame(); g != "" {
+		return g
+	}
+	_, ridotti := pidsWithWindows(aspettagioco.MinW, aspettagioco.MinH)
+	r, _ := trovaGioco(ridotti)
+	return aspettagioco.AlClic("", r)
+}
+
+// giocoDavanti: il gioco in primo piano adesso (stesse regole di runningGame), "" se davanti c'è
+// altro (Tasso, il desktop, un browser...). Se lo trova, runningGame lo ricorda subito (anche il
+// numero del processo, per il pannellino e PresentMon).
+// giro 10 (G10-06): conta solo se la finestra davanti è grande e non ridotta a icona
+// (aspettagioco.DavantiGrande, la regola della finestra grande di runningGame): una finestrella di un
+// programma d'appoggio nella cartella del gioco non fa partire la misura sul programma sbagliato.
+func giocoDavanti() string {
+	pid, f := finestraDavanti()
+	if pid == 0 || pid == uint32(os.Getpid()) || !aspettagioco.DavantiGrande(f) {
+		return ""
+	}
+	orig := processPath(pid)
+	path := strings.ToLower(orig)
+	exe := strings.ToLower(filepath.Base(path))
+	if path == "" || notGameExe[exe] || !strings.HasSuffix(exe, ".exe") {
+		return ""
+	}
+	libDirs, libExes := libraryGamePaths()
+	if !isGamePath(path, exe, libDirs, libExes) {
+		return ""
+	}
+	nome := strings.TrimSuffix(filepath.Base(orig), filepath.Ext(orig))
+	rgMu.Lock()
+	rgNome, rgPid, rgQuando = nome, pid, time.Now()
+	rgMu.Unlock()
+	gamePid.Store(pid)
+	return nome
+}
+
+// aspettaGiocoDavanti: se il gioco non è già davanti, dice (manda) "Torna nel gioco: lo aspetto per
+// 20 secondi" e lo cerca ogni secondo. Restituisce il gioco davanti, o "" se non è tornato in tempo
+// (o se fermo dice di smettere). Va chiamata fuori dai lucchetti.
+func aspettaGiocoDavanti(manda func(string), fermo func() bool) string {
+	g := giocoDavanti()
+	if !aspettagioco.DaAspettare(g) {
+		return g
+	}
+	if manda != nil {
+		manda(aspettagioco.MsgAspetto)
+	}
+	aspettagioco.Aspetta(aspettagioco.Secondi*time.Second, aspettagioco.Passo, func() bool {
+		g = giocoDavanti()
+		return g != ""
+	}, fermo, time.Sleep)
+	return g
 }
 
 // isGamePath: il programma (percorso e nome in minuscolo) è un gioco? Sì se sta in una cartella
@@ -857,43 +953,76 @@ var (
 
 type rect struct{ Left, Top, Right, Bottom int32 }
 
-func enumWinProc(hwnd uintptr, _ uintptr) uintptr {
-	if v, _, _ := pIsWindowVisible.Call(hwnd); v == 0 {
-		return 1
-	}
+// enumRidotti: i processi con una finestra solo ridotta a icona o nascosta ma grande (per il clic
+// sui pulsanti che vogliono il gioco aperto, aspettagioco.Conta). Sotto enumMu, come enumPids.
+var enumRidotti map[uint32]bool
+
+// finestraDi: visibile, ridotta a icona e misure di una finestra (per aspettagioco.Conta).
+func finestraDi(hwnd uintptr) aspettagioco.Finestra {
+	var f aspettagioco.Finestra
+	v, _, _ := pIsWindowVisible.Call(hwnd)
+	ic, _, _ := pIsIconic.Call(hwnd)
+	f.Visibile, f.Icona = v != 0, ic != 0
 	// Gioco ridotto a icona (sei andato su Chrome un attimo): conta lo stesso come aperto.
-	if ic, _, _ := pIsIconic.Call(hwnd); ic != 0 {
-		var pid uint32
-		pGetWindowPid.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-		if pid != 0 {
-			enumPids[pid] = true
-		}
-		return 1
+	if !f.Icona {
+		var r rect
+		pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+		f.W, f.H = r.Right-r.Left, r.Bottom-r.Top
 	}
-	var r rect
-	pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
-	if r.Right-r.Left < enumMinW || r.Bottom-r.Top < enumMinH {
+	return f
+}
+
+// finestraDavanti (giro 10, G10-06): la finestra in primo piano adesso e il suo processo (0 = nessuna).
+func finestraDavanti() (uint32, aspettagioco.Finestra) {
+	h, _, _ := pForegroundWin.Call()
+	if h == 0 {
+		return 0, aspettagioco.Finestra{}
+	}
+	var pid uint32
+	pGetWindowPid.Call(h, uintptr(unsafe.Pointer(&pid)))
+	return pid, finestraDi(h)
+}
+
+func enumWinProc(hwnd uintptr, _ uintptr) uintptr {
+	f := finestraDi(hwnd)
+	grande, ridotta := aspettagioco.Conta(f, enumMinW, enumMinH)
+	if !grande && !ridotta {
 		return 1
 	}
 	var pid uint32
 	pGetWindowPid.Call(hwnd, uintptr(unsafe.Pointer(&pid)))
-	if pid != 0 {
+	if pid == 0 {
+		return 1
+	}
+	if grande {
 		enumPids[pid] = true
+	} else {
+		enumRidotti[pid] = true
 	}
 	return 1
 }
 
 // pidsWithBigWindow: i processi che hanno una finestra visibile grande (un gioco ce l'ha,
 // i servizi e gli helper in background no).
-func pidsWithBigWindow() map[uint32]bool { return pidsWithWindow(640, 400) }
+func pidsWithBigWindow() map[uint32]bool { return pidsWithWindow(aspettagioco.MinW, aspettagioco.MinH) }
 
 func pidsWithWindow(minW, minH int32) map[uint32]bool {
+	g, _ := pidsWithWindows(minW, minH)
+	return g
+}
+
+// pidsWithWindows: come pidsWithWindow, più i processi con una finestra solo ridotta a icona o
+// nascosta ma grande (ridotti; un processo con una finestra grande non c'è anche lì).
+func pidsWithWindows(minW, minH int32) (grandi, ridotti map[uint32]bool) {
 	enumMu.Lock()
 	defer enumMu.Unlock()
-	enumPids = map[uint32]bool{}
+	enumPids, enumRidotti = map[uint32]bool{}, map[uint32]bool{}
 	enumMinW, enumMinH = minW, minH
 	pEnumWindows.Call(enumCallback, 0)
-	return enumPids
+	for p := range enumPids {
+		delete(enumRidotti, p)
+	}
+	return enumPids, enumRidotti
 }
 
 // togliWifiVecchi: le cartelle tasso_wifi_* lasciate da un'esportazione interrotta delle versioni

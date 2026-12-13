@@ -53,15 +53,24 @@ if ($open.Count) { Say 'Chiudo i launcher aperti o bloccati...'; $open | Stop-Pr
 $steam = ''; try { $steam = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Valve\Steam' -Name SteamPath -ErrorAction Stop).SteamPath } catch {}
 $dirs = @()
 if ($steam) { $steam = $steam -replace '/', '\'; $dirs += (Join-Path $steam 'appcache\httpcache') }
-$dirs += (Join-Path $env:LOCALAPPDATA 'Steam\htmlcache')
+# giro 3 (G3-01): il browser interno di Steam si svuota TUTTO (come nella 3.3.1: è la cura di "Steam
+# bianco"), con Clear-FolderIntera: Tasso.exe lo fa solo per queste cartelle precise.
+$intere = @((Join-Path $env:LOCALAPPDATA 'Steam\htmlcache'))
+if ($TassoSteam) { $intere += (Join-Path $TassoSteam 'config\htmlcache'); $intere += (Join-Path $TassoSteam 'htmlcache') }
 $dirs += @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved') -Directory -Filter 'webcache*' -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
 $dirs += (Join-Path $env:LOCALAPPDATA 'Electronic Arts\EA Desktop\CEF\BrowserCache')
 $dirs += (Join-Path $env:LOCALAPPDATA 'Battle.net\BrowserCaches')
 $dirs += (Join-Path $env:LOCALAPPDATA 'Riot Games\Riot Client\Cache')
-$f = [long]0
-foreach ($d in $dirs) { if ($d -and (Test-Path -LiteralPath $d)) { $f += Clear-Folder $d } }
+$f = [long]0; $trovate = 0
+Reset-Rimasti
+foreach ($d in $dirs) { if ($d -and (Test-Path -LiteralPath $d)) { $trovate++; $f += Clear-Folder $d } }
+foreach ($d in ($intere | Select-Object -Unique)) { if ($d -and (Test-Path -LiteralPath $d)) { $trovate++; $f += Clear-FolderIntera $d } }
 Freed $f
-Say ('Pagine salvate dei launcher svuotate: ' + (Fmt $f) + '. Giochi, account e salvataggi non sono stati toccati.')
+# "svuotate" solo se è vero: se Tasso ha lasciato qualcosa (in uso, protetto, cartella rifiutata) lo dico
+# giro 4: e se non c'era nessuna cartella da svuotare, lo dico
+if ($trovate -eq 0) { Say 'Non ho trovato pagine salvate dei launcher da svuotare.' }
+elseif (Test-Rimasti) { Say ('Pagine salvate dei launcher svuotate solo in parte: ' + (Fmt $f) + '. Giochi, account e salvataggi non sono stati toccati.'); Say-Rimasti }
+else { Say ('Pagine salvate dei launcher svuotate: ' + (Fmt $f) + '. Giochi, account e salvataggi non sono stati toccati.') }
 Say 'Ora riapri il launcher: il primo avvio può essere un po'' più lento. Se Steam resta bianco, riavvia il PC.'
 `},
 	{ID: "fix_game_screen", Name: "Schermo nero, gioco bloccato o risoluzione sbagliata", Desc: "Prova a far ripartire la scheda video senza riavviare il PC (come Win + Ctrl + Maiusc + B: lo schermo lampeggia) e ti dice i tasti per rimettere a posto lo schermo.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
@@ -82,15 +91,23 @@ else { Say 'Da qui non sono riuscito a far ripartire la scheda video: premi insi
 if ($TassoUfficio) { Say 'Consigli: se lo schermo giusto resta nero premi Win + P e scegli "Solo schermo PC", "Duplica" o "Estendi". Se la risoluzione è strana: tasto destro sul desktop > Impostazioni schermo > Risoluzione consigliata.' }
 else { Say 'Consigli: se il gioco è piccolo o tagliato premi Alt + Invio (passa da finestra a schermo intero). Se lo schermo giusto resta nero premi Win + P e scegli "Solo schermo PC" o "Duplica". Se la risoluzione è strana: tasto destro sul desktop > Impostazioni schermo > Risoluzione consigliata.' }
 `},
-	{ID: "fix_game_fps", Name: "Pochi FPS (il gioco va lento)", Desc: "Sceglie il piano energetico più veloce per il tuo PC, accende la Modalità Gioco di Windows e ti dice cosa sta rubando potenza.", Level: 0, Minutes: 0.4, Timeout: 5 * time.Minute, Script: modeBase + `
-Use-HighPerf
-Set-CpuMax 100
+	{ID: "fix_game_fps", Name: "Pochi FPS (il gioco va lento)", Desc: "Sui PC fissi sceglie il piano energetico più veloce (sui portatili non lo cambia), accende la Modalità Gioco di Windows e ti dice cosa sta rubando potenza.", Level: 0, Minutes: 0.4, Timeout: 5 * time.Minute, Script: modeBase + `
+# giro 9 (G9-06): sui portatili il piano energetico non si cambia (come Ottimizza tutto): a batteria
+# "Prestazioni elevate" e il processore al 100% scaricherebbero il portatile in fretta.
+# giro 10 (G10-02): "portatile" è la decisione di Ottimizza tutto ($TassoPortatile, da Go): un PC fisso
+# con un gruppo di continuità (UPS) in USB ha una "batteria" ma non è un portatile.
+if ($TassoPortatile -and $TassoPortatileDubbio) { Say 'Non sono riuscito a capire se questo PC è un portatile: per sicurezza non cambio il piano energetico.' }
+elseif ($TassoPortatile) { Say 'Sui portatili non cambio il piano energetico: a batteria si scaricherebbe in fretta. Quando giochi tieni attaccato il caricatore.' }
+else {
+  Use-HighPerf
+  Set-CpuMax 100
+}
 # La Modalità Gioco è nella foto di "com'era" (passoConFoto): Torna indietro la rimette.
 $gmv = $null; try { $gmv = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\GameBar' -Name AutoGameModeEnabled -ErrorAction Stop).AutoGameModeEnabled } catch {}
 if ($gmv -eq 0) { SetDw 'HKCU:\Software\Microsoft\GameBar' 'AutoGameModeEnabled' 1; Say 'Accesa la Modalità Gioco di Windows: mentre giochi Windows non fa partire aggiornamenti e lavori in sottofondo.' }
 else { Say 'La Modalità Gioco di Windows è accesa.' }
 Say 'Per tornare come prima: Impostazioni > Torna indietro > "Impostazioni di Windows" (rimette il piano energetico, il processore e la Modalità Gioco com''erano).'
-$bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+$bat = $null; if ($TassoPortatile) { $bat = Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1 }
 if ($bat -and $bat.BatteryStatus -eq 1) { Say 'ATTENZIONE: il portatile va a batteria. A batteria la scheda video va molto più piano: attaccalo alla corrente per giocare.' }
 $os = Get-CimInstance Win32_OperatingSystem -ErrorAction SilentlyContinue
 if ($os -and $os.TotalVisibleMemorySize) {
@@ -189,13 +206,17 @@ Say 'Se l''errore resta: ripara il gioco dal suo launcher (Steam: Verifica integ
 	{ID: "fix_discord", Name: "Discord non si apre, non si aggiorna o non ti sentono", Desc: "Chiude Discord bloccato, svuota la sua cache (non i messaggi né l'accesso) e controlla che il microfono non sia bloccato da Windows.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
 $p = @(Get-MyProcess Discord,DiscordPTB,DiscordCanary,Update | Where-Object { $_.Path -match 'Discord' })
 if ($p.Count) { Say 'Chiudo Discord bloccato...'; $p | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
-$f = [long]0
+$f = [long]0; $trovate = 0
+Reset-Rimasti
 foreach ($v in 'discord','discordptb','discordcanary') {
   $base = Join-Path $env:APPDATA $v
-  foreach ($c in 'Cache','Code Cache','GPUCache','DawnCache','DawnWebGPUCache') { $d = Join-Path $base $c; if (Test-Path -LiteralPath $d) { $f += Clear-Folder $d } }
+  foreach ($c in 'Cache','Code Cache','GPUCache','DawnCache','DawnWebGPUCache') { $d = Join-Path $base $c; if (Test-Path -LiteralPath $d) { $trovate++; $f += Clear-Folder $d } }
 }
 Freed $f
-Say ('Cache di Discord svuotata: ' + (Fmt $f) + '. Messaggi, server e accesso restano.')
+# giro 3: "svuotata" solo se è vero (giro 4: e solo se c'era una cache)
+if ($trovate -eq 0) { Say 'Non ho trovato la cache di Discord su questo PC.' }
+elseif (Test-Rimasti) { Say ('Cache di Discord svuotata solo in parte: ' + (Fmt $f) + '. Messaggi, server e accesso restano.'); Say-Rimasti }
+else { Say ('Cache di Discord svuotata: ' + (Fmt $f) + '. Messaggi, server e accesso restano.') }
 $mk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
 $v = ''; try { $v = [string](Get-ItemProperty -LiteralPath $mk -Name Value -ErrorAction Stop).Value } catch {}
 $nd = ''; try { $nd = [string](Get-ItemProperty -LiteralPath ($mk + '\NonPackaged') -Name Value -ErrorAction Stop).Value } catch {}

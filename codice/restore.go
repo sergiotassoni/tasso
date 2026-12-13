@@ -108,7 +108,68 @@ func rememberStartup(scope, name string, newState bool) {
 // (F14-3: allora la finestra non scrive "Fatto: impostazioni rimesse com'erano").
 func restoreOriginal() (msgs []string, ok, nulla bool) {
 	e := restoreOriginalEsito()
-	return e.msgs, e.ok && len(e.avvioNo) == 0 && e.ottOK, e.nulla
+	// giro 15 (G15-01): turbo della Silenziosa, porte USB, regolazioni per giocare, Privacy o Boost non
+	// tornati non fermavano niente: la finestra diceva anche "Fatto: impostazioni rimesse com'erano" e,
+	// con "e metti in pausa", spegneva Tasso. Adesso contano in ok (Tasso resta acceso e si può riprovare).
+	// G15-02: solo se "Rimetti tutto" è partito davvero (con una pulizia in corso non ha toccato niente:
+	// dire "Windows non ha lasciato rimettere…" sarebbe falso)
+	var resto []string
+	if e.partito {
+		resto = restoQualcosaDaRimettere(e.msgs)
+		e.msgs, e.nulla = restoNeiMessaggi(e.msgs, resto, e.nulla)
+	}
+	return e.msgs, e.ok && len(e.avvioNo) == 0 && e.ottOK && len(resto) == 0, e.nulla
+}
+
+// restoNeiMessaggi (giro 15, G15-02): ogni cosa non tornata si dice una volta (se il suo passo non l'ha
+// già detto, per esempio le regolazioni per giocare, che non lo dicevano mai, o lo script della Silenziosa
+// che non è partito); e se è rimasto qualcosa non si dice più "non c'è niente da rimettere".
+func restoNeiMessaggi(msgs, resto []string, nulla bool) ([]string, bool) {
+	if len(resto) == 0 {
+		return msgs, nulla
+	}
+	if nulla {
+		msgs, nulla = nil, false // c'era solo "Tasso non ha ancora cambiato impostazioni di Windows…"
+	}
+	for _, m := range resto {
+		if !giaDettoRimasto(msgs, m) {
+			msgs = append(msgs, m)
+		}
+	}
+	return msgs, nulla
+}
+
+// giaDettoRimasto: la frase m (o quella del suo passo che dice la stessa cosa) è già tra i messaggi.
+func giaDettoRimasto(msgs []string, m string) bool {
+	simili := map[string][]string{
+		msgUsbAudioRimasto: {"Non sono riuscito a rimettere il risparmio energetico delle porte USB"},
+		msgPrivacyRimasta:  {"Privacy: "},
+		msgBoostRimasto:    {"Qualcosa non si è potuto rimettere"},
+	}[m]
+	for _, x := range msgs {
+		if x == m {
+			return true
+		}
+		for _, p := range simili {
+			if strings.HasPrefix(x, p) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// restoQualcosaDaRimettere (giro 15, G15-01): dopo "Rimetti tutto com'era", cosa non è tornato e non
+// era già contato in ok (valoriDiPrimaRimasti più il Boost che chiede di premere di nuovo).
+func restoQualcosaDaRimettere(msgs []string) []string {
+	r := valoriDiPrimaRimasti()
+	for _, m := range msgs {
+		if strings.HasPrefix(m, "Qualcosa non si è potuto rimettere") {
+			r = append(r, msgBoostRimasto)
+			break
+		}
+	}
+	return r
 }
 
 // restoreOriginalDett: come restoreOriginal, ma i programmi all'avvio che non sono tornati com'erano
@@ -127,27 +188,31 @@ type esitoRimetti struct {
 	avvioNo []string // programmi all'avvio non tornati com'erano
 	ottOK   bool     // Ottimizza tutto: tutto rimesso (o niente da rimettere)
 	nulla   bool     // non c'era niente da rimettere
+	partito bool     // giro 15 (G15-02): è partito davvero (non c'era una pulizia in corso)
 }
 
 func restoreOriginalEsito() esitoRimetti {
 	e := esitoRimetti{ottOK: true}
-	e.msgs, e.ok, e.avvioNo = restoreOriginalDentro(&e.ottOK, &e.nulla)
+	e.msgs, e.ok, e.avvioNo = restoreOriginalDentro(&e.ottOK, &e.nulla, &e.partito)
 	return e
 }
 
-func restoreOriginalDentro(ottOK, nulla *bool) (msgs []string, ok bool, avvioNo []string) {
+func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool, avvioNo []string) {
 	if !claimRun() {
 		return []string{"Sta girando una pulizia: aspetta che finisca, poi rimetti com'era."}, false, nil
 	}
 	defer releaseRun()
+	*partito = true
 	profileForget()
 	// Prima del modeMu (ordine dei blocchi: bOpMu poi modeMu): se il Boost ha cambiato qualcosa
 	// (programmi chiusi, scheda video, mouse, modalità) lo rimetto anche qui.
+	provaFermaPerRimettiTutto() // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
 	if boostDaRimettere() {
 		msgs = append(msgs, boostOff(true)...)
 	}
 	modeMu.Lock()
 	defer modeMu.Unlock()
+	msgs = append(msgs, silenziosaRimetti()...) // 3.3.2: turbo e ricerca di Windows (silenziosa.go)
 	setMu.Lock()
 	snap := append(json.RawMessage(nil), settings.Snapshot...)
 	orig := map[string]bool{}

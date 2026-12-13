@@ -1,6 +1,6 @@
 package ottimizza
 
-// Le modifiche di Ottimizza tutto: 20 in Gaming, 14 in Ufficio (12 impostazioni che si rimettono
+// Le modifiche di Ottimizza tutto: 19 in Gaming (giro 9: contate, prima diceva 20), 14 in Ufficio (12 impostazioni che si rimettono
 // com'erano e 2 pulizie dei file inutili, che non si rimettono). Sette voci sono uguali nelle due
 // modalità (stesso id: effetti, riapertura, consigli, feedback, ricerca, orari, recapito). Su un PC
 // vero alcune si saltano da sole (per esempio "Più prestazioni a corrente" sui fissi e le voci solo

@@ -18,11 +18,12 @@ func TestBoostDaSpegnere(t *testing.T) {
 		vuole                   bool
 	}{
 		{"spento: niente da fare", false, false, false, t0, zero, min(60), false},
-		{"acceso da poco", true, false, false, t0, zero, min(14), false},
-		{"15 minuti senza giochi dall'accensione", true, false, false, t0, zero, min(15), true},
+		{"acceso da poco", true, false, false, t0, zero, min(29), false},
+		{"30 minuti senza giochi dall'accensione", true, false, false, t0, zero, min(30), true},
 		{"gioco aperto adesso: mai", true, true, false, t0, min(1), min(40), false},
 		{"gioco chiuso da 10 minuti: aspetta", true, false, false, t0, min(30), min(40), false},
-		{"gioco chiuso da 15 minuti: spegne", true, false, false, t0, min(30), min(45), true},
+		{"gioco chiuso da 30 minuti: spegne", true, false, false, t0, min(30), min(60), true},
+		{"gioco chiuso da 15 minuti: aspetta (Sergio 13/12: 30 minuti)", true, false, false, t0, min(30), min(45), false},
 		{"pulizia o aggiornamento in corso: aspetta", true, false, true, t0, zero, min(90), false},
 		{"finita la pulizia: spegne", true, false, false, t0, zero, min(90), true},
 		{"ultimo gioco visto prima di questa accensione: conta l'accensione", true, false, false, min(20), min(5), min(30), false},
@@ -33,10 +34,10 @@ func TestBoostDaSpegnere(t *testing.T) {
 			t.Errorf("%s: %v, volevo %v", c.nome, got, c.vuole)
 		}
 	}
-	if boostSpegniDopo != 15*time.Minute {
+	if boostSpegniDopo != 30*time.Minute { // Sergio 13/12
 		t.Errorf("boostSpegniDopo = %v", boostSpegniDopo)
 	}
-	if s := boostSpentoTesto(); s != "Boost spento da solo: nessun gioco aperto da 15 minuti. Il PC è tornato com'era." {
+	if s := boostSpentoTesto(); s != "Boost spento da solo: nessun gioco aperto da 30 minuti. Il PC è tornato com'era." {
 		t.Errorf("testo: %q", s)
 	}
 }

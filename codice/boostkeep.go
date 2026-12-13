@@ -46,6 +46,10 @@ func setBoostKeep(list []string) string {
 		}
 	}
 	sort.Strings(out)
-	updateSettings(func(s *Settings) { s.BoostKeep = out })
+	var prima []string
+	if !updateSettings(func(s *Settings) { prima, s.BoostKeep = s.BoostKeep, out }) {
+		rimettiInMemoria(func(s *Settings) { s.BoostKeep = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }

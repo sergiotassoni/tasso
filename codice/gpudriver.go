@@ -29,6 +29,8 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+
+	"tasso/promemoria"
 )
 
 const gpuDrvMax = 3 << 30 // un pacchetto NVIDIA pesa ~700 MB-1 GB: oltre 3 GB qualcosa non va
@@ -194,8 +196,9 @@ func nvParseOffer(b []byte) *nvOffer {
 
 const nvGpuScript = `
 $g = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { [string]$_.PNPDeviceID -match 'VEN_10DE' } | Select-Object -First 1)
-$lap = $false
-try { $lap = [bool](@(Get-CimInstance Win32_SystemEnclosure -ErrorAction Stop).ChassisTypes | Where-Object { $_ -in 8,9,10,11,12,14,18,21,30,31,32 }) } catch {}
+# giro 10 (G10-02): portatile = la decisione di Ottimizza tutto (prima qui contavano anche i telai 18 e 21,
+# che alcuni BIOS economici scrivono a caso sui fissi)
+$lap = [bool]($TassoPortatile -and -not $TassoPortatileDubbio)
 $rb = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
 $wu = [bool](Get-Process -Name TiWorker, TrustedInstaller -ErrorAction SilentlyContinue)
 if ($g.Count) { [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ name = [string]$g[0].Name; pnp = [string]$g[0].PNPDeviceID; ver = [string]$g[0].DriverVersion; laptop = $lap; reboot = $rb; wu = $wu }))) }
@@ -336,6 +339,12 @@ func gpuDrvCheck() {
 	}
 	o, err := nvLookup(g)
 	st := loadGpuDrvState()
+	// G7-04: l'ora in cui si è segnato "serve un riavvio" salvata con l'orologio avanti vale come adesso
+	// (e si salva): se no il riavvio fatto non si riconosceva finché l'orologio arrivava a quella data
+	if m, futura := promemoria.UnixNonFutura(st.Mark, time.Now()); futura && st.Reboot {
+		st.Mark = m
+		saveGpuDrvState(st)
+	}
 	if st.Reboot && st.NewVer == g.Ver {
 		st.Reboot = false
 		saveGpuDrvState(st)

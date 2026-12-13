@@ -1087,8 +1087,8 @@ func stato() map[string]interface{} {
 		"ia_attiva":       ia.Attivo(),
 		"ia_profilo":      profiloAttuale(),
 		"ia_livello":      i.LivelloIA,
-		"ia_media":        mediaPresente(),
-		"ia_piccola":      mediaPresente(),
+		"ia_media":        mediaPresenteSvelto(), // Officina SW-02: mai l'impronta di 4,5 GB qui
+		"ia_piccola":      mediaPresenteSvelto(),
 		"ia_gb":           map[string]float64{"piccola": vramPiccola, "piccola_min": vramPiccolaStrati(stratiPiccolaMin), "media": vramMedia, "grande": vramIntero},
 		"ia_corrette":     correzioniFatte(),
 		"gpu":             gpuAttuale(),
