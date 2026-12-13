@@ -25,7 +25,7 @@
   }
   /* Tastiera e lettori di schermo: è attiva una sola copia delle sezioni doppie (in Ufficio la bianca, altrimenti la nera).
      Se il focus era sulla copia che si spegne, passa allo stesso elemento della copia che si accende. */
-  function attiva(p){var on=p==='o'?'o':'g',sq='a[href],button,summary,img.zoom';
+  function attiva(p){var on=p==='o'?'o':'g',sq='a[href],button,summary,img.zoom,video[controls]';
     [].slice.call(root.querySelectorAll('.split:not(.pair):not(.s-hero)>.face')).forEach(function(fc){var off=!fc.classList.contains(on);
       if(off)fc.setAttribute('aria-hidden','true');else fc.removeAttribute('aria-hidden');
       var q=[].slice.call(fc.querySelectorAll(sq));q.forEach(function(e){e.tabIndex=off?-1:0;});
@@ -195,3 +195,9 @@
  function ancora2(){if(!mosso)ancora();}
  pari();ancora();if(document.fonts)document.fonts.ready.then(function(){pari();ancora2();});
  window.addEventListener('load',function(){pari();ancora2();setTimeout(ancora2,700);});})();
+/* Video del Telecomando (3.3.2): c'e' una copia per meta' (Gaming e Ufficio). Quando ne parte una,
+   l'altra si ferma, cosi' ne gira sempre una sola. Nessuna partenza da sola: la fai partire tu. */
+(function(){
+  var vv=[].slice.call(document.querySelectorAll('video.tel-v'));
+  vv.forEach(function(v){v.addEventListener('play',function(){vv.forEach(function(x){if(x!==v&&!x.paused)x.pause();});});});
+})();
