@@ -15,7 +15,7 @@ Key facts: free · Windows 10/11 64-bit · administrator account · languages: I
 
 ## Download
 
-- [Download TassoSetup.exe](https://github.com/sergiotassoni/tasso/releases/latest/download/TassoSetup.exe): signed installer for Tasso 3.3.2, Tasso Zip 1.3.5 and Tasso PDF 1.1.5 (about 84 MB)
+- [Download TassoSetup.exe](https://github.com/sergiotassoni/tasso/raw/main/TassoSetup.exe): signed installer for Tasso 3.3.2, Tasso Zip 1.3.5 and Tasso PDF 1.1.5 (about 84 MB)
 - [Microsoft Store](https://apps.microsoft.com/detail/xp9b5fb6106h1w): the same program from the Microsoft Store, product ID XP9B5FB6106H1W
 - [All versions on GitHub](https://github.com/sergiotassoni/tasso/releases)
 
