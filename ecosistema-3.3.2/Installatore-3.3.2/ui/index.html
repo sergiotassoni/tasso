@@ -1,0 +1,792 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Tasso Setup</title>
+<style>
+/* Caratteri del sito di Tasso (Archivo, Onest, JetBrains Mono - SIL OFL 1.1), dentro la pagina: niente internet. */
+/*CARATTERI*/
+:root{
+  --bg:#050506;--side:#08090B;--panel:#0B0C0F;--line:#1F2128;--text:#F4F5F7;--muted:#8A8F9C;
+  --a1:#2FF3A6;--a2:#A97BFF;--a3:#4DA8FF;--a4:#FFB547;--ink:#03140C;--red:#FF6B5C;
+  --display:'TassoArchivo','Bahnschrift','Segoe UI Variable Display','Segoe UI',sans-serif;
+  --body:'TassoOnest','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+  --mono:'TassoMono','Cascadia Mono','Consolas',monospace;
+  --soft:color-mix(in srgb,var(--text) 74%,var(--bg));
+  --panel2:color-mix(in srgb,var(--panel) 92%,var(--text) 3%);
+  --hover:color-mix(in srgb,var(--panel) 90%,var(--text) 5%);
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--body);font-size:14px;overflow:hidden;user-select:none;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible,label:has(input:focus-visible){outline:1px solid var(--a1);outline-offset:2px}
+input[type=checkbox]{appearance:none;-webkit-appearance:none;width:18px;height:18px;flex:0 0 18px;margin:0;border:1px solid #3A3D47;border-radius:5px;background:transparent;cursor:pointer;display:grid;place-items:center;transition:background .15s,border-color .15s}
+input[type=checkbox]::after{content:"";width:5px;height:9px;border:solid var(--ink);border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg);opacity:0}
+input[type=checkbox]:checked{background:var(--a1);border-color:var(--a1);box-shadow:0 0 10px color-mix(in srgb,var(--a1) 35%,transparent)}
+input[type=checkbox]:checked::after{opacity:1}
+input[type=checkbox]:disabled{cursor:default;opacity:.55;box-shadow:none}
+.app{display:flex;height:100%;opacity:0;transition:opacity .18s ease-out}
+/* all'avvio la pagina compare solo quando i testi sono pronti (niente pulsanti vuoti) */
+.app.pronto{opacity:1}
+/* barra a sinistra, come Tasso */
+aside{width:212px;flex:0 0 212px;background:var(--side);border-right:1px solid var(--line);padding:22px 14px 20px;display:flex;flex-direction:column;gap:30px}
+.brand{display:flex;align-items:center;gap:12px;padding:0 6px}
+.brand img{width:40px;height:40px;flex:none}
+.brand b{font-family:var(--display);font-weight:800;font-stretch:112%;font-size:19px;letter-spacing:.02em;display:block;line-height:1.1}
+.brand small{display:inline-block;margin-top:4px;font:500 11.5px var(--mono);letter-spacing:.2em;color:var(--muted);text-transform:uppercase;border:1px solid var(--line);border-radius:5px;padding:2px 6px}
+ol.passi{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+ol.passi li{display:flex;align-items:center;gap:12px;padding:10px 10px;border-radius:9px;color:var(--muted);font-weight:500;font-size:13.5px}
+ol.passi li i{font:500 11.5px var(--mono);letter-spacing:.08em;font-style:normal;width:24px;color:#565B67}
+ol.passi li.on{background:var(--panel);color:var(--text);font-weight:600;box-shadow:inset 0 0 0 1px var(--line)}
+ol.passi li.on i{color:var(--a1)}
+ol.passi li.fatto{color:var(--soft)}
+ol.passi li.fatto i{color:var(--a1)}
+.ver{margin-top:auto;padding:0 6px;font:500 11.5px var(--mono);letter-spacing:.2em;color:#565B67}
+main{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;background:radial-gradient(120% 70% at 100% 0%,color-mix(in srgb,var(--a2) 5%,transparent),transparent 60%)}
+.pagina{display:none;flex:1;padding:22px 34px 8px;flex-direction:column;gap:14px;overflow-y:auto}
+.pagina.on{display:flex;animation:entra .2s ease-out}
+@keyframes entra{from{opacity:0;transform:translateY(6px)}}
+/* i figli non si schiacciano quando il contenuto non ci sta (la pagina scorre): la riga .k non
+   perde il suo spazio sotto e la sua linea non taglia le lettere (F17-9) */
+.pagina>*{flex-shrink:0}
+.pagina::-webkit-scrollbar{width:10px}.pagina::-webkit-scrollbar-thumb{background:var(--line);border-radius:10px;border:3px solid var(--bg)}
+/* scritta piccola in maiuscoletto spaziato, con la linea sotto come la Home di Tasso */
+.k{font:500 11.5px var(--mono);letter-spacing:.22em;color:var(--muted);text-transform:uppercase;padding-bottom:13px;border-bottom:1px solid var(--line);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.k::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--a1);box-shadow:0 0 10px var(--a1);margin-right:12px;vertical-align:1px}
+#p5 .k::before{background:var(--red);box-shadow:0 0 10px var(--red)}
+h1{margin:0;font-family:var(--display);font-weight:800;font-stretch:116%;letter-spacing:-.02em;font-size:29px;line-height:1.08;text-transform:uppercase}
+h1::after{content:"";display:block;width:40px;height:3px;background:var(--a1);margin-top:12px}
+h1:focus{outline:none}
+.sub{color:var(--muted);margin:0;line-height:1.55;max-width:560px;font-size:13.5px}
+/* il tasso grande della Home di Tasso */
+.gmask{display:block;flex:none;width:64px;height:auto;overflow:visible}
+.gmask .eye{filter:drop-shadow(0 0 8px color-mix(in srgb,var(--a1) 65%,transparent))}
+.gmask .look{animation:tlook 6s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.gmask .eye{animation:gblink 6s infinite;transform-box:fill-box;transform-origin:center}
+@keyframes tlook{0%,62%,100%{transform:translateX(0)}68%,76%{transform:translateX(-45%)}82%,88%{transform:translateX(45%)}94%{transform:translateX(0)}}
+@keyframes gblink{0%,30%,34%,94%,98%,100%{transform:scaleY(1)}32%,96%{transform:scaleY(.1)}}
+.testa{display:flex;align-items:center;gap:24px}
+.testa>div{min-width:0;display:flex;flex-direction:column;gap:12px}
+.testa.big{gap:34px}
+.testa.big .gmask{width:136px}
+.testa.big h1{font-size:40px;letter-spacing:-.03em;font-stretch:122%}
+.lingue{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:2px}
+.lingue button{display:flex;justify-content:space-between;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;font-size:14.5px;font-weight:600;text-align:left;transition:border-color .15s,background .15s}
+.lingue button span{font:500 11.5px var(--mono);letter-spacing:.18em;color:#565B67;text-transform:uppercase}
+.lingue button:hover{background:var(--hover);border-color:#2C2F38}
+.lingue button.on{border-color:color-mix(in srgb,var(--a1) 70%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--a1) 9%,var(--panel)),var(--panel) 70%)}
+.lingue button.on span{color:var(--a1)}
+.comp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.carta{display:flex;gap:13px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 13px;cursor:pointer;transition:border-color .15s,opacity .15s,background .15s}
+.carta:hover{background:var(--hover)}
+.carta.si{border-color:color-mix(in srgb,var(--a1) 38%,var(--line));background:linear-gradient(135deg,color-mix(in srgb,var(--a1) 6%,var(--panel)),var(--panel) 60%)}
+.carta img{width:40px;height:40px;flex:0 0 40px}
+.carta .t{flex:1;min-width:0}
+.carta b{display:block;font-family:var(--display);font-weight:700;font-stretch:108%;font-size:15px}
+.carta p{margin:3px 0 0;color:var(--muted);line-height:1.38;font-size:12px}
+.carta .badge{display:inline-block;margin-top:6px;font:500 11.5px var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--a2);border:1px solid color-mix(in srgb,var(--a2) 35%,var(--line));border-radius:5px;padding:2px 6px}
+.nota{border:1px solid var(--line);border-left:2px solid var(--a2);border-radius:8px;padding:10px 14px;color:var(--soft);line-height:1.5;font-size:12.5px;white-space:pre-line;background:color-mix(in srgb,var(--panel) 60%,transparent)}
+.nota.avviso{border-color:color-mix(in srgb,var(--a4) 40%,var(--line));border-left-color:var(--a4);color:var(--a4)}
+.nota.errore{border-color:color-mix(in srgb,var(--red) 45%,var(--line));border-left-color:var(--red);color:var(--red)}
+#errTesto{white-space:pre-line;overflow-wrap:anywhere}
+.riga{display:flex;gap:10px;align-items:center}
+input[type=text]{flex:1;min-width:0;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px 14px;font:500 13px var(--mono);user-select:text}
+input[type=text]:focus{outline:none;border-color:color-mix(in srgb,var(--a1) 70%,var(--line))}
+.percorsi{display:flex;flex-direction:column;border-block:1px solid var(--line)}
+.percorsi div{display:flex;align-items:center;gap:12px;padding:8px 4px}
+.percorsi div+div{border-top:1px solid var(--line)}
+.percorsi img{width:24px;height:24px}
+.percorsi b{width:120px;flex:0 0 120px;font-size:13px;font-weight:600}
+.percorsi code{min-width:0;font:500 12px var(--mono);color:var(--soft);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:left}
+/* percorso lungo: i puntini a sinistra, così resta sempre visibile la fine (\Tasso Zip, \Tasso PDF) */
+.percorsi code bdi{direction:ltr;unicode-bidi:isolate}
+.spazio{font:500 11.5px var(--mono);color:var(--muted);letter-spacing:.14em;text-transform:uppercase}
+label.scelta{display:flex;gap:12px;align-items:center;color:var(--soft);cursor:pointer;font-size:13px;line-height:1.4}
+#sceltaDati{font-size:12px;line-height:1.38;align-items:flex-start}
+#sceltaDati input{margin-top:1px}
+/* disinstalla: tutto in una schermata anche in tedesco */
+#p6{padding-top:18px;gap:11px}#p6 .comp{gap:8px}#p6 .testa{gap:18px}#p6 .testa .gmask{width:50px}#p6 h1{font-size:24px}#p6 h1::after{margin-top:9px}#p6 .testa>div{gap:9px}#p6 .sub{font-size:12.5px;line-height:1.45}
+#p6 .nota{padding:8px 12px;font-size:12px;line-height:1.42}#p6 .carta{padding:10px 12px}#p6 .carta p{line-height:1.33}#p6 .carta .badge{margin-top:5px}
+label.scelta.fissa{cursor:default;opacity:.7}
+/* disinstalla: attesa ed errori dentro la pagina, sotto le schede (non nel piede, F17-1) */
+#disStato{overflow-wrap:anywhere}
+#disStato.attesa{border-left-color:var(--a1);color:var(--soft)}
+.carta.fissa{cursor:default}
+/* "Come ti chiami?" (3.2): il campo grande, errori in arancione, il saluto di prova */
+#p8 .testa .gmask{width:96px}
+.nomebox{position:relative;display:flex;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:14px;transition:border-color .15s,box-shadow .15s;margin-top:4px}
+.nomebox input[type=text]#nome{flex:1;border:0;background:transparent;font:600 21px var(--body);padding:19px 22px;border-radius:14px;letter-spacing:0}
+.nomebox input[type=text]#nome:focus{outline:none}
+.nomebox input#nome::placeholder{color:#6A707C;font-weight:500}
+.nomebox:focus-within{border-color:color-mix(in srgb,var(--a1) 45%,var(--line))}
+.nomebox.ok{border-color:var(--a1);box-shadow:0 0 0 4px color-mix(in srgb,var(--a1) 10%,transparent)}
+.nomebox.err{border-color:var(--a4);box-shadow:0 0 0 4px color-mix(in srgb,var(--a4) 10%,transparent)}
+.nomecont{display:flex;align-items:center;gap:10px;padding-right:22px;font:500 12px var(--mono);letter-spacing:.12em;color:var(--muted);white-space:nowrap}
+.nomecont svg{color:var(--a1)}
+.nomebox.err .nomecont{color:var(--a4)}
+.nomeerr{display:flex;align-items:flex-start;gap:10px;color:var(--a4);font-weight:600;font-size:14px;line-height:1.45}
+.nomeerr svg{flex:none;margin-top:1px}
+.nomeregole{color:var(--muted);font-size:13px;line-height:1.5;margin:0}
+.saluto{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;border:1px solid var(--line);border-radius:12px;padding:13px 18px;background:color-mix(in srgb,var(--panel) 70%,transparent);color:var(--muted);font-size:13.5px}
+.saluto b{color:var(--text);font:800 17px var(--display);font-stretch:108%;overflow-wrap:anywhere}
+.nomeinfo,.nomegruppo{gap:inherit}
+/* errore, regole e saluto nello stesso posto: lo spazio è sempre quello del più alto, così la riga
+   "Resta solo sul tuo PC" non salta su e giù mentre si scrive (quelli nascosti tengono il posto) */
+.nomeinfo{display:grid}
+.nomeinfo>*{grid-area:1/1;align-self:start}
+.nomegruppo{display:flex;flex-direction:column}
+.nomeinfo [hidden]{display:flex!important;visibility:hidden}
+.nomeinfo p.nomeregole[hidden]{display:block!important}
+.solopc{display:flex;align-items:center;gap:10px;font:500 11.5px var(--mono);letter-spacing:.22em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+.solopc svg{color:var(--a1);flex:none}
+/* installazione in corso */
+.lavoro{display:flex;align-items:center;gap:40px;flex:1}
+.lavoro .gmask{width:150px}
+.lavoro>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:14px}
+.perc{font:800 72px/1 var(--display);font-stretch:122%;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.barra{position:relative;height:4px;border-radius:99px;background:#16181E;margin-top:4px}
+.barra i{position:relative;display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,color-mix(in srgb,var(--a1) 35%,transparent),var(--a1));transition:width .2s;box-shadow:0 0 14px color-mix(in srgb,var(--a1) 55%,transparent)}
+.barra i::after{content:"";position:absolute;right:-3px;top:50%;width:10px;height:10px;margin-top:-5px;border-radius:50%;background:#EFFFF8;box-shadow:0 0 0 3px color-mix(in srgb,var(--a1) 30%,transparent),0 0 16px 4px color-mix(in srgb,var(--a1) 70%,transparent)}
+.fase{color:var(--soft);font:500 11.5px var(--mono);letter-spacing:.08em;min-height:18px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.apri{display:flex;flex-direction:column;border-block:1px solid var(--line)}
+.apri label.scelta{padding:11px 4px;color:var(--text)}
+.apri label.scelta+label.scelta{border-top:1px solid var(--line)}
+.sopraPiede{padding:10px 34px;border-top:1px solid var(--line);background:color-mix(in srgb,var(--panel) 55%,transparent)}
+.piede{display:flex;justify-content:flex-end;align-items:center;gap:10px;padding:11px 34px 13px;border-top:1px solid var(--line)}
+.piede .msg{margin-right:auto;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--red);font-size:13px}
+/* finestra piccola: il messaggio lungo del piede (es. "Ancora aperti" in tedesco) va sopra i pulsanti, su tutta la larghezza, invece che in una colonna stretta di 7 righe */
+.piede .msg:empty{display:none}
+@media (max-width:800px),(max-height:560px){.piede{flex-wrap:wrap;row-gap:8px}.piede .msg.lungo{flex:1 1 100%;line-height:1.4}}
+.btn{border:0;border-radius:9px;padding:10px 24px;font:800 13px var(--display);font-stretch:112%;letter-spacing:.08em;text-transform:uppercase;min-height:40px;transition:transform .15s,box-shadow .15s,background .15s}
+.btn.primary{background:var(--text);color:var(--bg)}
+.btn.primary:hover{background:#fff;transform:translateY(-1px);box-shadow:0 0 0 3px color-mix(in srgb,var(--text) 14%,transparent)}
+.btn.primary:disabled{opacity:.35;cursor:default;box-shadow:none;transform:none}
+.btn.ghost{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1px var(--line);font-weight:700}
+.btn.ghost:hover{box-shadow:inset 0 0 0 1px var(--muted)}
+.btn.ghost:disabled{opacity:.35;cursor:default}
+.velo{position:fixed;inset:0;background:color-mix(in srgb,var(--bg) 78%,transparent);backdrop-filter:blur(3px);display:none;place-items:center;z-index:9}
+.velo.on{display:grid}
+.finestra{width:min(520px,90vw);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;display:flex;flex-direction:column;gap:14px;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.finestra h2{margin:0;font-family:var(--display);font-weight:800;font-stretch:112%;font-size:19px;text-transform:uppercase;letter-spacing:-.01em}
+.finestra h2::after{content:"";display:block;width:32px;height:3px;background:var(--a1);margin-top:10px}
+.finestra .riga{justify-content:flex-end;margin-top:6px}
+/* l'avviso sta dentro main: resta sopra il piede e al centro della scheda anche a finestra grande */
+.toast{position:absolute;left:50%;bottom:90px;transform:translateX(-50%);width:max-content;max-width:min(560px,calc(100% - 48px));background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 16px;z-index:10;opacity:0;visibility:hidden;transition:opacity .2s ease-out,visibility .2s}
+.toast.on{opacity:1;visibility:visible}
+/* programmi in aggiornamento (badge + nota): tutto in una schermata */
+#p1:has(#notaAgg:not([hidden])){gap:10px}#p1:has(#notaAgg:not([hidden])) .testa{gap:18px}#p1:has(#notaAgg:not([hidden])) .testa .gmask{width:52px}#p1:has(#notaAgg:not([hidden])) h1{font-size:24px}#p1:has(#notaAgg:not([hidden])) h1::after{margin-top:9px}#p1:has(#notaAgg:not([hidden])) .testa>div{gap:9px}
+#p1:has(#notaAgg:not([hidden])) .nota{padding:8px 12px;line-height:1.4}#p1:has(#notaAgg:not([hidden])) .comp{gap:8px}#p1:has(#notaAgg:not([hidden])) .carta{padding:10px 12px}#p1:has(#notaAgg:not([hidden])) .carta .badge{margin-top:5px}
+/* cartella con un avviso o un errore: titolo più piccolo, così ci sta anche in tedesco */
+#p2:has(.nota:not([hidden])){gap:11px}#p2:has(.nota:not([hidden])) .testa{gap:18px}#p2:has(.nota:not([hidden])) .testa .gmask{width:52px}#p2:has(.nota:not([hidden])) h1{font-size:24px}#p2:has(.nota:not([hidden])) h1::after{margin-top:9px}#p2:has(.nota:not([hidden])) .testa>div{gap:9px}
+#p2 .nota{padding:8px 12px;line-height:1.42}
+/* aggiornamento: le scritte delle schede (anche "già più nuova") più compatte */
+#p1:has(#notaAgg:not([hidden])) .carta .badge{letter-spacing:.06em}
+/* contrasto leggibile (>= 4.5:1) */
+ol.passi li i,.ver,.lingue button span{color:#7A808D}
+.carta.no{opacity:1}.carta.no img,.carta.no input{opacity:.45}.carta.no b{color:var(--muted)}
+/* finestra bassa (fino a 760x560): pagine più compatte, così ci stanno senza scorrere (F17-9, F17-10) */
+@media (max-height:560px){
+  .pagina{padding-top:16px;gap:10px}
+  .k{padding-bottom:10px}
+  .testa{gap:18px}.testa .gmask{width:50px}.testa>div{gap:8px}
+  h1{font-size:24px}h1::after{margin-top:8px}
+  .testa.big .gmask{width:96px}.testa.big h1{font-size:32px}.testa.big{gap:26px}
+  .sub{font-size:12.5px;line-height:1.45}
+  .nota{padding:7px 12px;font-size:12px;line-height:1.4}
+  .comp{gap:8px}.carta{padding:9px 12px;gap:11px}.carta img{width:34px;height:34px;flex-basis:34px}.carta p{line-height:1.3}.carta .badge{margin-top:4px}
+  .lingue button{padding:11px 14px}
+  .riga input[type=text]{padding:9px 12px}.riga .btn{min-height:36px;padding:8px 18px}
+  .percorsi div{padding:5px 4px}.percorsi img{width:20px;height:20px}
+  label.scelta{font-size:12.5px}
+  #p8 .testa .gmask{width:72px}.nomebox input[type=text]#nome{padding:14px 18px}
+  .sopraPiede{padding:8px 34px}.piede{padding:9px 34px 10px}.btn{min-height:36px;padding:8px 22px}
+  #p6,#p1:has(#notaAgg:not([hidden])){padding-top:14px;gap:8px}
+  #p6 .testa .gmask,#p1:has(#notaAgg:not([hidden])) .testa .gmask{display:none}
+  #p6 h1,#p1:has(#notaAgg:not([hidden])) h1{font-size:21px}
+  #p6 .carta,#p1:has(#notaAgg:not([hidden])) .carta{padding:8px 11px}
+  #p6 .carta p,#p1:has(#notaAgg:not([hidden])) .carta p{font-size:12px}
+  #p6 .nota,#p1:has(#notaAgg:not([hidden])) .nota{padding:6px 11px;font-size:12px;line-height:1.36}
+  #sceltaDati{font-size:12px;line-height:1.33}
+  #p6 .carta .badge{letter-spacing:.05em}
+  #p6 .carta p{display:none} /* disinstallando basta il nome: la descrizione serve per scegliere cosa installare */
+  #p2:has(.nota:not([hidden])) .testa .gmask{display:none}#p2:has(.nota:not([hidden])) h1{font-size:21px}
+  .percorsi b{width:96px;flex-basis:96px}
+  .spazio{letter-spacing:.08em}
+  .lavoro{gap:28px}.lavoro .gmask{width:96px}
+  #p1 .carta .badge,#p1:has(#notaAgg:not([hidden])) .carta .badge{letter-spacing:.02em;font-size:11.5px}
+}
+/* aggiornamento alla misura normale o più piccola: le schede dei programmi già installati senza
+   descrizione (c'è la scritta "Installato"), così la pagina ci sta anche in tedesco */
+@media (max-height:620px){#p1:has(#notaAgg:not([hidden])) .carta.inst p{display:none}#p6 .carta p{display:none}}
+/* finestra grande o massimizzata: il contenuto non si allunga oltre una larghezza ragionevole e
+   resta al centro, con la casella dei dati e i pulsanti vicini (F17-19) */
+@media (min-width:1180px),(min-height:780px){
+  body{display:flex;background:radial-gradient(90% 70% at 60% 30%,color-mix(in srgb,var(--a2) 4%,transparent),transparent 70%),var(--bg)}
+  .app{width:100%;max-width:1152px;max-height:700px;margin:auto}
+}
+/* il bordo con gli angoli tondi intorno a tutto (barra di sinistra e pagina) solo se intorno c'è
+   posto: niente bordo tagliato o attaccato alla finestra (1366x705, 1200x601, 884x800) */
+@media (min-width:1200px) and (min-height:748px){
+  .app{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+}
+/* --- fix331 (gra331-22/23/24/26/30/32) --- */
+/* anello del fuoco da 2 px, come in Tasso e PDF */
+button:focus-visible,input:focus-visible,label:has(input:focus-visible){outline-width:2px}
+/* pagina di errore: la lineetta sotto il titolo e gli occhi del tasso rossi, non verdi */
+#p5 h1::after{background:var(--red)}
+#p5 .gmask .eye{fill:var(--red);filter:drop-shadow(0 0 8px color-mix(in srgb,var(--red) 65%,transparent))}
+/* Cartella: campo e "Sfoglia" alti uguali, stesso angolo */
+#p2 .riga{align-items:stretch}
+#sfoglia{border-radius:10px}
+/* barra di scorrimento visibile */
+.pagina::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text) 30%,var(--bg));border-width:2px}
+.pagina::-webkit-scrollbar-thumb:hover{background:color-mix(in srgb,var(--text) 50%,var(--bg))}
+/* titoli senza parola sola sull'ultima riga; scritte piccole un po' più grandi */
+h1{text-wrap-style:balance}.sub{text-wrap-style:pretty}
+.brand small{font-size:12px}.ver{font-size:12px}ol.passi li i{font-size:12px}
+@media (max-height:560px){#p1 .carta .badge,#p1:has(#notaAgg:not([hidden])) .carta .badge{font-size:11.5px;letter-spacing:.08em}}
+/* gra331-20: finestra stretta, i tre pulsanti dell'errore in una riga anche in de/pl; campo della cartella che non si può cambiare (aggiornamento) */
+@media (max-width:800px){.piede .btn{padding-inline:16px;letter-spacing:.05em}}
+input[type=text][readonly]{color:var(--soft);cursor:default}
+input[type=text][readonly]:focus{border-color:var(--line)}
+@media (prefers-reduced-motion:reduce){.barra i{transition:none}.gmask .look,.gmask .eye{animation:none}.btn{transition:none}.app,.toast{transition:none}.pagina.on{animation:none}}
+/* G4D-01: in Contrasto elevato il bordo colorato e l'alone non si vedono: contorno del fuoco anche sui campi di testo */
+/* correzioni-5 (grafica-tutto-D F5D-01): "DEINSTALLIEREN" (tedesco) usciva dalla barra di sinistra (220 > 212 px) */
+#sottoBrand{letter-spacing:.1em}
+@media (forced-colors:active){
+  ol.passi li.on{outline:1px solid CanvasText;outline-offset:-1px} /* correzioni-6: in Contrasto elevato il passo attuale si vede (sfondo e ombra spariscono) */
+  input[type=text]:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+  .nomebox:focus-within{outline:2px solid Highlight;outline-offset:2px}
+  /* correzioni-5 (F5D-02): la barra di avanzamento si vede anche in Contrasto elevato (come Tasso Zip); ⚪ pulsanti con
+     il bordo e contorno sulla lingua scelta */
+  .barra{forced-color-adjust:none;background:Canvas;border:1px solid CanvasText}
+  .barra i{background:Highlight;box-shadow:none}
+  .barra i::after{display:none}
+  .btn{border:1px solid ButtonText}
+  .lingue button.on{outline:2px solid Highlight;outline-offset:-2px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand"><img id="faccia" src="{{ICONA:gaming}}" alt=""><div><b>TASSO</b><small id="sottoBrand">SETUP</small></div></div>
+    <ol class="passi" id="passi">
+      <li data-p="0"><i>01</i><span data-t="passo_lingua"></span></li>
+      <li data-p="1"><i>02</i><span data-t="passo_nome"></span></li>
+      <li data-p="2"><i>03</i><span data-t="passo_componenti"></span></li>
+      <li data-p="3"><i>04</i><span data-t="passo_cartella"></span></li>
+      <li data-p="4"><i>05</i><span data-t="passo_installa"></span></li>
+    </ol>
+    <div class="ver" id="versione"></div>
+  </aside>
+  <main>
+    <!-- 0. lingua -->
+    <section class="pagina" id="p0">
+      <div class="k">01 · <span data-t="passo_lingua"></span></div>
+      <div class="testa big"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="lingua_titolo"></h1><p class="sub" data-t="lingua_sotto"></p></div></div>
+      <div class="lingue" id="lingue"></div>
+    </section>
+    <!-- 8. il tuo nome (3.2): obbligatorio, subito dopo la lingua (Avanti spento finché non va bene) -->
+    <section class="pagina" id="p8">
+      <div class="k">02 · <span data-t="passo_nome"></span></div>
+      <div class="testa"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="nome_titolo"></h1><p class="sub" data-t="nome_sotto"></p></div></div>
+      <div class="nomebox" id="nomeBox"><input type="text" id="nome" spellcheck="false" autocomplete="off" data-tp="nome_campo" aria-describedby="nomeErr nomeRegole"><span class="nomecont"><svg id="nomeOk" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span id="nomeCont">0 / 20</span></span></div>
+      <div class="nomeinfo"><div class="nomegruppo">
+      <div class="nomeerr" id="nomeErr" role="alert" hidden><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 16.5v.5"/></svg><span></span></div>
+      <p class="nomeregole" id="nomeRegole" data-t="nome_regole"></p>
+      </div>
+      <div class="saluto" id="nomeSaluto" hidden><span data-t="nome_saluta"></span><b translate="no"></b></div>
+      </div>
+      <div class="solopc"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-t="nome_solo_pc"></span></div>
+    </section>
+    <!-- 1. componenti -->
+    <section class="pagina" id="p1">
+      <div class="k">03 · <span data-t="passo_componenti"></span></div>
+      <div class="testa"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="comp_titolo"></h1><p class="sub" data-t="comp_sotto"></p></div></div>
+      <div class="nota" id="notaAgg" hidden></div>
+      <div class="comp" id="comp"></div>
+      <div class="nota" data-t="comp_nota_tasso"></div>
+    </section>
+    <!-- 2. cartella -->
+    <section class="pagina" id="p2">
+      <div class="k">04 · <span data-t="passo_cartella"></span></div>
+      <div class="testa"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="cart_titolo"></h1><p class="sub" data-t="cart_sotto"></p></div></div>
+      <div class="riga"><input type="text" id="cartella" spellcheck="false" data-ta="passo_cartella"><button class="btn ghost" id="sfoglia" data-t="cart_sfoglia"></button></div>
+      <div class="nota errore" id="errCartella" hidden></div>
+      <div class="nota avviso" id="avvCartella" hidden data-t="cart_fuori_programmi"></div>
+      <div class="percorsi" id="percorsi"></div>
+      <div class="spazio" id="spazio"></div>
+      <label class="scelta fissa"><input type="checkbox" checked disabled><span data-t="coll_menu"></span></label>
+      <label class="scelta"><input type="checkbox" id="desktop"><span data-t="coll_desktop"></span></label>
+    </section>
+    <!-- 3. installazione -->
+    <section class="pagina" id="p3">
+      <div class="k">05 · <span data-t="passo_installa"></span></div>
+      <div class="lavoro"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><div class="perc" id="perc">0%</div>
+      <div class="barra"><i id="barra"></i></div>
+      <div class="fase" id="fase"></div></div></div>
+    </section>
+    <!-- 4. fine -->
+    <section class="pagina" id="p4">
+      <div class="k" data-t="passo_installa"></div>
+      <div class="testa big"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="fine_titolo"></h1><p class="sub" data-t="fine_sotto"></p></div></div>
+      <div class="nota avviso" id="avvColl" hidden data-t="fine_avviso_coll"></div>
+      <div class="apri" id="apri"></div>
+    </section>
+    <!-- 5. errore -->
+    <section class="pagina" id="p5">
+      <div class="k" data-t="k_errore"></div>
+      <div class="testa"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="err_titolo"></h1></div></div>
+      <div class="nota errore" id="errTesto"></div>
+    </section>
+    <!-- 6. disinstalla -->
+    <section class="pagina" id="p6">
+      <div class="k" data-t="k_disinstalla"></div>
+      <div class="testa"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="dis_titolo"></h1><p class="sub" data-t="dis_sotto"></p></div></div>
+      <div class="comp" id="compDis"></div>
+      <div class="nota" id="notaDis" data-t="dis_nota_tasso"></div>
+      <div class="nota" id="disStato" role="alert" hidden></div>
+    </section>
+    <!-- 7. disinstallazione finita -->
+    <section class="pagina" id="p7">
+      <div class="k" data-t="k_disinstalla"></div>
+      <div class="testa big"><svg class="gmask" viewBox="0 0 240 220" aria-hidden="true"><path d="M44 22 H196 L226 104 L120 206 L14 104 Z" fill="var(--text)"/><path d="M80 22 H106 L108 142 L56 132 L36 98 Z" fill="var(--bg)"/><path d="M160 22 H134 L132 142 L184 132 L204 98 Z" fill="var(--bg)"/><g class="look"><circle class="eye" cx="82" cy="112" r="12" fill="var(--a1)"/></g><g class="look"><circle class="eye" cx="158" cy="112" r="12" fill="var(--a1)"/></g><path d="M100 164 H140 L120 190 Z" fill="var(--bg)"/></svg><div><h1 data-t="fine_titolo"></h1><p class="sub" id="disEsito"></p></div></div>
+      <div class="nota avviso" id="disNonTolti" hidden></div>
+    </section>
+    <!-- disinstalla: la casella dei dati sta sopra i pulsanti, sempre visibile senza scorrere -->
+    <div class="sopraPiede" id="rigaDati" hidden>
+      <label class="scelta" id="sceltaDati"><input type="checkbox" id="disDati"><span data-t="dis_dati"></span></label>
+    </div>
+    <div class="piede">
+      <span class="msg" id="msg" role="alert"></span>
+      <button class="btn ghost" id="bIndietro" data-t="indietro"></button>
+      <button class="btn ghost" id="bAnnulla" data-t="annulla" hidden></button>
+      <button class="btn primary" id="bAvanti" data-t="avanti"></button>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+  </main>
+</div>
+<div class="velo" id="velo"><div class="finestra" role="dialog" aria-modal="true" aria-labelledby="veloTit">
+  <h2 id="veloTit" data-t="aperti_titolo"></h2>
+  <div id="veloTesto" class="sub"></div>
+  <div class="riga"><button class="btn ghost" id="veloNo" data-t="annulla"></button><button class="btn primary" id="veloSi" data-t="aperti_chiudi"></button></div>
+</div></div>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const ICONE = {gaming:'{{ICONA:gaming}}', ufficio:'{{ICONA:ufficio}}', zip:'{{ICONA:zip}}', pdf:'{{ICONA:pdf}}'};
+const call = (n, ...a) => window[n](...a);
+let A = null;          // dati da Go (goAvvio)
+let L = 'it';          // lingua scelta
+// la percentuale della barra, sempre nello stesso formato: "45 %" in francese (spazio fine) e in tedesco (spazio fisso), come in Tasso Zip
+const pc = p => p + (L === 'fr' ? '\u202F%' : L === 'de' ? '\u00A0%' : '%');
+let P = 0;             // pagina
+let scelti = {};       // componente -> spuntato
+let dis = {};          // disinstalla: componente -> spuntato
+let cart = null;       // ultimo controllo della cartella
+let lavoro = false;    // installazione in corso
+let fattoOk = null;    // esito installazione
+
+function T(k, ...v){ let s = (A && A.testi[L] && A.testi[L][k]) || (A && A.testi.it[k]) || k; v.forEach(x => { s = s.replace('%s', () => x); }); return s; }
+function traduci(){
+  document.documentElement.lang = L;
+  document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T(e.dataset.t); });
+  document.querySelectorAll('[data-tp]').forEach(e => { e.placeholder = T(e.dataset.tp); e.setAttribute('aria-label', T(e.dataset.tp)); });
+  document.querySelectorAll('[data-ta]').forEach(e => { e.setAttribute('aria-label', T(e.dataset.ta)); });
+  document.title = T('titolo');
+}
+function dim(n){
+  // in francese octets (o, Ko, Mo, Go), come in Tasso
+  const u = L === 'fr' ? ['o','Ko','Mo','Go','To'] : ['B','KB','MB','GB','TB']; let i = 0; n = Number(n) || 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return new Intl.NumberFormat(L, {maximumFractionDigits: i >= 3 ? 1 : 0}).format(n) + ' ' + u[i];
+}
+function toast(t){ const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 3500); }
+function msg(t){ $('#msg').textContent = t || ''; $('#msg').classList.toggle('lungo', (t || '').length > 70); } // lungo: sopra i pulsanti nella finestra piccola
+// disinstalla: l'attesa e gli errori stanno dentro la pagina, sotto le schede; intanto la nota
+// che spiega cosa succede togliendo Tasso si nasconde (è già stata letta prima di premere)
+function disStato(t, tipo){
+  const e = $('#disStato'); e.hidden = !t; e.textContent = t || '';
+  e.classList.toggle('errore', tipo === 'errore'); e.classList.toggle('attesa', tipo === 'attesa');
+  $('#notaDis').hidden = !!t;
+}
+// Mentre aspetto Tasso (può volerci qualche minuto) il messaggio cambia: il passo di Tasso e il
+// tempo che passa, così nessuno pensa che il setup sia bloccato (R2).
+const attesaTasso = { t0: 0, passo: -1, timer: null };
+function attesaScrivi(){
+  if (!attesaTasso.t0) return;
+  const s = Math.floor((Date.now() - attesaTasso.t0) / 1000);
+  const tempo = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+  const t = attesaTasso.passo >= 0 ? T('dis_tasso_passo_' + attesaTasso.passo) : attesaTasso.passo === -2 ? T('dis_in_corso') : T('dis_tasso_attesa');
+  disStato(t + ' · ' + tempo, 'attesa');
+}
+function attesaInizio(p){ attesaTasso.t0 = Date.now(); attesaTasso.passo = p == null ? -1 : p; attesaScrivi(); attesaTasso.timer = setInterval(attesaScrivi, 1000); }
+function attesaFine(){ clearInterval(attesaTasso.timer); attesaTasso.timer = null; attesaTasso.t0 = 0; }
+const nomeComp = id => T('comp_' + id + '_nome');
+// "Come ti chiami?" (3.2): le stesse regole di installa/nome.go (e di Tasso, nomeutente):
+// da 2 a 20 caratteri; lettere (anche accentate), numeri, spazio, punto, - e _; almeno una lettera o un numero.
+/* ==== REGOLE DEL NOME: INIZIO ====
+   Uguali, carattere per carattere, nelle pagine di Tasso, installatore, Tasso Zip e Tasso PDF, e
+   uguali alle regole in Go (Controlla). Stessi elenchi espliciti di blocchi e di caratteri invisibili,
+   così la pagina e Go danno lo stesso esito anche con versioni diverse di Unicode (3.2: tutte le
+   scritture delle lingue vive, con tamil, bengali, etiope, 々...; contano come accenti, al massimo 3,
+   solo i segni sopra o sotto la lettera, non le vocali che occupano posto). */
+const NOME_MIN = 2, NOME_MAX = 20, NOME_MAX_ACCENTI = 3;
+const NOME_BLOCCHI = [
+  [0x0030, 0x0039], [0x0041, 0x005A], [0x0061, 0x007A], [0x00C0, 0x036F], [0x0370, 0x03FF],
+  [0x0400, 0x052F], [0x0531, 0x058F], [0x0591, 0x05FF], [0x0600, 0x07FF], [0x08A0, 0x08FF],
+  [0x0900, 0x0C5B], [0x0C5D, 0x0CDB], [0x0CDD, 0x0DFF], [0x0E00, 0x10FF], [0x1200, 0x167F],
+  [0x1700, 0x19DF], [0x1A00, 0x1AAF], [0x1B00, 0x1C7F], [0x1C90, 0x1CBF], [0x1E00, 0x1FFF],
+  [0x2D00, 0x2DDF], [0x3005, 0x3005], [0x3040, 0x30FF], [0x3100, 0x312F], [0x31A0, 0x31BF],
+  [0x31F0, 0x31FF], [0x3400, 0x4DBF], [0x4E00, 0x9FFF], [0xA000, 0xA48F], [0xA4D0, 0xA63F],
+  [0xA6A0, 0xA6FF], [0xA880, 0xAB2F], [0xAB70, 0xABFF], [0xAC00, 0xD7A3], [0xF900, 0xFAFF],
+  [0x104B0, 0x104FF], [0x11100, 0x1114F], [0x16B00, 0x16B8F], [0x16F00, 0x16F9F], [0x1E100, 0x1E14F],
+  [0x1E2C0, 0x1E2FF], [0x1E900, 0x1E95F], [0x20000, 0x2B739], [0x2B740, 0x2CEA1], [0x2CEB0, 0x2EBEF],
+  [0x2F800, 0x2FA1F], [0x30000, 0x3134F],
+];
+const NOME_INVISIBILI = [
+  [0x0000, 0x001F], [0x007F, 0x009F], [0x00AD, 0x00AD], [0x034F, 0x034F], [0x0600, 0x0605],
+  [0x061C, 0x061C], [0x06DD, 0x06DD], [0x070F, 0x070F], [0x08E2, 0x08E2], [0x115F, 0x1160],
+  [0x17B4, 0x17B5], [0x180B, 0x180F], [0x2000, 0x200F], [0x2028, 0x202F], [0x205F, 0x206F],
+  [0x3000, 0x3000], [0x3164, 0x3164], [0xFE00, 0xFE0F], [0xFEFF, 0xFEFF], [0xFFA0, 0xFFA0],
+  [0xFFF0, 0xFFFB], [0xE0000, 0xE0FFF],
+];
+function nomeDentro(c, t) { for (const x of t) if (c >= x[0] && c <= x[1]) return true; return false; }
+function nomePulisci(s) { return String(s == null ? "" : s).replace(/[\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+/g, " ").trim(); }
+function nomeControlla(s) {
+  const c = [...s];
+  if (c.length < NOME_MIN) return { codice: "corto" };
+  if (c.length > NOME_MAX) return { codice: "lungo" };
+  let lettera = false, dopoLettera = false, accenti = 0;
+  for (const r of c) {
+    const k = r.codePointAt(0);
+    if (r === " " || r === "." || r === "-" || r === "_" || r === "'" || r === "’") { dopoLettera = false; accenti = 0; }
+    else if (nomeDentro(k, NOME_INVISIBILI)) return { codice: "invisibile" };
+    else if (!nomeDentro(k, NOME_BLOCCHI)) return { codice: "simbolo", simbolo: r };
+    else if (/^[\p{L}\p{Nd}]$/u.test(r)) { lettera = true; dopoLettera = true; accenti = 0; }
+    else if (/^\p{M}$/u.test(r)) { if (!dopoLettera || (!/^\p{Mc}$/u.test(r) && ++accenti > NOME_MAX_ACCENTI)) return { codice: "accenti" }; }
+    else return { codice: "simbolo", simbolo: r };
+  }
+  return lettera ? { codice: "" } : { codice: "senza" };
+}
+/* ==== REGOLE DEL NOME: FINE ==== */
+const NOME_ERR = {corto: 'nome_err_corto', lungo: 'nome_err_lungo', simbolo: 'nome_err_simb', invisibile: 'nome_err_invis', senza: 'nome_err_senza', accenti: 'nome_err_accenti'};
+// Aggiorna il campo (bordo, contatore, errore gentile in arancione, saluto di prova) e Avanti.
+function nomeCampo(){
+  const p = nomePulisci($('#nome').value), e = nomeControlla(p), ok = !e.codice, err = !!p && !ok;
+  $('#nomeBox').classList.toggle('ok', ok); $('#nomeBox').classList.toggle('err', err);
+  $('#nome').setAttribute('aria-invalid', err ? 'true' : 'false');
+  $('#nomeCont').textContent = [...p].length + ' / 20'; $('#nomeOk').toggleAttribute('hidden', !ok); // svg: niente proprietà .hidden
+  const box = $('#nomeErr'); box.hidden = !err;
+  if (err) box.lastElementChild.textContent = T(NOME_ERR[e.codice], e.simbolo || '');
+  $('#nomeSaluto').hidden = !ok; $('#nomeRegole').hidden = ok;
+  if (ok) $('#nomeSaluto').lastElementChild.textContent = T('nome_esempio', p);
+  if (P === 8) $('#bAvanti').disabled = !ok;
+  return {ok, p};
+}
+// Go ha l'ultima parola sul nome (P4): l'errore di Go si mostra come quelli della pagina.
+function nomeErrGo(r){
+  const box = $('#nomeErr'); box.hidden = false; box.lastElementChild.textContent = T(NOME_ERR[r.errore] || 'nome_err_invis', r.simbolo || '');
+  $('#nomeBox').classList.remove('ok'); $('#nomeBox').classList.add('err'); $('#nomeOk').toggleAttribute('hidden', true);
+  $('#nomeSaluto').hidden = true; $('#nomeRegole').hidden = false; $('#bAvanti').disabled = true; $('#nome').focus();
+}
+async function nomeGo(){
+  const r = await call('goNomeControlla', $('#nome').value);
+  if (r && r.errore) { nomeErrGo(r); return false; }
+  return true;
+}
+const compScelti = () => A.componenti.map(c => c.id).filter(id => scelti[id]);
+
+function vai(p){
+  const conFuoco = document.activeElement;
+  P = p; msg('');
+  document.querySelectorAll('.pagina').forEach(e => e.classList.toggle('on', e.id === 'p' + p));
+  // passo nella barra a sinistra: Lingua 0, Il tuo nome 1 (pagina 8), Programmi 2, Cartella 3, Installazione 4
+  const passo = ({0: 0, 8: 1, 1: 2, 2: 3, 3: 4, 4: 4, 5: 4})[p] ?? -1;
+  document.querySelectorAll('#passi li').forEach(li => { const n = +li.dataset.p; li.classList.toggle('on', n === passo && p !== 4); li.classList.toggle('fatto', n < passo || p === 4); });
+  $('#passi').hidden = A.modo === 'disinstalla';
+  $('#rigaDati').hidden = p !== 6 || $('#sceltaDati').hidden;
+  const ind = $('#bIndietro'), av = $('#bAvanti'), ann = $('#bAnnulla');
+  // Indietro anche nella pagina d'errore dell'installazione: si torna ai Programmi (F17-12)
+  ind.hidden = !(p === 1 || p === 2 || p === 8 || (p === 5 && A.modo !== 'disinstalla' && !A.vuoto)); ann.hidden = true; ann.disabled = false; av.hidden = false; av.disabled = false;
+  if (p === 0 || p === 1 || p === 8) av.textContent = T('avanti');
+  if (p === 8) { nomeCampo(); setTimeout(() => $('#nome').focus(), 30); } // Avanti spento finché il nome non va bene
+  if (p === 2) { av.textContent = A.installata ? T('aggiorna') : T('installa'); if (cart) av.disabled = !!cart.errore || (cart.libero > 0 && cart.libero < cart.serve); controllaCartella(); }
+  if (p === 3) { av.hidden = true; ann.hidden = false; ann.disabled = false; ann.textContent = T('annulla'); } // anche dopo Riprova (in 5 dice Chiudi)
+  if (p === 4 || p === 7) { av.textContent = T(p === 4 ? 'fine_bottone' : 'chiudi'); } // "Fatto!": "Fine" (apre anche Tasso se spuntato), gra331-35
+  if (p === 5) { av.textContent = T('riprova'); av.hidden = senzaRiprova; ann.hidden = false; ann.textContent = T('chiudi'); } // agg_vecchio: Riprova darebbe lo stesso errore
+  if (p === 6) { av.textContent = T('dis_bottone'); ann.hidden = false; ann.textContent = T('annulla'); }
+  const f = document.querySelector('.pagina.on h1'); if (f) f.setAttribute('tabindex', '-1');
+  // il pulsante che aveva il fuoco è sparito (es. Indietro dalla pagina del nome): il fuoco va su
+  // Avanti se si vede (mai Annulla: un secondo Invio fermerebbe l'installazione), altrimenti sul titolo della pagina, così la tastiera non riparte da capo
+  if (conFuoco && conFuoco !== document.body && !conFuoco.closest('.velo') && (!conFuoco.isConnected || conFuoco.offsetParent === null || conFuoco.disabled)) {
+    if (!av.hidden && !av.disabled) av.focus(); else if (f) f.focus();
+  }
+}
+
+function disegnaLingue(){
+  const box = $('#lingue'); box.innerHTML = '';
+  A.lingue.forEach(l => {
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = l.codice === L ? 'on' : ''; b.setAttribute('aria-pressed', l.codice === L ? 'true' : 'false');
+    b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = l.nome; b.lastChild.textContent = l.codice;
+    b.onclick = () => { L = l.codice; call('goLingua', L); traduci(); disegnaLingue(); disegnaComp(); vai(P); $('#lingue button.on').focus(); };
+    box.appendChild(b);
+  });
+}
+
+function carta(c, mappa, testoExtra, fisso){
+  const lab = document.createElement('label'); lab.className = 'carta ' + (mappa[c.id] ? 'si' : 'no') + (fisso ? ' fissa' : '');
+  lab.innerHTML = '<img alt=""><div class="t"><b></b><p></p></div><input type="checkbox">';
+  lab.querySelector('img').src = ICONE[c.id];
+  lab.querySelector('b').textContent = nomeComp(c.id);
+  lab.querySelector('p').textContent = T('comp_' + c.id + '_desc');
+  if (testoExtra) { const s = document.createElement('span'); s.className = 'badge'; s.textContent = testoExtra; lab.querySelector('.t').appendChild(s); lab.classList.add('inst'); }
+  const cb = lab.querySelector('input'); cb.checked = !!mappa[c.id];
+  cb.setAttribute('aria-label', nomeComp(c.id));
+  cb.disabled = !!fisso; // già più nuovo sul PC: resta com'è, la casella non fa niente (F17-15)
+  cb.onchange = () => { mappa[c.id] = cb.checked; lab.classList.toggle('si', cb.checked); lab.classList.toggle('no', !cb.checked); msg(''); if (mappa === dis) { disStato(''); aggiornaSceltaDati(A.preScelti); } };
+  return lab;
+}
+function disegnaComp(){
+  const box = $('#comp'); box.innerHTML = '';
+  A.componenti.forEach(c => box.appendChild(carta(c, scelti, c.piuNuovo ? T('comp_piu_nuovo', c.piuNuovo) : (c.installato ? T('comp_installato', c.installato) : ''), !!c.piuNuovo)));
+  // aggiornamento: "è già tutto spuntato" non è vero (sono spuntati solo i programmi che ci sono già):
+  // lo dice la nota dell'aggiornamento, sopra le schede (F17-8)
+  $('#p1 .sub').hidden = !!A.installata;
+  const n = $('#notaAgg'); n.hidden = !A.installata;
+  if (A.installata) n.textContent = T('agg_nota', A.installata.versione) + (A.installata.vecchio ? '\n' + T('agg_vecchio', A.versione) : '');
+  const d = $('#compDis'); d.innerHTML = '';
+  if (A.installata) A.componenti.filter(c => A.installata.componenti.includes(c.id)).forEach(c => d.appendChild(carta(c, dis, c.installato ? T('comp_installato', c.installato) : '')));
+}
+
+async function controllaCartella(){
+  const p = $('#cartella').value;
+  const r = await call('goControllaCartella', p, compScelti());
+  if (p !== $('#cartella').value) return; // l'utente ha già scritto altro
+  cart = r;
+  const e = $('#errCartella'); e.hidden = !r.errore; if (r.errore) e.textContent = T(r.errore);
+  $('#avvCartella').hidden = !!r.errore || !r.fuoriProgrammi;
+  $('#avvCartella').dataset.t = r.senzaPermessi ? 'cart_avv_senza_permessi' : 'cart_fuori_programmi'; // anche cambiando lingua
+  $('#avvCartella').textContent = T($('#avvCartella').dataset.t);
+  const box = $('#percorsi'); box.innerHTML = '';
+  if (!r.errore) {
+    const righe = [];
+    if (scelti.gaming || scelti.ufficio) righe.push([scelti.gaming ? 'gaming' : 'ufficio', 'Tasso', r.percorsi.tasso]);
+    if (scelti.zip) righe.push(['zip', nomeComp('zip'), r.percorsi.zip]);
+    if (scelti.pdf) righe.push(['pdf', nomeComp('pdf'), r.percorsi.pdf]);
+    righe.forEach(x => { const d = document.createElement('div'); d.innerHTML = '<img alt=""><b></b><code><bdi></bdi></code>'; d.querySelector('img').src = ICONE[x[0]]; d.querySelector('b').textContent = x[1]; d.querySelector('bdi').textContent = x[2]; d.title = x[2]; box.appendChild(d); });
+  }
+  $('#spazio').textContent = r.errore ? '' : T('cart_spazio', dim(r.serve), r.libero > 0 ? dim(r.libero) : '?');
+  if (!r.errore && r.libero > 0 && r.libero < r.serve) { e.hidden = false; e.textContent = T('cart_poco_spazio'); }
+  $('#bAvanti').disabled = !!r.errore || (r.libero > 0 && r.libero < r.serve);
+}
+
+async function installa(ripeti){
+  // correzioni-5 (F5-INS-01): aggiornando con la casella del Desktop com'era all'inizio il Desktop resta com'era
+  // (desktop e desktopTogli falsi: Go tiene solo i collegamenti che ci sono ancora, DesktopEsistenti). Un
+  // collegamento che avevi tolto non torna. Spuntata adesso = tutti; tolta adesso = via quelli dei programmi scelti.
+  // correzioni-6 (C6-01): desktopNuovi = casella spuntata: un programma aggiunto adesso (es. Tasso PDF) ha l'icona sul Desktop.
+  const dkPrima = !!(A.installata && A.installata.desktop), dk = $('#desktop').checked;
+  const opz = ripeti || {cartella: $('#cartella').value, componenti: compScelti(), desktop: dk && !dkPrima,
+    desktopTogli: dkPrima && !dk, desktopNuovi: dk, lingua: L, nome: nomePulisci($('#nome').value)};
+  ultimaOpz = opz;
+  const aperti = await call('goProgrammiAperti', opz.cartella, opz.componenti);
+  if (aperti && aperti.length) {
+    const ok = await chiediChiusura(aperti);
+    if (!ok) return;
+    if (!await call('goChiudiProgrammi', opz.cartella, opz.componenti)) { msg(await testoRestano(opz.cartella, opz.componenti)); return; }
+  }
+  lavoro = true; fattoOk = null;
+  faseAzzera(); $('#barra').style.width = '0'; $('#perc').textContent = pc(0); $('#fase').textContent = T('fase_prepara');
+  vai(3);
+  const r = await call('goInstalla', opz);
+  if (r && r.codice === 'nome') { lavoro = false; vai(8); nomeErrGo(r); return; } // Go non accetta il nome: si torna al passo del nome
+  if (r !== 'ok') { lavoro = false; mostraErrore(r); }
+}
+// testoRestano: quali programmi sono ancora aperti (per esempio Tasso PDF con un documento non
+// salvato, dopo "Annulla"): l'installatore non li chiude a forza e dice quale chiudere.
+async function testoRestano(cartella, componenti){
+  const resta = await call('goProgrammiAperti', cartella, componenti);
+  if (!resta || !resta.length) return T('aperti_errore');
+  return T(resta.length === 1 ? 'aperti_restano' : 'aperti_restano_n', resta.join(', ')); // "Ancora aperti: …, chiudili"
+}
+function chiediChiusura(nomi){
+  return new Promise(ok => {
+    $('#veloTesto').textContent = T('aperti_testo', nomi.join(', '));
+    $('.app').inert = true;
+    $('#velo').classList.add('on'); $('#veloSi').focus();
+    $('#veloSi').onclick = () => { $('#velo').classList.remove('on'); $('.app').inert = false; ok(true); };
+    $('#veloNo').onclick = () => { $('#velo').classList.remove('on'); $('.app').inert = false; $('#bAvanti').focus(); ok(false); }; // il fuoco non si perde (gra331-22)
+  });
+}
+let ultimaOpz = null;  // le scelte dell'ultima installazione (per Riprova)
+let erroreCartella = false;
+let senzaRiprova = false; // agg_vecchio: con le stesse scelte Riprova darebbe lo stesso errore
+function mostraErrore(r){
+  const conDettagli = r && (r.codice === 'err_generico' || r.codice === 'err_bloccato' || r.codice === 'agg_vecchio');
+  let t = r && r.codice ? (conDettagli ? T(r.codice, r.dettagli || '') : T(r.codice)) : T('err_generico', String(r && r.dettagli || r));
+  if (r && r.diario) t += '\n\n' + T('err_diario', r.diario);
+  erroreCartella = !!(r && r.codice && String(r.codice).startsWith('cart_'));
+  senzaRiprova = !!(r && r.codice === 'agg_vecchio');
+  $('#errTesto').textContent = t; vai(5);
+}
+
+// La riga sotto la barra (il nome del file copiato) cambia al massimo ogni 250 ms, così si legge;
+// barra e percentuale restano a 20 aggiornamenti al secondo. Una fase nuova si scrive subito.
+const faseRiga = { t: 0, fase: '', testo: '', timer: null };
+function faseScrivi(fase, testo){
+  const ora = Date.now();
+  faseRiga.testo = testo;
+  if (fase !== faseRiga.fase || ora - faseRiga.t >= 250) {
+    clearTimeout(faseRiga.timer); faseRiga.timer = null;
+    faseRiga.fase = fase; faseRiga.t = ora; $('#fase').textContent = testo;
+    return;
+  }
+  if (!faseRiga.timer) faseRiga.timer = setTimeout(() => { faseRiga.timer = null; faseRiga.t = Date.now(); $('#fase').textContent = faseRiga.testo; }, 250 - (ora - faseRiga.t));
+}
+function faseAzzera(){ clearTimeout(faseRiga.timer); faseRiga.timer = null; faseRiga.fase = ''; faseRiga.t = 0; }
+
+// eventi da Go
+window.TS = {
+  // Tasso toglie le sue cose (--togli-silenzioso): il passo che comincia adesso
+  passoTasso(n){ attesaTasso.passo = n; attesaScrivi(); }, // -2 = l'installatore toglie i file (R9)
+  avanza(a){
+    if (a.fase === 'fine') return;
+    const p = a.totale > 0 ? Math.min(100, Math.floor(a.fatto * 100 / a.totale)) : 0;
+    $('#barra').style.width = p + '%'; $('#perc').textContent = pc(p);
+    faseScrivi(a.fase, a.fase === 'copia' ? T('fase_copia', a.file || '') : T('fase_' + a.fase));
+    $('#bAnnulla').disabled = a.fase !== 'copia' && a.fase !== 'prepara';
+  },
+  finito(r){
+    lavoro = false; faseAzzera();
+    if (!r.ok) { mostraErrore(r); return; }
+    fattoOk = r;
+    $('#avvColl').hidden = !r.avvisoCollegamenti;
+    // "nel menu Start" solo se i collegamenti ci sono tutti; "aggiornato" se era già installato (F17-8)
+    $('#p4 .sub').textContent = A.installata ? (r.avvisoCollegamenti ? T('fine_sotto_agg_breve') : T('fine_sotto_agg')) : (r.avvisoCollegamenti ? T('fine_sotto_breve') : T('fine_sotto'));
+    const box = $('#apri'); box.innerHTML = '';
+    (r.apribili || []).forEach(id => {
+      const l = document.createElement('label'); l.className = 'scelta';
+      l.innerHTML = '<input type="checkbox"><span></span>';
+      l.querySelector('input').checked = id === r.apribili[0]; l.querySelector('input').dataset.id = id;
+      l.querySelector('span').textContent = T('fine_apri', id === 'tasso' ? 'Tasso' : nomeComp(id));
+      box.appendChild(l);
+    });
+    $('#barra').style.width = '100%'; $('#perc').textContent = pc(100);
+    vai(4);
+  },
+  chiusura(){ toast(A && A.modo === 'disinstalla' ? T('uscita_durante_dis') : T('uscita_durante')); },
+};
+
+$('#bAvanti').onclick = async () => {
+  if (P === 0) { vai(8); return; }
+  if (P === 8) { if (!nomeCampo().ok) return; if (!await nomeGo()) return; vai(1); return; }
+  if (P === 1) { if (!compScelti().length) { msg(T('comp_nessuno')); return; } await controllaCartella(); vai(2); return; }
+  if (P === 2) { installa(); return; }
+  if (P === 4) { const ids = [...document.querySelectorAll('#apri input:checked')].map(i => i.dataset.id); await call('goApri', ids); call('goChiudi'); return; }
+  // Riprova: rifà subito l'installazione con le stesse scelte (richiude i programmi se serve);
+  // solo con un problema della cartella si torna alla pagina della cartella
+  if (P === 5) { if (senzaRiprova) return; if (erroreCartella || !ultimaOpz) { vai(2); return; } installa(ultimaOpz); return; }
+  if (P === 6) { disinstalla(); return; }
+  if (P === 7) { call('goChiudi'); }
+};
+$('#bIndietro').onclick = () => { const prima = {8: 0, 1: 8, 2: 1, 5: 1}[P]; if (prima != null) vai(prima); };
+$('#nome').addEventListener('input', nomeCampo);
+$('#nome').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('#bAvanti').click(); } });
+$('#bAnnulla').onclick = () => { if (P === 3) { $('#bAnnulla').disabled = true; call('goAnnulla'); } else call('goChiudi'); };
+$('#sfoglia').onclick = async () => { const p = await call('goScegliCartella', $('#cartella').value, T('cart_scegli')); if (p) { $('#cartella').value = p; controllaCartella(); } };
+$('#cartella').oninput = () => { clearTimeout(controllaCartella.t); controllaCartella.t = setTimeout(controllaCartella, 250); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#velo').classList.contains('on')) $('#veloNo').click(); });
+
+// la casella "togli anche i dati di Tasso" solo se va via Tasso stesso: tutti i suoi componenti
+// installati (Gaming e Ufficio) sono tra quelli da togliere. Da "Togli Tasso dal PC" mai (i dati
+// li ha già tolti Tasso).
+function aggiornaSceltaDati(pre){
+  const inst = (A.installata && A.installata.componenti) || [];
+  const tasso = inst.filter(id => id === 'gaming' || id === 'ufficio');
+  const via = tasso.length > 0 && tasso.every(id => dis[id]);
+  $('#sceltaDati').hidden = !!(pre && pre.length) || !via;
+  if ($('#sceltaDati').hidden) $('#disDati').checked = false;
+  $('#rigaDati').hidden = P !== 6 || $('#sceltaDati').hidden;
+}
+// disinstalla: mentre lavora, schede e casella dei dati non si cambiano (F17-11)
+function disBlocca(si){
+  document.querySelectorAll('#compDis input, #disDati').forEach(i => { i.disabled = si; });
+  $('#bAvanti').disabled = si; $('#bAnnulla').disabled = si;
+}
+// il testo di un errore della disinstallazione: mai "non è cambiato niente" (F17-3, F17-4)
+function disErrore(r){
+  if (r && r.codice === 'dis_gia_in_corso') return T('dis_gia_in_corso');
+  if (r && r.rifiuta) return T('dis_rifiuta', r.dettagli || '');
+  if (r && r.copieNonSalvate) return T('dis_copie_non_salvate', r.dettagli || '');
+  if (r && r.chiuso === false) return T('tasso_occupato');
+  return T('dis_err_parziale', (r && r.dettagli) || '') + (r && r.diario ? '\n\n' + T('err_diario', r.diario) : '');
+}
+async function disinstalla(){
+  // solo quelli installati (dis parte spuntato anche per quelli che non ci sono): tutti tolti = dis_nessuno
+  const ids = A.componenti.map(c => c.id).filter(id => dis[id] && ((A.installata && A.installata.componenti) || []).includes(id));
+  if (!ids.length) { disStato(T('dis_nessuno'), 'errore'); return; }
+  const togliDati = !!$('#disDati').checked && !$('#sceltaDati').hidden; // letta adesso: dopo non si cambia
+  const aperti = await call('goProgrammiAperti', A.cartella, ids);
+  if (aperti && aperti.length && !await chiediChiusura(aperti)) return;
+  disBlocca(true); msg(''); disStato(T('dis_in_corso'), 'attesa');
+  // prima Tasso toglie le sue cose (chiude solo Tasso); se rifiuta, Zip e PDF restano aperti
+  attesaInizio();
+  const pr = await call('goPreparaDisinstalla', ids);
+  attesaFine();
+  if (!pr || !pr.ok) { disBlocca(false); disStato(disErrore(pr), 'errore'); return; }
+  if (aperti && aperti.length && !await call('goChiudiProgrammi', A.cartella, ids)) {
+    disBlocca(false); disStato(await testoRestano(A.cartella, ids), 'errore'); return;
+  }
+  attesaInizio(-2); // -2: "Tolgo i programmi scelti…"; il passo di Tasso, se c'è, arriva da passoTasso
+  const r = await call('goDisinstalla', ids, togliDati);
+  attesaFine();
+  if (!r || !r.ok) { disBlocca(false); disStato(disErrore(r), 'errore'); return; }
+  $('#disEsito').textContent = r.tuttoTolto ? T('dis_tutto') : T('dis_fatto');
+  const nt = $('#disNonTolti'); const righe = [];
+  if (r.nonTolti && r.nonTolti.length) righe.push(T('dis_non_tolti', r.nonTolti.join(', ')));
+  if (r.alRiavvio && r.alRiavvio.length) righe.push(T('dis_al_riavvio', r.alRiavvio.join(', ')));
+  if (r.datiTenuti && r.datiTenuti.length) righe.push(T('dis_dati_tenuti', r.datiTenuti.join(', ')));
+  if (r.copieSalvate && r.copieSalvate.length) righe.push(T('dis_copie_salvate', r.copieSalvate.join(', ')));
+  // impostazioni di Windows che Tasso non ha potuto rimettere com'erano (testo già tradotto da Tasso)
+  if (r.avvisiTasso && r.avvisiTasso.length) righe.push(T('dis_avvisi_tasso', r.avvisiTasso.map(a => '• ' + a).join('\n')));
+  nt.hidden = !righe.length; if (!nt.hidden) nt.textContent = righe.join('\n');
+  vai(7);
+}
+
+// paracadute: se l'avvio si blocca o dà errore, la pagina compare comunque (niente finestra vuota)
+setTimeout(() => $('.app').classList.add('pronto'), 3000);
+(async () => {
+  A = await call('goAvvio');
+  L = A.lingua || 'it';
+  // disinstalla: tutti spuntati, o solo quelli chiesti con --scegli= (da "Togli Tasso dal PC")
+  const pre = (A.preScelti || []).filter(id => A.componenti.some(c => c.id === id));
+  // installa: tutti spuntati; aggiornamento: solo quelli già installati e non già più nuovi
+  // (mai aggiungere di nascosto un programma che non c'era, mai tornare indietro)
+  A.componenti.forEach(c => {
+    scelti[c.id] = A.installata ? (A.installata.componenti.includes(c.id) && !c.piuNuovo) : true;
+    dis[c.id] = pre.length ? pre.includes(c.id) : true;
+  });
+  // i dati di Tasso: solo se l'utente lo spunta; da "Togli Tasso dal PC" li ha già tolti Tasso
+  aggiornaSceltaDati(pre);
+  $('#cartella').value = A.cartella || '';
+  $('#nome').value = A.nome || ''; // reinstallando o aggiornando dalla finestra: il nome che c'è già
+  if (A.installata) { $('#cartella').readOnly = true; $('#sfoglia').hidden = true; $('#p2 .sub').hidden = true; } // aggiornamento: stessa cartella (niente "Consigliato: lascia la cartella", gra331-20)
+  $('#desktop').checked = !!(A.installata && A.installata.desktop); // aggiornamento: il Desktop resta com'era
+  $('#versione').textContent = 'TASSO ' + (A.versione || '');
+  traduci(); disegnaLingue(); disegnaComp();
+  $('.app').classList.add('pronto');
+  if (A.modo === 'disinstalla') {
+    $('#sottoBrand').textContent = T('dis_bottone').toUpperCase();
+    if (!A.installata) { $('#errTesto').textContent = T('dis_niente'); vai(5); $('#bAvanti').hidden = true; return; }
+    vai(6); return;
+  }
+  if (A.vuoto) { $('#errTesto').textContent = T('err_vuoto'); vai(5); $('#bAvanti').hidden = true; return; }
+  vai(0);
+})();
+</script>
+</body>
+</html>

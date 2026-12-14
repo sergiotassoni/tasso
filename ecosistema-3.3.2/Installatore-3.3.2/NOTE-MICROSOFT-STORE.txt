@@ -1,0 +1,38 @@
+NOTE PER MICROSOFT (Partner Center, "Notes for certification") - Tasso Setup 3.3.1
+================================================================================
+Da incollare nelle note per la certificazione quando Sergio invia TassoSetup allo Store
+(app Win32 EXE). Lo fa SOLO Sergio, a suo nome. Prima va in italiano (per Sergio), sotto
+c'e' il testo inglese da incollare.
+
+ITALIANO
+1. Serve Microsoft Edge WebView2 Runtime, e /S non lo installa.
+2. /S installa insieme Tasso, Tasso Zip e Tasso PDF, tutti dello stesso editore.
+3. Codici d'uscita: 0 (fatto), 3010 (fatto, serve un riavvio), 1618 (Tasso Setup e' gia'
+   aperto), 1603 (errore), 1 (Tasso Zip o Tasso PDF sono aperti, oppure Tasso sta lavorando: non e'
+   cambiato niente, riprovare dopo).
+4. L'aggiornamento automatico e' acceso all'inizio: scarica da GitHub e controlla impronta e
+   firma.
+5. Il traduttore Beta, spento all'inizio, scarica llama-server e i modelli in %LOCALAPPDATA%.
+6. L'attivita' "Apri Tasso" viene creata solo se l'utente risponde Si' alla domanda:
+   l'installatore non la crea.
+7. Il link deve contenere la versione (store/3.3.1/TassoSetup.exe, quello scritto nel Partner
+   Center: https://github.com/sergiotassoni/tasso/raw/main/store/3.3.1/TassoSetup.exe)
+   e quel file non va mai sostituito. Per ogni versione nuova si aggiunge una cartella nuova
+   (store/3.3.2/...) e si cambia il link nel Partner Center.
+
+ENGLISH (to paste)
+1. Microsoft Edge WebView2 Runtime is required; the /S silent install does not install it.
+2. /S installs Tasso, Tasso Zip and Tasso PDF together, all from the same publisher.
+3. Exit codes: 0 (success), 3010 (success, restart needed), 1618 (Tasso Setup is already
+   running), 1603 (error), 1 (Tasso Zip or Tasso PDF is open, or Tasso is busy: nothing was changed,
+   retry later).
+4. Automatic updates are on by default: they download from GitHub and check the file hash and
+   the digital signature.
+5. The Beta translator, off by default, downloads llama-server and its models into
+   %LOCALAPPDATA% only after the user turns it on.
+6. The scheduled task "Apri Tasso" (open without the Windows prompt) is created only if the
+   user answers Yes to the question inside Tasso; the installer never creates it.
+7. The installer URL contains the version (store/3.3.1/TassoSetup.exe, the one entered in Partner
+   Center: https://github.com/sergiotassoni/tasso/raw/main/store/3.3.1/TassoSetup.exe)
+   and that file is never replaced. Each new version gets a new folder (store/3.3.2/...) and a
+   new URL in Partner Center.

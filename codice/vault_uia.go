@@ -42,6 +42,10 @@ type comObj uintptr
 // Passa dalla variabile perché go vet non lo segnali come uso sbagliato di unsafe.Pointer.
 func puntatore(u uintptr) unsafe.Pointer { return *(*unsafe.Pointer)(unsafe.Pointer(&u)) }
 
+// uintptrescapes: gli &x passati come uintptr vanno sullo heap (la pila che cresce non li sposta
+// mentre Windows ci scrive), come ComProc.Call di go-webview2.
+//
+//go:uintptrescapes
 func (o comObj) call(idx int, args ...uintptr) uintptr {
 	vtbl := *(*uintptr)(puntatore(uintptr(o)))
 	fn := *(*uintptr)(puntatore(vtbl + uintptr(idx)*unsafe.Sizeof(uintptr(0))))
@@ -330,9 +334,13 @@ func (u *uia) browserURL(top uintptr) string {
 					coda = append(coda, c)
 					var n comObj
 					if !hrOK(w.call(6, uintptr(c), uintptr(unsafe.Pointer(&n)))) {
+						c = 0 // è già nella coda
 						break
 					}
 					c = n
+				}
+				if c != 0 {
+					c.release() // limite di 600: questo fratello non è entrato nella coda
 				}
 			}
 		}

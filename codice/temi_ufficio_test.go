@@ -7,14 +7,14 @@ import (
 	"testing"
 )
 
-// 3.2: Salvia e Lavanda non si scelgono più. Chi le aveva passa a Carta e Perla, e il cambio
-// finisce in settings.json (al prossimo avvio non c'è più niente da cambiare).
+// 3.2: Salvia e Lavanda non si scelgono più, ma restano temi validi: chi le ha scelte le tiene anche
+// dopo l'aggiornamento (Sergio 3/12: una scelta valida non si cambia con un aggiornamento).
 func TestTemiUfficioRitiratiMigrati(t *testing.T) {
 	app, _ := preparaApp(t)
 	vecchie, vecchieRO := settings, settingsReadOnly
 	t.Cleanup(func() { settings, settingsReadOnly = vecchie, vecchieRO })
 	for _, c := range []struct{ prima, dopo string }{
-		{"salvia", "carta"}, {"lavanda", "perla"},
+		{"salvia", "salvia"}, {"lavanda", "lavanda"},
 		{"grafite", "grafite"}, {"tortora", "tortora"}, {"carta", "carta"}, {"", ""},
 		{"notte", "notte"}, // valida, non si sceglie: in Ufficio si vede Azzurro (come prima)
 	} {

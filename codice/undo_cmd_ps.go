@@ -7,15 +7,18 @@ package main
 // amministratore (servizi e rete lo vogliono) e rimette i valori di prima.
 const undoCmdPS = `
 function New-UndoCmd([string[]]$cmds, [string]$label, [string]$done) {
+  # Il file lo prepara lo script nella cartella temporanea di Tasso (Programmi) e in backup-registro lo
+  # mette Tasso senza seguire giunzioni (Save-TassoCopy, steps.go).
+  $s = New-TassoTmp '.cmd'
+  if (-not $s) { return '' }
+  $f = ''
   try {
-    $d = Join-Path $env:LOCALAPPDATA 'Tasso\backup-registro'
-    New-Item -ItemType Directory -Path $d -Force -ErrorAction Stop | Out-Null
-    $f = Join-Path $d ($label + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.cmd')
     $head = @('@echo off', 'chcp 65001 >nul', 'net session >nul 2>&1', 'if errorlevel 1 (', '  set "TASSO_UNDO=%~f0"', '  powershell.exe -NoProfile -Command "Start-Process -FilePath $env:TASSO_UNDO -Verb RunAs"', '  exit /b', ')')
-    [IO.File]::WriteAllLines($f, [string[]]($head + $cmds + @(('echo ' + $done), 'pause')), (New-Object Text.UTF8Encoding $false))
-    if (Test-Path -LiteralPath $f) { return $f }
+    [IO.File]::WriteAllLines($s, [string[]]($head + $cmds + @(('echo ' + $done), 'pause')), (New-Object Text.UTF8Encoding $false))
+    $f = Save-TassoCopy $s ($label + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.cmd')
   } catch {}
-  return ''
+  Remove-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue
+  return $f
 }
 function Get-ScStart([string]$t) {
   # Tipo di avvio di Get-Service -> valore di "sc config ... start=".

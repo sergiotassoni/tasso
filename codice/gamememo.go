@@ -57,7 +57,15 @@ func setGameMemo(id string, m GameMemo) string {
 		return "Gioco non trovato: aggiorna la libreria."
 	}
 	c := cleanMemo(m)
-	updateSettings(func(s *Settings) {
+	var prima map[string]*GameMemo
+	if !updateSettings(func(s *Settings) {
+		prima = nil
+		if s.GameMemo != nil {
+			prima = make(map[string]*GameMemo, len(s.GameMemo))
+			for k, v := range s.GameMemo {
+				prima[k] = v
+			}
+		}
 		if memoEmpty(c) {
 			// Niente da ricordare (né traduzione né potenza): non salvo un ricordo vuoto.
 			delete(s.GameMemo, id)
@@ -73,7 +81,10 @@ func setGameMemo(id string, m GameMemo) string {
 			}
 		}
 		s.GameMemo[id] = &c
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) { s.GameMemo = prima }) // BUG-C2-02
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 

@@ -38,6 +38,10 @@ const (
 	dxgiErrAccessLost  = 0x887A0026 // normale per qualche fotogramma al cambio schermo intero/HDR
 )
 
+// uintptrescapes: gli &x passati come uintptr vanno sullo heap (la pila che cresce non li sposta
+// mentre Windows ci scrive), come ComProc.Call di go-webview2.
+//
+//go:uintptrescapes
 func chiama(obj unsafe.Pointer, indice int, args ...uintptr) uint32 {
 	vtbl := *(*unsafe.Pointer)(obj)
 	fn := *(*uintptr)(unsafe.Add(vtbl, uintptr(indice)*unsafe.Sizeof(uintptr(0))))

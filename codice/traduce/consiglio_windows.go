@@ -92,8 +92,9 @@ func pcRisorse() (float64, int) {
 		pcRAM, pcCore = memoriaPC(), coreFisici()
 	})
 	// La misura della scheda video usa PowerShell (qualche secondo): la faccio solo quando serve
-	// (correttore IA offerto in questa versione) e mai mentre davanti c'è un gioco.
-	if pcGPU.Load() == nil && motoreIADisponibile() && !giocoDavanti() && gpuMisura.CompareAndSwap(false, true) {
+	// (correttore IA offerto in questa versione, traduttore già scelto: niente PowerShell su un PC
+	// dove il traduttore non si usa) e mai mentre davanti c'è un gioco.
+	if pcGPU.Load() == nil && motoreIADisponibile() && traduttoreScelto() && !giocoDavanti() && gpuMisura.CompareAndSwap(false, true) {
 		go func() {
 			defer guard("misura-gpu")
 			g := controllaGPU()

@@ -15,7 +15,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"sync"
 
@@ -46,8 +45,8 @@ func caricaPrivacyLock() *ottimizza.Stato {
 		if su, _, e := leggiStatoFile(u, false, false); e == nil {
 			st.Unisci(su)
 			if salvaPrivacy(st) == nil {
-				_ = os.Remove(u)
-				_ = os.Remove(u + ".prima")
+				_ = togliFileApp(u)
+				_ = togliFileApp(u + ".prima")
 			}
 		}
 	}
@@ -336,6 +335,73 @@ func init() {
 
 // eseguiPasso: un passaggio di Pulisci, in Go (Step.Go) o con il suo script.
 func eseguiPasso(ctx context.Context, s Step, onMsg func(string), onProg func(float64), onInfo func(string)) psResult {
+	if elevato() {
+		return eseguiPassoDentro(ctx, s, onMsg, onProg, onInfo)
+	}
+	if r, saltato := saltaSenzaAdmin(s, onMsg); saltato {
+		return r
+	}
+	// Tasso senza permessi da amministratore (account normale): un "Access is denied" o un errore
+	// del passaggio vuol dire quasi sempre che servono i permessi. Lo dico così, non con il
+	// dettaglio tecnico in inglese.
+	negato := false
+	r := eseguiPassoDentro(ctx, s, func(m string) {
+		if accessoNegatoMsg(m) {
+			negato = true
+		}
+		if onMsg != nil {
+			onMsg(m)
+		}
+	}, onProg, onInfo)
+	if errors.Is(r.Err, errScriptBloccati) || ctx.Err() != nil {
+		return r
+	}
+	// fermato perché troppo lento, o saltato da sé: il motivo vero l'ha già detto il passaggio
+	if r.TooSlow || r.Skipped {
+		return r
+	}
+	// "accesso negato" conta solo se il passaggio non è riuscito: in un passaggio riuscito può
+	// essere solo un consiglio scritto (es. of_netdrive: "…se chiede la password o dice accesso negato…")
+	if (negato && (r.Failed || r.Err != nil)) || (r.Err != nil && r.Freed == 0) {
+		if onMsg != nil {
+			onMsg(errServeAmministratore.Error())
+		}
+		r.Err, r.Failed = errServeAmministratore, true
+	}
+	return r
+}
+
+// saltaSenzaAdmin: con Tasso senza permessi un passaggio SoloAdmin non parte. Dice la frase dei
+// permessi e risulta "saltato" (come la riga SKIPPED degli script), non verde e non rosso.
+func saltaSenzaAdmin(s Step, onMsg func(string)) (psResult, bool) {
+	if !s.SoloAdmin {
+		return psResult{}, false
+	}
+	if onMsg != nil {
+		onMsg(errServeAmministratore.Error())
+	}
+	return psResult{Skipped: true}, true
+}
+
+// errServeAmministratore: il passaggio non è riuscito con Tasso aperto senza permessi da amministratore.
+var errServeAmministratore = errors.New("Questa riparazione ha bisogno dei permessi da amministratore: sul PC dell'ufficio chiedi all'assistenza (IT).")
+
+// accessoNegatoMsg: le parole di Windows e PowerShell per "accesso negato" (anche nelle lingue di Windows più usate).
+func accessoNegatoMsg(m string) bool {
+	l := strings.ToLower(m)
+	for _, k := range []string{"access is denied", "access denied", "unauthorizedaccess", "accesso negato", "zugriff verweigert",
+		"accès refusé", "acceso denegado",
+		// .NET e PowerShell in tedesco, francese e italiano: "Der Zugriff auf … wurde verweigert",
+		// "L'accès au … est refusé", "Accesso al … negato"
+		"verweigert", "refusé", "negato", "requires elevation", "richiede privilegi elevati", "0x80070005"} {
+		if strings.Contains(l, k) {
+			return true
+		}
+	}
+	return false
+}
+
+func eseguiPassoDentro(ctx context.Context, s Step, onMsg func(string), onProg func(float64), onInfo func(string)) psResult {
 	if s.Go != nil {
 		return s.Go(onMsg)
 	}

@@ -19,6 +19,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -67,6 +68,26 @@ func SDDLAttivita(sid string) string {
 // deve trovarci la sua attività). Nessuno, tranne gli amministratori, può crearci o cancellarci
 // attività. Nessun permesso ereditato.
 const SDDLCartella = "D:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;FR;;;AU)"
+
+// SidTrustedInstaller: il servizio TrustedInstaller (proprietario di molti file in Programmi).
+const SidTrustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+
+// ScritturaAmmessa: in Programmi\Tasso (Tasso.exe e la sua cartella) possono avere il diritto di
+// scrivere solo Amministratori, SYSTEM, TrustedInstaller, CREATOR OWNER e OWNER RIGHTS (il
+// proprietario è già controllato: deve essere degli amministratori). Qualsiasi altro account o
+// gruppo con la scrittura (anche un altro utente normale scelto da un amministratore) potrebbe
+// cambiare Tasso.exe, che l'attività apre poi da amministratore (grande-1 P3).
+func ScritturaAmmessa(sid string) bool {
+	switch sid {
+	case "S-1-5-32-544", // Amministratori
+		"S-1-5-18",          // SYSTEM
+		SidTrustedInstaller, // TrustedInstaller
+		"S-1-3-0",           // CREATOR OWNER (vale per chi crea un file: in Programmi solo gli amministratori)
+		"S-1-3-4":           // OWNER RIGHTS (il proprietario, che è degli amministratori)
+		return true
+	}
+	return false
+}
 
 // TogliDopoUAC: toglie ArgDopoUAC dagli argomenti (ovunque sia) e dice se c'era.
 func TogliDopoUAC(args []string) (dopo bool, resto []string) {
@@ -326,6 +347,58 @@ func LeggiAttivita(testo string) (Attivita, error) {
 	}, nil
 }
 
+// Settimanale: il calendario di un'attività con un solo "ogni settimana" (come la Pulizia
+// programmata di Tasso): il giorno in inglese ("Sunday"...), l'ora di partenza e ogni quante
+// settimane. ok=false se il calendario è diverso (più giorni, più calendari, spento, illeggibile).
+func Settimanale(testo string) (giorno string, ora, ogni int, ok bool) {
+	type nome struct {
+		XMLName xml.Name
+	}
+	var t struct {
+		Trig struct {
+			Cal []struct {
+				Inizio string `xml:"StartBoundary"`
+				Acceso string `xml:"Enabled"`
+				Sett   *struct {
+					Ogni   string `xml:"WeeksInterval"`
+					Giorni struct {
+						Lista []nome `xml:",any"`
+					} `xml:"DaysOfWeek"`
+				} `xml:"ScheduleByWeek"`
+			} `xml:"CalendarTrigger"`
+			Altri []nome `xml:",any"`
+		} `xml:"Triggers"`
+	}
+	d := xml.NewDecoder(strings.NewReader(testo))
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil }
+	if d.Decode(&t) != nil || len(t.Trig.Cal) != 1 || len(t.Trig.Altri) != 0 {
+		return "", 0, 0, false
+	}
+	c := t.Trig.Cal[0]
+	if c.Sett == nil || len(c.Sett.Giorni.Lista) != 1 || strings.EqualFold(strings.TrimSpace(c.Acceso), "false") {
+		return "", 0, 0, false
+	}
+	ogni = 1 // WeeksInterval manca = 1
+	if v := strings.TrimSpace(c.Sett.Ogni); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 {
+			return "", 0, 0, false
+		}
+		ogni = n
+	}
+	// StartBoundary: 2026-12-06T20:00:00 (a volte con +01:00 o Z dopo): conta l'ora locale scritta
+	in := strings.TrimSpace(c.Inizio)
+	i := strings.IndexByte(in, 'T')
+	if i < 0 || len(in) < i+3 {
+		return "", 0, 0, false
+	}
+	ora, err := strconv.Atoi(in[i+1 : i+3])
+	if err != nil || ora < 0 || ora > 23 {
+		return "", 0, 0, false
+	}
+	return c.Sett.Giorni.Lista[0].XMLName.Local, ora, ogni, true
+}
+
 // Usabile: l'attività apre proprio exe, per l'utente sid, con il segno fisso davanti (la può usare
 // la copia senza permessi di quell'utente).
 func (a Attivita) Usabile(exe, sid string) bool {
@@ -345,4 +418,26 @@ func (a Attivita) Avviabile(exe, sid string) bool {
 func (a Attivita) Aggiornata(exe, sid string) bool {
 	return a.Usabile(exe, sid) && a.Versione == VersioneAttivita && a.Argomenti == ArgDaAttivita+" $(Arg0)" &&
 		a.Livello == "HighestAvailable" && a.Multiple == "Parallel" && a.Attiva
+}
+
+// DiUtente: l'attività è registrata per questo utente. Windows nell'XML può scrivere il SID
+// ("S-1-5-21-...") oppure il nome ("PC\Mario", a volte solo "Mario"): valgono tutti e tre.
+func (a Attivita) DiUtente(sid, nome string) bool {
+	u := strings.TrimSpace(a.Utente)
+	if u == "" {
+		return false
+	}
+	if sid != "" && strings.EqualFold(u, sid) {
+		return true
+	}
+	if nome == "" {
+		return false
+	}
+	if strings.EqualFold(u, nome) {
+		return true
+	}
+	if i := strings.LastIndexByte(nome, '\\'); i >= 0 && !strings.Contains(u, `\`) {
+		return strings.EqualFold(u, nome[i+1:])
+	}
+	return false
 }

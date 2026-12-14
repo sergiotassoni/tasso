@@ -34,6 +34,17 @@ func copiaDa(addr uintptr, n int) []byte {
 // con "Shared Memory Support" attivo) e prende la temperatura del processore. Costa pochissimo:
 // niente PowerShell, nessun file, nessun driver.
 func leggiHWiNFO() (tempcpu.Lettura, bool) {
+	b, ok := leggiMemoriaHWiNFO()
+	if !ok {
+		return tempcpu.Lettura{}, false
+	}
+	l, err := tempcpu.LeggiHWiNFO(b, time.Now())
+	return l, err == nil
+}
+
+// leggiMemoriaHWiNFO: una copia della memoria condivisa di HWiNFO (intestazione, sensori e letture),
+// se HWiNFO è aperto con "Shared Memory Support". Serve alla temperatura e alle ventole di Tasso Dock.
+func leggiMemoriaHWiNFO() ([]byte, bool) {
 	for _, nome := range []string{`Global\HWiNFO_SENS_SM2`, `HWiNFO_SENS_SM2`} {
 		p, err := windows.UTF16PtrFromString(nome)
 		if err != nil {
@@ -43,46 +54,45 @@ func leggiHWiNFO() (tempcpu.Lettura, bool) {
 		if h == 0 {
 			continue
 		}
-		l, ok := leggiVistaHWiNFO(windows.Handle(h))
+		b, ok := leggiVistaHWiNFO(windows.Handle(h))
 		windows.CloseHandle(windows.Handle(h))
-		return l, ok
+		return b, ok
 	}
-	return tempcpu.Lettura{}, false
+	return nil, false
 }
 
-func leggiVistaHWiNFO(h windows.Handle) (l tempcpu.Lettura, ok bool) {
+func leggiVistaHWiNFO(h windows.Handle) (b []byte, ok bool) {
 	// Un errore di accesso alla memoria (non dovrebbe succedere: non leggo mai oltre RegionSize e
 	// la vista non si accorcia) diventa un panic recuperabile invece di chiudere Tasso.
 	defer debug.SetPanicOnFault(debug.SetPanicOnFault(true))
 	defer func() {
 		if recover() != nil {
-			ok = false
+			b, ok = nil, false
 		}
 	}()
 	addr, err := windows.MapViewOfFile(h, windows.FILE_MAP_READ, 0, 0, 0)
 	if err != nil || addr == 0 {
-		return l, false
+		return nil, false
 	}
 	defer windows.UnmapViewOfFile(addr)
 	// quanto è grande la vista: non leggo mai oltre (sarebbe un errore di accesso alla memoria)
 	var mbi windows.MemoryBasicInformation
 	if windows.VirtualQuery(addr, &mbi, unsafe.Sizeof(mbi)) != nil {
-		return l, false
+		return nil, false
 	}
 	size := int(mbi.RegionSize)
 	if size < tempcpu.DimIntestazione || size > 64<<20 {
-		return l, false
+		return nil, false
 	}
 	hdr, err := tempcpu.LeggiIntestazione(copiaDa(addr, tempcpu.DimIntestazione))
 	if err != nil {
-		return l, false
+		return nil, false
 	}
 	n := hdr.Dimensione()
 	if n > size {
-		return l, false
+		return nil, false
 	}
-	l, err = tempcpu.LeggiHWiNFO(copiaDa(addr, n), time.Now())
-	return l, err == nil
+	return copiaDa(addr, n), true
 }
 
 // cpuTempPerScript: le righe per gli script di Risolvi ("Il PC si scalda"): la temperatura del

@@ -11,6 +11,8 @@ package main
 import (
 	"regexp"
 	"strings"
+
+	"tasso/pulizia"
 )
 
 type cartelleAmmesse struct {
@@ -30,6 +32,11 @@ var reCestino = regexp.MustCompile(`(?i)^[a-z]:\\\$recycle\.bin\\s-1-[0-9-]+\\[^
 func percorsoAmmesso(p string, a cartelleAmmesse) bool {
 	p = strings.TrimRight(strings.TrimSpace(p), `\`)
 	if len(p) <= 3 || strings.Contains(p, `\..`) {
+		return false
+	}
+	// 3.3.2: mai i dati personali dei browser (cookie, accessi, cronologia, password...) né i salvataggi
+	// dei giochi, anche se stanno dentro una cartella ammessa (pulizia.PercorsoPersonale).
+	if pulizia.PercorsoPersonale(p) {
 		return false
 	}
 	for _, d := range a.mai {
@@ -54,4 +61,19 @@ func percorsoAmmesso(p string, a cartelleAmmesse) bool {
 		return true
 	}
 	return reCestino.MatchString(p)
+}
+
+// riparazioneAmmessa (giro 3, G3-01): f (percorso vero) è proprio una delle cartelle che le riparazioni
+// esplicite svuotano per intero? Solo uguale, mai una cartella sopra o sotto.
+func riparazioneAmmessa(f string, elenco []string) bool {
+	f = strings.TrimRight(strings.TrimSpace(f), `\`)
+	if len(f) <= 3 || strings.Contains(f, `\..`) {
+		return false
+	}
+	for _, d := range elenco {
+		if d = strings.TrimRight(d, `\`); len(d) > 3 && strings.EqualFold(f, d) {
+			return true
+		}
+	}
+	return false
 }

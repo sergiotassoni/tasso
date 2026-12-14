@@ -44,6 +44,7 @@ func bancoCollaudo(fai func() error, dir string) {
 		time.Sleep(500 * time.Millisecond)
 	}
 	_ = os.MkdirAll(dir, 0o755)
+	assicuraFinestrella()
 	acceso.Store(true) // il correttore IA parte come scelto nelle impostazioni (senza tasti né scritte)
 	sveglia()
 	assicuraMotore()

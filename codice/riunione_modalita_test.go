@@ -29,6 +29,14 @@ func TestRiunioneECambioModalita(t *testing.T) {
 			t.Errorf("manca %q in %q", w, v)
 		}
 	}
+	// sorpresa-55: cartella con l'apice tipografico (D’Amico): psQuote lo raddoppia, come l'apice dritto
+	d2 := filepath.Join(t.TempDir(), "D’Amico")
+	_ = os.MkdirAll(d2, 0o755)
+	f2 := filepath.Join(d2, "riunione.json")
+	_ = os.WriteFile(f2, []byte(`{"toast":"1","plan":""}`), 0o644)
+	if v := riunionePrima(f2); !strings.Contains(v, "D’’Amico") {
+		t.Errorf("apice tipografico non raddoppiato: %q", v)
+	}
 
 	// toast mancante (Windows le teneva accese) e piano non valido: niente finisce nello script
 	_ = os.WriteFile(f, []byte(`{"toast":"","plan":"x'; Remove-Item C:\\ #"}`), 0o644)
@@ -41,6 +49,20 @@ func TestRiunioneECambioModalita(t *testing.T) {
 		t.Errorf("toast 0 di prima della riunione perso: %q", v)
 	}
 
+	// correzioni-3 (UFF3-01): planTasso passa allo script come $TassoMeetPlanTasso ('*' = file di prima)
+	_ = os.WriteFile(f, []byte(`{"toast":"1","plan":"`+bal+`"}`), 0o644)
+	if v = riunionePrima(f); !strings.Contains(v, "$TassoMeetPlanTasso = '*'") {
+		t.Errorf("file senza planTasso: %q", v)
+	}
+	_ = os.WriteFile(f, []byte(`{"toast":"1","plan":"`+bal+`","planTasso":"`+hp+`"}`), 0o644)
+	if v = riunionePrima(f); !strings.Contains(v, "$TassoMeetPlanTasso = '"+hp+"'") {
+		t.Errorf("planTasso perso: %q", v)
+	}
+	_ = os.WriteFile(f, []byte(`{"toast":"1","plan":"`+bal+`","planTasso":"x'; Remove-Item C:\\ #"}`), 0o644)
+	if v = riunionePrima(f); !strings.Contains(v, "$TassoMeetPlanTasso = ''") || strings.Contains(v, "Remove-Item") {
+		t.Errorf("planTasso non controllato: %q", v)
+	}
+
 	// file rovinato: riunione accesa ma valori sconosciuti (setMode allora non salva niente)
 	_ = os.WriteFile(f, []byte("{rotto"), 0o644)
 	if v = riunionePrima(f); !strings.Contains(v, "$TassoInMeeting = $true") || !strings.Contains(v, "$TassoMeetOk = $false") {
@@ -48,7 +70,8 @@ func TestRiunioneECambioModalita(t *testing.T) {
 	}
 
 	// Save-Prev usa i valori della riunione, non quelli di adesso
-	if !strings.Contains(modeBase, "if ($TassoInMeeting -and $TassoMeetPlan) { $g = [string]$TassoMeetPlan }") ||
+	// (correzioni-3, UFF3-01: il piano di prima della riunione solo se adesso c'è ancora quello messo da lei)
+	if !strings.Contains(modeBase, "if ($TassoInMeeting -and $TassoMeetPlan -and ($TassoMeetPlanTasso -eq '*' -or -not $g -or ($TassoMeetPlanTasso -and $g -ieq $TassoMeetPlanTasso))) { $g = [string]$TassoMeetPlan }") ||
 		!strings.Contains(modeBase, "if ($TassoInMeeting) { $tv = [int]$TassoMeetToast }") {
 		t.Error("Save-Prev deve salvare notifiche e piano di prima della riunione")
 	}

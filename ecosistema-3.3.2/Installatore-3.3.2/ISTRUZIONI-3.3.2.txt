@@ -1,0 +1,397 @@
+TASSO SETUP 3.3.2 - ISTRUZIONI ESATTE (dalla build alla pubblicazione)
+=====================================================================
+(Copia di ISTRUZIONI-3.3.1.txt aggiornata per la 3.3.2 dopo il collaudo del giro 4, G4-06.
+ISTRUZIONI-3.3.1.txt e ISTRUZIONI-3.3.txt restano come erano: sono la storia. Per la 3.3.2 vale
+QUESTO file.)
+Contenuto: Tasso 3.3.2 (Gaming + Ufficio), Tasso Zip 1.3.5, Tasso PDF 1.1.5, Disinstalla Tasso.
+(Le cartelle si chiamano ancora TassoZip-1.3.2 e TassoPDF-1.1.2: dentro c'e' gia' la versione
+1.3.5 e 1.1.5. Il nome della cartella non conta.)
+Alla fine si pubblicano 5 file: TassoSetup.exe, TassoSetup.sha256, Tasso.zip, Tasso.sha256 e
+VERSION. Oggi su main ci sono quelli della 3.3.1. Tasso.zip e Tasso.sha256 servono a chi ha
+Tasso 3.0 o una 3.3/3.3.1 non installata con TassoSetup (quella dello zip): si aggiornano SOLO
+con loro (PASSO 8b).
+Tasso Studio (ex Tasso Cattura) NON c'e': l'installatore non lo conosce e Tasso 3.3.2 funziona
+anche senza (la riga "studio" in TassoSetup.sha256 e' facoltativa).
+I passi qui sotto sono quelli della 3.3.1 con i numeri nuovi: dove si citano rapporti o bozze
+"sw331"/"firma-3.3.1" della volta scorsa, per la 3.3.2 si usano cartelle nuove con 3.3.2 nel nome.
+
+GIA' PREPARATO (10/12/2026, giro 4)
+  - risorse/setup e risorse/disinstalla: versione 3.3.2.0 (prima 3.3.1.0). Cambiate solo le
+    versioni (FileVersion, ProductVersion: 2 testi + 2 numeri per file) con lo stesso metodo
+    usato per Zip e PDF (collaudo/giro3/prove-eco/versione_syso.py); icona e manifest uguali.
+  - Tasso.exe: risorse (.syso) e tasso.manifest a 3.3.2.0, una sola TASSO-VERSIONE=3.3.2;
+  - Tasso Zip 1.3.5.0 e Tasso PDF 1.1.5.0 nelle risorse e nei manifest.
+  - strumenti/prepara/versione_test.go aspetta 1.3.5 / 1.1.5: go test ./... passa.
+  - testi di codice/dist (LEGGIMI, README, INDICE, INDEX) con la parte "Novita' della 3.3.2",
+    compresa la riga "Tasso Zip 1.3.5 e Tasso PDF 1.1.5"; LEGGIMI.txt di Tasso Zip (1.3.5) e
+    Tasso PDF (1.1.5) con le loro novita'. I manuali PDF (Manuale_Tasso.pdf, Manual_Tasso_EN.pdf)
+    vanno controllati prima di firmare.
+  - nessun go-winloader: ne' nel codice, ne' nei moduli, ne' negli exe.
+  - provato con file non firmati il 10/12 (versione di prova del giro 4): prepara con
+    Tasso 3.3.2, Zip 1.3.5, PDF 1.1.5; dentro TassoSetup.exe ci sono esattamente quei tre exe.
+
+IL CERTIFICATO (lo stesso della 3.0 e della 3.3)
+  Nome esatto: "Open Source Developer Sergio Tassoni" (SENZA virgola), emesso da
+  "Certum Code Signing 2021 CA", valido dal 9/11/2026 al 9/11/2027,
+  SHA1 473DD84D33B843F8086B607ABFEE7B894BC6FA30. signtool verify /v scrive
+  "Issued to: Open Source Developer Sergio Tassoni": le bozze cercano proprio questa riga.
+  La 3.3 accetta il Tasso.exe nuovo solo se e' firmato con lo stesso nome e da Certum: usare
+  proprio questo certificato.
+
+BOZZE DI FIRMA NUOVE (OBBLIGATORIO)
+  Le FIRMA-FASE-1.cmd e FIRMA-FASE-2.cmd di /home/claude/controllo/FIRMA-FINALE-8.00 e quelle di
+  /home/claude/controllo/firma-bozza sono UGUALI e sono tutte e due della 3.3: titolo "Tasso 3.3"
+  e impronte della 3.3 GIA' SCRITTE nelle righe set "ATTESO_...=..." (NON ci sono DA_RIEMPIRE).
+  Queste due cartelle NON si toccano: restano come storia della 3.3.
+  Le bozze della 3.3.2 si fanno cosi' (una cartella nuova, per esempio firma-3.3.2):
+    mkdir -p /home/claude/controllo/firma-3.3.2
+    cp /home/claude/controllo/firma-bozza/FIRMA-FASE-1.cmd /home/claude/controllo/firma-bozza/FIRMA-FASE-2.cmd /home/claude/controllo/firma-3.3.2/
+  Poi, nelle COPIE:
+    1) titolo: "Tasso 3.3" -> "Tasso 3.3.2" nelle 3 righe di ogni file (title, echo   TASSO 3.3
+       e la riga del log "> "%LOG%" echo Tasso 3.3 ..."):
+         cd /home/claude/controllo/firma-3.3.2
+         sed -i 's/Tasso 3\.3 - FIRMA/Tasso 3.3.2 - FIRMA/; s/TASSO 3\.3 - FIRMA/TASSO 3.3.2 - FIRMA/' FIRMA-FASE-1.cmd FIRMA-FASE-2.cmd
+         grep -c "3\.3\.1 - FIRMA" FIRMA-FASE-1.cmd FIRMA-FASE-2.cmd     # deve scrivere 3 e 3
+    2) impronte: SOSTITUIRE le impronte della 3.3 scritte dopo il segno = (tra le virgolette) con
+       quelle nuove: ATTESO_TASSO, ATTESO_ZIP, ATTESO_PDF, ATTESO_DISINSTALLA in FIRMA-FASE-1.cmd
+       (PASSO 0) e ATTESO_SETUP in FIRMA-FASE-2.cmd (PASSO 6). Esempio:
+         set "ATTESO_TASSO=<impronta nuova di Tasso.exe, 64 caratteri>"
+       Controllo: nelle copie non deve restare NESSUNA impronta della 3.3:
+         grep -c "dff24724\|d2347843\|15317966\|8da2ce8e\|506b4fdc" FIRMA-FASE-1.cmd FIRMA-FASE-2.cmd   # deve scrivere 0 e 0
+  Se si usa per sbaglio una bozza con le impronte vecchie non si firma niente (si ferma con
+  "impronta diversa"): non e' il file sbagliato, e' la bozza da aggiornare.
+
+PASSO A - PRIMA DI TUTTO: mettere da parte i file della 3.3 pubblicata
+  Adesso in questa cartella ci sono i file della 3.3 che e' online:
+    dist/TassoSetup.exe (impronta bcfa002b0d884b38e4682de2beef4e438561478fa3b7fe90f4c6735a88de0ce9),
+    dist/TassoSetup.sha256, pubblicare/ (VERSION 3.3, Tasso.zip, Tasso.sha256...) e pacco/file/
+    (elenco 3.3, file firmati della 3.3).
+  Il PASSO 0b li sovrascrive e poi li cancella, il PASSO 5 svuota pacco/file e il PASSO 8b
+  cancella pubblicare/. Git non li salva (.gitignore): se non si copiano, sono persi per sempre.
+  Servono anche per il PIANO B. Quindi, prima del PASSO 0:
+    INST=/home/claude/eco/Installatore-3.2 && cd $INST
+    mkdir -p /home/claude/archivio-3.3 && cp -a dist pubblicare pacco/file /home/claude/archivio-3.3/
+    sha256sum /home/claude/archivio-3.3/dist/TassoSetup.exe
+  L'ultima riga deve scrivere bcfa002b0d884b38e4682de2beef4e438561478fa3b7fe90f4c6735a88de0ce9.
+  Se non torna: fermarsi.
+
+FILE DI PARTENZA (tutti compilati ADESSO, dall'ultimo commit: niente exe vecchi)
+  Tasso.exe 3.3.2    si ricompila al PASSO 0 da /home/claude/src/codice (ultimo commit del ramo).
+                     Nessun exe vecchio (della 3.3 o di prove) va usato.
+  TassoZip.exe 1.3.5 ../TassoZip-1.3.2/dist/TassoZip.exe  (ricompilato, PASSO 0)
+  TassoPDF.exe 1.1.5 ../TassoPDF-1.1.2/dist/TassoPDF.exe  (ricompilato, PASSO 0)
+  Licenza di Tasso   /home/claude/src/LICENSE
+  Avvisi + manuali   /home/claude/src/codice/dist  (LEGGIMI.txt, README.txt, INDICE.txt, INDEX.txt,
+                     LICENZE.txt, LICENSES.txt, Manuale_Tasso.pdf, Manual_Tasso_EN.pdf: gia'
+                     portati a 3.3.2, sorgenti dei manuali in codice/manuale). Finiscono dentro
+                     Tasso.zip e dentro il pacco: se si cambiano ancora, va fatto PRIMA del
+                     PASSO 0 (altrimenti si rifanno tutte le impronte).
+  Sfondi 4K          /home/claude/src/codice/sfondi/4k  (7 file tasso-*.jpg, gli stessi della 3.2)
+
+Regola: prima si firma, poi si calcola l'impronta. Ogni programma si firma PRIMA di metterlo
+dentro l'installatore. La firma si fa SOLO con le bozze FIRMA-FASE-1.cmd e FIRMA-FASE-2.cmd
+(Windows, SimplySign acceso). Dentro fanno, per ogni FILE:
+    controllo SHA256 = impronta approvata (ATTESO_...), altrimenti si fermano senza firmare
+    signtool sign /fd sha256 /tr http://time.certum.pl /td sha256 /sha1 473DD84D33B843F8086B607ABFEE7B894BC6FA30 FILE
+    signtool verify /pa /v FILE   ("Successfully verified", timestamp, nome e emittente Certum)
+  (/sha1 e non /n o /a: /sha1 usa proprio quel certificato, anche se nel PC ce ne sono due con
+  lo stesso nome; /a ne sceglie uno a caso tra quelli del PC.)
+
+PASSO 0 - Shell Linux, sempre questo ambiente. Si compilano i 4 programmi della fase 1:
+    export PATH=/home/claude/go126/bin:$PATH GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off GOFLAGS=-mod=mod CGO_ENABLED=0
+    INST=/home/claude/eco/Installatore-3.2
+    LDF="-H windowsgui -s -w"
+    cd $INST && mkdir -p build dist
+  Licenze di Bergamot (il testo di LICENZE.txt/LICENSES.txt finisce dentro Tasso.exe):
+    la voce "Librerie dentro Bergamot / Marian" e' stata controllata il 3/12 (giro 15) sui file
+    LICENSE veri, allo stesso commit del .wasm (BERGAMOT_VERSION_FULL v0.4.5+4917c11, marian
+    v1.9.56 e88c1aa5): bergamot-translator v0.4.5 (3rd_party/ssplit-cpp 49fde6d), marian-dev
+    e88c1aa5 src/3rd_party (CLI, cnpy, pathie-cpp, phf, spdlog + fmt, yaml-cpp, onnxjs dfefde9 con
+    eigen fff37f4, sentencepiece 3ffdc00 con third_party/absl, darts_clone, protobuf-lite), PCRE2
+    10.39 (versione scritta nel .wasm). RESTA DA CONFERMARE solo la versione di Emscripten: il
+    .wasm non la scrive; il controllo e' fatto su emsdk 3.1.8 (quella della build ufficiale di
+    bergamot v0.4.5). Se il .wasm cambia, o se si scopre un'altra versione di Emscripten:
+    ricontrollare le righe Emscripten/musl/LLVM, poi
+    python3 /home/claude/controllo/rigenera_licenze_giro4.py /home/claude/src/codice &&
+    (cd /home/claude/src/codice && go test ./i18n/), POI la build.
+  Tasso.exe (con il checksum PE, come Zip, PDF, Disinstalla e Setup):
+    (cd /home/claude/src/codice && git status --short .   # deve essere vuoto: niente modifiche non salvate
+     GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "$LDF" -o /home/claude/out/Tasso.exe . &&
+     go run ./strumenti/pe-checksum /home/claude/out/Tasso.exe &&
+     go version -m /home/claude/out/Tasso.exe | grep -c collaudo)   # deve scrivere 0
+    grep -a -o "TASSO-VERSIONE=[0-9.]*;" /home/claude/out/Tasso.exe | sort -u
+                                                       # deve scrivere SOLO: TASSO-VERSIONE=3.3.2;
+  Tasso Zip 1.3.5 e Tasso PDF 1.1.5:
+    (cd ../TassoZip-1.3.2 && GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDF" -o dist/TassoZip.exe . && go run ./strumenti/pe-checksum dist/TassoZip.exe)
+    (cd ../TassoPDF-1.1.2 && sh strumenti/compila.sh)      # fa anche test, vet e pe-checksum
+  Il disinstallatore:
+    GOOS=windows GOARCH=amd64 go vet -tags disinstallatore .
+    GOOS=windows GOARCH=amd64 go build -tags disinstallatore -buildvcs=false -trimpath -ldflags "$LDF" -o "build/Disinstalla Tasso.exe" .
+    go run ./strumenti/pe-checksum "build/Disinstalla Tasso.exe"
+  Le impronte approvate (DOPO pe-checksum, PRIMA della firma):
+    sha256sum /home/claude/out/Tasso.exe ../TassoZip-1.3.2/dist/TassoZip.exe ../TassoPDF-1.1.2/dist/TassoPDF.exe "build/Disinstalla Tasso.exe"
+  e scriverle nella FIRMA-FASE-1.cmd NUOVA (vedi "BOZZE DI FIRMA NUOVE") AL POSTO delle impronte della 3.3
+  che ci sono gia' (ATTESO_TASSO, ATTESO_ZIP, ATTESO_PDF, ATTESO_DISINSTALLA). Da qui in poi non ricompilare piu' questi 4 file: se si ricompila, si
+  rifanno le impronte.
+
+PASSO 0b - Prima prova di download con i 4 browser, con i file NON firmati (vedi PASSO 9b)
+  Si fa adesso, prima della firma, e SOLO dopo il PASSO A (i file della 3.3 messi da parte).
+  Serve un TassoSetup di prova fatto con i 4 file non firmati:
+    go run ./strumenti/prepara ... (gli stessi argomenti del PASSO 5, con -tasso /home/claude/out/Tasso.exe)
+    GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "$LDF" -o dist/TassoSetup.exe .
+    go run ./strumenti/impronta
+  poi il PASSO 8b (con VERSION 3.3.2) con PUB=$INST/pubblicare-prova e con /home/claude/out/Tasso.exe al posto di
+  pacco/file/tasso/Tasso.exe (saltare le 2 righe cmp e firmato). Con quei file si fa il PASSO 9b.
+  ATTENZIONE: l'impronta di questo TassoSetup di prova NON va in FIRMA-FASE-2.cmd. Dopo la prova
+  (i file della 3.3 sono gia' al sicuro in /home/claude/archivio-3.3, PASSO A):
+    rm -rf "$INST/pubblicare-prova" dist/TassoSetup.exe dist/TassoSetup.sha256
+  Il PASSO 5 vero (con i file firmati) svuota da solo pacco/file e lo rifa' da capo.
+
+PASSO 1 - Su Windows. PRIMA tenere da parte una copia dei 4 file NON firmati (per esempio in una
+  cartella "originali"). Poi i 4 file in una cartella con FIRMA-FASE-1.cmd, doppio clic. Deve dire
+  TUTTO FIRMATO. Se dice "impronta diversa da quella approvata":
+  - se e' il primo tentativo: fermarsi, il file non e' quello del PASSO 0;
+  - se la bozza si era gia' fermata a meta' (per esempio il server del timestamp non rispondeva),
+    alcuni file sono gia' firmati: rimettere nella cartella TUTTE e 4 le copie NON firmate e
+    rilanciare. Lo stesso vale per FIRMA-FASE-2.cmd (tenere da parte TassoSetup.exe non firmato).
+
+PASSO 2 - I file firmati tornano qui (Tasso-firmato.exe, TassoZip, TassoPDF, Disinstalla).
+
+PASSO 3 - Il disinstallatore firmato al suo posto:
+    cp "/percorso/Disinstalla Tasso.exe" "build/Disinstalla Tasso.exe"
+
+PASSO 4 - I programmi firmati al loro posto e controllo delle firme:
+    cp /percorso/TassoZip-firmato.exe ../TassoZip-1.3.2/dist/TassoZip.exe
+    cp /percorso/TassoPDF-firmato.exe ../TassoPDF-1.1.2/dist/TassoPDF.exe
+    go run ./strumenti/firmato /percorso/Tasso-firmato.exe "build/Disinstalla Tasso.exe" ../TassoZip-1.3.2/dist/TassoZip.exe ../TassoPDF-1.1.2/dist/TassoPDF.exe
+  (deve scrivere "firmato" per tutti e quattro; se uno è "NON FIRMATO" fermarsi)
+  OBBLIGATORIO, non saltarlo: "prepara -rilascio" (PASSO 5) controlla solo che gli exe siano
+  compilati puliti, i manuali e gli sfondi, ma NON controlla le firme. Senza questo passo un exe
+  non firmato finirebbe dentro TassoSetup.
+
+PASSO 5 - Il pacco (copia i file, scrive pacco/file/elenco.json con le impronte):
+    go run ./strumenti/prepara -versione 3.3.2 \
+      -tasso /percorso/Tasso-firmato.exe -tasso-versione 3.3.2 \
+      -tasso-licenza /home/claude/src/LICENSE -tasso-avvisi /home/claude/src/codice/dist \
+      -tasso-sfondi /home/claude/src/codice/sfondi/4k \
+      -zip-dir ../TassoZip-1.3.2 -zip-versione 1.3.5 \
+      -pdf-dir ../TassoPDF-1.1.2 -pdf-versione 1.1.5 \
+      -disinstalla "build/Disinstalla Tasso.exe" -rilascio
+    go vet ./... && GOOS=windows GOARCH=amd64 go vet ./... && go test -count=1 ./...
+  Attenzione a "-versione 3.3.2": e' la prima riga del manifesto, cioe' il numero che la 3.3
+  mostra come "c'e' la ...". Va anche in tasso-setup.json.
+
+PASSO 6 - L'installatore:
+    GOOS=windows GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "$LDF" -o dist/TassoSetup.exe .
+    go run ./strumenti/pe-checksum dist/TassoSetup.exe
+    sha256sum dist/TassoSetup.exe     -> nella FIRMA-FASE-2.cmd NUOVA al posto dell'impronta della 3.3 (ATTESO_SETUP)
+  Da qui in poi NON firmare più niente di quello che sta dentro e NON svuotare pacco/file
+  (il passo 8 legge pacco/file/elenco.json).
+
+PASSO 7 - Su Windows: dist/TassoSetup.exe con FIRMA-FASE-2.cmd (deve dire TUTTO FIRMATO), poi
+  rimetterlo in dist/.
+
+PASSO 7b - Invio a Microsoft (lo fa SOLO Sergio, a suo nome; Claude non lo fa mai)
+  Se la prova di download (PASSO 9b) o Defender segnalano qualcosa, inviare TassoSetup.exe e
+  Tasso.exe FIRMATI su https://www.microsoft.com/wdsi/filesubmission come "Software developer"
+  (falso positivo), PRIMA del PASSO 10. Si puo' fare anche dopo il PASSO 9b: non serve rifare la
+  firma. Se nessuno segnala niente, l'invio non serve.
+
+PASSO 8 - L'impronta finale (solo dopo la firma):
+    go run ./strumenti/impronta
+  Controllo: la prima parola di dist/TassoSetup.sha256 = quello che scrive sha256sum dist/TassoSetup.exe.
+  Le righe devono essere ESATTAMENTE: "<sha256>  TassoSetup.exe  3.3.2", "tasso 3.3.2",
+  "zip 1.3.5", "pdf 1.1.5".
+  (prepara -rilascio si ferma da solo se -zip-versione / -pdf-versione non sono quelle scritte
+  dentro TassoZip.exe e TassoPDF.exe.)
+
+PASSO 8b - Tasso.zip, Tasso.sha256 e VERSION (OBBLIGATORIO: senza questi la 3.0 e la 3.3 dello
+  zip non si aggiornano)
+  Perche': Tasso 3.0 (e la 3.3 non installata con TassoSetup) legge VERSION, poi Tasso.sha256
+  (al massimo 200 byte) e controlla che la TERZA parola sia proprio la versione nuova; poi
+  scarica Tasso.zip (al massimo 80 MB) e prende il
+  file "Tasso.exe" nella radice dello zip (almeno 1 MB, nessun altro nome). Se Tasso.sha256 dice
+  ancora 3.3, ogni utente vede "c'e' la 3.3.2" e poi riceve per sempre "Il sito sta ancora
+  preparando la versione 3.3.2". Si fa come fase3-pubblicare.sh della 3.2 (punti 3 e 4), con 3.3.2.
+  Si usa il Tasso.exe FIRMATO che sta dentro il pacco (lo stesso che c'e' dentro TassoSetup):
+    PUB=$INST/pubblicare && rm -rf "$PUB" && mkdir -p "$PUB"
+    cmp pacco/file/tasso/Tasso.exe /percorso/Tasso-firmato.exe   # deve stare zitto: stesso file
+    go run ./strumenti/firmato pacco/file/tasso/Tasso.exe        # deve scrivere "firmato"
+    cp dist/TassoSetup.exe dist/TassoSetup.sha256 "$PUB"/
+    python3 -I - "$PUB/Tasso.zip" pacco/file/tasso/Tasso.exe /home/claude/src/codice/dist <<'PY'
+import os, sys, zipfile
+out, exe, d = sys.argv[1:]
+nomi = ['INDEX.txt', 'INDICE.txt', 'LEGGIMI.txt', 'LICENSES.txt', 'LICENZE.txt', 'Manuale_Tasso.pdf', 'Manual_Tasso_EN.pdf', 'README.txt']
+with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+    for n in nomi:
+        z.write(os.path.join(d, n), n)
+    z.write(exe, 'Tasso.exe')          # nella RADICE dello zip, con questo nome esatto
+with zipfile.ZipFile(out) as z:
+    assert z.testzip() is None
+    assert open(exe, 'rb').read() == z.read('Tasso.exe')   # stessi byte: la firma resta valida
+assert os.path.getsize(out) < 80 << 20 and os.path.getsize(exe) >= 1 << 20
+print('Tasso.zip:', ', '.join(z.namelist()), os.path.getsize(out), 'byte')
+PY
+    printf '3.3.2' > "$PUB/VERSION"
+    printf '%s  Tasso.zip  3.3.2\n' "$(sha256sum "$PUB/Tasso.zip" | cut -d' ' -f1)" > "$PUB/Tasso.sha256"
+  Controlli:
+    cat "$PUB/Tasso.sha256"        # una riga sola: "<impronta>  Tasso.zip  3.3.2" (3.3.2 come VERSION)
+    (cd "$PUB" && [ "$(cut -d' ' -f1 Tasso.sha256)" = "$(sha256sum Tasso.zip | cut -d' ' -f1)" ] && echo zip ok)
+    (cd "$PUB" && [ "$(head -1 TassoSetup.sha256 | cut -d' ' -f1)" = "$(sha256sum TassoSetup.exe | cut -d' ' -f1)" ] && echo setup ok)
+    (cd "$PUB" && sha256sum Tasso.zip Tasso.sha256 VERSION TassoSetup.exe TassoSetup.sha256 > SHA256SUMS.txt)
+  I testi e i manuali dentro Tasso.zip sono quelli di codice/dist (gli stessi messi nel pacco):
+  se si cambiano, si rifanno PRIMA del PASSO 5. La cartella pubblicare/ non va salvata nel git
+  dell'eco.
+
+PASSO 9 - Controlli prima di pubblicare
+  - signtool verify /pa /v su dist/TassoSetup.exe e sui 4 file in pacco/file/ (tasso/Tasso.exe,
+    zip/TassoZip.exe, pdf/TassoPDF.exe, setup/Disinstalla Tasso.exe).
+  - go version -m pacco/file/tasso/Tasso.exe: nessun "collaudo", -trimpath=true.
+  - doppio clic su un PC di prova: UAC mostra l'editore (non "Autore sconosciuto").
+  - i 5 file in $INST/pubblicare (PASSO 8b), con SHA256SUMS.txt.
+
+PASSO 9b - Prova di download con i 4 browser (decisione di Sergio 3/12 ore 01:00)
+  Si fa DUE volte: prima della firma (con i file del PASSO 0b) e dopo la firma (con i file di
+  pubblicare/), sempre prima del PASSO 10. La fa Sergio sul suo progetto.
+    Su GitHub, Releases > nuova versione con tag v3.3.2-prova, spunta "Set as a pre-release"
+    (NON "Set as the latest release"), nessun annuncio, nessuna descrizione pubblicitaria.
+    Allegati: TassoSetup.exe e Tasso.zip (di pubblicare-prova/ la prima volta, di pubblicare/ la
+    seconda).
+    Sul PC di Sergio: scaricarli con Chrome, Edge, Firefox e Opera. Annotare per ognuno se compare
+    un avviso e quale.
+    "Poco scaricato" / "non viene scaricato spesso" = reputazione (sparisce con firma + tempo), non
+    virus: prima della firma e' normale. Un avviso "virus" o "dannoso" = fermarsi (vedi PASSO 7b).
+    Poi cancellare la pre-release E il tag v3.3.2-prova (su GitHub: Releases > Delete, poi Tags >
+    Delete). Nessun file di prova resta online.
+
+PASSO 10 - Pubblicare (progetto sergiotassoni/tasso, ramo main; SOLO dopo il "salva" di Sergio)
+  PESO: Tasso.zip (circa 28 MB; nella prova 27.926.116 byte) e TassoSetup.exe (circa 86 MB;
+  nella prova non firmata 85.864.448 byte) superano i 25 MB del caricamento dal sito di GitHub
+  ("Add file > Upload files"): vanno caricati con git push (limite 100 MB a file). Non caricarli
+  dalla pagina web. Al push di TassoSetup.exe git scrive "larger than GitHub's recommended maximum
+  file size of 50 MB": e' solo un avviso, non un errore.
+
+  I 5 FILE SU MAIN (li leggono Tasso 3.3 e Tasso 3.0):
+    Tasso.zip          3.0 e 3.3 senza installatore: Tasso.exe 3.3.2 firmato nella radice + gli 8
+                       file di codice/dist. Meno di 80 MB.
+    Tasso.sha256       gli stessi: una riga "<sha256 di Tasso.zip>  Tasso.zip  3.3.2" (max 200 byte)
+    TassoSetup.exe     3.2/3.3 installate con TassoSetup: l'installatore 3.3.2 firmato
+    TassoSetup.sha256  gli stessi: le 4 righe del PASSO 8 (max 4096 byte)
+    VERSION            tutti: 3.3.2 (solo cifre e punti)
+
+  ORDINE: prima i file, poi gli annunci. Gli "annunci" sono TassoSetup.sha256 (lo leggono la 3.2
+  e la 3.3 installate con TassoSetup) e VERSION (lo leggono tutti). Vanno per ULTIMI, cosi'
+  nessuno vede "c'e' la 3.3.2" prima che i file giusti siano gia' scaricabili. E vanno in DUE
+  push separati (punto c1 e c2): se VERSION arrivasse insieme a TassoSetup.sha256, per qualche
+  minuto (la cache di GitHub tiene il manifesto vecchio fino a 5 minuti) chi ha l'ecosistema
+  aggiornerebbe solo Tasso.exe con Tasso.zip, senza i controlli su Zip e PDF.
+    a0) PRIMA di tutto, il codice 3.3.2 su main, MAI con git merge. <ramo> = il ramo di lavoro
+       che ha il codice 3.3.2 (DA CONFERMARE prima di partire: in /home/claude/tasso oggi ci sono
+       main e claude/tasso-dock; /home/claude/src e' "master" con il remoto "gh" = /home/claude/tasso.
+       Non e' detto che sia claude/tasso-dock):
+       PRIMA, nel ramo: README.md (la pagina che si vede su GitHub) deve avere la riga della 3.3.2
+       in testa alla tabella "Versioni" (con Tasso Zip 1.3.5 e Tasso PDF 1.1.5) e il paragrafo
+       inglese "New in 3.3.2". Il 10/12 NON sono ancora scritti (il controllo scrive 0): DA FARE. Controllo:
+         (cd /home/claude/src && grep -c "| \*\*3.3.2\*\* |\|New in 3.3.2" README.md)   # deve scrivere 2
+       Se scrive 0 o 1, o se le novita' sono cambiate: aggiornare README.md (testi uguali a
+       codice/dist/LEGGIMI.txt e README.txt, parte "Novita' della 3.3.2") e salvarlo nel ramo
+       (commit) PRIMA di questo punto. README.md non entra in Tasso.zip ne' nel pacco: si puo'
+       cambiare anche dopo il PASSO 0 senza rifare le impronte.
+         git checkout main
+         git checkout --no-overlay <ramo> -- codice README.md LICENSE immagini
+         git diff --cached --stat <ramo> -- codice README.md LICENSE immagini
+       L'ultimo comando deve stare zitto (nessuna riga). --no-overlay serve: senza, su main
+       resterebbero file che la 3.3.2 non ha piu' e il sorgente della Release non sarebbe uguale
+       all'exe.
+       (NON VERSION, Tasso.zip, Tasso.sha256 e docs/: arrivano dopo) -> commit "Tasso 3.3.2: codice"
+       e git push. Cosi' il sorgente 3.3.2 e' su main prima che l'exe sia annunciato (GPL-3).
+       docs/ arriva dopo il punto d (vedi "IL SITO" qui sotto).
+    a) commit e git push: Tasso.zip, Tasso.sha256, TassoSetup.exe (dalla cartella pubblicare).
+       VERSION e TassoSetup.sha256 restano quelli della 3.3: ancora nessuno viene avvisato.
+       (Tasso.sha256 con 3.3.2 non fa danni: chi usa lo zip guarda prima VERSION, che dice
+       ancora 3.3.)
+    b) dopo qualche minuto controllare che si scarichino i file nuovi:
+         curl -sL https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip | sha256sum
+         curl -sL https://github.com/sergiotassoni/tasso/raw/main/TassoSetup.exe | sha256sum
+       devono essere le stesse impronte di pubblicare/SHA256SUMS.txt.
+       Se non tornano: aspettare 5 minuti e riprovare. MAI passare al punto c1 finche' non tornano
+       tutte e due.
+    c1) commit e git push SOLO di TassoSetup.sha256. Poi controllare:
+         curl -s https://raw.githubusercontent.com/sergiotassoni/tasso/main/TassoSetup.sha256
+       deve far vedere le righe nuove ("... TassoSetup.exe  3.3.2", "tasso 3.3.2", "zip 1.3.5",
+       "pdf 1.1.5"). Se fa vedere ancora 3.3: aspettare 5 minuti e riprovare.
+    c2) commit e git push di VERSION (3.3.2). Da adesso tutti vedono l'aggiornamento.
+    d) il tag v3.3.2 si crea sul commit di main che ha il codice 3.3.2 (a0) e VERSION 3.3.2 (c2),
+       cioe' dopo il punto c2 (git tag v3.3.2 && git push origin v3.3.2, oppure scegliendo main
+       nella pagina Releases). Cosi' lo "Source code (zip)" della Release contiene il codice 3.3.2.
+       Pagina Releases: una Release NUOVA, v3.3.2, con lo STESSO TassoSetup.exe (stessa impronta di
+       TassoSetup.sha256 e del sito), segnata come "latest". La Release v3.3 NON si tocca (quel
+       file non si sostituisce mai piu').
+  ATTENZIONE: nel ramo di lavoro (/home/claude/src) VERSION dice gia' 3.3.2, ma Tasso.zip e
+  Tasso.sha256 del ramo sono ancora quelli della 3.0 ("f9f8d94b...  Tasso.zip  3.0") e il ramo non
+  ha TassoSetup.*. Su main si portano dal ramo SOLO codice README.md LICENSE immagini (e poi docs).
+  MAI un merge del ramo e MAI "checkout <ramo> -- ." della cartella principale: chi ha la 3.0 o la
+  3.3 dello zip resterebbe fermo per sempre su "Il sito sta ancora preparando la versione 3.3.2",
+  e TassoSetup.* sparirebbero da main.
+
+  IL SITO (docs/; si pubblica DOPO il punto d, quando il link della Release v3.3.2 esiste gia')
+    git checkout --no-overlay <ramo> -- docs , poi le modifiche qui sotto, poi commit
+    "Tasso 3.3.2: sito" e git push. I segnaposto {{...}} e le note DA CONFERMARE della privacy
+    non ci sono piu' (gia' fatti per la 3.3). Il sito oggi ha link, impronta e peso della 3.3:
+    vanno cambiati tutti e tre, in docs/index.html e in docs/en/index.html:
+    - link: releases/download/v3.3/TassoSetup.exe -> releases/download/v3.3.2/TassoSetup.exe
+      (3 per pagina: lo schema JSON-LD e i 2 pulsanti);
+    - impronta: bcfa002b0d884b38e4682de2beef4e438561478fa3b7fe90f4c6735a88de0ce9 -> la NUOVA, cioe'
+      la prima parola di pubblicare/TassoSetup.sha256 (4 per pagina: testo e pulsante Copia, nelle
+      due meta');
+    - peso: quello del file FIRMATO, byte / 1048576 con un decimale (oggi 81,8 MB / 81.8 MB; la
+      prova non firmata pesava circa 81,9). IT: 4 volte "81,8 MB" + 1 volta "81.8 MB" (fileSize
+      del JSON-LD); EN: 5 volte "81.8 MB".
+    - i testi "3.3" della pagina (titolo, og/twitter, JSON-LD softwareVersion/alternateName/nome,
+      intestazione, "Versione 3.3.1", "Scarica Tasso 3.3.1", Tasso Zip 1.3.4 -> 1.3.5 e Tasso PDF
+      1.1.4 -> 1.1.5, Novita'): l'elenco per Zip e PDF (JSON-LD, Dettagli del file, FAQ, IT ed EN)
+      e' in /home/claude/collaudo/giro1/da-fare-al-rilascio.md, punto 13. Da decidere per Sergio: immagine di
+      anteprima og-tasso33-*.jpg (dice "TASSO 3.3"), aria-label del video, riquadro "Novita'".
+    - docs/privacy.html e docs/en/privacy.html: "Vale per Tasso 3.3" -> 3.3.2 (e la data di
+      "Ultimo aggiornamento" se si cambia il testo). Il resto della privacy resta vero.
+    Controlli prima del push:
+      grep -c "download/v3.3/" docs/index.html docs/en/index.html     -> 0 e 0
+      grep -o "<IMPRONTA NUOVA>" docs/index.html | wc -l               -> 4
+      grep -o "<IMPRONTA NUOVA>" docs/en/index.html | wc -l            -> 4
+      grep -c "1\.3\.3\|1\.1\.3" docs/index.html docs/en/index.html     -> 0 e 0
+      grep -rn "{{\|DA CONFERMARE" docs/                               -> niente
+      lo schema JSON-LD si deve leggere senza errori (json.loads).
+  NOTE-MICROSOFT-STORE.txt (righe 18 e 33) cita il link v3.3: se lo Store usa quel link, Sergio
+  deve mettere quello v3.3.2 nel Partner Center (oppure si decide che lo Store resta alla 3.3).
+
+  PIANO B (dopo il punto c1/c2): se Defender o un utente segnalano un problema serio, si torna
+  alla 3.3 con TUTTI E 5 i file insieme (non solo VERSION). Se si rimettesse solo VERSION, su main
+  resterebbero Tasso.zip/Tasso.sha256 della 3.3.2: un Tasso 3.0 vedrebbe "c'e' la 3.3", leggerebbe
+  in Tasso.sha256 la terza parola 3.3.2 (diversa da 3.3) e riceverebbe per sempre "Il sito sta
+  ancora preparando la versione...". E NON si torna alla 3.0: la versione pubblicata prima e' la 3.3.
+    git checkout main
+    git checkout <commit di main con la 3.3, oggi 36d721a "Tasso 3.3: annuncio aggiornamento"> -- \
+      VERSION Tasso.zip Tasso.sha256 TassoSetup.exe TassoSetup.sha256
+    git commit -m "Tasso: si torna alla 3.3" && git push        (MAI push forzato)
+  (In alternativa gli stessi 5 file da /home/claude/archivio-3.3/pubblicare, PASSO A.)
+  Cosi' tutto torna coerente alla 3.3: chi ha la 3.0 o la 3.2 riceve la 3.3, chi ha gia' la 3.3.2
+  resta com'e' (Tasso non torna mai indietro). Il sito torna al link v3.3 con impronta e peso della
+  3.3. Poi si corregge, si rifirma e si ripubblica dal PASSO 10 a.
+
+CON LA CARTELLA ORIGINALE (/home/claude/ecosistema, dove c'è strumenti/risorse e le icone)
+  si può usare compila.sh come prima, con TASSO_VER=3.3.2 (oppure ../../tasso/VERSION = 3.3.2):
+    ./compila.sh disinstallatore      (firmare build/Disinstalla Tasso.exe)
+    FIRMA=si TASSO_VER=3.3.2 TASSO_EXE=/percorso/Tasso-firmato.exe DISINSTALLA_EXE="build/Disinstalla Tasso.exe" ./compila.sh
+    (firmare dist/TassoSetup.exe, poi go run ./strumenti/impronta)
+  compila.sh rifà le risorse con ECO_VER=3.3.2: se escono diverse da quelle salvate qui, salvare
+  quelle nuove (git) e ricompilare (compila.sh si ferma da solo se l'exe risulta "modificato").
+  Qui (/home/claude/eco) compila.sh NON parte: mancano ../strumenti/risorse, ../icone,
+  ../toolchain e le cartelle ../tassozip, ../tassopdf, ../../tasso. Per questo ci sono i passi
+  sopra, che fanno le stesse cose a mano.
+
+VERSIONI DI TASSO ZIP E TASSO PDF
+  Tasso Zip 1.3.5 e Tasso PDF 1.1.5: gia' fatto (const Versione in TassoZip main_windows.go, const
+  versione in TassoPDF app.go, risorse e manifest; commit dell'eco da fare). Cosi'
+  l'aggiornamento automatico da Tasso (--aggiorna-silenzioso, che mette solo programmi PIU' NUOVI)
+  porta le correzioni anche a chi ha gia' Zip 1.3.4 / PDF 1.1.4. A prepara si passano
+  -zip-versione 1.3.5 e -pdf-versione 1.1.5 (PASSO 5).

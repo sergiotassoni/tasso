@@ -6,6 +6,7 @@ package traduce
 
 import (
 	"context"
+	"encoding/json"
 
 	"golang.org/x/sys/windows"
 	"os/exec"
@@ -20,6 +21,8 @@ import (
 var (
 	linguaRilevata atomic.Value // codice della lingua vista sullo schermo (se "auto")
 	muOCRLingue    sync.Mutex
+	muOCRLettura   sync.Mutex      // assemblaggio 3.3.2 (Officina SW-01): una lettura con PowerShell alla volta
+	ocrGen         uint64          // sotto muOCRLingue: cresce quando si chiede di rileggere (lingua aggiunta)
 	ocrLingue      map[string]bool // tag OCR installati in Windows (es. "it-IT")
 	ocrLetteAlle   time.Time       // quando ho letto ocrLingue
 	ocrRileggiFino time.Time       // dopo "Apri le Impostazioni di Windows": rileggo per qualche minuto
@@ -97,8 +100,26 @@ func scaricaLingue(ctx context.Context, da, a string, avanz func(int)) error {
 }
 
 // ricaricaMozilla: la pagina rilegge l'elenco dei modelli (dopo uno scaricamento).
+// pacco-19: con la coppia di lingue di adesso, così la pagina carica subito anche quel modello.
 func ricaricaMozilla() {
-	evalMotore("window.tt && window.tt.ricaricaModelli && window.tt.ricaricaModelli()")
+	evalMotore("window.tt && window.tt.ricaricaModelli && window.tt.ricaricaModelli(" + coppiaJS() + ")")
+}
+
+// scaldaCoppia (pacco-19): appena il traduttore veloce è pronto carica anche il modello della coppia
+// scelta, se non è inglese → italiano (quello lo carica già la pagina) e se i modelli ci sono.
+// fix331 (sw331-17): niente se le due lingue sono uguali (Go non traduce mai da una lingua a sé stessa).
+func scaldaCoppia() {
+	if da, a := coppiaAttiva(); da != a && !(da == "en" && a == "it") && coppiaPronta(da, a) {
+		evalMotore("window.tt && window.tt.scalda && window.tt.scalda(" + coppiaJS() + ")")
+	}
+}
+
+// coppiaJS: "da", "a" come testo JavaScript sicuro.
+func coppiaJS() string {
+	da, a := coppiaAttiva()
+	bd, _ := json.Marshal(da)
+	ba, _ := json.Marshal(a)
+	return string(bd) + "," + string(ba)
 }
 
 // ---- lettura dello schermo nella lingua giusta
@@ -128,12 +149,30 @@ func ocrDaRileggere() bool {
 }
 
 // caricaLingueOCR: quali lingue sa leggere Windows su questo PC (aspetta la lettura, se serve).
+// Assemblaggio 3.3.2 (Officina SW-01): PowerShell (fino a 20 s) gira FUORI da muOCRLingue, sotto
+// muOCRLettura (una lettura alla volta): così lingueOCRSubito (ttLingue, la pagina) non aspetta mai
+// PowerShell e non ferma la fila dei pulsanti. Chi chiama caricaLingueOCR aspetta la lettura come prima.
+// Se mentre PowerShell legge qualcuno chiede di rileggere (ocrGen: lingua appena aggiunta), il
+// risultato vecchio non si salva e si rilegge.
 func caricaLingueOCR() map[string]bool {
+	muOCRLettura.Lock()
+	defer muOCRLettura.Unlock()
+	for giro := 0; giro < 3; giro++ {
+		muOCRLingue.Lock()
+		serve, gen := ocrDaRileggere(), ocrGen
+		muOCRLingue.Unlock()
+		if !serve {
+			break
+		}
+		m := leggiLingueOCR()
+		muOCRLingue.Lock()
+		if gen == ocrGen {
+			ocrLingue, ocrLetteAlle = m, time.Now()
+		}
+		muOCRLingue.Unlock()
+	}
 	muOCRLingue.Lock()
 	defer muOCRLingue.Unlock()
-	if ocrDaRileggere() {
-		ocrLingue, ocrLetteAlle = leggiLingueOCR(), time.Now()
-	}
 	return ocrLingue
 }
 
@@ -143,7 +182,7 @@ func lingueOCRSubito() map[string]bool {
 	muOCRLingue.Lock()
 	m, rileggi := ocrLingue, ocrDaRileggere()
 	muOCRLingue.Unlock()
-	if rileggi {
+	if rileggi && traduttoreScelto() { // traduttore mai scelto: nessun PowerShell (antivirus); nil = "sì"
 		caricaLingueOCRInSottofondo()
 	}
 	return m
@@ -239,6 +278,7 @@ func installaLetturaOCR(codice string) string {
 		installaOCRIn.Store("")
 		muOCRLingue.Lock()
 		ocrLingue, ocrLetteAlle = nil, time.Time{} // rileggo subito cosa sa leggere Windows
+		ocrGen++                                   // una lettura già in corso è vecchia: non si salva
 		muOCRLingue.Unlock()
 		letta := false
 		for t := range caricaLingueOCR() {

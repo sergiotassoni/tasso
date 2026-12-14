@@ -60,7 +60,7 @@ func psUnaVolta(script string, attesa time.Duration) (string, error) {
 	defer togliScriptTT(f) // anche se Windows lo tiene aperto ancora per un attimo
 	ctx, cancel := context.WithTimeout(context.Background(), attesa)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", f)
+	cmd := exec.CommandContext(ctx, sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", f)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000 | 0x00004000} // priorità sotto la normale: il gioco viene prima
 	out, err := cmd.Output()
 	return strings.TrimSpace(strings.TrimPrefix(string(out), "\uFEFF")), err

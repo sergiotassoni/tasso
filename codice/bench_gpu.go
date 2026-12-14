@@ -49,6 +49,10 @@ type dxgiAdapterDesc1 struct {
 	Flags                 uint32
 }
 
+// uintptrescapes: gli &x passati come uintptr vanno sullo heap (la pila che cresce non li sposta
+// mentre Windows ci scrive), come ComProc.Call di go-webview2.
+//
+//go:uintptrescapes
 func comCall(obj uintptr, idx int, args ...uintptr) uintptr {
 	vtbl := *(*uintptr)(puntatore(obj))
 	fn := *(*uintptr)(puntatore(vtbl + uintptr(idx)*unsafe.Sizeof(uintptr(0))))
@@ -236,10 +240,9 @@ func salvaCartolina(dataURL, forma string) string {
 	if err != nil || dir == "" {
 		return "no"
 	}
+	// Immagini si può spostare da HKCU: la cartella e il file li crea scriviNuovoUtente (file_sicuro.go),
+	// senza seguire giunzioni e mai sopra un file che c'è già.
 	dir = filepath.Join(dir, "Tasso")
-	if os.MkdirAll(dir, 0o755) != nil {
-		return "no"
-	}
 	if forma != "verticale" {
 		forma = "quadrata"
 	}
@@ -251,7 +254,7 @@ func salvaCartolina(dataURL, forma string) string {
 		}
 		p = filepath.Join(dir, base+"-"+strconv.Itoa(i)+".png")
 	}
-	if os.WriteFile(p, b, 0o644) != nil {
+	if scriviNuovoUtente(p, b) != nil {
 		return "no"
 	}
 	openFolderOf(p)

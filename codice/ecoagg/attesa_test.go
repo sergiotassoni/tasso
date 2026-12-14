@@ -8,10 +8,10 @@ import (
 
 // orologio finto: Dormi fa avanzare l'ora; gli eventi scattano a certi minuti.
 type finto struct {
-	t                     time.Duration
-	fineReg, fineGioco    time.Duration // quando finiscono registrazione e gioco
-	annullaA              time.Duration // quando premi Annulla (0 = mai)
-	fasi                  []Fase
+	t                  time.Duration
+	fineReg, fineGioco time.Duration // quando finiscono registrazione e gioco
+	annullaA           time.Duration // quando premi Annulla (0 = mai)
+	fasi               []Fase
 }
 
 func (f *finto) attesa() Attesa {

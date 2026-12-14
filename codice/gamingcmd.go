@@ -21,6 +21,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"tasso/ottimizza"
+	"tasso/promemoria"
 )
 
 const (
@@ -175,7 +176,8 @@ func gamingTargets(id string) []regPrev {
 	switch id {
 	case "gamedvr":
 		// Solo la registrazione in background: AppCaptureEnabled (tutte le catture della Game Bar,
-		// anche Win+Alt+R) non si tocca più.
+		// anche Win+Alt+R) non si tocca più. GameDVR_Enabled si salva ancora (giro 9: non si cambia più
+		// accendendo, ma le versioni di prima lo spegnevano e "com'era" lo deve rimettere).
 		add(false, `System\GameConfigStore`, "GameDVR_Enabled")
 		add(false, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
 	case "mmcss":
@@ -248,16 +250,21 @@ func gamingRestore(id string) bool {
 
 func gamingState() map[string]interface{} {
 	st := map[string]interface{}{}
-	dvr, ok1 := regDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled")
+	// giro 9 (G9-04): come Ottimizza tutto (voce "registrazione") conta solo la registrazione in
+	// background: dopo Ottimizza tutto l'interruttore risulta acceso. GameDVR_Enabled non si legge più.
 	hist, ok2 := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
-	st["gamedvr"] = ok1 && dvr == 0 && (!ok2 || hist == 0)
+	st["gamedvr"] = ok2 && hist == 0
 	sr, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness")
 	pr, _ := regDword(registry.LOCAL_MACHINE, gamesTask, "Priority")
 	st["mmcss"] = sr == 10 && pr == 6
 	nt, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "NetworkThrottlingIndex")
 	st["nagle"] = nt == 0xffffffff
 	hs, _ := regDword(registry.LOCAL_MACHINE, gfxDrvKey, "HwSchMode")
-	st["hags"] = hs == 2
+	// sorpresa-14: lo stato vero lo dice il driver (come Ottimizza tutto), non solo il registro:
+	// accesa di base dal driver senza HwSchMode, o HwSchMode=2 su una scheda che non la permette.
+	hagsSi, hagsAccesa := hagsDriver()
+	st["hagsNo"] = !hagsSi
+	st["hags"] = hagsAccesa
 	st["winopt"] = dxGlobal()["SwapEffectUpgradeEnable"] == "1"
 	st["win11"] = winBuild() >= 22000
 	// Avviso "serve un riavvio" finché il PC non è stato riavviato dopo il cambio.
@@ -265,16 +272,46 @@ func gamingState() map[string]interface{} {
 	when := settings.HagsReboot
 	setMu.Unlock()
 	if t, err := time.Parse(time.RFC3339, when); err == nil {
+		// G7-04: salvata con l'orologio avanti = adesso (e si salva): se no l'avviso restava anche dopo
+		// i riavvii, finché l'orologio arrivava a quella data
+		if ora, futura := promemoria.OraNonFutura(t, time.Now()); futura {
+			t = ora
+			updateSettings(func(s *Settings) {
+				if s.HagsReboot == when {
+					s.HagsReboot = ora.Format(time.RFC3339)
+				}
+			})
+		}
 		up, _, _ := pTick64.Call()
 		boot := time.Now().Add(-time.Duration(up) * time.Millisecond)
 		if boot.After(t) {
 			updateSettings(func(s *Settings) { s.HagsReboot = "" })
 		} else {
 			st["rebootHags"] = true
+			st["hags"] = hs == 2 // fino al riavvio vale quello che hai scelto
 		}
 	}
 	return st
 }
+
+// hagsDriver: la pianificazione GPU hardware chiesta al driver di ogni scheda video vera (non quelle
+// software): supportata da almeno una, accesa su almeno una. Come Ottimizza tutto (ottimizza_win.go).
+func hagsDriver() (supportata, accesa bool) {
+	for _, a := range adattatoriOtt() {
+		if a.software {
+			continue
+		}
+		if s, on := hagsOtt(a); s {
+			supportata = true
+			if on {
+				accesa = true
+			}
+		}
+	}
+	return
+}
+
+const msgHagsNo = "La scheda video o il suo driver non permettono la pianificazione GPU hardware."
 
 // comandiRitirati: Tasso non li accende più, li sa solo spegnere (rimettere com'erano).
 var comandiRitirati = map[string]bool{"mmcss": true, "nagle": true}
@@ -284,6 +321,17 @@ const msgComandoRitirato = "Tasso non accende più questo comando: non è docume
 func gamingSet(id string, on bool) string {
 	if on && comandiRitirati[id] {
 		return msgComandoRitirato
+	}
+	// Su una scheda che non la permette non scrivo HwSchMode=2: dopo il riavvio l'interruttore
+	// resterebbe acceso per sempre senza la HAGS. Spegnerla (se l'avevi accesa prima) si può sempre.
+	if on && id == "hags" {
+		if si, _ := hagsDriver(); !si {
+			return msgHagsNo
+		}
+	}
+	// La clip dell'isola usa proprio la registrazione in background: se è accesa, non la spengo.
+	if on && id == "gamedvr" && clipIsolaPerScript() {
+		return ottimizza.MsgClipIsola
 	}
 	var err error
 	msg := ""
@@ -319,13 +367,17 @@ func gamingSet(id string, on bool) string {
 	}
 	switch id {
 	case "gamedvr":
-		v := uint32(1)
+		// giro 9 (G9-04): spegnendo tocco SOLO la registrazione in background (come Ottimizza tutto),
+		// mai l'interruttore generale GameDVR_Enabled: così Win+Alt+R funziona davvero ancora.
+		// Riaccendendo senza una copia di com'era: registrazione in background accesa e interruttore
+		// generale acceso (il valore di Windows), così la frase "riaccesa" è vera.
 		if on {
-			v = 0
-		}
-		err = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", v)
-		if err == nil && on { // spegnendo tocco solo la registrazione in background, mai le catture a mano
 			err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 0)
+		} else {
+			err = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", 1)
+			if err == nil {
+				err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 1)
+			}
 		}
 		msg = map[bool]string{true: "Registrazione in background spenta (Win+Alt+R per registrare a mano funziona ancora). Aiuta solo se era accesa.", false: "Registrazione in background di Windows riaccesa."}[on]
 	case "mmcss":
@@ -506,7 +558,7 @@ var pNtSetSysInfo = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtSetSystemIn
 // ore di gioco: Windows la riempie di nuovo da solo, ed è normale.
 func purgeStandby() string {
 	var tok windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok); err != nil {
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES, &tok); err != nil { // G6-03: TOKEN_QUERY serve solo con PreviousState
 		return "Non ho i permessi per farlo."
 	}
 	defer tok.Close()
@@ -528,18 +580,5 @@ func purgeStandby() string {
 	return "ok:Memoria in standby svuotata. Se un gioco scattava dopo tanto tempo, ora dovrebbe andare più liscio."
 }
 
-var pKeybd = user32.NewProc("keybd_event")
-
-// resetGpuDriver preme Win+Ctrl+Maiusc+B: Windows riavvia il driver video in 2 secondi
-// (lo schermo lampeggia). Utile se lo schermo resta nero o il gioco va a scatti dopo un crash.
-func resetGpuDriver() string {
-	keys := []uintptr{0x5B, 0x11, 0x10, 0x42}
-	for _, k := range keys {
-		pKeybd.Call(k, 0, 0, 0)
-	}
-	time.Sleep(60 * time.Millisecond)
-	for i := len(keys) - 1; i >= 0; i-- {
-		pKeybd.Call(keys[i], 0, 2, 0)
-	}
-	return "ok:Driver video riavviato: lo schermo lampeggia un attimo, è normale."
-}
+// resetGpuDriver/goGpuReset tolti (sorpresa-14): nessun pulsante li usava più, ed erano tasti finti
+// (Win+Ctrl+Maiusc+B con keybd_event) in meno per gli antivirus.

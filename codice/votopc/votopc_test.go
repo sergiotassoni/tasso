@@ -325,3 +325,11 @@ func TestLPDDR5XDalProcessore(t *testing.T) {
 		t.Error("la DDR4 non cambia")
 	}
 }
+
+// c03/c19: Leggerezza non misurata (0) non abbassa il totale: vale solo la potenza.
+func TestTotaleSenzaLeggerezza(t *testing.T) {
+	p := Parametri{Processore: 70, SchedaVideo: 70, RAM: 70, Disco: 70}
+	if got, want := Totale(p), Potenza(p); got != want {
+		t.Errorf("Totale senza leggerezza = %d, voglio %d (solo la potenza)", got, want)
+	}
+}

@@ -17,6 +17,13 @@ const MinFotogrammi = 100
 
 // StatFotogrammi: FPS medi (fotogrammi diviso tempo) e FPS più bassi (1%): il centesimo di
 // fotogrammi più lenti, come media, trasformato in FPS (come il "1% low" dei programmi di prova).
+// Soglie (in %) oltre le quali la scena di prova dice "meglio" o "peggio" (giro 9, G9-02): uguali al
+// Test Boost (boostpiu.SogliaAiuta e ottPeggio in ui/index.html).
+const (
+	SogliaFPS      = 5.0  // FPS medi
+	SogliaFPSBassi = 10.0 // FPS più bassi (1%)
+)
+
 func StatFotogrammi(d []time.Duration) (medi, bassi float64, ok bool) {
 	if len(d) < MinFotogrammi {
 		return 0, 0, false
@@ -98,7 +105,8 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 	p := r.Prima
 	migliorato, confrontabili := false, 0
 	aggiungi := func(rg Riga, sogliaPct float64, menoMeglio bool) {
-		rg.Prima, rg.Dopo = arrot(rg.Prima, rg.Decimali), arrot(rg.Dopo, rg.Decimali)
+		// "meglio" sui valori veri, prima di arrotondare: con pochi FPS un arrotondamento vale il 3-5%,
+		// proprio le soglie (29,6 -> 29,4 non deve diventare 30 -> 29 = -3,3%)
 		if rg.HaDopo && rg.Prima > 0 {
 			confrontabili++
 			diff := (rg.Dopo - rg.Prima) / rg.Prima * 100
@@ -110,6 +118,7 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 				migliorato = true
 			}
 		}
+		rg.Prima, rg.Dopo = arrot(rg.Prima, rg.Decimali), arrot(rg.Dopo, rg.Decimali)
 		righe = append(righe, rg)
 	}
 	if r.Modo == ModoUfficio {
@@ -126,12 +135,19 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 		}
 	} else {
 		if p.FPSOk {
-			aggiungi(Riga{Chiave: "fps", Prima: p.FPSMedi, Dopo: d.FPSMedi, HaDopo: ha && d.FPSOk, Unita: "FPS"}, 3, false)
-			aggiungi(Riga{Chiave: "fps1", Prima: p.FPSBassi, Dopo: d.FPSBassi, HaDopo: ha && d.FPSOk, Unita: "FPS"}, 5, false)
+			// giro 9 (G9-02): le stesse soglie del Test Boost (5% sui medi, 10% sui più bassi). Sul PC di
+			// Sergio tre misure dello stesso PC variano del 2-3%: con il 3% il rumore usciva "meglio".
+			aggiungi(Riga{Chiave: "fps", Prima: p.FPSMedi, Dopo: d.FPSMedi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, SogliaFPS, false)
+			aggiungi(Riga{Chiave: "fps1", Prima: p.FPSBassi, Dopo: d.FPSBassi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, SogliaFPSBassi, false)
 		}
 	}
 	if p.Voto > 0 {
 		rg := Riga{Chiave: "voto", Prima: float64(p.Voto), Dopo: float64(d.Voto), HaDopo: ha && d.Voto > 0, Unita: "/100"}
+		// Leggerezza letta solo prima o solo dopo: i due voti sono fatti in modo diverso (uno è la
+		// sola potenza) e non si confrontano, se no direbbe "meglio" senza che sia cambiato niente
+		if rg.HaDopo && (p.Leggerezza > 0) != (d.Leggerezza > 0) {
+			rg.HaDopo = false
+		}
 		if rg.HaDopo {
 			confrontabili++
 			rg.Meglio = d.Voto-p.Voto >= 2

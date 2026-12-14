@@ -16,16 +16,18 @@ import (
 	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
+	"github.com/jchv/go-webview2/webviewloader"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"tasso/erroriregistro"
 	"tasso/traduce"
 )
 
 //go:embed ui/index.html
 var indexHTML string
 
-const appVersion = "3.3"
+const appVersion = "3.3.2"
 
 var (
 	wv       webview2.WebView
@@ -45,10 +47,18 @@ func main() {
 	hardenProcess()
 	// Partito dall'attività \Tasso\Apri Tasso: tengo solo gli argomenti permessi (apri_admin.go).
 	argomentiDaAttivita()
+	// Tasso.old.exe --guarda-agg=PID: la guardia dell'aggiornamento (aggiornamento_ritorno.go), senza finestra.
+	if guardaAggSeChiesto() {
+		return
+	}
 	// Cancellazione sicura chiesta da uno script di pulizia (cancella_sicura.go): niente finestra,
 	// niente copia unica, fa il lavoro e chiude.
 	if len(os.Args) > 1 && os.Args[1] == argCancellaSicura {
 		os.Exit(cancellaSicuraDaRiga(os.Args[2:]))
+	}
+	// Copie e spostamenti sicuri chiesti da uno script (file_sicuro.go): come sopra, niente finestra.
+	if len(os.Args) > 1 && os.Args[1] == argFileSicuro {
+		os.Exit(fileSicuroDaRiga(os.Args[2:]))
 	}
 	// Tasso.exe --chiudi (lo usa l'installatore): chiede al Tasso aperto di chiudersi bene ed esce
 	// (0 chiuso, 1 rifiutato o non chiuso in 20 secondi). Niente finestra. Vedi ecosistema.go.
@@ -136,6 +146,7 @@ func main() {
 	appDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso")
 	_ = creaCartellaApp(filepath.Join(appDir, "logs"))
 	startCrashLog()
+	go func() { defer guard("wifi-vecchi"); togliWifiVecchi() }() // le password in chiaro lasciate dalle versioni vecchie
 	if cartelleVere.TempTassoNota != "" {
 		scriviAvvio(cartelleVere.TempTassoNota) // ambiente.go: temporanei non in Programmi\Tasso\lavoro\tmp
 	}
@@ -177,6 +188,7 @@ func main() {
 			}
 		case a == "--min":
 			minimized = true
+			avvioNascosto.Store(true) // analisi_viva.go: le letture della pagina aspettano la finestra
 		case a == "--scheduled":
 			scheduledRun.Store(true)
 		}
@@ -185,6 +197,11 @@ func main() {
 	setMu.Lock()
 	if settings.Paused {
 		autoLevel = 0 // Tasso è spento: niente pulizie automatiche
+	}
+	// Prima apertura ("Come userai questo PC?"): nessuna lettura con PowerShell o powercfg finché
+	// non premi Continua (analisi_viva.go, primaConfig). La pagina mostra la stessa schermata.
+	if !settings.Onboarded && autoLevel == 0 {
+		primaConfig.Store(true)
 	}
 	setMu.Unlock()
 	if scheduledRun.Load() && autoLevel == 0 {
@@ -209,56 +226,43 @@ func main() {
 	w := newWindow()
 	if w == nil && dllSafe {
 		// Per sicurezza le DLL si cercano solo in System32. Se così la finestra non si apre
-		// (caso raro), riprovo con la ricerca sicura standard di Windows. WebView2Loader.dll
-		// resta comunque solo quella interna (vedi third_party/go-webview2).
+		// (caso raro), riprovo con la ricerca sicura standard di Windows. Il WebView2 si carica
+		// sempre dal percorso completo della sua installazione (vedi third_party/go-webview2/webviewloader).
 		_ = windows.SetDefaultDllDirectories(windows.LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
 		w = newWindow()
 	}
 	if w == nil {
-		messageBox("Per funzionare Tasso ha bisogno di Microsoft Edge WebView2, un componente gratuito di Windows.\n\nPremi OK: si apre la pagina ufficiale Microsoft per installarlo, poi riapri Tasso.", "Tasso")
-		openURL("https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+		scriviAvvio("WebView2 non partito: " + webview2.UltimoErrore())
+		if v, _ := webviewloader.GetInstalledVersion(); v != "" {
+			// WebView2 c'è: non mando l'utente a installare una cosa che ha già
+			scriviAvvio("WebView2 installato: " + v)
+			// fin331-17 (9): con il percorso vero della cartella logs (qui non c'è il pulsante "Apri i registri")
+			messageBoxGiaTradotto(trGo("La finestra di Tasso non si è aperta, anche se Microsoft Edge WebView2 è installato.\n\nRiavvia il PC e riapri Tasso. Se succede ancora, il dettaglio è nel file avvio.txt (cartella logs di Tasso).")+"\n\n"+filepath.Join(appDir, "logs", "avvio.txt"), "Tasso")
+			return
+		}
+		// OK apre la pagina Microsoft; Annulla o la X chiudono e basta
+		if messageBoxOkAnnulla("Per funzionare Tasso ha bisogno di Microsoft Edge WebView2, un componente gratuito di Windows.\n\nPremi OK: si apre la pagina ufficiale Microsoft per installarlo, poi riapri Tasso.", "Tasso") {
+			openURL("https://go.microsoft.com/fwlink/p/?LinkId=2124703")
+		}
 		return
 	}
 	wv = w
 	defer w.Destroy()
+	// pacco-14: misura minima della finestra (punti a 100%, il WM_GETMINMAXINFO la moltiplica per la scala):
+	// prima si poteva stringere fino ai tre tasti _ □ X e sotto ~420 px la pagina usciva a destra.
+	w.SetSize(520, 440, webview2.HintMin)
+	// come l'isola: solo la pagina di Tasso, niente navigazioni verso file o siti trascinati sopra
+	webview2.SoloPaginaInterna(w)
+	finestraSuCaduta(w) // assemblaggio 3.3.2 (Caccia BUG-01 + Officina SW-03): WebView2 caduto
 	if daAttivita && !minimized {
 		pSetFg.Call(uintptr(w.Window())) // partito dall'attività, non da un clic: la porto davanti
 	}
 	scriviAvvio("finestra creata")
 
-	// Le finestre "Scegli un file" vogliono il filo della finestra: tutte le altre chiamate
-	// girano in un filo a parte, così la finestra non si blocca mai (vedi third_party/go-webview2).
-	for _, n := range []string{"goPickFiles", "goFeedbackPhoto", "goAddGame"} {
-		webview2.SuFinestra[n] = true
-	}
-	// Chiamate veloci di sola lettura (e "Ferma"): partono subito, senza aspettare in coda dietro un
-	// lavoro lento, così il tasto Ferma funziona sempre e i numeri dal vivo non si bloccano.
-	// Anche i tasti "Ferma" del driver video e del clic automatico e "Spegni tutto il Boost": sono
-	// protetti dai loro lucchetti (gdMu, acMu, e async per il Boost), quindi possono partire subito.
-	// Anche il cambio di lingua (i18n.go): è veloce e non deve aspettare dietro un lavoro lento,
-	// se no i pulsanti delle lingue restano spenti per qualche secondo.
-	for _, n := range []string{"goCancel", "goIsRunning", "goLive", "goHwWatch", "goGpuDrvCancel", "goAutoClickStop", "goBoostAllOff", "goPronto", "goIconaTema", "goSetLang", "goRiapriLingua"} {
-		webview2.Subito[n] = true
-	}
-	// Blocco al primo avvio (FIX-BLOCCO-AVVIO): anche queste non devono aspettare dietro una chiamata
-	// ferma. goJsErrore scrive solo una riga nei registri; ttCronologia copia una lista sotto il suo
-	// lucchetto; goBoostInfo legge boost.json e lo stato della batteria; goQuit guarda solo se Tasso
-	// sta lavorando e poi chiude in un filo a parte (chiudiTasso), così "Chiudi Tasso" funziona sempre.
-	// Girano ognuna nel suo filo: nessuna blocca mai il filo della finestra.
-	for _, n := range []string{"goJsErrore", "ttCronologia", "goBoostInfo", "goQuit"} {
-		webview2.Subito[n] = true
-	}
-	// Una chiamata in coda che dura più di 5 secondi lascia il suo nome in logs\avvio.txt.
-	webview2.LentaHook = func(nome string, d time.Duration, finita bool) {
-		if finita {
-			scriviAvvio(fmt.Sprintf("chiamata lenta finita: %s dopo %.1f s", nome, d.Seconds()))
-			return
-		}
-		scriviAvvio("chiamata lenta, la coda aspetta: " + nome)
-	}
+	// SuFinestra, Subito e LentaHook: impostati in init() qui sotto, prima di ogni finestra.
 	bindAll(w)
 	bindTray(w) // tray.go: interruttore "Resta acceso vicino all'orologio"
-	_ = w.Bind("goPronto", func() string { scriviAvvio("pagina pronta"); return "ok" })
+	_ = w.Bind("goPronto", func() string { scriviAvvio("pagina pronta"); prontoDopoAgg(); return "ok" })
 	// Errori della pagina (window.onerror, promesse rifiutate, chiamate senza risposta): una riga in
 	// logs\avvio.txt, al massimo 60 per apertura, così il file resta piccolo.
 	_ = w.Bind("goJsErrore", func(testo string) string {
@@ -305,7 +309,8 @@ func main() {
 	traduce.LinguaTasso = curLang
 	traduce.InUfficio.Store(officeMode())
 	traduce.TraduciTasso = trGo
-	traduce.AltriTasti = altriTastiTasso // tasti_rapidi.go: niente doppioni tra traduzione, autoclick e pannellino
+	traduce.TraduciTassoIntero = trGoIntero // fin331-04: testoTasso solo con la traduzione intera (mai a pezzi)
+	traduce.AltriTasti = altriTastiTasso    // tasti_rapidi.go: niente doppioni tra traduzione, autoclick e pannellino
 	traduce.Prepara(w, filepath.Join(appDir, "WebView2"))
 	if !scheduledRun.Load() {
 		go func() {
@@ -340,9 +345,20 @@ func main() {
 	startLiveMonitor()
 	startGameWatcher()
 	startOverlay()
+	startAnalisiViva() // analisi_viva.go: "Da liberare" si aggiorna da solo
+	// dock_finestra.go: Tasso Island (3.3). Alla prima apertura aspetta "Come userai questo PC?":
+	// parte da finePrimaConfig, così non spunta mentre Tasso fa la domanda (gra331-35).
+	if !primaConfig.Load() {
+		startDock()
+	}
 	startDiscordReporter()
-	go refreshScheduledTasks()
-	go cleanOldExe()
+	startTelecomando()     // telecomando_windows.go: solo se l'utente l'ha acceso
+	startHwinfoAuto()      // hwinfo_auto_windows.go (giro 4): HWiNFO da solo quando la temperatura non arriva
+	go togliCopiaRimasta() // hwinfo_admin_windows.go (giro 6, G6-04): il file di prova rimasto da una copia non riuscita
+	go func() { defer guard("main.go:refreshScheduledTasks"); refreshScheduledTasks() }()
+	go func() { defer guard("main.go:cleanOldExe"); cleanOldExe() }()
+	go guardiaBloccoVault() // vault_blocco.go: fin331-10, il portachiavi si chiude con Win+L
+	go potaBackup()         // registro_rimetti.go: fin331-17 (10), backup e backup-registro non crescono per sempre
 	// Resto di un "Cancella lo spazio libero" interrotto (per es. PC spento a metà): può occupare tanti GB.
 	go func() {
 		defer guard("main.go:153")
@@ -376,24 +392,27 @@ func main() {
 	}
 	apriBentornatoAllAvvio(minimized, autoLevel > 0 || scheduledRun.Load()) // bentornato_apri.go
 	w.Run()
-	// La finestra è chiusa. Le chiusure qui sotto (defer: traduzione, icona, frequenza dello schermo)
-	// rimettono a posto quello che possono; se una resta ferma (un lucchetto preso da un lavoro
-	// bloccato), dopo 20 secondi Tasso esce lo stesso invece di restare acceso senza finestra.
+	// La finestra è chiusa. Le chiusure qui sotto (l'isola, e i defer: traduzione, icona, frequenza
+	// dello schermo) rimettono a posto quello che possono; se una resta ferma (un lucchetto preso da
+	// un lavoro bloccato), dopo 20 secondi Tasso esce lo stesso invece di restare acceso senza finestra.
+	// Il controllo parte prima dell'isola: anche lei può restare ferma su un lucchetto.
 	go func() {
+		defer guard("main.go:uscita") // giro 2 (N-03)
 		time.Sleep(20 * time.Second)
 		scriviAvvio("chiusura ferma dopo la finestra: esco lo stesso")
 		os.Exit(0)
 	}()
+	stopDock()                   // dock_finestra.go: la barra si chiude con Tasso
+	stopTelecomando()            // telecomando_windows.go: il server della rete di casa si spegne
 	apriDisinstallatoreSeServe() // dopo "Togli Tasso dal PC" con l'installatore (uninstall.go)
+	scriviChiusuraCrash()        // fin331-17 (7): logs\crash.txt, chiusura normale
 }
 
 // scriviAvvio: una riga in logs\avvio.txt con i secondi passati dall'apertura di Tasso.
 // Serve a capire cosa rende lenta l'apertura sul PC di chi lo usa (il file resta piccolo).
 func scriviAvvio(cosa string) {
 	p := filepath.Join(appDir, "logs", "avvio.txt")
-	if fi, err := os.Lstat(p); err == nil && fi.Size() > 64<<10 && !èLink(fi) {
-		_ = os.Remove(p)
-	}
+	giraRegistroBreve(p)                                         // fin331-17: oltre i 64 KB diventa avvio.txt.old (prima si cancellava tutto)
 	f, err := apriLogApp(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND) // sicuro_scrittura.go: niente giunzioni
 	if err != nil {
 		return
@@ -412,6 +431,8 @@ func newWindow() webview2.WebView {
 			Height: 800,
 			IconId: 2,
 			Center: true,
+			// con --min nasce ridotta a icona e senza fuoco (niente finestra vuota durante l'avvio)
+			Ridotta: avvioNascosto.Load(),
 		},
 	})
 }
@@ -439,15 +460,32 @@ func hardenProcess() {
 }
 
 // logPanic: scrive in logs\crash.txt un errore grave che Tasso ha fermato senza chiudersi.
+// Assemblaggio 3.3.2 (Officina SW-04, Caccia ⚪-7): con un limite anche mentre Tasso resta aperto
+// (erroriregistro: 20 errori per punto del codice, poi una riga; niente oltre 2 MB).
 func logPanic(where string, r interface{}, stack []byte) {
 	p := filepath.Join(appDir, "logs", "crash.txt")
+	var dim int64
+	if fi, err := os.Lstat(p); err == nil {
+		dim = fi.Size()
+	}
+	cosa := crashConta.Decidi(where, dim)
+	if cosa == erroriregistro.Niente {
+		return
+	}
 	f, err := apriLogApp(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND)
 	if err != nil {
 		return
 	}
 	defer f.Close()
-	_, _ = fmt.Fprintf(f, "--- Errore fermato (Tasso resta aperto) il %s in %s: %v\r\n%s\r\n", time.Now().Format("02/01/2006 15:04:05"), where, r, stack)
+	ora := time.Now().Format("02/01/2006 15:04:05")
+	if cosa == erroriregistro.Avvisa {
+		_, _ = fmt.Fprintf(f, "--- Altri errori in %s dal %s: non li scrivo fino alla prossima apertura di Tasso\r\n", where, ora)
+		return
+	}
+	_, _ = fmt.Fprintf(f, "--- Errore fermato (Tasso resta aperto) il %s in %s: %v\r\n%s\r\n", ora, where, r, stack)
 }
+
+var crashConta erroriregistro.Conta
 
 // guard: da mettere con defer all'inizio di ogni goroutine, così un errore non chiude Tasso.
 func guard(where string) {
@@ -469,12 +507,79 @@ func startCrashLog() {
 	}
 	defer f.Close() // SetCrashOutput tiene una sua copia del file
 	// Una riga a ogni apertura: se poi sotto compare un errore, si sa con quale versione e quando.
-	_, _ = f.WriteString("--- Tasso " + appVersion + " aperto il " + time.Now().Format("02/01/2006 15:04:05") + "\r\n")
+	// fin331-17 (7): con gli argomenti che dicono chi l'ha aperto (pulizia programmata, aggiornamento…)
+	_, _ = f.WriteString("--- Tasso " + appVersion + " aperto il " + time.Now().Format("02/01/2006 15:04:05") + argomentiPerCrash(os.Args[1:]) + "\r\n")
 	_ = debug.SetCrashOutput(f, debug.CrashOptions{})
+}
+
+// argomentiPerCrash: solo gli argomenti che dicono chi ha aperto Tasso (niente percorsi o altro).
+func argomentiPerCrash(args []string) string {
+	var out []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "--auto=") || a == "--min" || a == "--after-update" || a == "--restart" || a == "--scheduled" || a == "--profile" || a == argControllaAgg {
+			out = append(out, a)
+		}
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return " (" + strings.Join(out, " ") + ")"
+}
+
+// scriviChiusuraCrash: fin331-17 (7) la riga della chiusura normale in logs\crash.txt. Due "aperto il"
+// di fila senza questa riga in mezzo vogliono dire una chiusura improvvisa (WebView2 caduta, processo
+// chiuso da Gestione attività, PC spento).
+func scriviChiusuraCrash() {
+	f, err := apriLogApp(filepath.Join(appDir, "logs", "crash.txt"), os.O_WRONLY|os.O_CREATE|os.O_APPEND)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString("--- chiuso normalmente il " + time.Now().Format("02/01/2006 15:04:05") + "\r\n")
+}
+
+// Le mappe di go-webview2 si scrivono solo qui, all'avvio, prima di ogni finestra: dopo si
+// leggono soltanto (scriverle mentre la finestra dell'isola le legge chiuderebbe Tasso di colpo).
+func init() {
+	// Il traduttore scarica i suoi file con lo stesso proxy di tutto Tasso (uffici col proxy).
+	traduce.ProxyInternet = proxyTasso
+	// Una chiamata in coda che dura più di 5 secondi lascia il suo nome in logs\avvio.txt.
+	webview2.LentaHook = func(nome string, d time.Duration, finita bool) {
+		if finita {
+			scriviAvvio(fmt.Sprintf("chiamata lenta finita: %s dopo %.1f s", nome, d.Seconds()))
+			return
+		}
+		scriviAvvio("chiamata lenta, la coda aspetta: " + nome)
+	}
+	// Le finestre "Scegli un file" vogliono il filo della finestra: tutte le altre chiamate
+	// girano in un filo a parte, così la finestra non si blocca mai (vedi third_party/go-webview2).
+	for _, n := range []string{"goPickFiles", "goFeedbackPhoto", "goAddGame"} {
+		webview2.SuFinestra[n] = true
+	}
+	// Chiamate veloci di sola lettura (e "Ferma"): partono subito, senza aspettare in coda dietro un
+	// lavoro lento, così il tasto Ferma funziona sempre e i numeri dal vivo non si bloccano.
+	// Anche i tasti "Ferma" del driver video e del clic automatico e "Spegni tutto il Boost": sono
+	// protetti dai loro lucchetti (gdMu, acMu, e async per il Boost), quindi possono partire subito.
+	// Anche il cambio di lingua (i18n.go): è veloce e non deve aspettare dietro un lavoro lento,
+	// se no i pulsanti delle lingue restano spenti per qualche secondo.
+	for _, n := range []string{"goCancel", "goIsRunning", "goLive", "goHwWatch", "goGpuDrvCancel", "goAutoClickStop", "goBoostAllOff", "goPronto", "goIconaTema", "goSetLang", "goRiapriLingua"} {
+		webview2.Subito[n] = true
+	}
+	// Blocco al primo avvio (FIX-BLOCCO-AVVIO): anche queste non devono aspettare dietro una chiamata
+	// ferma. goJsErrore scrive solo una riga nei registri; ttCronologia copia una lista sotto il suo
+	// lucchetto; goBoostInfo legge boost.json e lo stato della batteria; goQuit guarda solo se Tasso
+	// sta lavorando e poi chiude in un filo a parte (chiudiTasso), così "Chiudi Tasso" funziona sempre.
+	// Girano ognuna nel suo filo: nessuna blocca mai il filo della finestra.
+	for _, n := range []string{"goJsErrore", "ttCronologia", "goBoostInfo", "goQuit"} {
+		webview2.Subito[n] = true
+	}
 }
 
 // emit invia un evento all'interfaccia: window.tasso.<name>(payload)
 func emit(name string, payload interface{}) {
+	if name == "onRunStart" || name == "onStepStart" || name == "onStepProgress" || name == "onStepDone" || name == "onRunDone" {
+		dockSeguiPulizia(name, payload) // l'isola segue la pulizia (dock_pulizia.go)
+	}
 	if wv == nil {
 		return
 	}
@@ -518,8 +623,8 @@ func bringToFront() bool {
 func impostaOspiteTraduce() {
 	traduce.Ospite.ApriComeUtente = openUser
 	traduce.Ospite.CartellaScript = scriptDir
-	traduce.Ospite.CartellaProtetta = cartellaLavoroProtetta // runner.go: "" se uso il ripiego in AppData
-	traduce.Ospite.CartellaTasso = cartellaTasso             // ecosistema.go
+	traduce.Ospite.CartellaProtetta = scriptDir  // Programmi\Tasso\lavoro, "" se non si può usare (runner.go)
+	traduce.Ospite.CartellaTasso = cartellaTasso // ecosistema.go
 	traduce.Ospite.Avvisa = func(t, s string) { trayAvviso(t, s, false) }
 }
 
@@ -542,7 +647,11 @@ func spegnimentoInCorso() bool {
 // traduzioni: dopo Windows può chiudere Tasso senza passare dalla chiusura normale.
 func salvaAlloSpegnimento() {
 	defer guard("salvaAlloSpegnimento")
-	fineSessione.Store(true)
+	if !fineSessione.Swap(true) {
+		// Officina SW-03: così nei registri si distinguono le cadute di WebView2 di notte (Windows Update
+		// che riavvia il PC) dalle cadute vere.
+		scriviAvvio("Windows si spegne, si riavvia o chiude la sessione")
+	}
 	for i := 0; i < 40; i++ { // aspetto al massimo 2 secondi che le impostazioni siano libere
 		if setMu.TryLock() {
 			saveSettings()
@@ -553,11 +662,21 @@ func salvaAlloSpegnimento() {
 	}
 	traduce.SalvaAdesso()
 	// Al massimo 1 secondo (i lucchetti del Boost potrebbero essere presi da un lavoro in corso).
-	fatto := make(chan struct{})
+	// Nello stesso secondo anche le ore di gioco non ancora salvate (stopDock dopo w.Run può non
+	// arrivare mai a fine sessione).
+	fatto, ore := make(chan struct{}), make(chan struct{})
 	go func() { defer close(fatto); rimettiAlProssimoAccesso() }()
-	select {
-	case <-fatto:
-	case <-time.After(time.Second):
+	go func() { defer close(ore); defer guard("salvaOre"); dockSalvaOreAdesso() }()
+	limite := time.After(time.Second)
+	for fatto != nil || ore != nil {
+		select {
+		case <-fatto:
+			fatto = nil
+		case <-ore:
+			ore = nil
+		case <-limite:
+			return
+		}
 	}
 }
 
@@ -603,7 +722,7 @@ func chiudiTasso() {
 	go func() {
 		defer guard("main.go:320")
 		time.Sleep(150 * time.Millisecond)
-		// Lo spegnimento dopo 15 minuti esiste solo con Tasso aperto: chiudendo Tasso, il Boost acceso
+		// Lo spegnimento dopo 30 minuti esiste solo con Tasso aperto: chiudendo Tasso, il Boost acceso
 		// (o i programmi che ha chiuso) va rimesso com'era adesso, se no resterebbe acceso per giorni.
 		boostSpegniPerUscita()
 		// Anche la modalità messa per una partita in corso e la frequenza dello schermo in prova
@@ -621,6 +740,13 @@ func chiudiTasso() {
 		defer guard("main.go:chiudi-scadenza")
 		time.Sleep(15 * time.Second)
 		scriviAvvio("Chiudi Tasso: un passo della chiusura non ha risposto in 15 s, chiudo lo stesso")
+		// Prima di uscire: la voce per rimettere tutto al prossimo accesso (se no il Boost resterebbe acceso).
+		fatto := make(chan struct{})
+		go func() { defer guard("main.go:chiudi-runonce"); rimettiAlProssimoAccesso(); close(fatto) }()
+		select {
+		case <-fatto:
+		case <-time.After(time.Second):
+		}
 		wv.Dispatch(func() { wv.Terminate() })
 	}()
 }
@@ -634,7 +760,26 @@ func messageBox(text, title string) {
 	pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
 }
 
+// messageBoxGiaTradotto: come messageBox, per un testo già tradotto (con dentro un percorso, che non si traduce).
+func messageBoxGiaTradotto(text, title string) {
+	t, _ := windows.UTF16PtrFromString(text)
+	c, _ := windows.UTF16PtrFromString(title)
+	pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x40)
+}
+
+// messageBoxOkAnnulla: true solo se l'utente preme OK (la X conta come Annulla).
+func messageBoxOkAnnulla(text, title string) bool {
+	t, _ := windows.UTF16PtrFromString(trGo(text))
+	c, _ := windows.UTF16PtrFromString(title)
+	r, _, _ := pMsgBox.Call(0, uintptr(unsafe.Pointer(t)), uintptr(unsafe.Pointer(c)), 0x41) // MB_OKCANCEL|MB_ICONINFORMATION
+	return r == 1                                                                            // IDOK
+}
+
 func openURL(u string) {
+	// virgolette o a capo darebbero argomenti in più a explorer.exe: mai, in nessun ramo
+	if strings.ContainsAny(u, "\"\r\n") {
+		return
+	}
 	if isWebURL(u) && openPath(explorerExe(), "\""+u+"\"") {
 		return // aperto come utente normale, non da amministratore
 	}
@@ -644,9 +789,10 @@ func openURL(u string) {
 		openPath(explorerExe(), "\""+u+"\"")
 		return
 	}
-	verb, _ := windows.UTF16PtrFromString("open")
-	target, _ := windows.UTF16PtrFromString(u)
-	_ = windows.ShellExecute(0, verb, target, nil, nil, windows.SW_SHOWNORMAL)
+	// Tutto il resto (un percorso, un nome di file): anche questo mai da amministratore. Con
+	// ShellExecute qui dentro Windows sceglierebbe il programma da HKCU\Software\Classes, che un
+	// programma qualsiasi può cambiare.
+	openPath(explorerExe(), "\""+u+"\"")
 }
 
 func openPath(p string, args string) bool {
@@ -667,12 +813,19 @@ var (
 )
 
 func bindAll(w webview2.WebView) {
+	// caffe.go: "Offrimi un caffè" in Info (3.3.2)
+	bindCaffe(w)
+	bindVoto(w) // 3.3.2: "Dai un voto a Tasso" (voto.go)
 	bindAiutoAmico(w)
+	bindDockTasso(w) // dock_dati.go: la sezione "Tasso Dock" delle Impostazioni
 	bindOttimizza(w) // ottimizza_win.go: Ottimizza tutto (3.2)
+	// telecomando_windows.go: Tasso Telecomando
+	bindTelecomando(w)
 	_ = w.Bind("goPaginaPronta", func() string { paginaProntaOnce.Do(func() { close(paginaPronta) }); return "ok" })
 	_ = w.Bind("goPuliziaDetta", func() string { updateSettings(func(s *Settings) { s.PuliziaDaDire = false }); return "ok" })
 	_ = w.Bind("goGetSettings", func() map[string]interface{} { return getSettings() })
 	_ = w.Bind("goSetProfile", func(id, p string) string { return bgCall("sched", id, func() string { return setProfile(p) }) })
+	_ = w.Bind("goBarra", func(fondo, testo string) string { barraColori(uintptr(w.Window()), fondo, testo); return "ok" })
 	_ = w.Bind("goSetLook", func(p string) string {
 		r := setLook(p)
 		if r == "ok" {
@@ -695,10 +848,31 @@ func bindAll(w webview2.WebView) {
 		return "ok"
 	})
 	// riusa (dopo un cambio di lingua): l'ultimo risultato già pronto, senza un altro PowerShell (runner.go)
-	_ = w.Bind("goAnalyze", func(riusa ...bool) string { analyze(len(riusa) > 0 && riusa[0]); return "ok" })
-	_ = w.Bind("goHardware", func(riusa ...bool) string { hardwareInfo(len(riusa) > 0 && riusa[0]); return "ok" })
-	_ = w.Bind("goLive", func() map[string]interface{} { return liveStats() })
+	// analisi, hardware, salute e programmi all'avvio: con Tasso partito ridotto a icona (avvio con
+	// Windows) aspettano che apri la finestra (analisi_viva.go, quandoSiVede)
+	_ = w.Bind("goAnalyze", func(riusa ...bool) string {
+		r := len(riusa) > 0 && riusa[0]
+		quandoSiVede("analisi", func() { analyze(r) })
+		return "ok"
+	})
+	_ = w.Bind("goHardware", func(riusa ...bool) string {
+		r := len(riusa) > 0 && riusa[0]
+		quandoSiVede("hardware", func() { hardwareInfo(r) })
+		return "ok"
+	})
+	_ = w.Bind("goLive", func() map[string]interface{} {
+		liveFpsGiro() // la scheda FPS della finestra di Tasso (liveStats solo legge), un giro alla volta
+		t0 := time.Now()
+		r := liveStats()
+		// 3.3.2: se goLive è lenta dentro Go lo scrivo; se la pagina dice "senza risposta" e questa
+		// riga manca, il ritardo è nel ritorno alla pagina (filo della finestra), non qui.
+		if d := time.Since(t0); d > time.Second {
+			scriviAvvio("goLive lenta dentro Go: " + d.Round(time.Millisecond).String())
+		}
+		return r
+	})
 	_ = w.Bind("goHwWatch", func(view string) map[string]interface{} { return hwWatch(view) })
+	_ = w.Bind("goTempCpuSi", func() string { return accendiTempCPU() })
 	// fine: "acceso" / "riavvia" / "spegni" (Quando ha finito; dalla 3.1 arrivava un vero/falso =
 	// spegni sì/no, e va ancora bene). wu (facoltativo, di base sì): "Aggiorna anche Windows".
 	_ = w.Bind("goStartLevel", func(level int, fine interface{}, wu ...bool) string {
@@ -717,6 +891,23 @@ func bindAll(w webview2.WebView) {
 		return "no"
 	})
 	_ = w.Bind("goCancelShutdown", func() string { return cancelShutdown() })
+	// Richiesta di Sergio (12/12): "Spegni del tutto il PC" nella guida periferiche (codice 10/43), solo dopo
+	// la conferma della finestra; mai con Tasso al lavoro o con il Boost acceso (fine_logica.go).
+	_ = w.Bind("goPerifSpegniDelTutto", func(conferma string) string {
+		r := spegniDelTuttoCon(conferma, occupatoPerSpegnere, func() bool {
+			bMu.Lock()
+			defer bMu.Unlock()
+			return loadBoost().On
+		}, fineDepsVeri(false))
+		if r == "ok" {
+			scriviAvvio("spegnimento completo chiesto dalla guida delle periferiche")
+			salvaBentornatoInSospeso()
+		}
+		if r == "ok" || r == "no" {
+			return r
+		}
+		return trGo(r)
+	})
 	_ = w.Bind("goSpegnimentoInCorso", func() string { // "1": Windows sta già chiudendo per spegnersi o riavviarsi
 		if spegnimentoInCorso() {
 			return "1"
@@ -727,6 +918,7 @@ func bindAll(w webview2.WebView) {
 		r := setTheme(id, look)
 		if r == "ok" {
 			applicaIconeTema() // icone_tema.go
+			dockTemaCambiato() // la barra "Come Tasso" segue il tema
 		}
 		return r
 	})
@@ -742,6 +934,8 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goSetSmartAlerts", func(on bool) string { return setSmartAlerts(on) })
 	_ = w.Bind("goSetPaused", func(id string, on bool) string { return bgCall("sched", id, func() string { return setPaused(on) }) })
 	_ = w.Bind("goRestore", func(pause bool) string { return restoreAndMaybePause(pause) })
+	_ = w.Bind("goEnergia", func() map[string]interface{} { return energiaInfo() })
+	_ = w.Bind("goEnergiaImposta", func(voce string, rete bool, minuti int) string { return energiaImposta(voce, rete, minuti) })
 	_ = w.Bind("goTogliTassoInfo", func() map[string]interface{} { return togliTassoInfo() })
 	_ = w.Bind("goTogliTasso", func(rimetti bool) string {
 		return async("uninstall-tasso", func() {
@@ -751,16 +945,15 @@ func bindAll(w webview2.WebView) {
 				avvisi = avvisi || av
 				emit("onTogliTasso", map[string]interface{}{"step": i, "text": strings.TrimPrefix(t, avvisoTogli), "avviso": av})
 			})
-			eco, _ := disinstAllaChiusura.Load().(string)
-			emit("onTogliTasso", map[string]interface{}{"done": err == "", "error": err, "eco": err == "" && eco != "", "avvisi": avvisi})
+			emit("onTogliTasso", map[string]interface{}{"done": err == "", "error": err, "eco": err == "" && disinstDallaCopia.Load(), "avvisi": avvisi})
 			if err == "" {
 				attesa := 10 * time.Second
 				if avvisi {
-					attesa = 10 * time.Minute // si chiude con "Chiudi adesso" (il comando che cancella aspetta 15 minuti)
+					attesa = 10 * time.Minute // si chiude con "Chiudi adesso" (la copia di Tasso che cancella aspetta 16 minuti)
 				}
 				time.Sleep(attesa)
 				wv.Dispatch(func() { wv.Terminate() })
-				// se la finestra non si chiude, il comando che cancella aspetterebbe invano: esco comunque
+				// se la finestra non si chiude, la copia di Tasso che cancella aspetterebbe invano: esco comunque
 				time.Sleep(20 * time.Second)
 				apriDisinstallatoreSeServe()
 				os.Exit(0)
@@ -771,13 +964,7 @@ func bindAll(w webview2.WebView) {
 		// F14-5: come "Chiudi Tasso" dal menu dell'icona, non a metà di una pulizia, di un
 		// aggiornamento o di una traduzione che si sta installando in un gioco
 		if tassoNonSiChiude() {
-			switch {
-			case traduce.StaInstallando():
-				return "Tasso sta installando una traduzione in un gioco: aspetta che finisca, poi chiudi Tasso."
-			case updating.Load():
-				return "Tasso si sta aggiornando: aspetta che finisca, poi chiudi Tasso."
-			}
-			return "Aspetta la fine della pulizia prima di chiudere."
+			return trGo(fraseNonSiChiude()) // la pagina lo mostra così com'è (ecosistema.go)
 		}
 		chiudiTasso()
 		return "ok"
@@ -797,7 +984,15 @@ func bindAll(w webview2.WebView) {
 		trayAvviso("Tasso", testo, true)
 		return "ok"
 	})
-	_ = w.Bind("goStartupList", func() string { return async("startup", startupList) })
+	_ = w.Bind("goStartupList", func() string {
+		// la risposta di async passa da un canale: se la lettura è rimandata (Tasso partito a icona)
+		// la funzione gira dopo, in un altro filo, e non deve scrivere una variabile già restituita
+		r := make(chan string, 1)
+		if quandoSiVede("startup", func() { r <- async("startup", startupList) }) {
+			return "ok"
+		}
+		return <-r
+	})
 	_ = w.Bind("goStartupSet", func(scope, name string, enable bool) string {
 		return async("startup", func() { defer scrittura("startup")(); startupSet(scope, name, enable) })
 	})
@@ -828,32 +1023,60 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goShred", func(paths []string) string { return async("shred", func() { shredFiles(paths) }) })
 	_ = w.Bind("goCancel", func() string { cancelRun(); return "ok" })
 	_ = w.Bind("goIsRunning", func() bool { return isRunning() })
-	_ = w.Bind("goSetMode", func(id string) string { go setMode(id); return "ok" })
+	// modi_pc.go: gli stessi controlli dell'isola e del menu dell'icona ("ok" o il motivo, tradotto)
+	_ = w.Bind("goSetMode", func(id string) string { return modoCambia(id, nil) })
 	_ = w.Bind("goSetAutostart", func(id string, on bool) string { return bgCall("sched", id, func() string { return setAutostart(on) }) })
 	_ = w.Bind("goSetWeekly", func(id string, on bool) string { return bgCall("sched", id, func() string { return setWeekly(on) }) })
 	_ = w.Bind("goSetWeeklyPlan", func(id string, day, hour, level, every int) string {
 		return bgCall("sched", id, func() string { return setWeeklyPlan(day, hour, level, every) })
 	})
-	_ = w.Bind("goOpenLogs", func() string { openPath(filepath.Join(appDir, "logs"), ""); return "ok" })
-	_ = w.Bind("goOfficeStati", func() map[string]bool { return officeStati() })
-	_ = w.Bind("goOpenURL", func(u string) string {
-		if strings.HasPrefix(u, "https://") {
-			openURL(u)
-		}
+	// Come le altre cartelle (undo.go): la apre Esplora file come utente normale. Con ShellExecute qui
+	// dentro Windows userebbe il comando "apri cartella" di HKCU, che un programma qualsiasi può cambiare.
+	_ = w.Bind("goOpenLogs", func() string {
+		_ = creaCartellaApp(filepath.Join(appDir, "logs"))
+		openUser(filepath.Join(appDir, "logs"), "")
 		return "ok"
+	})
+	_ = w.Bind("goOfficeStati", func() map[string]bool { return officeStati() })
+	_ = w.Bind("goGiochiGratis", func(fresca bool) map[string]interface{} { return giochiGratis(fresca) })
+	_ = w.Bind("goGiochiOfferta", func(fresca bool) map[string]interface{} { return giochiInOfferta(fresca) })
+	_ = w.Bind("goApriGiocoNegozio", func(u string) string { return apriGiocoNegozio(u) })
+	_ = w.Bind("goOpenURL", func(u string) string {
+		// la pagina apre solo i siti di Tasso (download dell'aggiornamento), mai un indirizzo qualsiasi
+		if urlDiTasso(u) {
+			openURL(u)
+			return "ok"
+		}
+		return "no"
 	})
 	_ = w.Bind("goBiosSearch", func(boardMaker, boardModel, pcMaker, pcModel string, laptop bool) string {
 		return biosPage(boardMaker, boardModel, pcMaker, pcModel, laptop)
 	})
 	_ = w.Bind("goGpuPanel", func(vendor string) string { return openGpuPanel(vendor) })
-	_ = w.Bind("goHealth", func() string { return async("health", healthCheck) })
+	_ = w.Bind("goHealth", func() string {
+		// la risposta di async passa da un canale: se la lettura è rimandata (Tasso partito a icona)
+		// la funzione gira dopo, in un altro filo, e non deve scrivere una variabile già restituita
+		r := make(chan string, 1)
+		if quandoSiVede("salute", func() { r <- async("health", healthCheck) }) {
+			return "ok"
+		}
+		return <-r
+	})
 	_ = w.Bind("goDetect", func() string { return async("detect", detectProblems) })
 	_ = w.Bind("goDetIgnore", func(id string, on bool) string { return setDetIgnored(id, on) })
 	_ = w.Bind("goSpeedTest", func() string { return async("speed", speedTest) })
+	_ = w.Bind("goReteAConsumo", func() string { return reteAConsumo() }) // rete_consumo.go: conferma prima del test
 	_ = w.Bind("goUpdatesList", func() string { return async("updates", updatesList) })
 	_ = w.Bind("goUpdatesApply", func(ids []string) string {
 		return async("updates", func() { defer scrittura("updates")(); updatesApply(ids) })
 	})
+	// 3.3.2: programmi a cui l'utente ha tolto la spunta (updates_esclusi.go, salvati in settings.json)
+	_ = w.Bind("goUpdEscludi", func(chiavi []string) string { return updEscludi(chiavi) })
+	_ = w.Bind("goUpdIncludi", func(chiavi []string) string { return updIncludi(chiavi) })
+	_ = w.Bind("goUpdEsclusi", func() []string { return updEsclusiElenco() })
+	// 3.3.2: scelte della pagina salvate in settings.json invece del localStorage (pagina_salvate.go)
+	_ = w.Bind("goSetUpdAuto", func(on bool) string { return setUpdAuto(on) })
+	_ = w.Bind("goSetHomeAltro", func(on bool) string { return setHomeAltro(on) })
 	_ = w.Bind("goBench", func() string { return async("bench", benchNow) })
 	_ = w.Bind("goBenchHistory", func() []benchResult { return benchHistory() })
 	_ = w.Bind("goSetBenchAround", func(on bool) string { return setBenchAround(on) })
@@ -868,9 +1091,7 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goSetDiscord", func(url string, on bool) string { return setDiscord(url, on) })
 	_ = w.Bind("goDiscordTest", func() string { return async("discord", discordSendNow) })
 	_ = w.Bind("goDiscordEvery", func(h int) string { return setDiscordEvery(h) })
-	_ = w.Bind("goDiscordBot", func(token string, on bool) string { return async("discordbot", func() { setDiscordBot(token, on) }) })
-	_ = w.Bind("goDiscordBotState", func() map[string]interface{} { return getBotState() })
-	_ = w.Bind("goOverlaySet", func(on bool, pos string) string { return setOverlay(on, pos) })
+	_ = w.Bind("goOverlaySet", func(on bool, pos string) string { return setOverlayPagina(on, pos) })
 	_ = w.Bind("goOverlayShow", func(show bool) string { return overlayShow(show) })
 	_ = w.Bind("goOverlayItems", func(items []string) string { return setOverlayItems(items) })
 	_ = w.Bind("goLibrary", func() string {
@@ -890,9 +1111,15 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goAddGame", func() string { return addGame() })
 	_ = w.Bind("goHideGame", func(id string, on bool) string { return hideGame(id, on) })
 	_ = w.Bind("goUnhideGames", func() string { return unhideAllGames() })
-	_ = w.Bind("goSetShowAll", func(on bool) string { updateSettings(func(s *Settings) { s.ShowAll = on }); return "ok" })
-	_ = w.Bind("goSetCoverInternet", func(on bool) string { updateSettings(func(s *Settings) { s.CoverInternet = on }); return "ok" })
-	_ = w.Bind("goSetAutoUpdate", func(on bool) string { updateSettings(func(s *Settings) { s.NoAutoUpdate = !on }); return "ok" })
+	_ = w.Bind("goSetShowAll", func(on bool) string { return setShowAll(on) })
+	_ = w.Bind("goSetCoverInternet", func(on bool) string { return setCoverInternet(on) })
+	_ = w.Bind("goSetAutoUpdate", func(on bool) string { return setAutoUpdate(on) })
+	// giro 4: HWiNFO avviato da solo per le temperature (hwinfo_auto_windows.go)
+	_ = w.Bind("goSetHwinfoAuto", func(on bool) string { return setHwinfoAuto(on) })
+	_ = w.Bind("goHwinfoStato", func() map[string]interface{} { return statoHwinfoAuto() })
+	_ = w.Bind("goHwinfoSito", func() string { return apriSitoHwinfo() })
+	_ = w.Bind("goHwinfoSistema", func() string { return sistemaHwinfo() })   // giro 4 bis: copia protetta, la pagina chiede prima
+	_ = w.Bind("goHwinfoAggiorna", func() string { return aggiornaHwinfo() }) // giro 5 (G5-05): copia protetta aggiornata, la pagina chiede prima
 	_ = w.Bind("goGamePower", func() map[string]interface{} { return gamePowerList() })
 	_ = w.Bind("goSetGamePower", func(id, mode string) string {
 		return async("gpower", func() { emit("onGamePower", setGamePower(id, mode)) })
@@ -911,7 +1138,6 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goPurgeStandby", func() string { return purgeStandby() })
 	_ = w.Bind("goSetLang", func(l string) string { return setLang(l) })
 	_ = w.Bind("goRiapriLingua", func() string { return riapriLinguaScelta() })
-	_ = w.Bind("goGpuReset", func() string { return resetGpuDriver() })
 	_ = w.Bind("goGameTune", func(id string) string { return async("tune", func() { gameTuneInfo(id) }) })
 	_ = w.Bind("goGameTuneApply", func(id, preset string, o tuneOpts) string {
 		return async("tune", func() { gameTuneApply(id, preset, o) })
@@ -937,8 +1163,18 @@ func bindAll(w webview2.WebView) {
 	// registra: riprova più tardi ("apps"). Studio vicino all'orologio invece si chiude e si riapre
 	// dopo l'aggiornamento (ecoupdate.go, REVISIONE-33 M2).
 	_ = w.Bind("goSelfUpdateAuto", func() string {
+		// collaudo 3.3.2: anche Go controlla la scelta dell'utente ("Aggiorna Tasso da solo" spento: niente)
+		setMu.Lock()
+		spento := settings.NoAutoUpdate
+		setMu.Unlock()
+		if spento {
+			return "off"
+		}
 		if !aggiornabileDaSolo() {
 			return "unsigned" // selfupdate.go: versione di prova non firmata, niente aggiornamento da solo
+		}
+		if !elevato() {
+			return "unsigned" // senza permessi non si aggiorna (sorpresa-12): la finestra non riprova
 		}
 		if giocoAperto() {
 			return "game"
@@ -968,6 +1204,11 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goIcons", func(req map[string][]string) string { return queueIcons(req) })
 	_ = w.Bind("goDrivers", func() string { return async("drivers", driversScan) })
 	_ = w.Bind("goDriversCheck", func() string { return async("drvcheck", driversCheck) })
+	// 3.3.2: driver nuovi nel riquadro "Aggiornamenti dei programmi" (solo lettura). Stesso lavoro di
+	// goDriversCheck ("drvcheck"): mai due ricerche di Windows Update insieme.
+	_ = w.Bind("goDriverAgg", func() string { return async("drvcheck", driverAggList) })
+	// 3.3.2: la mini guida "scarica il driver dal sito ufficiale" (e il suo Ricontrolla)
+	_ = w.Bind("goPerifGuida", func(id string) string { return async("perifguida", func() { perifGuida(id) }) })
 	_ = w.Bind("goDriversInstall", func(ids []string) string {
 		return async("drvcheck", func() { defer scrittura("drvcheck")(); driversInstall(ids) })
 	})
@@ -1038,7 +1279,7 @@ func openGpuPanel(vendor string) string {
 		if fileExists(app) && openPath(app, "") {
 			return "ok"
 		}
-		if openPath("explorer.exe", "shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jk4w8tv9wjp!NVIDIACorp.NVIDIAControlPanel") {
+		if openPath(explorerExe(), "shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jk4w8tv9wjp!NVIDIACorp.NVIDIAControlPanel") {
 			return "ok"
 		}
 		openURL(sitoInLingua("https://www.nvidia.com/it-it/software/nvidia-app/"))
@@ -1129,12 +1370,16 @@ func openWinPage(id string) string {
 	pages := map[string]string{
 		"firewall":    "windowsdefender://network",
 		"security":    "windowsdefender:",
+		"virus":       "windowsdefender://threat", // Salute: antivirus spento o di un'altra marca (sicurezza/)
 		"gamebar":     "ms-settings:gaming-gamebar",
 		"graphics":    "ms-settings:display-advancedgraphics",
 		"startupapps": "ms-settings:startupapps",
 		"display":     "ms-settings:display",
 	}
 	u, ok := pages[id]
+	if !ok {
+		u, ok = pagineDriver()[id] // 3.3.2: driver di una periferica (periferiche.go), indirizzi fissi
+	}
 	if !ok {
 		return "no"
 	}
@@ -1187,9 +1432,47 @@ func lookChanged(office bool) {
 	traduce.ImpostaUfficio(office)
 	applicaIconeTema() // icone_tema.go: Gaming e Ufficio hanno ognuna il suo tema e la sua icona
 	if office {
+		provaFermaPerUfficio() // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
 		autoClickStop()
 		acDisarm()
 		boostOffForOffice()
 	}
 	ovPost()
+	dockTemaCambiato() // la barra passa a quella di Gaming o di Ufficio
+}
+
+// finestraSuCaduta (assemblaggio 3.3.2: Caccia BUG-01 + Officina SW-03, una sola correzione): la finestra
+// di Tasso, l'isola e Tasso Traduce usano la stessa cartella WebView2, quindi lo stesso processo
+// "browser". Prima solo l'isola e Tasso Traduce sapevano riprendersi: se cadeva un processo di WebView2
+// la finestra di Tasso restava vuota per sempre (riaprire Tasso portava davanti la stessa finestra
+// vuota) e nei registri non restava niente.
+//   - tipo 1/2 (pagina caduta o bloccata): la pagina si ricarica con i dati di adesso, come al cambio di
+//     lingua (le ricariche contano in linguaGen: oltre maxRicariche Tasso si riapre);
+//   - tipo 0 (browser caduto): Tasso si chiude e si riapre da solo, ma solo quando non sta lavorando
+//     (una pulizia a metà non si tronca);
+//   - Windows si sta spegnendo: solo la riga nel registro (Windows chiude i processi, niente da riprendere);
+//   - gli altri tipi (scheda video, utility…): WebView2 si riprende da solo, resta solo la riga.
+func finestraSuCaduta(w webview2.WebView) {
+	webview2.SuProcessoCaduto(w, func(tipo uint32) {
+		spegne := spegnimentoInCorso()
+		fine := ""
+		if spegne {
+			fine = ", Windows si sta spegnendo"
+		}
+		scriviAvvio(fmt.Sprintf("finestra di Tasso: processo di WebView2 caduto (%d%s)", tipo, fine))
+		if spegne {
+			return
+		}
+		switch tipo {
+		case 1, 2:
+			if linguaGen.Load() >= maxRicariche {
+				go riapriDopoCaduta()
+				return
+			}
+			w.Init(scriptPagina(linguaGen.Add(1), "dopoCaduta"))
+			w.SetHtml(indexHTML)
+		case 0:
+			go riapriDopoCaduta()
+		}
+	})
 }

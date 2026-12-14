@@ -19,9 +19,14 @@ package main
 //
 //	Tasso.exe --cancella-sicura svuota <radice> <cartella> <ore>   (svuota la cartella, lei resta)
 //	Tasso.exe --cancella-sicura togli <elemento> <ore>             (toglie file o cartella)
+//	Tasso.exe --cancella-sicura togli-tanti <ore> <elemento> ...   (come togli, per tanti file)
+//	Tasso.exe --cancella-sicura svuota-intera <cartella>             (giro 3: solo le riparazioni,
+//	                                                                  solo le cartelle di riparazioniIntere)
 //
-// <ore> = 0: tutto; altrimenti solo quello più vecchio di tante ore. Risposta su una riga:
-// "LIBERATI n" (byte liberati) oppure "RIFIUTO motivo" (non ho toccato niente).
+// <ore> = 0: tutto; altrimenti solo quello più vecchio di tante ore. Risposta: "SALTATI a b c" (giro 3:
+// a = elementi lasciati perché in uso o bloccati da Windows, b = lasciati perché protetti, c = 1 se mi
+// sono fermato per il tempo) e poi "LIBERATI n" (byte liberati), oppure "RIFIUTO motivo" (non ho
+// toccato niente).
 
 import (
 	"encoding/binary"
@@ -35,6 +40,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"tasso/pulizia"
 )
 
 const argCancellaSicura = "--cancella-sicura"
@@ -77,9 +84,33 @@ func cancellaSicuraDaRiga(args []string) (codice int) {
 		if err := c.togliElemento(args[1]); err != nil {
 			return rifiuta(err.Error())
 		}
+	case "svuota-intera":
+		// giro 3 (G3-01): le riparazioni esplicite ("Steam, Epic o altri launcher non si aprono",
+		// "Teams lento") svuotano TUTTA la cartella del browser interno dell'app, come nella 3.3.1.
+		// Solo le cartelle precise di riparazioniIntere (decise qui, dal profilo e da Steam in HKLM).
+		if len(args) != 2 {
+			return rifiuta("argomenti sbagliati")
+		}
+		if err := c.svuotaIntera(args[1]); err != nil {
+			return rifiuta(err.Error())
+		}
+	case "togli-tanti":
+		// Tasso.exe --cancella-sicura togli-tanti <ore> <elemento> [<elemento> ...]: come togli, per
+		// tanti file in una volta (cache delle icone, file recenti). Un elemento rifiutato non ferma gli altri.
+		if len(args) < 3 || !ore(args[1]) {
+			return rifiuta("argomenti sbagliati")
+		}
+		for _, e := range args[2:] {
+			_ = c.togliElemento(e)
+		}
 	default:
 		return rifiuta("comando sconosciuto")
 	}
+	fermato := 0
+	if c.fermato {
+		fermato = 1
+	}
+	fmt.Println("SALTATI " + strconv.Itoa(c.inUso) + " " + strconv.Itoa(c.protetti) + " " + strconv.Itoa(fermato))
 	fmt.Println("LIBERATI " + strconv.FormatInt(c.liberati, 10))
 	return 0
 }
@@ -88,6 +119,17 @@ type cancellatore struct {
 	limite   time.Time // zero: si cancella tutto
 	liberati int64
 	fine     time.Time // zero: nessuna scadenza; passata, mi fermo e dico quanto ho liberato fin lì
+	// proteggi (3.3.2): dentro le cartelle che svuoto salto i percorsi protetti (pulizia.PercorsoPersonale:
+	// cookie, accessi e cronologia dei browser, salvataggi dei giochi). Spento solo per un elemento del
+	// Cestino, che l'utente ha già buttato via (toglierne solo un pezzo lo lascerebbe rotto).
+	proteggi bool
+	// soloNomi (giro 3, svuota-intera): dentro la cartella di una riparazione salto solo i nomi protetti
+	// dovunque (pulizia.NomeSempre: salvataggi e simili), non la lista bianca dei browser.
+	soloNomi bool
+	// giro 3 (G3-01): quello che è rimasto, così lo script dice la verità ("svuotata" solo se è vero).
+	inUso    int  // in uso o bloccati da Windows
+	protetti int  // saltati apposta (dati personali, salvataggi)
+	fermato  bool // fermato per il tempo prima di finire
 }
 
 // scadenzaDaAmbiente: TASSO_FINE (secondi Unix) lo mette lo script del passaggio, così con cartelle
@@ -107,7 +149,11 @@ func scadenzaDaAmbiente() time.Time {
 
 // scaduto: è passata la scadenza (controllo leggero, fatto per ogni elemento).
 func (c *cancellatore) scaduto() bool {
-	return !c.fine.IsZero() && time.Now().After(c.fine)
+	if !c.fine.IsZero() && time.Now().After(c.fine) {
+		c.fermato = true
+		return true
+	}
+	return false
 }
 
 type errCS string
@@ -223,12 +269,26 @@ func finaleDi(p string) string {
 // sopra la radice o sulla radice: C:\Users spostato su D:, Temp su un disco in memoria, Steam spostato)
 // va bene solo se non porta dentro Windows, Programmi, ProgramData, il profilo di un altro utente o
 // un disco intero.
+// cartelleDriverInRadice: le cartelle in X:\ (il disco di Windows) dove la pulizia lavora. In X:\ un
+// utente normale può creare cartelle: queste non si seguono mai se sono (o stanno sotto) una giunzione.
+var cartelleDriverInRadice = []string{"AMD", "NVIDIA", "Intel", "EFSTMPWP"}
+
 func radiceAccettabile(atteso, finale string) error {
 	if finale == "" {
 		return errCS("non so dove si trova davvero la cartella (in rete?)")
 	}
 	if strings.EqualFold(strings.TrimRight(atteso, `\`), finale) {
 		return nil
+	}
+	// cartelle in X:\ che un utente normale può creare (resti dei driver, cipher /w): se portano
+	// altrove non le seguo mai (una giunzione messa lì farebbe svuotare un'altra cartella, es.
+	// C:\NVIDIA -> C:\Recovery o D:\Archivio, da amministratore) (grande-1 M2)
+	if sd := filepath.VolumeName(cartelleVere.Win); sd != "" {
+		for _, n := range cartelleDriverInRadice {
+			if dentroDi(atteso, sd+`\`+n) {
+				return errCS("c'è una giunzione o un collegamento: " + sd + `\` + n)
+			}
+		}
 	}
 	if len(finale) <= 3 {
 		return errCS("porta a un disco intero")
@@ -355,8 +415,60 @@ func (c *cancellatore) svuotaCartella(radice, cartella string) error {
 	if !percorsoAmmesso(f, elencoAmmessi()) {
 		return errCS("non è fra le cartelle che Tasso pulisce: " + f)
 	}
-	c.svuota(cur, 0)
+	c.proteggi = true
+	c.svuota(cur, f, 0)
 	return nil
+}
+
+// svuotaIntera (giro 3, G3-01): svuota tutta la cartella del browser interno di un'app per una
+// riparazione esplicita. Vale solo per le cartelle precise di riparazioniIntere (dal profilo vero e
+// dalla cartella di Steam in HKLM): lì dentro si toglie tutto, tranne i nomi protetti dovunque.
+func (c *cancellatore) svuotaIntera(cartella string) error {
+	p, ok := percorsoLocale(cartella)
+	if !ok || len(p) <= 3 {
+		return errCS("percorso non valido")
+	}
+	h, fin, err := apriRadice(p)
+	if err != nil {
+		if nonTrovato(err) {
+			return nil
+		}
+		return err
+	}
+	defer windows.CloseHandle(h)
+	if !riparazioneAmmessa(fin, riparazioniIntere()) {
+		return errCS("non è fra le cartelle che Tasso pulisce: " + fin)
+	}
+	c.soloNomi = true
+	c.svuota(h, fin, 0)
+	return nil
+}
+
+// riparazioniIntere: le cartelle che le riparazioni esplicite svuotano per intero (pulizia.RiparazioniIntere
+// dentro AppData\Local del profilo vero, pulizia.RiparazioniSteam dentro la cartella di Steam), anche con
+// il percorso vero della cartella SOPRA (C:\Users spostato su D:, Steam su un altro disco). La cartella
+// stessa non può essere una giunzione: se porta altrove, il suo percorso vero non è nell'elenco.
+func riparazioniIntere() []string {
+	var out []string
+	add := func(p string) {
+		out = append(out, p)
+		if f := finaleDi(filepath.Dir(p)); f != "" {
+			if q := filepath.Join(f, filepath.Base(p)); !strings.EqualFold(q, p) {
+				out = append(out, q)
+			}
+		}
+	}
+	if prof := profiloVero(); prof != "" {
+		for _, r := range pulizia.RiparazioniIntere {
+			add(filepath.Join(prof, "AppData", "Local", r))
+		}
+	}
+	if st := steamVero(); st != "" {
+		for _, r := range pulizia.RiparazioniSteam {
+			add(filepath.Join(st, r))
+		}
+	}
+	return out
 }
 
 // togliElemento: toglie un file o una cartella (con tutto dentro). Una giunzione o un collegamento
@@ -378,10 +490,23 @@ func (c *cancellatore) togliElemento(elemento string) error {
 		return err
 	}
 	defer windows.CloseHandle(hp)
+	// giro 2 (N-06): un nome corto 8.3 (LOGIND~1 = "Login Data") non dice cosa è: chiedo a Windows il
+	// nome lungo e decido su quello (cartelle ammesse, "mai", dati personali).
+	if pulizia.ForseNomeCorto(nome) {
+		lungo, ok := nomeLungo(finPadre + `\` + nome)
+		if !ok {
+			return nil // non c'è (o Windows non sa dirmi il nome vero): non tocco niente
+		}
+		if !nomeValido(lungo) {
+			return errCS("percorso non valido")
+		}
+		nome = lungo
+	}
 	if dove := finPadre + `\` + nome; !percorsoAmmesso(dove, elencoAmmessi()) {
 		return errCS("non è fra le cartelle che Tasso pulisce: " + dove)
 	}
-	c.togli(hp, nome, 0)
+	c.proteggi = !reCestino.MatchString(finPadre + `\` + nome)
+	c.togli(hp, nome, finPadre, 0)
 	return nil
 }
 
@@ -389,15 +514,19 @@ type voce struct {
 	nome string
 }
 
-// elenca: i nomi dentro la cartella aperta (letti tutti prima di cancellare).
-func elenca(dir windows.Handle) []voce {
-	var out []voce
+// elenca: i nomi dentro la cartella aperta (letti tutti prima di cancellare). completo = false se
+// Windows si è fermato con un errore (non "non ce ne sono più") o i nomi erano troppi (giro 4, G4-02).
+func elenca(dir windows.Handle) (out []voce, completo bool) {
 	buf := make([]uint64, 8192) // 64 KB, allineati
 	b := unsafe.Slice((*byte)(unsafe.Pointer(&buf[0])), len(buf)*8)
 	classe := uint32(windows.FileFullDirectoryRestartInfo)
-	for len(out) < 2000000 {
+	for {
+		if len(out) >= 2000000 {
+			return out, false
+		}
 		if err := windows.GetFileInformationByHandleEx(dir, classe, &b[0], uint32(len(b))); err != nil {
-			break // ERROR_NO_MORE_FILES o un errore: mi fermo
+			// ERROR_NO_MORE_FILES: finito. Un altro errore: mi fermo, e l'elenco non è completo.
+			return out, err == windows.ERROR_NO_MORE_FILES || err == windows.ERROR_FILE_NOT_FOUND
 		}
 		classe = windows.FileFullDirectoryInfo
 		off := 0
@@ -417,7 +546,6 @@ func elenca(dir windows.Handle) []voce {
 			off += next
 		}
 	}
-	return out
 }
 
 // vecchio: il momento t viene prima del limite (o non c'è limite).
@@ -428,43 +556,70 @@ func (c *cancellatore) vecchio(t windows.Filetime) bool {
 	return time.Unix(0, t.Nanoseconds()).Before(c.limite)
 }
 
-// svuota: toglie quello che c'è dentro la cartella aperta (lei resta).
-func (c *cancellatore) svuota(dir windows.Handle, prof int) {
-	for _, v := range elenca(dir) {
+// svuota: toglie quello che c'è dentro la cartella aperta (lei resta). percorso: dove sta la cartella
+// (serve solo a saltare i nomi personali).
+func (c *cancellatore) svuota(dir windows.Handle, percorso string, prof int) {
+	voci, completo := elenca(dir)
+	if !completo {
+		c.inUso++ // giro 4 (G4-02): Windows non ha dato tutto l'elenco: qualcosa è rimasto
+	}
+	for _, v := range voci {
 		if c.scaduto() {
 			return
 		}
 		if nomeValido(v.nome) {
-			c.togli(dir, v.nome, prof)
+			c.togli(dir, v.nome, percorso, prof)
 		}
 	}
 }
 
 // togli: toglie "nome" dentro la cartella aperta dir. Le decisioni si prendono su quello che è stato
 // aperto davvero (non su quello che diceva l'elenco).
-func (c *cancellatore) togli(dir windows.Handle, nome string, prof int) {
+func (c *cancellatore) togli(dir windows.Handle, nome, percorso string, prof int) {
+	if c.proteggi && pulizia.PercorsoPersonale(percorso+`\`+nome) {
+		c.protetti++
+		return // dati personali (cookie, accessi, salvataggi...): restano sempre
+	}
+	if c.soloNomi && pulizia.NomeSempre(nome) {
+		c.protetti++
+		return
+	}
 	acc := uint32(windows.DELETE | windows.FILE_READ_ATTRIBUTES | windows.FILE_WRITE_ATTRIBUTES)
 	h, err := apriSotto(dir, nome, acc, 0)
 	if err != nil {
 		acc &^= windows.FILE_WRITE_ATTRIBUTES
 		if h, err = apriSotto(dir, nome, acc, 0); err != nil {
+			if !nonTrovato(err) {
+				c.inUso++
+			}
 			return // in uso o senza permesso: resta
 		}
 	}
 	defer windows.CloseHandle(h)
 	var fi windows.ByHandleFileInformation
 	if windows.GetFileInformationByHandle(h, &fi) != nil {
+		c.inUso++ // giro 4 (G4-02): non so cosa è, quindi resta (e lo dico)
 		return
+	}
+	// giro 2 (N-06): con un nome corto 8.3 controllo il percorso vero di quello che ho aperto
+	if (c.proteggi || c.soloNomi) && pulizia.ForseNomeCorto(nome) {
+		vero := percorsoFinale(h)
+		if vero == "" || (c.proteggi && pulizia.PercorsoPersonale(vero)) || (c.soloNomi && pulizia.NomeSempre(filepath.Base(vero))) {
+			c.protetti++
+			return
+		}
 	}
 	a := fi.FileAttributes
 	switch {
 	case a&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
 		// Giunzione o collegamento: tolgo solo il collegamento.
-		if c.vecchio(fi.LastWriteTime) {
-			_ = cancellaAperto(h, a, acc)
+		if c.vecchio(fi.LastWriteTime) && !cancellaAperto(h, a, acc) {
+			c.inUso++
 		}
 	case a&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
 		if prof > 256 {
+			// giro 4 (G4-02): troppo profonda, non entro: resta con tutto dentro, e lo conto
+			c.inUso += pulizia.CartellaLasciata(true, false, false, false, 0, false)
 			return
 		}
 		// Riapro la stessa cartella (non per nome: proprio quella già aperta) per leggerne l'elenco.
@@ -482,19 +637,26 @@ func (c *cancellatore) togli(dir windows.Handle, nome string, prof int) {
 				}
 			}
 		}
+		prima := c.inUso + c.protetti
 		if err == nil {
-			c.svuota(hl, prof+1)
+			c.svuota(hl, percorso+`\`+nome, prof+1)
 			_ = windows.CloseHandle(hl)
 		}
 		// Solo se vuota (Windows rifiuta di cancellare una cartella piena) e creata da tempo.
-		if c.vecchio(fi.CreationTime) {
-			_ = cancellaAperto(h, a, acc)
+		vecchia, tolta := c.vecchio(fi.CreationTime), false
+		if vecchia {
+			tolta = cancellaAperto(h, a, acc)
 		}
+		// giro 4 (G4-02): una cartella che non si apre (permessi) o che Windows non toglie resta: la conto
+		// fra quelle lasciate, così lo script non dice "svuotata" (prima non finiva in nessun contatore).
+		c.inUso += pulizia.CartellaLasciata(false, err == nil, vecchia, tolta, c.inUso+c.protetti-prima, c.fermato)
 	default:
 		// Anche la data di creazione: un file appena estratto da uno zip può avere una data di modifica vecchia.
 		if c.vecchio(fi.LastWriteTime) && c.vecchio(fi.CreationTime) {
 			sz := int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)
-			if cancellaAperto(h, a, acc) && fi.NumberOfLinks <= 1 {
+			if !cancellaAperto(h, a, acc) {
+				c.inUso++
+			} else if fi.NumberOfLinks <= 1 {
 				c.liberati += sz
 			}
 		}
@@ -620,6 +782,9 @@ func elencoAmmessi() cartelleAmmesse {
 		add(&a.dentro, local)
 		add(&a.dentro, roaming)
 		add(&a.intere, filepath.Join(local, "Temp"))
+		// cache della scheda video dei driver di oggi (sorpresa-14): solo queste due cartelle precise di LocalLow
+		add(&a.intere, filepath.Join(prof, "AppData", "LocalLow", "NVIDIA", "PerDriverVersion", "DXCache"))
+		add(&a.intere, filepath.Join(prof, "AppData", "LocalLow", "Intel", "ShaderCache"))
 		for _, k := range []string{c.Local, c.Roaming} {
 			if k != "" && dentroDi(k, prof) {
 				add(&a.dentro, k)
@@ -636,7 +801,9 @@ func elencoAmmessi() cartelleAmmesse {
 		}
 		if sd := filepath.VolumeName(w); sd != "" {
 			for _, s := range []string{"AMD", "NVIDIA", `Intel\Logs`, `Intel\ExtremeGraphics`, "EFSTMPWP"} {
-				add(&a.intere, filepath.Join(sd+`\`, s))
+				// solo il percorso scritto, mai la destinazione di una giunzione (grande-1 M2):
+				// radiceAccettabile rifiuta comunque queste cartelle se portano altrove
+				a.intere = append(a.intere, filepath.Join(sd+`\`, s))
 			}
 		}
 	}
@@ -654,6 +821,13 @@ func elencoAmmessi() cartelleAmmesse {
 		for _, s := range []string{"dumps", "logs", `appcache\httpcache`} {
 			add(&a.intere, filepath.Join(st, s))
 		}
+		// la cache del negozio di Steam nelle versioni che la tengono nella cartella di Steam (come
+		// SteamHtmlCache in steps.go): solo le cartelle di cache, accessi e impostazioni restano
+		for _, b := range []string{`config\htmlcache`, `config\htmlcache\Default`, `htmlcache`, `htmlcache\Default`} {
+			for _, n := range []string{"Cache", "Code Cache", "GPUCache", "GrShaderCache", "DawnCache", "DawnGraphiteCache", "DawnWebGPUCache"} {
+				add(&a.intere, filepath.Join(st, b, n))
+			}
+		}
 	}
 	// I temporanei di Tasso (Programmi\Tasso\lavoro): le esportazioni Wi-Fi e simili.
 	add(&a.intere, filepath.Join(cartellaTasso(), "lavoro"))
@@ -663,4 +837,18 @@ func elencoAmmessi() cartelleAmmesse {
 		add(&a.intere, c.TempTasso)
 	}
 	return a
+}
+
+// nomeLungo (giro 2, N-06): il nome lungo dell'ultimo pezzo di p (per i nomi corti 8.3 come LOGIND~1).
+func nomeLungo(p string) (string, bool) {
+	u, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return "", false
+	}
+	buf := make([]uint16, 1024)
+	n, err := windows.GetLongPathName(u, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) >= len(buf) {
+		return "", false
+	}
+	return filepath.Base(windows.UTF16ToString(buf[:n])), true
 }

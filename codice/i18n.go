@@ -138,6 +138,23 @@ func traduciTasso() bool { return curLang() != "it" }
 
 // trGo traduce un messaggio di Go: prima tutto intero, poi pezzo per pezzo
 // (per i messaggi con dentro numeri o nomi).
+// trGoIntero: fin331-04, solo la traduzione intera di s (sezione "go" o "ps"), mai a pezzi: se non
+// c'è restituisce s. Per le scritte del traduttore dei giochi, che senza traduzione intera vanno in
+// inglese (una frase mezza italiana e mezza tradotta non si legge).
+func trGoIntero(s string) string {
+	d := curDiz()
+	if s == "" || d == nil {
+		return s
+	}
+	if v, ok := d.Go[s]; ok {
+		return v
+	}
+	if v, ok := d.PS[s]; ok {
+		return v
+	}
+	return s
+}
+
 func trGo(s string) string {
 	if s == "" {
 		return s
@@ -316,18 +333,21 @@ func lavoroCheBlocca() bool {
 // datiPagina: quello che la pagina riceve all'apertura (window.__TASSO_BOOT__).
 func datiPagina(autoLevel int, controllaAgg bool) map[string]interface{} {
 	return map[string]interface{}{
-		"version":      appVersion,
-		"lang":         curLang(),
-		"autoLevel":    autoLevel,
-		"cassetta":     strings.HasPrefix(cassettaURL, "https://"),
-		"settings":     getSettings(),
-		"novitaFino":   novitaFinoOra(), // novita.go: le scritte "NUOVO" si vedono fino al giorno prima
-		"steps":        stepList(),
-		"modoFisso":    modalitaFissa(), // ecosistema.go: "gioco"/"ufficio" = niente menu per cambiare modalità
-		"nome":         nomeInfo(),      // nome_utente.go: "Il tuo nome" e il biglietto (anche dopo un cambio di lingua)
-		"eco":          ecoInfo(),       // ecoupdate.go: Tasso, Zip e PDF installati con l'installatore (nil se no)
-		"controllaAgg": controllaAgg,
-		"altroUtente":  altroUtenteOtt(), // F20-11: Tasso da amministratore con l'account di un altro (UAC)
+		"version":           appVersion,
+		"lang":              curLang(),
+		"autoLevel":         autoLevel,
+		"cassetta":          strings.HasPrefix(cassettaURL, "https://"),
+		"settings":          getSettings(),
+		"novitaFino":        novitaFinoOra(),      // novita.go: le scritte "NUOVO" si vedono fino al giorno prima
+		"novitaPatchFino":   novitaPatchFinoOra(), // novita.go: la scheda della versione di correzioni (fin331-18)
+		"novitaPatchAppena": novitaPatchAppena,    // collaudo 3.3.2 (D-12): avviso "guarda le novità" una volta
+		"steps":             stepList(),
+		"modoFisso":         modalitaFissa(), // ecosistema.go: "gioco"/"ufficio" = niente menu per cambiare modalità
+		"nome":              nomeInfo(),      // nome_utente.go: "Il tuo nome" e il biglietto (anche dopo un cambio di lingua)
+		"eco":               ecoInfo(),       // ecoupdate.go: Tasso, Zip e PDF installati con l'installatore (nil se no)
+		"controllaAgg":      controllaAgg,
+		"altroUtente":       altroUtenteOtt(), // F20-11: Tasso da amministratore con l'account di un altro (UAC)
+		"senzaAdmin":        !elevato(),       // c11: account normale (o UAC spento): niente pulizie né riparazioni
 	}
 }
 
@@ -335,10 +355,15 @@ func datiPagina(autoLevel int, controllaAgg bool) map[string]interface{} {
 // uno (la WebView li tiene tutti): vince quello con il numero più alto, in qualsiasi ordine girino.
 // Anche i numeri delle chiamate ripartono da lì, così una risposta in ritardo della pagina di prima
 // non finisce a una chiamata della pagina nuova.
-func scriptLingua(gen int64) string {
+func scriptLingua(gen int64) string { return scriptPagina(gen, "dopoLingua") }
+
+// scriptPagina: i dati di adesso per una pagina ricaricata. perche = "dopoLingua" (cambio di lingua: la
+// pagina nuova riapre le Impostazioni) o "dopoCaduta" (assemblaggio 3.3.2, BUG-01: WebView2 ha perso la
+// pagina; si torna alla Home senza rifare i controlli e senza le domande dell'apertura).
+func scriptPagina(gen int64, perche string) string {
 	boot := datiPagina(0, false)
 	boot["gen"] = gen
-	boot["dopoLingua"] = true // la pagina nuova riapre le Impostazioni (o la prima configurazione)
+	boot[perche] = true
 	b, _ := json.Marshal(boot)
 	g := strconv.FormatInt(gen, 10)
 	return "(function(){var g=" + g + ";var o=window.__TASSO_LINGUA__;" +
@@ -367,13 +392,22 @@ func setLang(l string) string {
 	if lavoroCheBlocca() || (riapri && occupatoPerRiaprire()) {
 		return occupatoIn(l)
 	}
-	updateSettings(func(s *Settings) { s.Lang = l })
+	prima := ""
+	if !updateSettings(func(s *Settings) { prima, s.Lang = s.Lang, l }) {
+		// settings.json non si scrive (disco pieno): il Tasso riaperto tornerebbe nella lingua di
+		// prima dopo aver detto che era cambiata. Niente cambio e niente riapertura: si dice il vero.
+		setMu.Lock()
+		settings.Lang = prima
+		setMu.Unlock()
+		return trGo(msgSalvaImpossibile)
+	}
 	scriviLinguaEcosistema(l) // ecosistema.go: Tasso Zip e Tasso PDF seguono la lingua di Tasso
+	dockRicaricaLingua()      // anche l'isola parla subito la lingua nuova
 	if wv == nil {
 		return "ok-manual"
 	}
 	if riapri {
-		r := riapriInLingua()
+		r := riapriInLingua("cambio lingua: Tasso si riapre")
 		tieni = r == "ok-riapre"
 		return r
 	}
@@ -406,7 +440,7 @@ func riapriLinguaScelta() string {
 		modeMu.Unlock()
 		return occupatoIn(curLang())
 	}
-	r := riapriInLingua()
+	r := riapriInLingua("cambio lingua: Tasso si riapre")
 	if r != "ok-riapre" {
 		modeMu.Unlock()
 	} // se no resta preso fino alla chiusura
@@ -414,8 +448,9 @@ func riapriLinguaScelta() string {
 }
 
 // riapriInLingua: come prima della 3.2, Tasso si chiude e si riapre (dopo tante ricariche, o se la
-// pagina nuova non arriva). Chi la chiama tiene modeMu fino alla chiusura.
-func riapriInLingua() string {
+// pagina nuova non arriva). Chi la chiama tiene modeMu fino alla chiusura. riga: la riga di avvio.txt
+// (correzioni-2, O2-1: dopo una caduta di WebView2 non si scrive più "cambio lingua"; "" = nessuna riga).
+func riapriInLingua(riga string) string {
 	exe, err := os.Executable()
 	if err != nil {
 		return "ok-manual"
@@ -425,13 +460,52 @@ func riapriInLingua() string {
 	if cmd.Start() != nil {
 		return "ok-manual"
 	}
-	scriviAvvio("cambio lingua: Tasso si riapre")
+	if riga != "" {
+		scriviAvvio(riga)
+	}
 	go func() {
 		defer guard("i18n.go:riapri")
 		time.Sleep(300 * time.Millisecond)
 		wv.Dispatch(func() { wv.Terminate() })
 	}()
 	return "ok-riapre"
+}
+
+// riapriDopoCaduta (assemblaggio 3.3.2, BUG-01 / SW-03): il browser di WebView2 è caduto (o la pagina è
+// caduta troppe volte): Tasso si chiude e si riapre, ma solo quando non sta lavorando (una pulizia a metà
+// non si tronca: si riapre appena finisce). Una sola attesa alla volta. Mai durante lo spegnimento di
+// Windows, e mai nei primi 2 minuti di un Tasso appena aperto (se WebView2 cade sempre, Tasso non si
+// riaprirebbe all'infinito: la finestra resta com'è e si chiude dall'icona vicino all'orologio).
+var riapriCadutaInCorso atomic.Bool
+
+func riapriDopoCaduta() {
+	defer guard("i18n.go:riapriDopoCaduta")
+	if !riapriCadutaInCorso.CompareAndSwap(false, true) {
+		return
+	}
+	defer riapriCadutaInCorso.Store(false)
+	if time.Since(avvioT0) < 2*time.Minute {
+		scriviAvvio("finestra di Tasso: WebView2 caduto subito dopo l'apertura, Tasso non si riapre da solo")
+		return
+	}
+	detto := false
+	for !spegnimentoInCorso() {
+		if !occupatoPerRiaprire() && modeMu.TryLock() {
+			if !occupatoPerRiaprire() {
+				scriviAvvio("finestra di Tasso: WebView2 caduto, Tasso si riapre")
+				if riapriInLingua("") != "ok-riapre" { // la riga "WebView2 caduto, Tasso si riapre" è appena sopra
+					modeMu.Unlock() // non riesce a ripartire: resta com'è
+				} // se no modeMu resta preso fino alla chiusura
+				return
+			}
+			modeMu.Unlock()
+		}
+		if !detto {
+			detto = true
+			scriviAvvio("finestra di Tasso: WebView2 caduto mentre Tasso lavora, si riapre appena finisce")
+		}
+		time.Sleep(5 * time.Second)
+	}
 }
 
 // occupatoIn: "Tasso sta lavorando" nella lingua appena scelta (quella di adesso può essere un'altra).

@@ -61,14 +61,14 @@ func TestAllegatiOutlookSoloCartellaGiusta(t *testing.T) {
 
 func TestOstNonConIMAP(t *testing.T) {
 	s := passo(t, "of_outlook_ost").Script
-	i, j := strings.Index(s, "IMAP Server"), strings.Index(s, "Rename-Item")
+	i, j := strings.Index(s, "IMAP Server"), strings.Index(s, "Rename-Safe")
 	if i < 0 || j < 0 || i > j {
 		t.Error("con un account IMAP il .ost non si deve mettere da parte (controllo prima della rinomina)")
 	}
 }
 
 func TestAppConDatiCopiatePrima(t *testing.T) {
-	if !strings.Contains(bloatRemoveScript, "MicrosoftStickyNotes") || strings.Index(bloatRemoveScript, "Copy-Item") > strings.Index(bloatRemoveScript, "Remove-AppxPackage") {
+	if !strings.Contains(bloatRemoveScript, "MicrosoftStickyNotes") || strings.Index(bloatRemoveScript, "Copy-Safe") > strings.Index(bloatRemoveScript, "Remove-AppxPackage") {
 		t.Error("i dati di Sticky Notes vanno copiati prima di togliere l'app")
 	}
 }

@@ -1,6 +1,6 @@
 package ottimizza
 
-// Le modifiche di Ottimizza tutto: 20 in Gaming, 14 in Ufficio (12 impostazioni che si rimettono
+// Le modifiche di Ottimizza tutto: 19 in Gaming (giro 9: contate, prima diceva 20), 14 in Ufficio (12 impostazioni che si rimettono
 // com'erano e 2 pulizie dei file inutili, che non si rimettono). Sette voci sono uguali nelle due
 // modalità (stesso id: effetti, riapertura, consigli, feedback, ricerca, orari, recapito). Su un PC
 // vero alcune si saltano da sole (per esempio "Più prestazioni a corrente" sui fissi e le voci solo
@@ -260,7 +260,14 @@ func nuoviEffetti() Gestore {
 }
 
 func nuovaRegistrazione() Gestore {
-	return &regGest{bers: []bersaglio{{vuole: dw(HKCU, kGameDVR, "HistoricalCaptureEnabled", 0), ok: assenteO(0)}}}
+	return &regGest{bers: []bersaglio{{vuole: dw(HKCU, kGameDVR, "HistoricalCaptureEnabled", 0), ok: assenteO(0)}},
+		// la clip dell'isola (ultimi 30 secondi) ha bisogno della registrazione in sottofondo
+		cond: func(a *Ambiente) (bool, string) {
+			if a.PC.ClipIsola {
+				return false, MsgClipIsola
+			}
+			return true, ""
+		}}
 }
 
 func nuoviSuoni() Gestore {
@@ -278,7 +285,7 @@ func Elenco(modo string) []Modifica {
 			{ID: "effetti", Categoria: "win", Utente: true, G: nuoviEffetti()},
 			{ID: "ricerca", Categoria: "win", Utente: true, LivelloB: true, G: nuovaRicerca()},
 			{ID: "menustart", Categoria: "win", Utente: true, LivelloB: true, G: nuovoStart()},
-			{ID: "pulizia_temp", Categoria: "clean", Utente: true, NonRimette: true, G: &puliziaGest{passi: []string{"backup", "temp_user", "temp_win", "thumbs"}}},
+			{ID: "pulizia_temp", Categoria: "clean", Utente: true, NonRimette: true, G: &puliziaGest{passi: []string{"temp_user", "temp_win", "thumbs"}}}, // il punto di ripristino si fa all'inizio del giro (fin331-17)
 			{ID: "pulizia_resti", Categoria: "clean", NonRimette: true, G: &puliziaGest{passi: []string{"wu_cache", "cleanmgr"}}},
 			{ID: "riapertura", Categoria: "ram", Utente: true, G: nuovaRiapertura()},
 			{ID: "consigli", Categoria: "ads", Utente: true, LivelloB: true, G: nuoviConsigli()},
@@ -294,7 +301,6 @@ func Elenco(modo string) []Modifica {
 	return []Modifica{
 		{ID: "gamemode", Categoria: "cpu", Utente: true, Modo: true, G: nuovaGamemode()},
 		{ID: "primopiano", Categoria: "cpu", G: nuovaPrimoPiano()},
-		{ID: "bgapps", Categoria: "ram", Utente: true, G: nuoveApp()},
 		{ID: "riapertura", Categoria: "ram", Utente: true, G: nuovaRiapertura()},
 		{ID: "hags", Categoria: "gpu", Riavvio: true, G: nuovaHAGS()},
 		{ID: "gpupref", Categoria: "gpu", Utente: true, G: &gpuGest{}},
@@ -328,6 +334,11 @@ func Categorie(modo string) []Categoria {
 func Ritirate() []Modifica {
 	return []Modifica{
 		{ID: "suoni", Categoria: "bell", Utente: true, Ritirata: true, G: nuoviSuoni()},
+		// 3.3 (contrario 18): fermava in sottofondo TUTTE le app dello Store. Il beneficio non si misura
+		// (occupano pochissima memoria), il costo sì: WhatsApp e Telegram dello Store, Posta e
+		// Collegamento al telefono smettevano di mandare notifiche (anche all'isola). Resta solo per
+		// rimettere com'era chi l'aveva.
+		{ID: "bgapps", Categoria: "ram", Utente: true, Ritirata: true, G: nuoveApp()},
 	}
 }
 

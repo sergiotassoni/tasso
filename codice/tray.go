@@ -26,6 +26,8 @@ import (
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
 
+	"tasso/dock"
+	"tasso/modipc"
 	"tasso/traduce"
 )
 
@@ -97,12 +99,13 @@ const (
 	tmBoost      = 2
 	tmRimetti    = 3
 	tmTraduzione = 4
+	tmDock       = 5
 	tmChiudi     = 9
 	tmModo       = 20 // + indice in trayModi
 )
 
 var trayModi = []struct{ id, nome string }{
-	{"normale", "Normale"}, {"gaming", "Gaming"}, {"fps", "FPS competitivo"}, {"film", "Film"}, {"silenzioso", "Silenzioso"},
+	{"normale", "Normale"}, {"gaming", "Gaming"}, {"fps", "FPS competitivo"}, {"film", "Film"}, {"silenzioso", "Silenziosa"},
 }
 
 var (
@@ -116,9 +119,7 @@ var (
 	trayIcoBig     uintptr
 	trayIcoProprie bool // trayIco/trayIcoBig vengono da LoadImage (non condivise)
 	trayAvvMu      sync.Mutex
-	trayAvvTit     string
-	trayAvvTxt     string
-	trayAvvQuiet   bool
+	trayAvvCoda    []trayAvvisoDati // avvisi in attesa: due insieme non si sovrascrivono
 )
 
 // startTray mette l'icona (da chiamare una volta, dopo aver creato la finestra di Tasso).
@@ -152,10 +153,20 @@ func trayStop() {
 
 // bindTray: l'interruttore delle Impostazioni.
 func bindTray(w webview2.WebView) {
-	_ = w.Bind("goSetCloseToTray", func(on bool) string {
-		updateSettings(func(s *Settings) { s.NoCloseToTray = !on })
-		return "ok"
-	})
+	bindApriSenzaUAC(w)   // apri_senza_uac.go: la domanda "senza la domanda di Windows" e il suo interruttore
+	bindChiediPermessi(w) // apri_admin.go: "Chiedi i permessi" nel banner di un account non amministratore
+	_ = w.Bind("goSetCloseToTray", func(on bool) string { return setCloseToTray(on) })
+}
+
+// setCloseToTray: con la X Tasso resta vicino all'orologio (on) o si chiude. UFF-01: se settings.json
+// non si salva resta com'era anche in memoria e la pagina mostra il messaggio.
+func setCloseToTray(on bool) string {
+	var prima bool
+	if !updateSettings(func(s *Settings) { prima, s.NoCloseToTray = s.NoCloseToTray, !on }) {
+		rimettiInMemoria(func(s *Settings) { s.NoCloseToTray = prima })
+		return trGo(msgSalvaImpossibile)
+	}
+	return "ok"
 }
 
 // trayChiusuraX: la X della finestra (gira nel filo della finestra, via ChiusuraHook). true = nascosta.
@@ -173,7 +184,10 @@ func trayChiusuraX() bool {
 		}
 	}
 	if !preso {
-		go scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
+		go func() {
+			defer guard("tray.go:scriviAvvio")
+			scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
+		}()
 		return false
 	}
 	no, visto := settings.NoCloseToTray, settings.TrayTipShown
@@ -181,6 +195,9 @@ func trayChiusuraX() bool {
 	if no {
 		return false
 	}
+	// fin331-10: con la X il portachiavi si chiude subito (prima restava aperto per altri 5 minuti,
+	// riapribile dall'icona vicino all'orologio senza PIN). In un filo a parte: vaultMu non blocca la finestra.
+	go func() { defer guard("tray.go:vaultChiudi"); vaultChiudiEAvvisa() }()
 	pShowWin.Call(uintptr(wv.Window()), 0) // SW_HIDE
 	if !visto {
 		go func() {
@@ -199,7 +216,49 @@ func mostraFinestra(hwnd uintptr) {
 	if ic, _, _ := pIsIconic.Call(hwnd); ic != 0 {
 		pShowWin.Call(hwnd, 9) // SW_RESTORE
 	}
+	rimettiSulloSchermo(hwnd)
 	pSetFg.Call(hwnd)
+}
+
+// rimettiSulloSchermo (fix331-schermi, fin331-14 punto 7): Tasso nascosta vicino all'orologio può
+// tenere le coordinate di uno schermo che intanto è stato spento o staccato. Se la finestra non
+// tocca più nessuno schermo, torna al centro dello schermo principale (con la sua misura, stretta
+// se non ci sta). Se era ingrandita, si ingrandisce di nuovo sullo schermo principale.
+func rimettiSulloSchermo(hwnd uintptr) {
+	if m, _, _ := dkMonitorFromWnd.Call(hwnd, 0); m != 0 { // MONITOR_DEFAULTTONULL
+		return
+	}
+	var princ dkSchermo
+	trovato := false
+	for _, s := range dkSchermi() {
+		if s.princ {
+			princ, trovato = s, true
+			break
+		}
+	}
+	if !trovato {
+		return
+	}
+	zoom, _, _ := dkIsZoomed.Call(hwnd)
+	if zoom != 0 {
+		pShowWin.Call(hwnd, 9) // SW_RESTORE: prima la misura normale, poi di nuovo ingrandita
+	}
+	var r dock.Rett
+	pGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	a := princ.lavoro
+	w, h := r.Larg(), r.Alt()
+	if w <= 0 || w > a.Larg() {
+		w = a.Larg()
+	}
+	if h <= 0 || h > a.Alt() {
+		h = a.Alt()
+	}
+	x, y := a.L+(a.Larg()-w)/2, a.T+(a.Alt()-h)/2
+	// HWND_TOP, SWP_NOZORDER|SWP_NOACTIVATE
+	dkSetWindowPos.Call(hwnd, 0, uintptr(x), uintptr(y), uintptr(w), uintptr(h), 0x4|0x10)
+	if zoom != 0 {
+		pShowWin.Call(hwnd, 3) // SW_MAXIMIZE: sullo schermo dove ora si trova
+	}
 }
 
 // trayApri: riapre Tasso (nel filo della finestra).
@@ -207,7 +266,22 @@ func trayApri() {
 	if wv == nil {
 		return
 	}
-	wv.Dispatch(func() { mostraFinestra(uintptr(wv.Window())) })
+	// portaDavanti (bentornato_apri.go): Windows a volte rifiuta il fuoco a un clic arrivato dall'isola
+	// (finestra che non si attiva): senza l'aggancio "Dettagli" e "Apri" non aprivano niente (Sergio)
+	wv.Dispatch(func() { portaDavanti(uintptr(wv.Window())) })
+}
+
+type trayAvvisoDati struct {
+	tit, txt string
+	quiet    bool
+}
+
+func trayAvvMetti(tit, txt string, quiet bool) {
+	trayAvvMu.Lock()
+	if len(trayAvvCoda) < 20 {
+		trayAvvCoda = append(trayAvvCoda, trayAvvisoDati{tit, txt, quiet})
+	}
+	trayAvvMu.Unlock()
 }
 
 // trayAvviso mostra un avviso dall'icona (su Windows 10/11 diventa una notifica). Testi in italiano:
@@ -217,10 +291,21 @@ func trayAvviso(titolo, testo string, quiet bool) {
 	if h == 0 || !trayIcona.Load() {
 		return
 	}
-	trayAvvMu.Lock()
-	trayAvvTit, trayAvvTxt, trayAvvQuiet = trGo(titolo), trGo(testo), quiet
-	trayAvvMu.Unlock()
+	trayAvvMetti(trGo(titolo), trGo(testo), quiet)
 	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
+}
+
+// trayAvvisoTesto: come trayAvviso, ma traduce solo il titolo: il testo è dell'utente (un
+// promemoria, un appunto…) e resta com'è. Mai silenzioso.
+// false se non si può mostrare (l'icona vicino all'orologio è spenta o non c'è ancora).
+func trayAvvisoTesto(titolo, testo string) bool {
+	h := trayHwnd.Load()
+	if h == 0 || !trayIcona.Load() {
+		return false
+	}
+	trayAvvMetti(trGo(titolo), testo, false)
+	pPostMessage.Call(h, wmTrayAvviso, 0, 0)
+	return true
 }
 
 // trayTesto: testo di una voce del menu, tradotto e con la prima lettera maiuscola.
@@ -233,12 +318,31 @@ func trayTesto(s string) string {
 }
 
 func copiaUTF16(dst []uint16, s string) {
-	u := utf16.Encode([]rune(s))
-	if len(u) > len(dst)-1 {
-		u = u[:len(dst)-1]
-	}
+	u := tagliaUTF16(s, len(dst)-1)
 	n := copy(dst, u)
 	dst[n] = 0
+}
+
+// tagliaUTF16 (correzioni-5, island-A ⚪): il testo in al massimo max unità UTF-16. Se è più lungo si taglia a
+// una parola intera con "…" (prima si tagliava a metà, anche a metà di una lettera fuori dal BMP).
+func tagliaUTF16(s string, max int) []uint16 {
+	u := utf16.Encode([]rune(s))
+	if max <= 0 {
+		return nil
+	}
+	if len(u) <= max {
+		return u
+	}
+	r := []rune(s)
+	for len(r) > 0 && len(utf16.Encode(r))+1 > max {
+		r = r[:len(r)-1]
+	}
+	t := string(r)
+	if i := strings.LastIndexAny(t, " \n"); i > len(t)/2 {
+		t = t[:i]
+	}
+	t = strings.TrimRight(t, " ,;:·-") + "…"
+	return utf16.Encode([]rune(t))
 }
 
 // ---------------- Il filo dell'icona ----------------
@@ -358,8 +462,14 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		return 0
 	case msg == wmTrayAvviso:
 		trayAvvMu.Lock()
-		tit, txt, quiet := trayAvvTit, trayAvvTxt, trayAvvQuiet
+		if len(trayAvvCoda) == 0 {
+			trayAvvMu.Unlock()
+			return 0
+		}
+		a := trayAvvCoda[0]
+		trayAvvCoda = trayAvvCoda[1:]
 		trayAvvMu.Unlock()
+		tit, txt, quiet := a.tit, a.txt, a.quiet
 		if trayIcona.Load() {
 			nid := trayDati(hwnd)
 			nid.UFlags = nifInfo
@@ -426,11 +536,18 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		// Esplora risorse si è riavviato (o è cambiata la scala dello schermo): rimetto l'icona.
 		if !trayFermata.Load() {
 			trayIcona.Store(false)
+			vecchia, vecchiaBig, proprie := trayIco, trayIcoBig, trayIcoProprie
 			var hinst windows.Handle
 			_ = windows.GetModuleHandleEx(0, nil, &hinst)
 			trayCaricaIcone(uintptr(hinst))
 			if !trayAggiungi(hwnd) {
 				pSetTimer.Call(hwnd, trayTimerAdd, 3000, 0)
+			}
+			// le icone di prima (la barra nuova non le ha più): si liberano, come nel cambio di tema
+			for _, v := range []uintptr{vecchia, vecchiaBig} {
+				if proprie && v != 0 && v != trayIco && v != trayIcoBig {
+					pDestroyIcoTe.Call(v) // mai quelle di LoadIcon (condivise)
+				}
 			}
 		}
 		return 0
@@ -489,10 +606,14 @@ func trayMenu(hwnd uintptr, x, y int32) {
 	}
 	sub, _, _ := pCreatePopupMenu.Call()
 	if sub != 0 {
+		vis := map[string]bool{}
+		for _, v := range modipc.Visibili(office, mode) {
+			vis[v.ID] = true
+		}
 		for i, md := range trayModi {
-			// Gaming e FPS competitivo li mette il Boost mentre giochi (come nella pagina Avvio del PC):
-			// nel menu si vedono solo se sono già accese, in Gaming e in Ufficio
-			if (md.id == "gaming" || md.id == "fps") && md.id != mode {
+			// le stesse della Home e di Tasso Island (modipc.Visibili): in Gaming tutte e cinque, in
+			// Ufficio Gaming e FPS competitivo solo se sono già accese
+			if !vis[md.id] {
 				continue
 			}
 			f := grigio(paused)
@@ -503,6 +624,12 @@ func trayMenu(hwnd uintptr, x, y int32) {
 		}
 		add(m, mfPopup, sub, "Modalità del PC") // il sottomenu si distrugge con il menu
 	}
+	// 3.3: Tasso Dock, la barra laterale (spunta = sullo schermo). Da qui si riapre anche dopo "Nascondi".
+	fd := uintptr(0)
+	if !dockImp().Nascosta {
+		fd = mfChecked
+	}
+	add(m, fd, tmDock, "Tasso Island")
 	pAppendMenu.Call(m, mfSeparator, 0, 0)
 	add(m, 0, tmChiudi, "Chiudi Tasso")
 
@@ -531,6 +658,10 @@ func trayComando(cmd int) {
 		}
 		// come il pulsante Boost (goBoostAll in boost.go)
 		if async("boostall", func() {
+			if m := boostProvaBlocca(); m != "" { // giro 10 (G10-04): Test Boost in corso
+				trayAvvisoMsgs("Boost", []string{m})
+				return
+			}
 			msgs, ok := boostOnOK()
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 			trayAvvisoMsgs("Boost", msgs)
@@ -545,6 +676,10 @@ func trayComando(cmd int) {
 	case cmd == tmRimetti:
 		// come "Rimetti com'era" (goBoostAllOff in boost.go)
 		if async("boostoff", func() {
+			if m := boostProvaBlocca(); m != "" { // giro 10 (G10-04): Test Boost in corso
+				trayAvvisoMsgs("Rimetti com'era", []string{m})
+				return
+			}
 			msgs := boostOff(true)
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 			trayAvvisoMsgs("Rimetti com'era", msgs)
@@ -568,23 +703,34 @@ func trayComando(cmd int) {
 		}
 	case cmd >= tmModo && cmd < tmModo+len(trayModi):
 		md := trayModi[cmd-tmModo]
-		setMu.Lock()
-		paused := settings.Paused
-		setMu.Unlock()
-		if paused {
-			return
+		// come la finestra e Tasso Island (modoCambia in modi_pc.go: stessi controlli)
+		if r := modoCambia(md.id, func(ok bool, nota string) {
+			if nota != "" { // giro 12 (G12-02): "Ho spento il Boost e messo la modalità …" (già tradotta)
+				trayAvviso("Modalità del PC", nota, ok)
+			} else if ok {
+				trayAvviso("Modalità del PC", trGo("Modalità attivata: ")+trayTesto(md.nome), true)
+			} else {
+				trayAvviso("Modalità del PC", "Non riuscito, riprova.", false)
+			}
+		}); r != "ok" {
+			trayAvviso("Modalità del PC", r, false)
 		}
-		// come le schede delle Modalità (goSetMode in main.go)
-		if setMode(md.id) {
-			trayAvviso("Modalità del PC", trGo("Modalità attivata: ")+trayTesto(md.nome), true)
+	case cmd == tmDock:
+		if dockImp().Nascosta {
+			dockMostra()
 		} else {
-			trayAvviso("Modalità del PC", "Non riuscito, riprova.", false)
+			dockNascondi()
+			if dockTastoOK() {
+				trayAvviso("Tasso Island", "L'isola è nascosta. La riapri con Ctrl+Alt+B o da questo menu.", false)
+			} else {
+				trayAvviso("Tasso Island", "L'isola è nascosta. La riapri da questo menu.", false)
+			}
 		}
 	case cmd == tmChiudi:
 		// come la X della finestra delle Impostazioni: non a metà di una pulizia o di Togli Tasso
 		if tassoNonSiChiude() { // ecosistema.go (lo stesso controllo di Tasso.exe --chiudi)
 			trayApri()
-			trayAvviso("Tasso", "Aspetta la fine della pulizia prima di chiudere.", false)
+			trayAvviso("Tasso", fraseNonSiChiude(), false)
 			return
 		}
 		chiudiTasso()

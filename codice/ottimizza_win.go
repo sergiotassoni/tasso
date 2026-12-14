@@ -532,12 +532,19 @@ func (prefVere) NotificheGioco() bool {
 }
 
 func (prefVere) ImpostaNotificheGioco(on bool) error {
-	updateSettings(func(s *Settings) { s.OttNotifGioco = on })
+	var prima bool
+	if !updateSettings(func(s *Settings) { prima, s.OttNotifGioco = s.OttNotifGioco, on }) {
+		// BUG-C2-02: non salvata: in memoria resta com'era e Ottimizza lo conta come non riuscito
+		rimettiInMemoria(func(s *Settings) { s.OttNotifGioco = prima })
+		return errImpostazioneNonSalvata
+	}
 	if !on {
 		ottNotificheFine()
 	}
 	return nil
 }
+
+var errImpostazioneNonSalvata = errors.New("impostazione non salvata")
 
 // pulVero: i passaggi di "Pulisci" (gli stessi script), uno alla volta. "backup" prima salva la
 // foto di com'era Windows, come la pulizia Media (passoConFoto).
@@ -547,6 +554,8 @@ type pulVero struct {
 }
 
 func (p pulVero) Pulisci(id string) (int64, error) {
+	// Ottimizza tutto cancella file veri: "Da liberare" misurato prima non è più vero
+	defer letturaAnalisi.vecchia()
 	var st *Step
 	for i := range allSteps {
 		if allSteps[i].ID == id {
@@ -712,8 +721,9 @@ func modoTassoOtt() string {
 // pianoUtenteOtt (F05-5): il piano energetico dell'utente quando ne è acceso uno per un po', perché le
 // impostazioni della batteria vadano lì e valgano anche dopo. Con una modalità di Tasso è quello
 // salvato prima della modalità (Save-Prev, lo rimette "Normale"); con la Modalità riunione quello
-// salvato nel suo file (lo rimette la fine della riunione). ignoto=true: ne è acceso uno per un po'
-// ma non si sa qual è quello dell'utente (le voci della batteria si saltano e lo dicono).
+// salvato nel suo file se la fine della riunione lo rimetterà (ottimizza.PianoUtenteRiunione).
+// ignoto=true: ne è acceso uno per un po' ma non si sa qual è quello dell'utente (le voci della
+// batteria si saltano e lo dicono).
 func pianoUtenteOtt(modo string) (piano string, ignoto bool) {
 	const prima = `Software\Tasso\PrimaDelleModalita`
 	if modo != "" {
@@ -729,33 +739,56 @@ func pianoUtenteOtt(modo string) (piano string, ignoto bool) {
 		return "", false // niente riunione accesa: il piano acceso è il suo
 	}
 	var r struct {
-		Plan string `json:"plan"`
+		Plan      string  `json:"plan"`
+		PlanTasso *string `json:"planTasso"` // nil: file di una versione di prima
 	}
 	if json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\uFEFF")), &r) != nil {
 		return "", true
 	}
-	if r.Plan == "" {
-		return "", false // la riunione non ha cambiato il piano
+	// correzioni-3 (UFF3-01): il piano che la fine della riunione lascerà acceso (regola di Fine-Riunione)
+	pt := ""
+	if r.PlanTasso != nil {
+		pt = *r.PlanTasso
 	}
-	if p := strings.ToLower(r.Plan); ottimizza.GUIDValido(p) {
-		return p, false
-	}
-	return "", true
+	return ottimizza.PianoUtenteRiunione(r.Plan, r.PlanTasso != nil, pt, pianoAttivoOra)
 }
 
 // altroUtenteOtt: Tasso da amministratore con un altro account (UAC con la password di un altro
 // amministratore). Le impostazioni dell'utente collegato non sono raggiungibili da qui.
 func altroUtenteOtt() bool { return elevato() && utenteDiverso(sidUtente()) }
 
+// portatileDa: la decisione "è un portatile?" di Ottimizza tutto, l'unica di Tasso (giro 10, G10-02):
+// votopc.Portatile (tipo di PC, telaio, batteria solo se non è un gruppo di continuità) e, se Windows
+// non ha risposto, DecidiPortatile (nel dubbio portatile, con dubbio=true). La usano Ottimizza tutto
+// (pcOtt) e gli script ($TassoPortatile, psPortatile).
+func portatileDa(in infoPC) (portatile, dubbio bool) {
+	letto := in.RAMGB > 0 || in.PCType != 0 || len(in.Telai) > 0
+	return ottimizza.DecidiPortatile(letto, in.Portatile, batteriaOtt())
+}
+
+// psPortatile (G10-02): $TassoPortatile e $TassoPortatileDubbio solo negli script che li usano (come
+// $TassoWUOccupato): la prima volta servono i dati del PC (leggiInfoPC, poi dalla memoria). Lo script
+// che legge quei dati (infoPCScript) non li usa, quindi qui non si richiama mai da solo.
+// Regola per gli script: per NON cambiare il piano energetico basta $TassoPortatile (nel dubbio non si
+// cambia); per DIRE "è un portatile" serve $TassoPortatile -and -not $TassoPortatileDubbio.
+func psPortatile(script string) string {
+	if !strings.Contains(script, "$TassoPortatile") {
+		return ""
+	}
+	p, d := portatileDa(leggiInfoPC())
+	b := map[bool]string{true: "$true", false: "$false"}
+	return "\n$TassoPortatile = " + b[p] + "\n$TassoPortatileDubbio = " + b[d]
+}
+
 func pcOtt() ottimizza.PC {
 	in := leggiInfoPC()
-	letto := in.RAMGB > 0 || in.PCType != 0 || len(in.Telai) > 0
 	setMu.Lock()
 	boostFinestra := settings.GamingCmds["winopt"]
 	setMu.Unlock()
 	pc := ottimizza.PC{Admin: elevato(), Caricatore: !onBattery(), Build: winBuild(), Giochi: giochiOtt(),
-		AltroUtente: altroUtenteOtt(), ModoTasso: modoTassoOtt(), BoostFinestra: boostFinestra}
-	pc.Portatile, pc.PortatileDubbio = ottimizza.DecidiPortatile(letto, in.Portatile, batteriaOtt())
+		AltroUtente: altroUtenteOtt(), ModoTasso: modoTassoOtt(), BoostFinestra: boostFinestra,
+		ClipIsola: dockImp().Fa("clip"), CPU: in.CPU}
+	pc.Portatile, pc.PortatileDubbio = portatileDa(in)
 	pc.PianoUtente, pc.PianoTemporaneo = pianoUtenteOtt(pc.ModoTasso)
 	for _, a := range adattatoriOtt() {
 		if a.software {
@@ -798,7 +831,7 @@ func fileStatoOtt() (string, bool) { return fileStatoNomeOtt("stato-" + sidOtt()
 // quello del passo Privacy).
 func fileStatoNomeOtt(nome string) (string, bool) {
 	if elevato() {
-		if d := cartellaLavoroProtetta(); d != "" {
+		if d := scriptDir(); d != "" {
 			d = filepath.Join(d, "ottimizza")
 			if os.MkdirAll(d, 0o755) == nil {
 				return filepath.Join(d, nome), true
@@ -874,8 +907,8 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 		if su, _, e := leggiStatoFile(u, false, false); e == nil {
 			st.Unisci(su)
 			if scrivi && salvaOtt(st) == nil {
-				_ = os.Remove(u)
-				_ = os.Remove(u + ".prima")
+				_ = togliFileApp(u) // cartella dell'utente: senza seguire giunzioni (file_sicuro.go)
+				_ = togliFileApp(u + ".prima")
 			}
 		}
 	}
@@ -885,9 +918,27 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 // scriviSicuroOtt: file nuovo scritto davvero su disco (Sync), copia .prima di quello vecchio,
 // poi al posto di quello vecchio: mai un file a metà.
 func scriviSicuroOtt(p string, b []byte, protetto bool) error {
+	// Nella cartella dell'utente (non protetta) tutto lavora dalla radice aperta di appDir (os.Root):
+	// una giunzione messa al posto di una cartella mentre scrivo non si segue mai.
+	lstat, togli, rinomina := os.Lstat, os.Remove, os.Rename
+	apri := func(f string) (*os.File, error) { return os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) }
 	if !protetto {
 		if err := controllaPercorsoApp(filepath.Dir(p)); err != nil {
 			return err
+		}
+		if _, ok := relApp(p); ok {
+			r, err := radiceApp()
+			if err != nil {
+				return err
+			}
+			defer r.Close()
+			rel := func(f string) string { x, _ := relApp(f); return x }
+			lstat = func(f string) (os.FileInfo, error) { return r.Lstat(rel(f)) }
+			togli = func(f string) error { return r.Remove(rel(f)) }
+			rinomina = func(a, b string) error { return r.Rename(rel(a), rel(b)) }
+			apri = func(f string) (*os.File, error) {
+				return r.OpenFile(rel(f), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			}
 		}
 	}
 	scrivi := func(f string, dati []byte) error {
@@ -895,12 +946,12 @@ func scriviSicuroOtt(p string, b []byte, protetto bool) error {
 		// (Tasso amministratore nella cartella dell'utente): tolgo il nome che c'è (togliere un
 		// hardlink non tocca l'altro file), poi creo un file nuovo con O_EXCL, che non apre mai
 		// un file o un collegamento rimesso lì nel frattempo.
-		if fi, e := os.Lstat(f); e == nil {
-			if fi.IsDir() || os.Remove(f) != nil {
+		if fi, e := lstat(f); e == nil {
+			if fi.IsDir() || togli(f) != nil {
 				return fmt.Errorf("%s non si può sostituire", filepath.Base(f))
 			}
 		}
-		h, err := os.OpenFile(f, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+		h, err := apri(f)
 		if err != nil {
 			return err
 		}
@@ -921,7 +972,7 @@ func scriviSicuroOtt(p string, b []byte, protetto bool) error {
 	if err := scrivi(tmp, b); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	return rinomina(tmp, p)
 }
 
 // leggiFileUnicoOtt: legge p solo se è un file normale con un nome solo: niente collegamenti,
@@ -1036,7 +1087,9 @@ func rimettiOtt(id string) ottimizza.Esito {
 	ottMu.Lock()
 	defer ottMu.Unlock()
 	st := caricaOtt()
-	return ottimizza.Rimetti(id, a, st, salvaOtt)
+	e := ottimizza.Rimetti(id, a, st, salvaOtt)
+	scriviRimetti("Ottimizza tutto, Rimetti: "+id, e.Stato != ottimizza.VoceErrore, []string{e.Stato + " " + e.Motivo}) // fin331-17
+	return e
 }
 
 // applicaUnaOtt: riaccende una sola modifica (interruttore riacceso nell'elenco).
@@ -1073,7 +1126,14 @@ func rimettiTuttoOtt(forza bool) ([]ottimizza.Esito, bool) {
 	ottMu.Lock()
 	defer ottMu.Unlock()
 	st = caricaOtt()
-	return ottimizza.RimettiTutto(a, st, salvaOtt)
+	es, ok := ottimizza.RimettiTutto(a, st, salvaOtt)
+	// fin331-17: logs\rimetti.txt, una riga per voce (id, stato, motivo)
+	righe := make([]string, 0, len(es))
+	for _, e := range es {
+		righe = append(righe, strings.TrimSpace(e.ID+" "+e.Stato+" "+e.Motivo))
+	}
+	scriviRimetti("Ottimizza tutto, Rimetti tutto", ok, righe)
+	return es, ok
 }
 
 // attiveOtt: quante modifiche di Ottimizza tutto ci sono da rimettere.
@@ -1284,7 +1344,7 @@ func ottAltriFile() []string {
 		protetto bool
 	}
 	var l []file
-	if d := cartellaLavoroProtetta(); d != "" {
+	if d := scriptDir(); d != "" {
 		f, _ := filepath.Glob(filepath.Join(d, "ottimizza", "*.json"))
 		for _, x := range f {
 			l = append(l, file{x, true})
@@ -1440,6 +1500,9 @@ func ottNotificheInizio() {
 	if altroUtenteOtt() {
 		return // i fumetti sono dell'utente collegato, non dell'account di Tasso
 	}
+	if riunioneModo.Riunione() {
+		return // correzioni-5 (F5-UB-01): la Modalità riunione sta salvando o rimettendo i fumetti
+	}
 	f := fileNotificheOtt()
 	if _, err := os.Stat(f); err == nil {
 		return // già in pausa
@@ -1458,7 +1521,7 @@ func ottNotificheInizio() {
 		return // senza il file non cambio niente
 	}
 	if setDword(registry.CURRENT_USER, chiaveToastOtt, "ToastEnabled", 0) != nil {
-		_ = os.Remove(f)
+		_ = togliFileApp(f)
 	}
 }
 
@@ -1468,7 +1531,7 @@ func ottNotificheFine() {
 	ottNotifMu.Lock()
 	defer ottNotifMu.Unlock()
 	files := []string{fileNotificheOtt()}
-	if d := cartellaLavoroProtetta(); d != "" {
+	if d := scriptDir(); d != "" {
 		files = append(files, filepath.Join(d, "ottimizza", "notifiche-"+sidOtt()+".json"))
 	}
 	for i, f := range files {
@@ -1496,8 +1559,8 @@ func ottNotificheFine() {
 		case "accendi":
 			_ = setDword(registry.CURRENT_USER, chiaveToastOtt, "ToastEnabled", 1)
 		}
-		_ = os.Remove(f)
-		_ = os.Remove(f + ".prima")
+		_ = togliFileApp(f) // in appDir senza seguire giunzioni; nella cartella protetta è os.Remove
+		_ = togliFileApp(f + ".prima")
 	}
 }
 
@@ -1535,9 +1598,7 @@ func ottGuardiaGiochi() {
 // ---------------- Collegamenti con la finestra ----------------
 
 func bindOttimizza(w webview2.WebView) {
-	webview2.Subito["goOttSalta"] = true
-	webview2.Subito["goOttFerma"] = true
-	webview2.Subito["goOttInfo"] = true
+	// goOttSalta, goOttFerma e goOttInfo sono Subito: vedi init() in dock_dati.go
 	_ = w.Bind("goOttInfo", func() map[string]interface{} { return infoOtt() })
 	_ = w.Bind("goOttAvvia", func(modo string) string {
 		if modo != ottimizza.ModoGioco && modo != ottimizza.ModoUfficio {
@@ -1603,10 +1664,9 @@ func salvaBigliettoOtt(dataURL, forma string) string {
 	if err != nil || dir == "" {
 		return "no"
 	}
+	// Immagini si può spostare da HKCU: la cartella e il file li crea scriviNuovoUtente (file_sicuro.go),
+	// senza seguire giunzioni e mai sopra un file che c'è già.
 	dir = filepath.Join(dir, "Tasso")
-	if os.MkdirAll(dir, 0o755) != nil {
-		return "no"
-	}
 	base := "ottimizza-tasso-" + time.Now().Format("2006-01-02-1504")
 	if forma == "verticale" {
 		base += "-verticale"
@@ -1618,7 +1678,7 @@ func salvaBigliettoOtt(dataURL, forma string) string {
 		}
 		p = filepath.Join(dir, fmt.Sprintf("%s-%d.png", base, i))
 	}
-	if os.WriteFile(p, b, 0o644) != nil {
+	if scriviNuovoUtente(p, b) != nil {
 		return "no"
 	}
 	openFolderOf(p)

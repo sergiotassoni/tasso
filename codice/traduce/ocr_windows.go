@@ -140,7 +140,7 @@ func (l *LettoreOCR) avvia() error {
 		return err
 	}
 	l.script = script
-	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	cmd := exec.Command(sysExe("powershell.exe"), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", script)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	cmd.Env = append(os.Environ(), "TASSO_OCR_LINGUA="+l.lingua)
 	in, err := cmd.StdinPipe()

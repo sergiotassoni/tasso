@@ -30,7 +30,9 @@ import (
 	"time"
 	"unsafe"
 
+	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"tasso/apertura"
 )
@@ -127,19 +129,92 @@ func apriConPermessi() bool {
 	if !daAttivita && apertura.TuttiPermessi(args) && avviaAttivita(exe, args) {
 		return true
 	}
-	chiediPermessi(exe, args)
+	// account normale che la prima volta ha già detto No (o non aveva la password): non richiedo a
+	// ogni apertura, basta il banner arancione nella finestra (con "Chiedi i permessi")
+	if !adminConUAC() && permessiGiaNegati() {
+		scriviAvvioPresto("account non amministratore, permessi già negati una volta: vado avanti senza chiedere")
+		return false
+	}
+	return chiediPermessi(exe, args)
+}
+
+// Il segno "permessi già negati" sta nel registro dell'utente (si legge prima delle impostazioni).
+// Vale solo per un account NON amministratore: un amministratore con UAC la domanda la riceve sempre.
+const chiavePermessi, valorePermessiNegati = `Software\Tasso`, "PermessiNegati"
+
+func permessiGiaNegati() bool {
+	v, ok := regDword(registry.CURRENT_USER, chiavePermessi, valorePermessiNegati)
+	return ok && v == 1
+}
+
+// bindChiediPermessi: il tasto "Chiedi i permessi" del banner senza permessi. Toglie il segno: alla
+// prossima apertura Windows chiede di nuovo nome e password di un amministratore.
+func bindChiediPermessi(w webview2.WebView) {
+	_ = w.Bind("goChiediPermessi", func() string {
+		// UAC spento (EnableLUA=0) o richieste degli utenti normali negate da sole
+		// (ConsentPromptBehaviorUser=0): riaprendo, Windows non chiede niente. Non lo prometto e
+		// lascio il segno (se no alla prossima apertura tornerebbe solo il messaggio di prima).
+		if !uacChiedeAUtente() {
+			return trGo("Su questo PC Windows non chiede i permessi: chiedi all'assistenza (IT) di aprire Tasso da amministratore.")
+		}
+		if k, err := registry.OpenKey(registry.CURRENT_USER, chiavePermessi, registry.SET_VALUE); err == nil {
+			_ = k.DeleteValue(valorePermessiNegati)
+			k.Close()
+		}
+		if permessiGiaNegati() {
+			return trGo("Non sono riuscito a preparare la domanda dei permessi: riprova.")
+		}
+		return trGo("Chiudi Tasso e riaprilo: Windows ti chiederà nome e password di un amministratore.")
+	})
+}
+
+// uacChiedeAUtente: con un account normale, Windows mostra la richiesta di nome e password di un
+// amministratore (UAC acceso e richieste degli utenti normali non negate da un criterio). Valori
+// che mancano = quelli di base di Windows (acceso, chiede).
+func uacChiedeAUtente() bool {
+	const k = `SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System`
+	if v, ok := regDword(registry.LOCAL_MACHINE, k, "EnableLUA"); ok && v == 0 {
+		return false
+	}
+	if v, ok := regDword(registry.LOCAL_MACHINE, k, "ConsentPromptBehaviorUser"); ok && v == 0 {
+		return false
+	}
 	return true
 }
 
-// chiediPermessi: come prima della 3.1.1, la finestra di Windows per i permessi. Se l'utente dice
-// no, Tasso non si apre (come prima: col manifest requireAdministrator non partiva proprio).
-func chiediPermessi(exe string, args []string) {
+// chiediPermessi: come prima della 3.1.1, la finestra di Windows per i permessi. Se un amministratore
+// dice no, Tasso non si apre (come prima: col manifest requireAdministrator non partiva proprio).
+// true = la copia con i permessi è partita (questa esce).
+//
+// Account NON amministratore (quasi tutti i PC dell'ufficio): senza la password di un amministratore,
+// o con il criterio aziendale che nega da solo la richiesta, prima Tasso spariva senza dire niente.
+// Adesso lo dice e si apre senza permessi (come con UAC spento, "dopoUAC"): le letture funzionano,
+// le riparazioni di Windows no.
+func chiediPermessi(exe string, args []string) bool {
 	verbo, _ := windows.UTF16PtrFromString("runas")
 	file, _ := windows.UTF16PtrFromString(exe)
 	cart, _ := windows.UTF16PtrFromString(filepath.Dir(exe))
 	// col segno --dopo-uac: se la copia nuova è ancora senza permessi non richiede (apriConPermessi)
 	par, _ := windows.UTF16PtrFromString(apertura.RigaComando(apertura.ArgomentiRunas(args)))
-	_ = windows.ShellExecute(0, verbo, file, par, cart, windows.SW_SHOWNORMAL)
+	err := windows.ShellExecute(0, verbo, file, par, cart, windows.SW_SHOWNORMAL)
+	if err == nil || adminConUAC() {
+		return true
+	}
+	scriviAvvioPresto("permessi da amministratore non dati e account non amministratore: vado avanti senza permessi")
+	_ = setDword(registry.CURRENT_USER, chiavePermessi, valorePermessiNegati, 1) // la prossima volta non richiedo (permessiGiaNegati)
+	t, _ := windows.UTF16PtrFromString("Tasso")
+	m, _ := windows.UTF16PtrFromString(trGo("Questo account di Windows non è amministratore, quindi Tasso si apre senza permessi da amministratore. Puoi guardare lo stato del PC, ma le pulizie e le riparazioni che cambiano Windows non si possono fare. Sul PC dell'ufficio chiedi all'assistenza (IT)."))
+	_, _ = windows.MessageBox(0, m, t, windows.MB_OK|windows.MB_ICONINFORMATION|windows.MB_SETFOREGROUND)
+	return false
+}
+
+// adminConUAC: questo processo è di un amministratore con UAC (token diviso, adesso quello limitato).
+// Un utente normale ha il token "di base" e non è elevato.
+func adminConUAC() bool {
+	var tipo, n uint32
+	err := windows.GetTokenInformation(windows.GetCurrentProcessToken(), windows.TokenElevationType,
+		(*byte)(unsafe.Pointer(&tipo)), uint32(unsafe.Sizeof(tipo)), &n)
+	return err != nil || tipo != 1 // TokenElevationTypeDefault = 1; nel dubbio come prima (esce)
 }
 
 func nomeSegnale(nonce string) string { return `Local\TassoAperto-` + nonce }
@@ -320,6 +395,74 @@ func xmlAttivita(t comObj) string {
 	return bstrToString(b)
 }
 
+// attivitaTassoGiusta: l'attività \Tasso\<nome> c'è già e fa partire exe con arg (letta con il
+// Pianificatore via COM, senza PowerShell). Così all'apertura di Tasso non la riscrivo ogni volta con
+// un PowerShell nascosto (Register-ScheduledTask) se è già a posto.
+// Deve anche essere attiva: una disattivata a mano (o da un "pulitore") si rifà, se no Tasso
+// direbbe "Avvio con Windows: acceso" senza partire con Windows.
+func attivitaTassoGiusta(nome, exe, arg string) bool {
+	return exe != "" && attivitaUguale(attivitaTassoXML(nome), exe, arg)
+}
+
+// attivitaUguale: l'XML di un'attività ha una sola azione che fa partire exe con arg, ed è attiva
+// (la stessa lettura di apertura.LeggiAttivita, non una seconda a parte). In più è di QUESTO utente
+// e parte con i permessi più alti (come la registra Tasso, -RunLevel Highest): con due account
+// l'attività creata dall'altro, o abbassata a LeastPrivilege da un "pulitore", non è "già a posto"
+// e si rifà (prima Tasso diceva "acceso" ma all'accesso non partiva).
+func attivitaUguale(x, exe, arg string) bool {
+	if x == "" {
+		return false
+	}
+	a, err := apertura.LeggiAttivita(x)
+	return err == nil && a.Attiva && strings.EqualFold(filepath.Clean(a.Comando), filepath.Clean(exe)) &&
+		a.Argomenti == strings.TrimSpace(arg) && a.Livello == "HighestAvailable" &&
+		a.DiUtente(sidUtente(), nomeUtenteProcesso())
+}
+
+// nomeUtenteProcesso: "PC\Nome" dell'utente di questo processo (come lo scrive
+// WindowsIdentity.GetCurrent().Name nello script che crea le attività). "" se non si legge.
+func nomeUtenteProcesso() string {
+	u, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return ""
+	}
+	acc, dom, _, err := u.User.Sid.LookupAccount("")
+	if err != nil || acc == "" {
+		return ""
+	}
+	if dom == "" {
+		return acc
+	}
+	return dom + `\` + acc
+}
+
+// attivitaTassoXML: la descrizione (XML) dell'attività \Tasso\<nome>, o "" se non c'è.
+func attivitaTassoXML(nome string) string {
+	if nome == "" {
+		return ""
+	}
+	x := ""
+	conPianificatore(func(s comObj) {
+		c := prendiCartella(s, `\Tasso`)
+		if c == 0 {
+			return
+		}
+		defer c.release()
+		b := nuovaBSTR(nome)
+		if b == 0 {
+			return
+		}
+		defer liberaBSTR(b)
+		var t comObj
+		if r, _, _ := syscall.SyscallN(metodo(c, 13), uintptr(c), b, uintptr(unsafe.Pointer(&t))); !hrOK(r) || t == 0 {
+			return
+		}
+		defer t.release()
+		x = xmlAttivita(t)
+	})
+	return x
+}
+
 // eseguiAttivita: IRegisteredTask.Run con il parametro $(Arg0).
 func eseguiAttivita(t comObj, parametro string) bool {
 	b := nuovaBSTR(parametro)
@@ -357,7 +500,7 @@ func proprietarioAdmin(c comObj) bool {
 		o.String() == sidTrustedInstaller
 }
 
-const sidTrustedInstaller = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+const sidTrustedInstaller = apertura.SidTrustedInstaller
 
 // registraAttivita: crea o rifà \Tasso\Apri Tasso <sid> (Tasso è da amministratore), con i
 // permessi di apertura.SDDLAttivita. "" = fatto, altrimenti il motivo (per il registro).
@@ -534,22 +677,15 @@ func preparaAperturaDaRiga() int {
 }
 
 // protettoDaAdmin: Tasso.exe e la sua cartella li possono cambiare solo gli amministratori.
-// Il proprietario è Amministratori, SYSTEM o TrustedInstaller, e nessun permesso dà a Users,
-// Authenticated Users, Everyone, INTERACTIVE o all'utente sid il diritto di scrivere, aggiungere o
-// cancellare file, cancellare, cambiare i permessi o il proprietario. Dentro Programmi di solito è
-// così, ma alcuni programmi creano cartelle dove tutti scrivono. "" = a posto, altrimenti il motivo.
+// Il proprietario è Amministratori, SYSTEM o TrustedInstaller, e nessun permesso dà a un altro
+// account o gruppo (Users, Everyone, l'utente sid, un altro utente normale, ...: vedi
+// apertura.ScritturaAmmessa) il diritto di scrivere, aggiungere o cancellare file, cancellare,
+// cambiare i permessi o il proprietario. Dentro Programmi di solito è così, ma alcuni programmi
+// creano cartelle dove tutti scrivono. "" = a posto, altrimenti il motivo.
 func protettoDaAdmin(exe, sid string) string {
-	deboli := map[string]bool{
-		"S-1-5-32-545": true, // Users
-		"S-1-5-11":     true, // Authenticated Users
-		"S-1-1-0":      true, // Everyone
-		"S-1-5-4":      true, // INTERACTIVE
-	}
-	if apertura.SidValido(sid) {
-		deboli[sid] = true
-	}
+	_ = sid // il controllo vale per tutti gli account, non solo per questo utente (grande-1 P3)
 	for _, p := range []string{exe, filepath.Dir(exe)} {
-		if m := controllaPermessi(p, deboli); m != "" {
+		if m := controllaPermessi(p); m != "" {
 			return m + ": " + p
 		}
 	}
@@ -566,7 +702,7 @@ const dirittiScrittura = 0x2 | // FILE_WRITE_DATA / FILE_ADD_FILE
 	0x10000000 | // GENERIC_ALL
 	0x40000000 // GENERIC_WRITE
 
-func controllaPermessi(p string, deboli map[string]bool) string {
+func controllaPermessi(p string) string {
 	sd, err := windows.GetNamedSecurityInfo(p, windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
@@ -603,7 +739,7 @@ func controllaPermessi(p string, deboli map[string]bool) string {
 			continue
 		}
 		s := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
-		if deboli[s.String()] {
+		if !apertura.ScritturaAmmessa(s.String()) {
 			return "può scriverci anche " + s.String()
 		}
 	}

@@ -69,13 +69,21 @@ func setOverlayKey(c uint32) string {
 		return m
 	}
 	old := ovKeyCode()
-	save := func(v uint32) {
+	save := func(v uint32) bool {
 		if v == ovKeyBase {
 			v = 0
 		}
-		updateSettings(func(s *Settings) { s.OvKey = v })
+		return updateSettings(func(s *Settings) { s.OvKey = v })
 	}
-	save(c)
+	if !save(c) {
+		// BUG-C2-02: non salvato: resta il tasto di prima (il pannellino non è ancora stato avvisato)
+		w := old
+		if w == ovKeyBase {
+			w = 0
+		}
+		rimettiInMemoria(func(s *Settings) { s.OvKey = w })
+		return trGo(msgSalvaImpossibile)
+	}
 	ovMu.Lock()
 	h := ovHwnd
 	ovMu.Unlock()

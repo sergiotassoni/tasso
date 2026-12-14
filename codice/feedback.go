@@ -247,10 +247,10 @@ func sendFeedback(kind, text, contact, pc string, photos []string, stars int, pu
 	}
 	req.Header.Set("Content-Type", mw.FormDataContentType())
 	req.Header.Set("User-Agent", "Tasso/"+appVersion)
-	client := &http.Client{Timeout: 45 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 45 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		done(false, true, "Internet non risponde: controlla la connessione, oppure mandalo per email.")
+		done(false, true, msgSenzaRete("Internet non risponde: controlla la connessione, oppure mandalo per email.", err))
 		return
 	}
 	defer resp.Body.Close()
@@ -287,6 +287,9 @@ func feedbackMailOpen(kind, text, pc string) string {
 }
 
 func feedbackAsked() string {
-	updateSettings(func(s *Settings) { s.FeedbackAsked = true })
+	updateSettings(func(s *Settings) {
+		s.FeedbackAsked = true
+		s.FeedbackAskedDay = time.Now().Format("2006-01-02") // 3.3.2: il voto non si chiede lo stesso giorno
+	})
 	return "ok"
 }

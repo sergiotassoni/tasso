@@ -1,0 +1,1059 @@
+diff -ruN /home/claude/eco/Installatore-3.2/aggiorna_windows.go Installatore/aggiorna_windows.go
+--- /home/claude/eco/Installatore-3.2/aggiorna_windows.go	2026-12-05 12:10:30.921297282 +0100
++++ Installatore/aggiorna_windows.go	2026-12-13 22:04:35.768099039 +0100
+@@ -286,18 +286,18 @@
+ }
+ 
+ // conBarra mostra la finestrella con la barra mentre lavoro gira, e restituisce il suo codice.
+-// Senza WebView2 lavora lo stesso, senza finestra.
++// Senza WebView2, o se la finestrella non è pronta entro 25 secondi, lavora lo stesso, senza finestra.
+ func conBarra(lavoro func(avanza func(testo string, perc int, errore bool)) int) int {
+ 	if v, err := webviewloader.GetInstalledVersion(); err != nil || v == "" {
+ 		return lavoro(func(string, int, bool) {})
+ 	}
+-	dati := nuoviDatiWebView2()
+-	defer togliDatiWebView2(dati)
+ 	scala := scalaSchermo()
+ 	var finito atomic.Bool
+ 	webview2.ChiusuraHook = func() bool { return !finito.Load() } // niente X a metà aggiornamento
+-	w := webview2.NewWithOptions(webview2.WebViewOptions{
+-		DataPath: dati,
++	// fix WebView2 3.3.2: un solo tentativo, al massimo 25 secondi (prima: senza limite, e
++	// l'aggiornamento non partiva mai). Se la finestrella non è pronta, aggiorno lo stesso senza
++	// finestra, come /S, e alla fine Tasso si riapre come previsto.
++	w, dati, err := apriWebView2(webview2.WebViewOptions{
+ 		WindowOptions: webview2.WindowOptions{
+ 			Title:  testi.T(L(), "aggs_titolo"),
+ 			Width:  uint(460 * scala),
+@@ -305,8 +305,14 @@
+ 			IconId: 2,
+ 			Center: true,
+ 		},
+-	})
++	}, false)
++	defer func() {
++		for _, d := range dati {
++			togliDatiWebView2(d)
++		}
++	}()
+ 	if w == nil {
++		installa.Diario("finestrella dell'aggiornamento non aperta (%v): aggiorno senza finestra", err)
+ 		return lavoro(func(string, int, bool) {})
+ 	}
+ 	w.SetSize(int(460*scala), int(175*scala), webview2.HintFixed)
+diff -ruN /home/claude/eco/Installatore-3.2/installa/webview2.go Installatore/installa/webview2.go
+--- /home/claude/eco/Installatore-3.2/installa/webview2.go	1970-01-01 01:00:00.000000000 +0100
++++ Installatore/installa/webview2.go	2026-12-13 22:03:10.973005893 +0100
+@@ -0,0 +1,127 @@
++package installa
++
++// Fix WebView2 (3.3.2, portatile di Sergio): la finestra dell'installatore restava nera per sempre.
++// L'installatore gira da amministratore, ma msedgewebview2.exe gira con i diritti di un utente
++// normale: nella cartella dei dati dentro %ProgramData%\TassoSetup (utenti: solo lettura) non poteva
++// scrivere, Edge mostrava "non è in grado di leggere e scrivere nella directory dei dati" e non
++// andava più avanti. Ora:
++//  1. la cartella dei dati WebView2-* (solo quella) dà "modifica" all'utente collegato (mai a
++//     Utenti o Everyone);
++//  2. se la finestra non è pronta entro ScadenzaWebView2, si riprova UNA volta con una cartella in
++//     %TEMP% (come le versioni di novembre); se non va nemmeno così, un messaggio semplice e uscita.
++// Qui la logica che si prova anche senza Windows (go test).
++
++import (
++	"errors"
++	"fmt"
++	"path/filepath"
++	"regexp"
++	"strings"
++	"time"
++)
++
++// ScadenzaWebView2: quanto aspetto al massimo che la WebView2 crei la finestra (controller).
++const ScadenzaWebView2 = 25 * time.Second
++
++// PrefissoDatiWebView2Temp: le cartelle di riserva in %TEMP% (come le versioni di novembre).
++const PrefissoDatiWebView2Temp = "TassoSetup-" + PrefissoDatiWebView2
++
++// PostoWebView2: dove creare la cartella dei dati di un tentativo.
++type PostoWebView2 struct {
++	Base     string // cartella dove crearla ("" = %TEMP%, come os.MkdirTemp)
++	Prefisso string // inizio del nome (os.MkdirTemp aggiunge un numero)
++	Protetta bool   // dentro %ProgramData%\TassoSetup: va dato "modifica" all'utente collegato
++}
++
++// PostiWebView2: i posti da provare, nell'ordine. Prima la cartella protetta (se c'è), poi, con
++// riserva=true, %TEMP%. Senza cartella protetta resta solo %TEMP% (come prima).
++func PostiWebView2(cartellaLavoro string, riserva bool) []PostoWebView2 {
++	temp := PostoWebView2{Prefisso: PrefissoDatiWebView2Temp}
++	if cartellaLavoro == "" {
++		return []PostoWebView2{temp}
++	}
++	p := []PostoWebView2{{Base: cartellaLavoro, Prefisso: PrefissoDatiWebView2, Protetta: true}}
++	if riserva {
++		p = append(p, temp)
++	}
++	return p
++}
++
++// ProvaWebView2 prova i posti nell'ordine: crea la cartella dei dati (crea), apre la finestra
++// (apri, che aspetta al massimo ScadenzaWebView2). Al primo che riesce si ferma. Restituisce la
++// finestra, la cartella usata, tutte le cartelle create (da togliere all'uscita: quelle dei
++// tentativi falliti possono essere ancora occupate da Edge) e, se nessuno riesce, l'ultimo errore.
++// Ogni passo va nel diario.
++func ProvaWebView2[F any](posti []PostoWebView2, crea func(PostoWebView2) (string, error),
++	apri func(dati string) (F, error), diario func(string, ...any)) (finestra F, usata string, create []string, err error) {
++	if len(posti) == 0 {
++		return finestra, "", nil, errors.New("nessuna cartella per la WebView2")
++	}
++	for i, p := range posti {
++		n := i + 1
++		dove := p.Base
++		if dove == "" {
++			dove = "%TEMP%"
++		}
++		d, e := crea(p)
++		if e != nil {
++			err = fmt.Errorf("tentativo %d: cartella dei dati in %s non preparata: %w", n, dove, e)
++			diario("WebView2 %v", err)
++			continue
++		}
++		create = append(create, d)
++		diario("WebView2 tentativo %d di %d: cartella dei dati %s", n, len(posti), d)
++		inizio := time.Now()
++		f, e := apri(d)
++		if e == nil {
++			diario("WebView2 tentativo %d riuscito in %.1f s", n, time.Since(inizio).Seconds())
++			return f, d, create, nil
++		}
++		err = fmt.Errorf("tentativo %d non riuscito dopo %.1f s: %w", n, time.Since(inizio).Seconds(), e)
++		diario("WebView2 %v", err)
++	}
++	return finestra, "", create, err
++}
++
++// sidAccount: il SID di un account di persona (locale, di dominio o account Microsoft:
++// S-1-5-21-...; Microsoft Entra/Azure AD: S-1-12-1-...). Mai gruppi come Utenti (S-1-5-32-545),
++// Everyone (S-1-1-0), Utenti autenticati (S-1-5-11) o SYSTEM (S-1-5-18).
++var sidAccount = regexp.MustCompile(`^S-1-(5-21|12-1)(-[0-9]{1,10}){4}$`)
++
++// SIDPersona: s è il SID di un account di una persona (vedi sidAccount).
++func SIDPersona(s string) bool {
++	return sidAccount.MatchString(s)
++}
++
++// ScegliSIDWebView2: a chi dare "modifica" sulla cartella dei dati della WebView2: l'utente di
++// Esplora file della sessione (quello che vede la finestra) e, se non si sa, chi fa girare
++// l'installatore (con l'UAC dello stesso account è lo stesso utente del token "non elevato").
++// "" se nessuno dei due è un account di persona: allora la cartella protetta non si usa.
++func ScegliSIDWebView2(sidSessione, sidMio string) string {
++	for _, s := range []string{sidSessione, sidMio} {
++		if SIDPersona(s) {
++			return s
++		}
++	}
++	return ""
++}
++
++// SDDLDatiWebView2: i permessi della sola cartella dei dati della WebView2 (protetti, non ereditati
++// da TassoSetup): SYSTEM e Amministratori tutto, l'utente sid "modifica" (0x1301bf: leggere,
++// scrivere, eseguire, cancellare), anche per i file e le cartelle dentro (OICI). Proprietario
++// Amministratori. Errore se sid non è un account di persona.
++func SDDLDatiWebView2(sid string) (string, error) {
++	if !SIDPersona(sid) {
++		return "", fmt.Errorf("SID %q non è un account di una persona", sid)
++	}
++	return "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;" + sid + ")", nil
++}
++
++// ErroreEdge: una finestra è il messaggio d'errore di Edge (WebView2) del tentativo in corso:
++// una finestra di dialogo di Windows (classe #32770) di msedgewebview2.exe, partito dopo l'inizio
++// del tentativo (nato e inizio in nanosecondi; nato 0 = non si sa: allora no). Le finestre di
++// altri programmi, o di WebView2 già aperte prima (Teams, Widget...), non si toccano.
++func ErroreEdge(exe, classe string, nato, inizio int64) bool {
++	return classe == "#32770" && strings.EqualFold(filepath.Base(strings.ReplaceAll(exe, `\`, "/")), "msedgewebview2.exe") &&
++		nato > 0 && nato >= inizio
++}
+diff -ruN /home/claude/eco/Installatore-3.2/installa/webview2_test.go Installatore/installa/webview2_test.go
+--- /home/claude/eco/Installatore-3.2/installa/webview2_test.go	1970-01-01 01:00:00.000000000 +0100
++++ Installatore/installa/webview2_test.go	2026-12-13 22:03:16.330234021 +0100
+@@ -0,0 +1,182 @@
++package installa
++
++import (
++	"errors"
++	"fmt"
++	"strings"
++	"testing"
++	"time"
++)
++
++func TestPostiWebView2(t *testing.T) {
++	p := PostiWebView2(`C:\ProgramData\TassoSetup`, true)
++	if len(p) != 2 || !p[0].Protetta || p[0].Base != `C:\ProgramData\TassoSetup` || p[0].Prefisso != PrefissoDatiWebView2 {
++		t.Fatalf("primo posto sbagliato: %+v", p)
++	}
++	if p[1].Protetta || p[1].Base != "" || p[1].Prefisso != "TassoSetup-WebView2-" {
++		t.Fatalf("riserva in %%TEMP%% sbagliata (deve essere come a novembre): %+v", p[1])
++	}
++	// aggiornamento con barra: un solo tentativo (poi si aggiorna senza finestra)
++	if p := PostiWebView2(`C:\ProgramData\TassoSetup`, false); len(p) != 1 || !p[0].Protetta {
++		t.Fatalf("senza riserva: %+v", p)
++	}
++	// senza cartella protetta: solo %TEMP%, come prima
++	for _, r := range []bool{true, false} {
++		if p := PostiWebView2("", r); len(p) != 1 || p[0].Protetta || p[0].Base != "" {
++			t.Fatalf("senza cartella di lavoro (riserva %v): %+v", r, p)
++		}
++	}
++}
++
++type finta struct{ dati string }
++
++func TestProvaWebView2(t *testing.T) {
++	posti := PostiWebView2("LAV", true)
++	var righe []string
++	diario := func(f string, a ...any) { righe = append(righe, fmt.Sprintf(f, a...)) }
++	crea := func(p PostoWebView2) (string, error) {
++		if p.Protetta {
++			return "LAV/WebView2-1", nil
++		}
++		return "TEMP/TassoSetup-WebView2-2", nil
++	}
++
++	// 1. il primo tentativo riesce: niente %TEMP%
++	var aperti []string
++	f, usata, create, err := ProvaWebView2(posti, crea, func(d string) (*finta, error) {
++		aperti = append(aperti, d)
++		return &finta{d}, nil
++	}, diario)
++	if err != nil || f == nil || usata != "LAV/WebView2-1" || len(create) != 1 || len(aperti) != 1 {
++		t.Fatalf("primo riuscito: %v %v %q %v %v", f, err, usata, create, aperti)
++	}
++
++	// 2. il primo non risponde (scadenza): si riprova UNA volta in %TEMP%
++	aperti, righe = nil, nil
++	f, usata, create, err = ProvaWebView2(posti, crea, func(d string) (*finta, error) {
++		aperti = append(aperti, d)
++		if strings.HasPrefix(d, "LAV") {
++			return nil, errors.New("WebView2 non ha risposto entro 25s")
++		}
++		return &finta{d}, nil
++	}, diario)
++	if err != nil || f == nil || f.dati != "TEMP/TassoSetup-WebView2-2" || usata != f.dati {
++		t.Fatalf("riserva: %v %v %q", f, err, usata)
++	}
++	if len(aperti) != 2 || len(create) != 2 {
++		t.Fatalf("tentativi %v, cartelle %v: attesi 2 e 2 (tutte e due da togliere all'uscita)", aperti, create)
++	}
++	tutto := strings.Join(righe, "\n")
++	for _, s := range []string{"tentativo 1 di 2: cartella dei dati LAV/WebView2-1", "tentativo 1 non riuscito", "25s",
++		"tentativo 2 di 2: cartella dei dati TEMP/", "tentativo 2 riuscito"} {
++		if !strings.Contains(tutto, s) {
++			t.Errorf("il diario non dice %q:\n%s", s, tutto)
++		}
++	}
++
++	// 3. non va nessuno dei due: errore (poi il messaggio e l'uscita), mai più di 2 tentativi
++	aperti, righe = nil, nil
++	f, usata, create, err = ProvaWebView2(posti, crea, func(d string) (*finta, error) {
++		aperti = append(aperti, d)
++		return nil, errors.New("Edge ha mostrato un errore")
++	}, diario)
++	if err == nil || f != nil || usata != "" || len(aperti) != 2 || len(create) != 2 {
++		t.Fatalf("nessuno riuscito: %v %v %q %v %v", f, err, usata, aperti, create)
++	}
++	if !strings.Contains(err.Error(), "tentativo 2") {
++		t.Errorf("l'errore deve dire l'ultimo tentativo: %v", err)
++	}
++
++	// 4. la cartella protetta non si prepara (permessi non dati): subito %TEMP%, senza aspettare
++	aperti, righe = nil, nil
++	f, usata, create, err = ProvaWebView2(posti, func(p PostoWebView2) (string, error) {
++		if p.Protetta {
++			return "", errors.New("permessi non dati")
++		}
++		return "TEMP/x", nil
++	}, func(d string) (*finta, error) {
++		aperti = append(aperti, d)
++		return &finta{d}, nil
++	}, diario)
++	if err != nil || usata != "TEMP/x" || len(aperti) != 1 || len(create) != 1 {
++		t.Fatalf("cartella protetta non preparata: %v %q %v %v", err, usata, aperti, create)
++	}
++	if !strings.Contains(strings.Join(righe, "\n"), "permessi non dati") {
++		t.Errorf("il diario deve dire perché: %q", righe)
++	}
++
++	// 5. niente posti
++	if _, _, _, err := ProvaWebView2(nil, crea, func(string) (*finta, error) { return &finta{}, nil }, diario); err == nil {
++		t.Fatal("senza posti deve dare errore")
++	}
++}
++
++func TestSDDLDatiWebView2(t *testing.T) {
++	sid := "S-1-5-21-1004336348-1177238915-682003330-1001"
++	s, err := SDDLDatiWebView2(sid)
++	if err != nil {
++		t.Fatal(err)
++	}
++	want := "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1301bf;;;" + sid + ")"
++	if s != want {
++		t.Fatalf("SDDL %q, atteso %q", s, want)
++	}
++	if !strings.HasPrefix(s, "O:BAD:P") {
++		t.Fatal("deve essere protetta (P) e degli Amministratori")
++	}
++	// mai modifica a gruppi: Utenti, Everyone, Utenti autenticati, SYSTEM, sigle SDDL, vuoto
++	for _, no := range []string{"", "BU", "WD", "AU", "S-1-5-32-545", "S-1-1-0", "S-1-5-11", "S-1-5-18",
++		"S-1-5-21-1-2-3", sid + ")(A;OICI;FA;;;WD", "S-1-5-21-1004336348-1177238915-682003330-1001-1-2"} {
++		if _, err := SDDLDatiWebView2(no); err == nil {
++			t.Errorf("SID %q accettato", no)
++		}
++	}
++	// account di Microsoft Entra (Azure AD)
++	if !SIDPersona("S-1-12-1-1234567890-1234567890-1234567890-1234567890") {
++		t.Error("account Entra non accettato")
++	}
++}
++
++func TestScegliSIDWebView2(t *testing.T) {
++	a := "S-1-5-21-1-2-3-1001"
++	b := "S-1-5-21-1-2-3-500"
++	if g := ScegliSIDWebView2(a, b); g != a {
++		t.Errorf("deve vincere l'utente della sessione: %q", g)
++	}
++	if g := ScegliSIDWebView2("", b); g != b {
++		t.Errorf("senza Esplora file: chi fa girare l'installatore, %q", g)
++	}
++	if g := ScegliSIDWebView2("S-1-5-32-545", b); g != b {
++		t.Errorf("un gruppo non vale: %q", g)
++	}
++	if g := ScegliSIDWebView2("", "S-1-5-18"); g != "" {
++		t.Errorf("SYSTEM non è una persona: %q", g)
++	}
++}
++
++func TestErroreEdge(t *testing.T) {
++	inizio := time.Date(2026, 12, 13, 20, 0, 0, 0, time.UTC).UnixNano()
++	dopo, prima := inizio+int64(time.Second), inizio-int64(time.Second)
++	exe := `C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0.2903.86\msedgewebview2.exe`
++	if !ErroreEdge(exe, "#32770", dopo, inizio) {
++		t.Error("il messaggio d'errore di Edge del tentativo non riconosciuto")
++	}
++	if !ErroreEdge(`C:\X\MSEDGEWEBVIEW2.EXE`, "#32770", inizio, inizio) {
++		t.Error("maiuscole e stesso istante")
++	}
++	casi := []struct {
++		exe, classe string
++		nato        int64
++	}{
++		{exe, "#32770", prima},                      // WebView2 di un altro programma, già aperta
++		{exe, "#32770", 0},                          // ora di avvio non letta
++		{exe, "Chrome_WidgetWin_1", dopo},           // una finestra normale di WebView2
++		{`C:\Windows\explorer.exe`, "#32770", dopo}, // un altro programma
++		{`C:\x\msedge.exe`, "#32770", dopo},         // Edge browser, non WebView2
++	}
++	for _, c := range casi {
++		if ErroreEdge(c.exe, c.classe, c.nato, inizio) {
++			t.Errorf("non va toccata: %+v", c)
++		}
++	}
++}
+diff -ruN /home/claude/eco/Installatore-3.2/main_windows.go Installatore/main_windows.go
+--- /home/claude/eco/Installatore-3.2/main_windows.go	2026-12-13 16:23:18.162374379 +0100
++++ Installatore/main_windows.go	2026-12-13 22:04:25.661839105 +0100
+@@ -64,7 +64,17 @@
+ 	return "en"
+ }
+ 
++// codiceUscita: il codice con cui main esce dopo aver fatto le sue pulizie (fix WebView2 3.3.2:
++// finestra che non si apre = errore, non 0).
++var codiceUscita int
++
+ func main() {
++	// registrato per primo: gira per ultimo, dopo tutte le altre pulizie di main
++	defer func() {
++		if codiceUscita != 0 {
++			os.Exit(codiceUscita)
++		}
++	}()
+ 	protezioneAvvio()
+ 	cartellaLav = cartellaLavoro() // %ProgramData%\TassoSetup, solo gli amministratori la cambiano
+ 	if cartellaLav != "" {
+@@ -73,7 +83,7 @@
+ 		installa.ImpostaDiario(filepath.Join(os.TempDir(), installa.NomeDiario))
+ 		installa.Diario("cartella protetta per il diario non disponibile: uso %%TEMP%%")
+ 	}
+-	installa.Diario("---- Tasso Setup avviato (%s), argomenti %q", versioneSetup(), os.Args[1:])
++	installa.Diario("---- Tasso Setup avviato (%s, %s), argomenti %q", versioneSetup(), buildInterna, os.Args[1:])
+ 	modoDisins = !pacco.Pieno
+ 	lingua.Store(testi.DaWindows(linguaWindows()))
+ 	// Aggiornamento silenzioso chiesto da Tasso (aggiorna_windows.go): niente pagine, esce con 0/1/2.
+@@ -173,9 +183,11 @@
+ 	}
+ 
+ 	togliDatiWebView2Vecchi(cartellaLav)
+-	dati := nuoviDatiWebView2()
++	var dati []string // le cartelle dei dati della WebView2 di tutti i tentativi
+ 	defer func() {
+-		togliDatiWebView2(dati)
++		for _, d := range dati {
++			togliDatiWebView2(d)
++		}
+ 		if tuttoToltoPulito.Load() {
+ 			togliCartellaLavoro(cartellaLav)
+ 		}
+@@ -192,8 +204,9 @@
+ 		}
+ 		return false
+ 	}
+-	w := webview2.NewWithOptions(webview2.WebViewOptions{
+-		DataPath:  dati,
++	// fix WebView2 3.3.2: al massimo 25 secondi per tentativo, poi una volta in %TEMP%; se non va
++	// nemmeno così, un messaggio con il comando /S ed esco con errore (prima: finestra nera per sempre)
++	w, create, err := apriWebView2(webview2.WebViewOptions{
+ 		AutoFocus: true,
+ 		WindowOptions: webview2.WindowOptions{
+ 			Title:  testi.T(L(), "titolo"),
+@@ -202,8 +215,12 @@
+ 			IconId: 2,
+ 			Center: true,
+ 		},
+-	})
++	}, true)
++	dati = create
+ 	if w == nil {
++		installa.Diario("la finestra dell'installatore non si apre (%v): messaggio con il comando /S e uscita con %d", err, installa.UscitaErroreGenerico)
++		finestraNonParte()
++		codiceUscita = installa.UscitaErroreGenerico
+ 		return
+ 	}
+ 	finestra = w
+@@ -214,18 +231,6 @@
+ 	w.Destroy()
+ }
+ 
+-// nuoviDatiWebView2: una cartella nuova per i dati della WebView2, dentro la cartella protetta
+-// (se non si può, in %TEMP% come prima).
+-func nuoviDatiWebView2() string {
+-	if cartellaLav != "" {
+-		if d, err := os.MkdirTemp(cartellaLav, installa.PrefissoDatiWebView2); err == nil {
+-			return d
+-		}
+-	}
+-	d, _ := os.MkdirTemp("", "TassoSetup-"+installa.PrefissoDatiWebView2)
+-	return d
+-}
+-
+ // togliDatiWebView2 cancella la cartella temporanea della WebView2. I processi di WebView2
+ // escono un attimo dopo la finestra: riprova per circa 3 secondi.
+ func togliDatiWebView2(dati string) {
+diff -ruN /home/claude/eco/Installatore-3.2/sistema_windows.go Installatore/sistema_windows.go
+--- /home/claude/eco/Installatore-3.2/sistema_windows.go	2026-12-13 16:23:18.163381712 +0100
++++ Installatore/sistema_windows.go	2026-12-13 22:03:45.984797582 +0100
+@@ -1054,18 +1054,44 @@
+ // dati si tolgono da amministratore solo dentro il suo profilo preso da HKLM, senza mai seguire
+ // giunzioni o collegamenti (togliInProfilo).
+ func utenteSessione() (installa.Registro, func() string, bool) {
+-	var sessione uint32
+-	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &sessione) != nil {
+-		return nil, nil, false
+-	}
+ 	mioSID := sidMio()
+ 	if mioSID == "" {
+ 		return nil, nil, false
+ 	}
++	sid := sidSessione()
++	if sid == "" || sid == mioSID {
++		return nil, nil, false // stesso utente (o non si sa): va bene HKCU normale
++	}
++	k, err := registry.OpenKey(registry.USERS, sid, registry.ALL_ACCESS|registry.WOW64_64KEY)
++	if err != nil {
++		installa.Diario("HKCU dell'utente della sessione (%s) non aperto: %v", sid, err)
++		return nil, nil, false
++	}
++	prof := profiloDaSID(sid)
++	dati := ""
++	if prof != "" {
++		dati = datiLocaliSessione(k, prof)
++	} else {
++		installa.Diario("profilo dell'utente della sessione %s non trovato in ProfileList: le sue cartelle dati non si toccano", sid)
++	}
++	installa.Diario("UAC con un altro account: tracce di Zip e PDF nell'utente della sessione %s (profilo %s, dati %s)", sid, prof, dati)
++	profiloSessione = prof
++	return registroWin{hkcu: k}, func() string { return dati }, true
++}
++
++// sidSessione: il SID dell'utente collegato a questa sessione, cioè di chi possiede il vero
++// explorer.exe della sessione (solo TOKEN_QUERY, vedi utenteSessione). "" se non si trova.
++// (Fix WebView2 3.3.2: tolto da utenteSessione per usarlo anche per la cartella dei dati della
++// WebView2; il comportamento di utenteSessione è lo stesso di prima.)
++func sidSessione() string {
++	var sessione uint32
++	if windows.ProcessIdToSessionId(windows.GetCurrentProcessId(), &sessione) != nil {
++		return ""
++	}
+ 	explorer := filepath.Join(cartellaWindows(), "explorer.exe")
+ 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+ 	if err != nil {
+-		return nil, nil, false
++		return ""
+ 	}
+ 	defer windows.CloseHandle(snap)
+ 	var pe windows.ProcessEntry32
+@@ -1099,29 +1125,11 @@
+ 			sid = u.User.Sid.String()
+ 		}
+ 		tok.Close()
+-		if sid == "" {
+-			continue
+-		}
+-		if sid == mioSID {
+-			return nil, nil, false // stesso utente: va bene HKCU normale
+-		}
+-		k, err := registry.OpenKey(registry.USERS, sid, registry.ALL_ACCESS|registry.WOW64_64KEY)
+-		if err != nil {
+-			installa.Diario("HKCU dell'utente della sessione (%s) non aperto: %v", sid, err)
+-			return nil, nil, false
++		if sid != "" {
++			return sid
+ 		}
+-		prof := profiloDaSID(sid)
+-		dati := ""
+-		if prof != "" {
+-			dati = datiLocaliSessione(k, prof)
+-		} else {
+-			installa.Diario("profilo dell'utente della sessione %s non trovato in ProfileList: le sue cartelle dati non si toccano", sid)
+-		}
+-		installa.Diario("UAC con un altro account: tracce di Zip e PDF nell'utente della sessione %s (profilo %s, dati %s)", sid, prof, dati)
+-		profiloSessione = prof
+-		return registroWin{hkcu: k}, func() string { return dati }, true
+ 	}
+-	return nil, nil, false
++	return ""
+ }
+ 
+ // sidMio: il SID di chi fa girare l'installatore.
+diff -ruN /home/claude/eco/Installatore-3.2/testi/testi.go Installatore/testi/testi.go
+--- /home/claude/eco/Installatore-3.2/testi/testi.go	2026-12-13 02:08:01.985696402 +0100
++++ Installatore/testi/testi.go	2026-12-13 22:04:50.678244431 +0100
+@@ -166,6 +166,8 @@
+ 		"wv2_titolo":              "Manca un componente di Windows",
+ 		"wv2_testo":               "Tasso Setup ha bisogno di Microsoft Edge WebView2 Runtime (un componente gratuito di Windows) per mostrare le sue finestre (serve anche a Tasso, Tasso Zip e Tasso PDF). Di solito è già dentro Windows 10 e 11.\n\nVuoi aprire la pagina di Microsoft per scaricarlo?",
+ 		"gia_aperto":              "Tasso Setup è già aperto su questo PC (anche da un altro utente). Riprova quando ha finito.",
++		"wv2_non_parte":           "La finestra dell'installatore non si apre su questo PC.\n\nPuoi installare Tasso senza finestra: apri il Prompt dei comandi come amministratore e scrivi:\n\n%s\n\nI dettagli sono nel diario: %s",
++		"wv2_non_parte_dis":       "La finestra del disinstallatore non si apre su questo PC.\n\nPuoi togliere Tasso senza finestra: apri il Prompt dei comandi come amministratore e scrivi:\n\n%s\n\nI dettagli sono nel diario: %s",
+ 		"dis_dati":                "Togli anche i miei dati di Tasso: impostazioni, memoria delle traduzioni, modelli scaricati e Portachiavi (le password salvate). Non si possono recuperare.",
+ 		"dis_al_riavvio":          "Alcuni file erano ancora in uso: si cancellano da soli al prossimo riavvio del PC (%s).",
+ 		"dis_dati_tenuti":         "I tuoi dati sono stati tolti, tranne gli originali dei file dei giochi tradotti e le copie del registro: restano qui, così non li perdi (%s). Se non ti servono più, puoi cancellarli tu.",
+@@ -295,6 +297,8 @@
+ 		"wv2_titolo":              "A Windows component is missing",
+ 		"wv2_testo":               "Tasso Setup needs Microsoft Edge WebView2 Runtime (a free part of Windows) to show its windows (Tasso, Tasso Zip and Tasso PDF need it too). It is usually already part of Windows 10 and 11.\n\nDo you want to open Microsoft's page to download it?",
+ 		"gia_aperto":              "Tasso Setup is already open on this PC (maybe by another user). Try again when it has finished.",
++		"wv2_non_parte":           "The installer window can't open on this PC.\n\nYou can install Tasso without a window: open Command Prompt as administrator and type:\n\n%s\n\nDetails are in the log: %s",
++		"wv2_non_parte_dis":       "The uninstaller window can't open on this PC.\n\nYou can remove Tasso without a window: open Command Prompt as administrator and type:\n\n%s\n\nDetails are in the log: %s",
+ 		"dis_dati":                "Also remove my Tasso data: settings, translation memory, downloaded models and Keychain (saved passwords). This cannot be undone.",
+ 		"dis_al_riavvio":          "Some files were still in use: they will be deleted automatically the next time the PC restarts (%s).",
+ 		"dis_dati_tenuti":         "Your data has been removed, except the original files of translated games and the registry backups: they stay here so you don't lose them (%s). If you no longer need them, you can delete them yourself.",
+@@ -424,6 +428,8 @@
+ 		"wv2_titolo":              "Falta un componente de Windows",
+ 		"wv2_testo":               "Tasso Setup necesita Microsoft Edge WebView2 Runtime (un componente gratuito de Windows) para mostrar sus ventanas (también lo necesitan Tasso, Tasso Zip y Tasso PDF). Normalmente ya viene con Windows 10 y 11.\n\n¿Quieres abrir la página de Microsoft para descargarlo?",
+ 		"gia_aperto":              "Tasso Setup ya está abierto en este PC (quizá por otro usuario). Vuelve a intentarlo cuando haya terminado.",
++		"wv2_non_parte":           "La ventana del instalador no se abre en este PC.\n\nPuedes instalar Tasso sin ventana: abre el Símbolo del sistema como administrador y escribe:\n\n%s\n\nLos detalles están en el registro: %s",
++		"wv2_non_parte_dis":       "La ventana del desinstalador no se abre en este PC.\n\nPuedes quitar Tasso sin ventana: abre el Símbolo del sistema como administrador y escribe:\n\n%s\n\nLos detalles están en el registro: %s",
+ 		"dis_dati":                "Quitar también mis datos de Tasso: ajustes, memoria de traducciones, modelos descargados y Llavero (las contraseñas guardadas). No se pueden recuperar.",
+ 		"dis_al_riavvio":          "Algunos archivos todavía estaban en uso: se borrarán solos la próxima vez que reinicies el PC (%s).",
+ 		"dis_dati_tenuti":         "Tus datos se han quitado, excepto los archivos originales de los juegos traducidos y las copias del registro: se quedan aquí para que no los pierdas (%s). Si ya no los necesitas, puedes borrarlos tú.",
+@@ -553,6 +559,8 @@
+ 		"wv2_titolo":              "Il manque un composant de Windows",
+ 		"wv2_testo":               "Tasso Setup a besoin de Microsoft Edge WebView2 Runtime (un composant gratuit de Windows) pour afficher ses fenêtres (Tasso, Tasso Zip et Tasso PDF en ont besoin aussi). Il est normalement déjà inclus dans Windows 10 et 11.\n\nVoulez-vous ouvrir la page de Microsoft pour le télécharger\u202f?",
+ 		"gia_aperto":              "Tasso Setup est déjà ouvert sur ce PC (peut-être par un autre utilisateur). Réessayez quand il aura terminé.",
++		"wv2_non_parte":           "La fenêtre du programme d'installation ne s'ouvre pas sur ce PC.\n\nVous pouvez installer Tasso sans fenêtre : ouvrez l'Invite de commandes en tant qu'administrateur et tapez :\n\n%s\n\nLes détails sont dans le journal : %s",
++		"wv2_non_parte_dis":       "La fenêtre du programme de désinstallation ne s'ouvre pas sur ce PC.\n\nVous pouvez retirer Tasso sans fenêtre : ouvrez l'Invite de commandes en tant qu'administrateur et tapez :\n\n%s\n\nLes détails sont dans le journal : %s",
+ 		"dis_dati":                "Retirer aussi mes données de Tasso\u00a0: réglages, mémoire des traductions, modèles téléchargés et Trousseau (les mots de passe enregistrés). Impossible de les récupérer.",
+ 		"dis_al_riavvio":          "Certains fichiers étaient encore utilisés\u00a0: ils seront supprimés automatiquement au prochain redémarrage du PC (%s).",
+ 		"dis_dati_tenuti":         "Vos données ont été enlevées, sauf les fichiers originaux des jeux traduits et les copies du registre\u00a0: ils restent ici pour que vous ne les perdiez pas (%s). Si vous n'en avez plus besoin, vous pouvez les supprimer vous-même.",
+@@ -682,6 +690,8 @@
+ 		"wv2_titolo":              "Eine Windows-Komponente fehlt",
+ 		"wv2_testo":               "Tasso Setup braucht Microsoft Edge WebView2 Runtime (ein kostenloser Teil von Windows), um seine Fenster anzuzeigen (auch Tasso, Tasso Zip und Tasso PDF brauchen es). Normalerweise ist es in Windows 10 und 11 schon enthalten.\n\nMöchtest du die Seite von Microsoft öffnen, um es herunterzuladen?",
+ 		"gia_aperto":              "Tasso Setup ist auf diesem PC schon geöffnet (vielleicht von einem anderen Benutzer). Versuche es noch einmal, wenn es fertig ist.",
++		"wv2_non_parte":           "Das Fenster des Installationsprogramms lässt sich auf diesem PC nicht öffnen.\n\nDu kannst Tasso ohne Fenster installieren: Öffne die Eingabeaufforderung als Administrator und gib ein:\n\n%s\n\nEinzelheiten stehen im Protokoll: %s",
++		"wv2_non_parte_dis":       "Das Fenster des Deinstallationsprogramms lässt sich auf diesem PC nicht öffnen.\n\nDu kannst Tasso ohne Fenster entfernen: Öffne die Eingabeaufforderung als Administrator und gib ein:\n\n%s\n\nEinzelheiten stehen im Protokoll: %s",
+ 		"dis_dati":                "Auch meine Tasso-Daten entfernen: Einstellungen, Übersetzungsspeicher, heruntergeladene Modelle und Schlüsselbund (gespeicherte Passwörter). Das lässt sich nicht rückgängig machen.",
+ 		"dis_al_riavvio":          "Einige Dateien waren noch in Benutzung: Sie werden beim nächsten Neustart des PCs automatisch gelöscht (%s).",
+ 		"dis_dati_tenuti":         "Deine Daten wurden entfernt, außer den Originaldateien der übersetzten Spiele und den Sicherungen der Registrierung: Sie bleiben hier, damit du sie nicht verlierst (%s). Wenn du sie nicht mehr brauchst, kannst du sie selbst löschen.",
+@@ -811,6 +821,8 @@
+ 		"wv2_titolo":              "Falta um componente do Windows",
+ 		"wv2_testo":               "O Tasso Setup precisa do Microsoft Edge WebView2 Runtime (um componente gratuito do Windows) para mostrar as suas janelas (o Tasso, o Tasso Zip e o Tasso PDF também precisam). Normalmente já vem com o Windows 10 e 11.\n\nQuer abrir a página da Microsoft para o descarregar?",
+ 		"gia_aperto":              "O Tasso Setup já está aberto neste PC (talvez por outro utilizador). Tente de novo quando terminar.",
++		"wv2_non_parte":           "A janela do instalador não abre neste PC.\n\nPode instalar o Tasso sem janela: abra a Linha de comandos como administrador e escreva:\n\n%s\n\nOs detalhes estão no registo: %s",
++		"wv2_non_parte_dis":       "A janela do desinstalador não abre neste PC.\n\nPode remover o Tasso sem janela: abra a Linha de comandos como administrador e escreva:\n\n%s\n\nOs detalhes estão no registo: %s",
+ 		"dis_dati":                "Remover também os meus dados do Tasso: definições, memória de traduções, modelos transferidos e Porta-chaves (as palavras-passe guardadas). Não é possível recuperá-los.",
+ 		"dis_al_riavvio":          "Alguns ficheiros ainda estavam em uso: serão apagados automaticamente no próximo reinício do PC (%s).",
+ 		"dis_dati_tenuti":         "Os seus dados foram tirados, exceto os ficheiros originais dos jogos traduzidos e as cópias do registo: ficam aqui para não os perder (%s). Se já não precisar deles, pode apagá-los.",
+@@ -940,6 +952,8 @@
+ 		"wv2_titolo":              "Brakuje składnika Windows",
+ 		"wv2_testo":               "Tasso Setup potrzebuje Microsoft Edge WebView2 Runtime (bezpłatnego składnika Windows), aby wyświetlać swoje okna (potrzebują go też Tasso, Tasso Zip i Tasso PDF). Zwykle jest już w Windows 10 i 11.\n\nCzy otworzyć stronę Microsoftu, aby go pobrać?",
+ 		"gia_aperto":              "Tasso Setup jest już otwarty na tym komputerze (może przez innego użytkownika). Spróbuj ponownie, gdy skończy.",
++		"wv2_non_parte":           "Okno instalatora nie otwiera się na tym komputerze.\n\nMożesz zainstalować Tasso bez okna: otwórz Wiersz polecenia jako administrator i wpisz:\n\n%s\n\nSzczegóły są w dzienniku: %s",
++		"wv2_non_parte_dis":       "Okno deinstalatora nie otwiera się na tym komputerze.\n\nMożesz usunąć Tasso bez okna: otwórz Wiersz polecenia jako administrator i wpisz:\n\n%s\n\nSzczegóły są w dzienniku: %s",
+ 		"dis_dati":                "Usuń też moje dane Tasso: ustawienia, pamięć tłumaczeń, pobrane modele i Pęk kluczy (zapisane hasła). Nie da się ich odzyskać.",
+ 		"dis_al_riavvio":          "Niektóre pliki były jeszcze używane: zostaną usunięte automatycznie przy następnym uruchomieniu komputera (%s).",
+ 		"dis_dati_tenuti":         "Twoje dane zostały usunięte, oprócz oryginalnych plików przetłumaczonych gier i kopii rejestru: zostają tutaj, aby ich nie utracić (%s). Jeśli już ich nie potrzebujesz, możesz je usunąć.",
+diff -ruN /home/claude/eco/Installatore-3.2/third_party/go-webview2/pkg/edge/chromium.go Installatore/third_party/go-webview2/pkg/edge/chromium.go
+--- /home/claude/eco/Installatore-3.2/third_party/go-webview2/pkg/edge/chromium.go	2026-11-28 09:52:19.000000000 +0100
++++ Installatore/third_party/go-webview2/pkg/edge/chromium.go	2026-12-13 22:01:16.266510987 +0100
+@@ -8,7 +8,9 @@
+ 	"log"
+ 	"os"
+ 	"path/filepath"
++	"sync"
+ 	"sync/atomic"
++	"time"
+ 	"unsafe"
+ 
+ 	"github.com/jchv/go-webview2/internal/w32"
+@@ -37,6 +39,15 @@
+ 	// Errore: modifica di Tasso, perché la creazione di WebView2 non è riuscita (nil = riuscita).
+ 	Errore error
+ 
++	// Modifiche di Tasso (fix WebView2 3.3.2): Scadenza = quanto aspettare al massimo che WebView2
++	// crei ambiente e controller (0 = senza limite, come prima). Controllo, se c'è, viene chiamata
++	// circa ogni mezzo secondo mentre si aspetta: un errore ferma subito l'attesa (per esempio una
++	// finestra d'errore di Edge già comparsa). abbandonato: Embed ha rinunciato, le risposte di
++	// WebView2 che arrivano dopo si ignorano.
++	Scadenza    time.Duration
++	Controllo   func() error
++	abbandonato int32
++
+ 	// permissions
+ 	permissions      map[CoreWebView2PermissionKind]CoreWebView2PermissionState
+ 	globalPermission *CoreWebView2PermissionState
+@@ -90,28 +101,51 @@
+ 
+ 	res, err := createCoreWebView2EnvironmentWithOptions(nil, windows.StringToUTF16Ptr(dataPath), 0, e.envCompleted)
+ 	if err != nil {
++		e.Errore = fmt.Errorf("WebView2Loader: %v", err) // modifica di Tasso: il motivo per il diario
+ 		log.Printf("Error calling Webview2Loader: %v", err)
+ 		return false
+ 	} else if res != 0 {
++		e.Errore = fmt.Errorf("CreateCoreWebView2EnvironmentWithOptions: %08x", uint32(res)) // modifica di Tasso
+ 		log.Printf("Result: %08x", res)
+ 		return false
+ 	}
++	// Modifica di Tasso (fix WebView2 3.3.2): prima GetMessage senza limite. Se WebView2 non
++	// rispondeva mai (cartella dei dati non scrivibile: Edge mostra un errore e non va avanti)
++	// la finestra restava nera per sempre. Ora si girano i messaggi con una scadenza.
++	var fine time.Time
++	if e.Scadenza > 0 {
++		fine = time.Now().Add(e.Scadenza)
++	}
++	prossimoControllo := time.Now().Add(500 * time.Millisecond)
+ 	var msg w32.Msg
+-	for {
+-		if atomic.LoadUintptr(&e.inited) != 0 {
+-			break
+-		}
+-		r, _, _ := w32.User32GetMessageW.Call(
+-			uintptr(unsafe.Pointer(&msg)),
+-			0,
+-			0,
+-			0,
+-		)
+-		if r == 0 {
+-			break
++	for atomic.LoadUintptr(&e.inited) == 0 {
++		if !fine.IsZero() && time.Now().After(fine) {
++			e.abbandona(fmt.Errorf("WebView2 non ha risposto entro %v", e.Scadenza))
++			return false
++		}
++		if e.Controllo != nil && time.Now().After(prossimoControllo) {
++			prossimoControllo = time.Now().Add(500 * time.Millisecond)
++			if err := e.Controllo(); err != nil {
++				e.abbandona(err)
++				return false
++			}
++		}
++		// QS_ALLINPUT, MWMO_INPUTAVAILABLE, al massimo 100 ms per volta
++		_, _, _ = user32MsgWait.Call(0, 0, 100, 0x04FF, 0x4)
++		for atomic.LoadUintptr(&e.inited) == 0 {
++			r, _, _ := user32Peek.Call(uintptr(unsafe.Pointer(&msg)), 0, 0, 0, 1) // PM_REMOVE
++			if r == 0 {
++				break
++			}
++			if msg.Message == w32.WMQuit {
++				// il filo deve finire: rimetto il messaggio per chi gira dopo e mi fermo
++				_, _, _ = w32.User32PostQuitMessage.Call(msg.WParam)
++				e.abbandona(fmt.Errorf("chiusura durante l'avvio di WebView2"))
++				return false
++			}
++			_, _, _ = w32.User32TranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
++			_, _, _ = w32.User32DispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+ 		}
+-		_, _, _ = w32.User32TranslateMessage.Call(uintptr(unsafe.Pointer(&msg)))
+-		_, _, _ = w32.User32DispatchMessageW.Call(uintptr(unsafe.Pointer(&msg)))
+ 	}
+ 	if e.Errore != nil || e.webview == nil {
+ 		if e.Errore != nil {
+@@ -123,6 +157,31 @@
+ 	return true
+ }
+ 
++// Modifica di Tasso (fix WebView2 3.3.2): funzioni di Windows per l'attesa con scadenza di Embed.
++var (
++	user32Edge    = windows.NewLazySystemDLL("user32.dll")
++	user32MsgWait = user32Edge.NewProc("MsgWaitForMultipleObjectsEx")
++	user32Peek    = user32Edge.NewProc("PeekMessageW")
++)
++
++// abbandonati: le WebView2 a cui Embed ha rinunciato. WebView2 tiene i loro gestori (handler) e
++// potrebbe chiamarli più tardi: restano qui, così Go non libera la memoria che Windows usa ancora.
++var (
++	abbandonatiMu sync.Mutex
++	abbandonati   []*Chromium
++)
++
++// abbandona: Embed rinuncia (scadenza, controllo, chiusura). Le risposte che arrivano dopo si
++// ignorano e un controller arrivato tardi si chiude (vedi CreateCoreWebView2ControllerCompleted).
++func (e *Chromium) abbandona(err error) {
++	atomic.StoreInt32(&e.abbandonato, 1)
++	e.Errore = err
++	log.Printf("%v", err)
++	abbandonatiMu.Lock()
++	abbandonati = append(abbandonati, e)
++	abbandonatiMu.Unlock()
++}
++
+ func (e *Chromium) Navigate(url string) {
+ 	_, _, _ = e.webview.vtbl.Navigate.Call(
+ 		uintptr(unsafe.Pointer(e.webview)),
+@@ -180,27 +239,43 @@
+ }
+ 
+ func (e *Chromium) EnvironmentCompleted(res uintptr, env *ICoreWebView2Environment) uintptr {
+-	if int64(res) < 0 || env == nil {
++	if atomic.LoadInt32(&e.abbandonato) != 0 {
++		return 0 // modifica di Tasso: Embed ha già rinunciato, niente controller su una finestra chiusa
++	}
++	// modifica di Tasso: l'HRESULT è a 32 bit (con int64 un errore come 0x80070005 sembrava positivo)
++	if int32(res) < 0 || env == nil {
+ 		// modifica di Tasso: niente log.Fatalf (chiudeva il programma senza dire niente).
+ 		// Embed restituisce false e chi chiama va avanti senza finestra.
+-		e.Errore = fmt.Errorf("creazione dell'ambiente WebView2 non riuscita: %08x", res)
++		e.Errore = fmt.Errorf("creazione dell'ambiente WebView2 non riuscita: %08x", uint32(res))
+ 		atomic.StoreUintptr(&e.inited, 1)
+ 		return 0
+ 	}
+ 	_, _, _ = env.vtbl.AddRef.Call(uintptr(unsafe.Pointer(env)))
+ 	e.environment = env
+ 
+-	_, _, _ = env.vtbl.CreateCoreWebView2Controller.Call(
++	r, _, _ := env.vtbl.CreateCoreWebView2Controller.Call(
+ 		uintptr(unsafe.Pointer(env)),
+ 		e.hwnd,
+ 		uintptr(unsafe.Pointer(e.controllerCompleted)),
+ 	)
++	if int32(r) < 0 {
++		// modifica di Tasso: il controller non parte nemmeno, Embed non deve aspettare per niente
++		e.Errore = fmt.Errorf("creazione del controller WebView2 non riuscita: %08x", uint32(r))
++		atomic.StoreUintptr(&e.inited, 1)
++	}
+ 	return 0
+ }
+ 
+ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller *ICoreWebView2Controller) uintptr {
+-	if int64(res) < 0 || controller == nil {
+-		e.Errore = fmt.Errorf("creazione del controller WebView2 non riuscita: %08x", res) // modifica di Tasso
++	if atomic.LoadInt32(&e.abbandonato) != 0 {
++		// modifica di Tasso: arrivato dopo che Embed ha rinunciato: lo chiudo e basta
++		if int32(res) >= 0 && controller != nil {
++			_, _, _ = controller.vtbl.Close.Call(uintptr(unsafe.Pointer(controller)))
++		}
++		return 0
++	}
++	if int32(res) < 0 || controller == nil {
++		e.Errore = fmt.Errorf("creazione del controller WebView2 non riuscita: %08x", uint32(res)) // modifica di Tasso
+ 		atomic.StoreUintptr(&e.inited, 1)
+ 		return 0
+ 	}
+@@ -212,6 +287,11 @@
+ 		uintptr(unsafe.Pointer(controller)),
+ 		uintptr(unsafe.Pointer(&e.webview)),
+ 	)
++	if e.webview == nil {
++		e.Errore = fmt.Errorf("WebView2 non ha dato la pagina") // modifica di Tasso
++		atomic.StoreUintptr(&e.inited, 1)
++		return 0
++	}
+ 	_, _, _ = e.webview.vtbl.AddRef.Call(
+ 		uintptr(unsafe.Pointer(e.webview)),
+ 	)
+diff -ruN /home/claude/eco/Installatore-3.2/third_party/go-webview2/webview.go Installatore/third_party/go-webview2/webview.go
+--- /home/claude/eco/Installatore-3.2/third_party/go-webview2/webview.go	2026-12-05 19:10:27.732629886 +0100
++++ Installatore/third_party/go-webview2/webview.go	2026-12-13 22:01:28.859214400 +0100
+@@ -12,6 +12,7 @@
+ 	"strconv"
+ 	"sync"
+ 	"sync/atomic"
++	"time"
+ 	"unsafe"
+ 
+ 	"github.com/jchv/go-webview2/internal/w32"
+@@ -203,8 +204,21 @@
+ 	// WindowOptions customizes the window that is created to embed the
+ 	// WebView2 widget.
+ 	WindowOptions WindowOptions
++
++	// ScadenzaAvvio (modifica di Tasso, fix WebView2 3.3.2): quanto aspettare al massimo che
++	// WebView2 crei ambiente e controller. 0 = senza limite (come la libreria originale).
++	ScadenzaAvvio time.Duration
++	// ControlloAvvio (modifica di Tasso): chiamata circa ogni mezzo secondo mentre si aspetta
++	// WebView2; un errore ferma subito l'attesa e NewWithOptions restituisce nil.
++	ControlloAvvio func() error
+ }
+ 
++// ultimoErrore (modifica di Tasso): perché l'ultima NewWithOptions ha restituito nil.
++var ultimoErrore atomic.Value
++
++// UltimoErrore: il motivo dell'ultima WebView non creata ("" se nessuno).
++func UltimoErrore() string { s, _ := ultimoErrore.Load().(string); return s }
++
+ // New creates a new webview in a new window.
+ func New(debug bool) WebView { return NewWithOptions(WebViewOptions{Debug: debug}) }
+ 
+@@ -224,17 +238,29 @@
+ 	chromium := edge.NewChromium()
+ 	chromium.MessageCallback = w.msgcb
+ 	chromium.DataPath = options.DataPath
++	chromium.Scadenza = options.ScadenzaAvvio
++	chromium.Controllo = options.ControlloAvvio
+ 	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateAllow)
+ 
+ 	w.browser = chromium
+ 	w.mainthread, _, _ = w32.Kernel32GetCurrentThreadID.Call()
++	ultimoErrore.Store("")
+ 	if !w.CreateWithOptions(options.WindowOptions) {
++		// modifica di Tasso: il motivo resta per chi chiama e la finestra nera non resta in giro
++		e := "WebView2 non è partito"
++		if chromium.Errore != nil {
++			e = chromium.Errore.Error()
++		}
++		ultimoErrore.Store(e)
++		w.chiudiFinestraFallita()
+ 		return nil
+ 	}
+ 
+ 	settings, err := chromium.GetSettings()
+-	if err != nil {
++	if err != nil || settings == nil {
+ 		log.Printf("impostazioni WebView2 non lette: %v", err) // modifica di Tasso: niente log.Fatal
++		ultimoErrore.Store(fmt.Sprintf("impostazioni di WebView2: %v", err))
++		w.chiudiFinestraFallita()
+ 		return nil
+ 	}
+ 	// disable context menu
+@@ -667,6 +693,20 @@
+ 	return true
+ }
+ 
++// chiudiFinestraFallita (modifica di Tasso, come Tasso): la finestra di una WebView che non è
++// partita non resta in giro. Prima tolgo la finestra dal contesto, così WM_DESTROY non passa da
++// wndproc (Terminate manderebbe WM_QUIT e fermerebbe il tentativo dopo).
++func (w *webview) chiudiFinestraFallita() {
++	if w.hwnd != 0 {
++		atomic.StoreInt32(&w.chiusuraVera, 1)
++		windowContextSync.Lock()
++		delete(windowContext, w.hwnd)
++		windowContextSync.Unlock()
++		_, _, _ = w32.User32DestroyWindow.Call(w.hwnd)
++		w.hwnd = 0
++	}
++}
++
+ func (w *webview) Destroy() {
+ 	w.chiudiCoda()                        // modifica di Tasso: la coda dei pulsanti si chiude con la WebView
+ 	atomic.StoreInt32(&w.chiusuraVera, 1) // modifica di Tasso: chiusura vera, non passa da ChiusuraHook
+diff -ruN /home/claude/eco/Installatore-3.2/webview2_windows.go Installatore/webview2_windows.go
+--- /home/claude/eco/Installatore-3.2/webview2_windows.go	1970-01-01 01:00:00.000000000 +0100
++++ Installatore/webview2_windows.go	2026-12-13 22:04:16.172049761 +0100
+@@ -0,0 +1,181 @@
++package main
++
++// Fix WebView2 (3.3.2): la finestra dell'installatore non resta più nera per sempre.
++// Vedi installa/webview2.go per il perché e per la logica (provata con go test).
++//  1. La cartella dei dati WebView2-* dentro %ProgramData%\TassoSetup dà "modifica" SOLO
++//     all'utente collegato (msedgewebview2.exe gira con i suoi diritti normali, non da
++//     amministratore). TassoSetup e il diario restano come prima (utenti: solo lettura).
++//  2. Se la finestra non è pronta entro 25 secondi (o Edge mostra un errore), si riprova UNA volta
++//     con una cartella in %TEMP%. Se non va nemmeno così: un messaggio semplice con il comando /S
++//     e uscita con errore, senza restare appesi.
++//  3. Le finestre d'errore di Edge del tentativo in corso si chiudono da sole (non aspettano
++//     l'utente), e il tentativo finisce subito.
++
++import (
++	"errors"
++	"fmt"
++	"os"
++	"strings"
++	"time"
++	"unsafe"
++
++	"github.com/jchv/go-webview2"
++	"golang.org/x/sys/windows"
++
++	"tassosetup/installa"
++	"tassosetup/pacco"
++	"tassosetup/testi"
++)
++
++var procFindWindowExW = user32.NewProc("FindWindowExW")
++
++// buildInterna: segno della correzione nel diario (l'installatore resta "3.3.2" per tutti: nome,
++// versione nelle Proprietà, TassoSetup.sha256). Serve solo per sapere, leggendo il diario, quale
++// copia della 3.3.2 è stata usata.
++const buildInterna = "3.3.2 (correzione WebView2, build 3.3.2.1)"
++
++// apriWebView2 apre la finestra provando le cartelle dei dati di installa.PostiWebView2
++// (riserva = anche %TEMP% se la prima non va). Restituisce la finestra (nil se nessun tentativo è
++// riuscito), tutte le cartelle create (da togliere all'uscita) e l'ultimo errore.
++func apriWebView2(opz webview2.WebViewOptions, riserva bool) (webview2.WebView, []string, error) {
++	posti := installa.PostiWebView2(cartellaLav, riserva)
++	w, _, create, err := installa.ProvaWebView2(posti, creaDatiWebView2, func(dati string) (webview2.WebView, error) {
++		o := opz
++		o.DataPath = dati
++		o.ScadenzaAvvio = installa.ScadenzaWebView2
++		inizio := time.Now().UnixNano()
++		o.ControlloAvvio = func() error {
++			if n := chiudiErroriEdge(inizio); n > 0 {
++				return fmt.Errorf("Edge ha mostrato un messaggio d'errore (chiuso da Tasso Setup: %d)", n)
++			}
++			return nil
++		}
++		w := webview2.NewWithOptions(o)
++		if w == nil {
++			// un messaggio d'errore comparso proprio alla fine non deve restare ad aspettare
++			if n := chiudiErroriEdge(inizio); n > 0 {
++				installa.Diario("chiusi %d messaggi d'errore di Edge rimasti", n)
++			}
++			motivo := webview2.UltimoErrore()
++			if motivo == "" {
++				motivo = "WebView2 non è partito"
++			}
++			return nil, errors.New(motivo)
++		}
++		return w, nil
++	}, installa.Diario)
++	return w, create, err
++}
++
++// creaDatiWebView2: una cartella nuova per i dati della WebView2. Nella cartella protetta le si
++// danno i permessi di installa.SDDLDatiWebView2 (modifica SOLO all'utente collegato); se non si
++// può, la cartella si toglie e si passa a %TEMP% (errore).
++func creaDatiWebView2(p installa.PostoWebView2) (string, error) {
++	d, err := os.MkdirTemp(p.Base, p.Prefisso)
++	if err != nil {
++		return "", err
++	}
++	if !p.Protetta {
++		return d, nil
++	}
++	sessione, mio := sidSessione(), sidMio()
++	sid := installa.ScegliSIDWebView2(sessione, mio)
++	chi := "utente della sessione (Esplora file)"
++	if sid != sessione {
++		chi = "chi fa girare l'installatore"
++	}
++	if err := permessiDatiWebView2(d, sid); err != nil {
++		_ = os.Remove(d)
++		return "", fmt.Errorf("permessi per %s (%s) non dati: %w", sid, chi, err)
++	}
++	installa.Diario("permessi di %s: modifica solo a %s (%s), SYSTEM e Amministratori tutto", d, sid, chi)
++	return d, nil
++}
++
++// permessiDatiWebView2: proprietario Amministratori e i permessi (protetti) di
++// installa.SDDLDatiWebView2 sulla sola cartella d (vuota, appena creata).
++func permessiDatiWebView2(d, sid string) error {
++	sddl, err := installa.SDDLDatiWebView2(sid)
++	if err != nil {
++		return err
++	}
++	sd, err := windows.SecurityDescriptorFromString(sddl)
++	if err != nil {
++		return err
++	}
++	dacl, _, err := sd.DACL()
++	if err != nil {
++		return err
++	}
++	owner, _, err := sd.Owner()
++	if err != nil {
++		return err
++	}
++	return windows.SetNamedSecurityInfo(d, windows.SE_FILE_OBJECT,
++		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
++		owner, nil, dacl, nil)
++}
++
++// chiudiErroriEdge chiude (WM_CLOSE, come premere OK) i messaggi d'errore di Edge del tentativo
++// partito a inizio (installa.ErroreEdge): finestre di dialogo di msedgewebview2.exe partito dopo
++// inizio. Restituisce quante ne ha chiuse.
++func chiudiErroriEdge(inizio int64) int {
++	cl, _ := windows.UTF16PtrFromString("#32770")
++	n := 0
++	var dopo uintptr
++	for i := 0; i < 500; i++ { // un limite: mai un giro senza fine
++		hw, _, _ := procFindWindowExW.Call(0, dopo, uintptr(unsafe.Pointer(cl)), 0)
++		if hw == 0 {
++			break
++		}
++		dopo = hw
++		if !windows.IsWindowVisible(windows.HWND(hw)) {
++			continue
++		}
++		var pid uint32
++		if _, err := windows.GetWindowThreadProcessId(windows.HWND(hw), &pid); err != nil || pid == 0 {
++			continue
++		}
++		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
++		if err != nil {
++			continue
++		}
++		exe, _ := percorsoExe(h)
++		nato := natoIl(h)
++		windows.CloseHandle(h)
++		if !installa.ErroreEdge(exe, "#32770", nato, inizio) {
++			continue
++		}
++		const wmClose = 0x0010
++		if r, _, _ := procPostMessageW.Call(hw, wmClose, 0, 0); r != 0 {
++			installa.Diario("messaggio d'errore di Edge (%s, pid %d) chiuso: non resta ad aspettare", exe, pid)
++			n++
++		}
++	}
++	return n
++}
++
++// finestraNonParte: nessun tentativo è riuscito. Lo dico con parole semplici e il comando per
++// installare (o togliere) Tasso senza finestra. Poi main esce con un codice d'errore.
++func finestraNonParte() {
++	me, _ := os.Executable()
++	cmd := `"` + me + `"`
++	chiave := "wv2_non_parte"
++	if modoDisins {
++		chiave = "wv2_non_parte_dis"
++		if pacco.Pieno {
++			cmd += " --disinstalla" // TassoSetup.exe --disinstalla
++		}
++	}
++	cmd += " /S"
++	diario := installa.PercorsoDiario()
++	if diario == "" {
++		diario = "-"
++	}
++	testo := strings.Replace(testi.T(L(), chiave), "%s", cmd, 1)
++	testo = strings.Replace(testo, "%s", diario, 1)
++	tit, _ := windows.UTF16PtrFromString(testi.T(L(), "titolo"))
++	txt, _ := windows.UTF16PtrFromString(testo)
++	const mbOK, mbIconError, mbSetForeground = 0x0, 0x10, 0x10000
++	_, _ = windows.MessageBox(0, txt, tit, mbOK|mbIconError|mbSetForeground)
++}

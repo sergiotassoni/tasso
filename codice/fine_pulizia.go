@@ -7,7 +7,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -145,7 +144,7 @@ func armaFine(riavvia bool, dopo time.Duration) {
 // exitWindows riavvia o spegne subito con ExitWindowsEx (serve il privilegio di spegnimento).
 func exitWindows(riavvia bool) error {
 	var tok windows.Token
-	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &tok); err != nil {
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES, &tok); err != nil { // G6-03: TOKEN_QUERY serve solo con PreviousState
 		return err
 	}
 	defer tok.Close()
@@ -218,7 +217,7 @@ func togliBentornato() {
 	bentMu.Lock()
 	bentSospeso = nil
 	bentMu.Unlock()
-	_ = os.Remove(bentornatoFile())
+	_ = togliFileApp(bentornatoFile())
 }
 
 // Il riepilogo di una pulizia con "Riavvia"/"Spegni" che Windows non aveva accettato: se poi premi

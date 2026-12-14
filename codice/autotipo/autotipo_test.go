@@ -366,3 +366,37 @@ func TestRegistrabileHosting(t *testing.T) {
 		t.Error("l'account di alice.github.io va proposto su www.alice.github.io")
 	}
 }
+
+func TestCampoAccessoPrecisione(t *testing.T) {
+	si := [][2]string{{"Correo electrónico", ""}, {"Identifiant", ""}, {"Benutzername", ""}, {"Nome utente", ""}, {"Email", "login_email"}, {"Numero di cellulare", ""}}
+	no := [][2]string{{"Cerca nella posta", "q"}, {"Codice di verifica", "otp"}, {"Email per la newsletter", "newsletter_email"}, {"Search", "search-input"}, {"Inserisci il codice OTP", ""}, {"Codice promo", "coupon"}}
+	for _, c := range si {
+		if !CampoAccesso(c[0], c[1]) {
+			t.Errorf("CampoAccesso(%q,%q) = false, voglio true", c[0], c[1])
+		}
+	}
+	for _, c := range no {
+		if CampoAccesso(c[0], c[1]) {
+			t.Errorf("CampoAccesso(%q,%q) = true, voglio false", c[0], c[1])
+		}
+	}
+}
+
+func TestAliasNuoviEBrowser(t *testing.T) {
+	if Corrisponde(Voce{Site: "PlayStation"}, Contesto{Host: "my.account.sony.com.truffa.it", Exe: "chrome.exe"}) {
+		t.Error("un sito falso non deve corrispondere")
+	}
+	if !Corrisponde(Voce{Site: "PlayStation"}, Contesto{Host: "https://www.playstation.com/it-it/", Exe: "chrome.exe"}) {
+		t.Error("PlayStation non riconosciuto")
+	}
+	if !Corrisponde(Voce{Site: "Proton"}, Contesto{Host: "account.proton.me", Exe: "msedge.exe"}) {
+		t.Error("Proton non riconosciuto")
+	}
+	// un browser nuovo senza indirizzo letto non corrisponde mai (niente titolo che inganna)
+	if Corrisponde(Voce{Site: "Steam", Win: "*Steam*"}, Contesto{Exe: "arc.exe", Title: "Steam - Accedi"}) {
+		t.Error("nei browser conta solo l'indirizzo")
+	}
+	if TogliBrowser("Accedi - Chromium") != "accedi" {
+		t.Errorf("TogliBrowser: %q", TogliBrowser("Accedi - Chromium"))
+	}
+}

@@ -45,6 +45,10 @@ type waveFormatEx struct {
 }
 
 // chiamata a un metodo COM: obj è un puntatore a un oggetto il cui primo campo è la vtable.
+// uintptrescapes: gli &x passati come uintptr vanno sullo heap (la pila che cresce non li sposta
+// mentre Windows ci scrive), come ComProc.Call di go-webview2.
+//
+//go:uintptrescapes
 func com(obj unsafe.Pointer, indice int, args ...uintptr) uintptr {
 	vtbl := *(*unsafe.Pointer)(obj)
 	fn := *(*uintptr)(unsafe.Add(vtbl, uintptr(indice)*unsafe.Sizeof(uintptr(0))))

@@ -17,7 +17,6 @@ import (
 	"io"
 	"math"
 	"net"
-	"net/http"
 	"sort"
 	"sync"
 	"time"
@@ -82,7 +81,7 @@ var pingRegions = map[string]bool{"eu": true, "na": true, "sa": true, "asia": tr
 // valveTargets legge da Steam l'elenco ufficiale dei relay (cambia nel tempo, quindi niente indirizzi fissi).
 // Restituisce anche il primo indirizzo di ogni città (per misurare i server Riot che non rispondono).
 func valveTargets(region string) ([]pingTarget, map[string]string, error) {
-	client := &http.Client{Timeout: 12 * time.Second}
+	client := clientInternet(12 * time.Second)
 	resp, err := client.Get("https://api.steampowered.com/ISteamApps/GetSDRConfig/v1/?appid=730")
 	if err != nil {
 		return nil, nil, err

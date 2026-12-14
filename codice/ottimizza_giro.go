@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +18,9 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"tasso/maiuscole"
 	"tasso/ottimizza"
+	"tasso/promemoria"
 	"tasso/votopc"
 )
 
@@ -58,6 +61,7 @@ func giroOtt(modo string) {
 	sveglio := tienSveglio() // il PC non va in sospensione a metà
 	defer sveglio()
 
+	potaRegistri(filepath.Join(appDir, "logs"), registriDaTenere) // runner.go: anche gli ottimizza_*.txt non crescono per sempre
 	logPath := filepath.Join(appDir, "logs", "ottimizza_"+time.Now().Format("20060102_150405")+".txt")
 	lf, _ := apriLogApp(logPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC)
 	var logMu sync.Mutex
@@ -92,9 +96,18 @@ func giroOtt(modo string) {
 	elenco := ottimizza.Elenco(modo)
 	emit("onOttStato", map[string]interface{}{"fase": "sistemo", "modo": modo, "totale": len(elenco)})
 	a := ambienteOtt(ctx, logf)
+	// fin331-17 (3): un punto di ripristino una volta, PRIMA di ogni cambio, in Gaming e in Ufficio
+	// (prima c'era solo in Ufficio e dopo i cambi "win"). Se ce n'è già uno delle ultime 24 ore il
+	// passo lo usa senza crearne un altro. Se non riesce vado avanti: ogni voce ha il suo com'era.
+	if !ottStop.Load() {
+		if _, err := (pulVero{ctx: ctx, log: logf}).Pulisci("backup"); err != nil {
+			logf("Punto di ripristino non creato (" + err.Error() + "): vado avanti, ogni modifica ha comunque il suo com'era.")
+		}
+	}
 	var fatteOra []string
 	fatte, pulite, fatti := 0, 0, 0
 	nonRiuscite, saltate, parziali := 0, 0, 0
+	giaAPosto, daTe := 0, 0 // giro 9: solo per il registro "Fine"
 	for _, c := range ottimizza.Categorie(modo) {
 		if ottStop.Load() {
 			break
@@ -116,6 +129,7 @@ func giroOtt(modo string) {
 				e := ottimizza.Esito{ID: m.ID, Stato: ottimizza.VoceSaltata, Motivo: "Saltata da te: resta com'era."}
 				fatti++
 				saltate++
+				daTe++
 				emit("onOttPasso", map[string]interface{}{"id": m.ID, "cat": c.ID, "fase": "fine", "esito": e, "fatti": fatti, "totale": len(elenco)})
 				continue
 			}
@@ -135,6 +149,9 @@ func giroOtt(modo string) {
 			// F04-6: anche quelle già messe da Tasso in un giro di prima (restano attive, con l'interruttore)
 			if e.Stato == ottimizza.VoceFatta || e.Stato == ottimizza.VoceAPosto && e.Motivo == ottimizza.MsgGiaFatta {
 				fatte++
+			}
+			if e.Stato == ottimizza.VoceAPosto {
+				giaAPosto++ // giro 9: per il registro "Fine" (anche quelle già messe da Tasso in un giro di prima)
 			}
 			if e.Stato == ottimizza.VocePulita {
 				pulite++
@@ -198,7 +215,10 @@ func giroOtt(modo string) {
 	st.Risultati[modo] = r
 	_ = salvaOtt(st)
 	ottMu.Unlock()
-	logf(fmt.Sprintf("Fine: %d modifiche fatte su %d.", fatte, len(elenco)))
+	// giro 9 (reparto Gaming ⚪): il registro distingue le modifiche fatte adesso da quelle già a posto e
+	// da quelle che su questo PC non servono (prima "10 fatte su 19" sembrava un lavoro a metà).
+	logf(fmt.Sprintf("Fine: %d cambiate adesso, %d già a posto, %d non servono su questo PC, %d saltate da te, %d non riuscite, %d pulizie (in tutto %d).",
+		len(fatteOra), giaAPosto, saltate-daTe, daTe, nonRiuscite, pulite, len(elenco)))
 	emit("onOttStato", map[string]interface{}{"fase": "fine", "info": infoOtt()})
 }
 
@@ -239,7 +259,11 @@ func tipoDiscoOtt(k string) string {
 func ramTestoOtt(gb float64, tipo string, mts int) string {
 	s := ""
 	if gb > 0 {
-		s = fmt.Sprintf("%.0f GB", gb)
+		u := "GB"
+		if curLang() == "fr" {
+			u = "Go" // come fmtBytes: Ko/Mo/Go in francese
+		}
+		s = fmt.Sprintf("%.0f %s", gb, u)
 		if tipo != "" {
 			s += " " + tipo
 		}
@@ -328,7 +352,7 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 			if u, ok := ottimizza.UltimaAccensione(l); ok {
 				m.Accensione, m.AccQuando = u.Ms, u.Inizio.Format(time.RFC3339)
 				valori["acc"] = math.Round(float64(u.Ms)/100) / 10
-				logf(fmt.Sprintf("Accensione del PC: %.1f s", float64(u.Ms)/1000))
+				logf(fmt.Sprintf("Accensione del PC: %s s", secondiUnaCifra(float64(u.Ms)/1000)))
 			} else {
 				m.AccMotivo = motivo
 				emit("onOttAvviso", map[string]interface{}{"msg": motivo})
@@ -337,12 +361,19 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 		pct = 15
 		prog(pct, "Apro i programmi di tutti i giorni…")
 		tAp := time.Now()
-		m.Apertura = aperturaOtt(ctx, func(f float64) {
-			resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
-			prog(15+f*30, "Apro i programmi di tutti i giorni…")
-		}, logf)
-		if ctx.Err() == nil {
-			salvaStimaAperturaOtt(time.Since(tAp).Seconds())
+		if modo == ottimizza.ModoUfficio && inChiamataOtt() {
+			// fin331-10: in chiamata (microfono in uso o riunione di Teams/Zoom) non apro Esplora file,
+			// Blocco note e browser: chi guarda lo schermo condiviso li vedrebbe, e la misura sarebbe falsata
+			logf("Apertura dei programmi: saltata, sei in una chiamata (si vedrebbe sullo schermo condiviso).")
+			m.Apertura = map[string]int{}
+		} else {
+			m.Apertura = aperturaOtt(ctx, func(f float64) {
+				resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
+				prog(15+f*30, "Apro i programmi di tutti i giorni…")
+			}, logf)
+			if ctx.Err() == nil {
+				salvaStimaAperturaOtt(time.Since(tAp).Seconds())
+			}
 		}
 		if p, _, ok := ottimizza.AperturaTotale(m.Apertura, nil); ok {
 			valori["apertura"] = math.Round(p*10) / 10
@@ -407,7 +438,11 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 	salvaStimaVotoOtt(fatte)
 	m.Voto, m.Leggerezza = r.Total, r.Light
 	if m.Voto <= 0 {
-		m.Voto = int(math.Max(1, math.Round(0.6*float64(score100(r.Score))+0.4*math.Max(1, float64(r.Light)))))
+		if r.Light >= 0 {
+			m.Voto = int(math.Max(1, math.Round(0.6*float64(score100(r.Score))+0.4*math.Max(1, float64(r.Light)))))
+		} else {
+			m.Voto = score100(r.Score) // leggerezza non misurata: solo la velocità dei componenti
+		}
 	}
 	valori["voto"] = m.Voto
 	var out []ottimizza.Componente
@@ -566,6 +601,18 @@ func accensioneDopoOtt() bool {
 	if err != nil {
 		return false
 	}
+	// G7-04: Ottimizza tutto fatto con l'orologio avanti: vale come adesso (e si salva), se no la prima
+	// accensione dopo non si trovava finché l'orologio arrivava a quella data
+	if ora, futura := promemoria.OraNonFutura(fatto, time.Now()); futura {
+		fatto = ora
+		ottMu.Lock()
+		st = caricaOtt()
+		if r2 := st.Risultati[ottimizza.ModoUfficio]; r2 != nil && r2.Quando == r.Quando {
+			r2.Quando = ora.Format(time.RFC3339)
+			_ = salvaOtt(st)
+		}
+		ottMu.Unlock()
+	}
 	l, _ := leggiAccensioniOtt()
 	a, ok := ottimizza.AccensioneDopo(l, fatto)
 	if !ok {
@@ -665,8 +712,8 @@ func browserOtt() string {
 			if i := strings.Index(cmd[1:], `"`); i > 0 {
 				exe = cmd[1 : 1+i]
 			}
-		} else if i := strings.Index(strings.ToLower(cmd), ".exe"); i > 0 {
-			exe = cmd[:i+4]
+		} else if i, f := maiuscole.Indice(cmd, ".exe"); i > 0 { // indici del testo vero (D2)
+			exe = cmd[:f]
 		}
 		if strings.HasSuffix(strings.ToLower(exe), ".exe") {
 			return strings.ToLower(filepath.Base(exe))
@@ -705,7 +752,7 @@ func aperturaOtt(ctx context.Context, onProg func(float64), logf func(string)) m
 		docs = os.Getenv("USERPROFILE")
 	}
 	pagina := filepath.Join(appDir, "tmp", "tasso-prova.html")
-	_ = os.MkdirAll(filepath.Dir(pagina), 0o755)
+	_ = creaCartellaApp(filepath.Dir(pagina)) // dalla radice di appDir, niente giunzioni
 	// pagina vuota con solo il titolo "Tasso": niente testo in una lingua sola (F05-14)
 	_ = scriviFileApp(pagina, []byte("<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Tasso</title></head><body></body></html>"), 0o644)
 	br := browserOtt()
@@ -758,9 +805,9 @@ func aperturaOtt(ctx context.Context, onProg func(float64), logf func(string)) m
 			}
 			if giro == 1 {
 				out[p.id] = int(d / time.Millisecond)
-				logf(fmt.Sprintf("Apertura %s: %.1f s", p.id, d.Seconds()))
+				logf(fmt.Sprintf("Apertura %s: %s s", p.id, secondiUnaCifra(d.Seconds())))
 			} else {
-				logf(fmt.Sprintf("Apertura %s (la prima, non la conto): %.1f s", p.id, d.Seconds()))
+				logf(fmt.Sprintf("Apertura %s (la prima, non la conto): %s s", p.id, secondiUnaCifra(d.Seconds())))
 			}
 			pausaOtt(ctx, 1200*time.Millisecond)
 			pPostMessage.Call(h, 0x0010, 0, 0) // WM_CLOSE: si chiude solo la finestra aperta da Tasso
@@ -768,7 +815,7 @@ func aperturaOtt(ctx context.Context, onProg func(float64), logf func(string)) m
 		}
 	}
 	onProg(1)
-	_ = os.Remove(pagina)
+	_ = togliFileApp(pagina)
 	return out
 }
 
@@ -779,3 +826,15 @@ func keysOtt(m map[string]bool) []string {
 	}
 	return out
 }
+
+// secondiUnaCifra: "23,4" con la virgola nelle lingue che la usano, "23.4" solo in inglese (registro di Ottimizza tutto).
+func secondiUnaCifra(x float64) string {
+	t := strconv.FormatFloat(x, 'f', 1, 64)
+	if !isEN() {
+		t = strings.Replace(t, ".", ",", 1)
+	}
+	return t
+}
+
+// inChiamataOtt: fin331-10, un programma usa il microfono o l'isola vede una riunione (Teams, Zoom…).
+func inChiamataOtt() bool { return micInUso() || dockInRiunione() }

@@ -631,15 +631,41 @@ const (
 	msgPianoPortatile = "Sui portatili Tasso non cambia il piano energetico: a batteria si scaricherebbe in fretta. Quando giochi tieni attaccato il caricatore."
 	msgPianoDubbio    = "Non sono riuscito a capire se questo PC è un portatile: per sicurezza non cambio il piano energetico."
 	msgPianoOverlay   = "Questo PC non ha il piano Prestazioni elevate: ho messo la modalità \"Prestazioni ottimali\" di Windows."
+	// giro 9 (G9-01): Ryzen X3D con due gruppi di core
+	msgPianoX3D    = "Sul tuo Ryzen X3D AMD consiglia il piano Bilanciato: ho messo la modalità \"Prestazioni ottimali\" di Windows."
+	msgPianoX3DBil = "Sul tuo Ryzen X3D AMD consiglia il piano Bilanciato: l'ho rimesso. Con Prestazioni elevate il gioco può finire sui core senza la cache 3D."
 )
+
+// RegolaRyzenX3DDoppio: i Ryzen X3D con due gruppi di core (uno solo con la cache 3D). È l'unica
+// copia della regola: Use-HighPerf negli script delle modalità (steps.go) la prende da qui, così Go e
+// PowerShell decidono sempre allo stesso modo. Prima e dopo il modello non ci deve essere una
+// lettera o una cifra (giro 10, G10-01): "9950X3D2" ha la cache 3D su tutti e due i gruppi, non è
+// uno di questi. Scritta solo con pezzi che RE2 (Go) e .NET (PowerShell) leggono uguale: niente \b
+// (in .NET vale anche per le lettere non inglesi), niente sguardi avanti; mai l'apice ' (lo script
+// la mette tra apici).
+const RegolaRyzenX3DDoppio = `(?i)(?:^|[^0-9A-Za-z])(?:(?:7900|7950|9900|9950)X3D|(?:7945|9955|9945)HX3D)(?:[^0-9A-Za-z]|$)`
+
+var reRyzenX3D = regexp.MustCompile(RegolaRyzenX3DDoppio)
+
+// RyzenX3DDoppio (giro 9, G9-01): su questi processori AMD consiglia il piano Bilanciato (con
+// "Prestazioni elevate" il driver può non mettere il gioco sui core con la cache 3D).
+func RyzenX3DDoppio(cpu string) bool { return reRyzenX3D.MatchString(cpu) }
 
 // MotivoFatta: senza il piano Prestazioni elevate lo dico, perché il titolo della voce parla di quello.
 func (g *pianoGest) MotivoFatta(p Precedente) string {
-	if p.Extra["modo"] == "overlay" {
+	switch p.Extra["modo"] {
+	case "overlay":
 		return msgPianoOverlay
+	case "x3d":
+		return msgPianoX3D
+	case "x3dpiano":
+		return msgPianoX3DBil
 	}
 	return ""
 }
+
+// modoOverlay: i modi che cambiano la modalità "Prestazioni ottimali" (non il piano).
+func modoOverlay(m string) bool { return m == "overlay" || m == "x3d" }
 
 func (g *pianoGest) Disponibile(a *Ambiente) (bool, string) {
 	if a.PC.PortatileDubbio {
@@ -656,6 +682,14 @@ func (g *pianoGest) APosto(a *Ambiente) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	if RyzenX3DDoppio(a.PC.CPU) {
+		// giro 9 (G9-01): sui Ryzen X3D "a posto" è Bilanciato con "Prestazioni ottimali"
+		if att != PianoBilanciato {
+			return false, nil
+		}
+		ov, err := a.En.Overlay()
+		return err == nil && ov == OverlayMigliori, err
+	}
 	if pianoGiaAlto(att) {
 		return true, nil
 	}
@@ -671,7 +705,15 @@ func (g *pianoGest) Prepara(a *Ambiente) (Precedente, error) {
 	if err != nil {
 		return Precedente{}, err
 	}
-	if a.En.PianoEsiste(PianoPrestazioni) {
+	x3d := RyzenX3DDoppio(a.PC.CPU)
+	switch {
+	case x3d && att != PianoBilanciato:
+		// giro 9 (G9-01): Ryzen X3D con un altro piano (anche Prestazioni elevate): rimetto Bilanciato
+		if !a.En.PianoEsiste(PianoBilanciato) {
+			return Precedente{}, ErrNonDisponibile
+		}
+		return Precedente{Extra: map[string]string{"modo": "x3dpiano", "prima": att, "messo": PianoBilanciato}}, nil
+	case !x3d && a.En.PianoEsiste(PianoPrestazioni):
 		return Precedente{Extra: map[string]string{"modo": "piano", "prima": att, "messo": PianoPrestazioni}}, nil
 	}
 	if att != PianoBilanciato {
@@ -685,18 +727,22 @@ func (g *pianoGest) Prepara(a *Ambiente) (Precedente, error) {
 	if ov == "" {
 		ov = OverlayNessuno
 	}
-	return Precedente{Extra: map[string]string{"modo": "overlay", "prima": ov, "messo": OverlayMigliori}}, nil
+	modo := "overlay"
+	if x3d {
+		modo = "x3d"
+	}
+	return Precedente{Extra: map[string]string{"modo": modo, "prima": ov, "messo": OverlayMigliori}}, nil
 }
 
 func (g *pianoGest) Applica(a *Ambiente, p Precedente) error {
-	if p.Extra["modo"] == "overlay" {
+	if modoOverlay(p.Extra["modo"]) {
 		return a.En.ImpostaOverlay(p.Extra["messo"])
 	}
 	return a.En.AttivaPiano(p.Extra["messo"])
 }
 
 func (g *pianoGest) adesso(a *Ambiente, modo string) (string, error) {
-	if modo == "overlay" {
+	if modoOverlay(modo) {
 		v, err := a.En.Overlay()
 		if v == "" {
 			v = OverlayNessuno
@@ -719,7 +765,7 @@ func (g *pianoGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 	if v != p.Extra["messo"] {
 		return RimessoLascia, nil
 	}
-	if p.Extra["modo"] == "overlay" {
+	if modoOverlay(p.Extra["modo"]) {
 		if err := a.En.ImpostaOverlay(p.Extra["prima"]); err != nil {
 			return RimessoTutto, err
 		}
@@ -744,6 +790,8 @@ func (g *pianoGest) Valida(p Precedente, admin bool) (Precedente, bool) {
 	switch {
 	case x["modo"] == "piano" && x["messo"] == PianoPrestazioni:
 	case x["modo"] == "overlay" && x["messo"] == OverlayMigliori:
+	case x["modo"] == "x3d" && x["messo"] == OverlayMigliori:
+	case x["modo"] == "x3dpiano" && x["messo"] == PianoBilanciato:
 	default:
 		return Precedente{}, false
 	}

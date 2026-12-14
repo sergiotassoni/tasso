@@ -1,4 +1,4 @@
-﻿TASSO 3.3 - INDICE DELLE FUNZIONI
+﻿TASSO 3.3.2 - INDICE DELLE FUNZIONI
 =================================
 
 1. PULIZIA
@@ -20,8 +20,8 @@
      classifica (da "PC lento" a "top"), anche prima e dopo la pulizia
    - Spegnimento automatico del PC quando la pulizia è finita
 
-2. VELOCITÀ
-   - Modalità: Normale, Gaming, FPS competitivo, Film, Silenzioso
+2. AVVIO DEL PC
+   - Modalità: Normale, Gaming, FPS competitivo, Film, Silenziosa
      (con avviso se il PC non è adatto: portatile, poca RAM)
    - Programmi all'avvio: interruttore acceso/spento per ognuno
    - Guardiano dell'avvio: avvisa se si aggiunge un programma nuovo
@@ -204,7 +204,65 @@
    - Avvio con Windows
    - Avvisi intelligenti (mentre giochi con il Boost solo temperatura e salute dei dischi)
 
+NOVITÀ DELLA 3.3.2
+   - Tasso Telecomando (Impostazioni > Telecomando): il PC dal telefono sulla rete Wi-Fi di
+     casa, senza app. Schermo dal vivo da toccare con le dita, mouse, tastiera, telecomando
+     TV (Netflix, YouTube e gli altri) e pulsanti di Tasso. Spento finché non lo accendi tu;
+     solo con Tasso aperto con i permessi di amministratore; ogni telefono ha la sua chiave,
+     "Stacca" e "Scollega tutti", al massimo 8 dispositivi
+   - Aggiornamenti dei programmi con la barra di avanzamento; "Aggiorna tutto da solo"
+     chiede conferma una volta
+   - Programmi che non si aggiornano: il perché sotto il nome e il pulsante "Escludi dagli
+     aggiornamenti"; gli esclusi in fondo all'elenco (rimetti la spunta per riaverli)
+   - Guida delle periferiche: per il codice 10 spiega lo spegnimento completo e
+     "Spegni del tutto il PC" (con conferma)
+   - Film e serie nell'isola con il nome del servizio (Netflix, Prime Video, Disney+,
+     Paramount+)
+   - Tasso vivo: 10 facce nuove e le facce delle feste (si spengono nelle impostazioni
+     dell'isola)
+   - Temperatura del processore: HWiNFO riaperto da solo con le opzioni giuste; un HWiNFO
+     trovato in Desktop, Download o Documenti si apre solo con la firma del suo autore
+   - HWiNFO parte da solo quando la temperatura non arriva (acceso di base; Windows può
+     chiedere il permesso finché non usi "Sistema HWiNFO"; si spegne in Impostazioni >
+     Temperature del processore; chiuso da te, per 12 ore non riparte)
+   - "Sistema HWiNFO": copia protetta in Programmi\Tasso\strumenti\HWiNFO, aperta senza
+     richieste di Windows; si aggiorna da sola (o con "Aggiorna la copia di HWiNFO") quando
+     scarichi un HWiNFO più nuovo
+   - Telecomando con più schermi: in alto sul telefono scegli quale schermo vedere e usare
+   - File degli aggiornamenti di Windows: se Windows sta aggiornando, Tasso aspetta
+   - Isola più ferma
+   - Pulizia più completa: più browser e più app; password, cookie e salvataggi dei giochi
+     mai toccati
+   - Boost più forte e sempre reversibile (Rimetti com'era): programmi in sottofondo rallentati,
+     Ricerca di Windows in pausa, riepilogo di cosa ha fatto davvero (non tocca la priorità del gioco)
+   - Test Boost: FPS veri senza e con il Boost, con il gioco aperto (circa 2 minuti e mezzo),
+     giudizio in una frase e numeri veri in "Dettagli"
+   - "Ti piace Tasso?": un voto con le facce del tasso (anche da Impostazioni)
+   - Tasso Zip 1.3.5 e Tasso PDF 1.1.5 nello stesso installatore: in Zip menu e doppio clic
+     restano spenti se li avevi spenti, "Estrai qui" non sovrascrive i nomi uguali; in PDF
+     Oscura toglie anche il testo nascosto e Ripara gli script e i link pericolosi
+
+NOVITÀ DELLA 3.3.1
+   - Il Tasso vivo nell'isola chiusa (in alto a sinistra, al posto della scritta TASSO):
+     cambia faccia secondo quello che succede; le facce sono spiegate nelle impostazioni
+     dell'isola ("Le facce del Tasso"), dove si può anche spegnere
+   - Isola nera piena per chi installa adesso; chi aggiorna tiene trasparenza e tema
+   - Notifiche dell'isola: al massimo 30, via da sole dopo 2 ore, doppioni uniti;
+     avviso dei messaggi più corto, con l'occhiolino del Tasso
+   - Un tocco su "Serve HWiNFO aperto" apre HWiNFO, se è installato;
+     senza sensori la colonna CPU mostra l'uso del processore
+   - Tasto della clip con l'avviso subito; se non c'è un gioco aperto, Tasso lo dice
+   - Ultimi 5 giochi più "Tutti" nell'isola; un tocco apre la scheda del gioco
+   - Tasso Zip 1.3.4 e Tasso PDF 1.1.4 nello stesso installatore
+   - Tante correzioni grafiche e di traduzione
+
 NOVITÀ DELLA 3.3
+   - Tasso Island: l'isola sul bordo dello schermo (Ctrl+Alt+B), con numeri veri del PC,
+     musica e i tuoi pannelli; notifiche, giochi gratis e offerte spenti all'inizio
+   - Alla prima apertura Tasso chiede una volta se aprirsi senza la domanda di Windows
+     (poi si cambia in Impostazioni); l'installatore non lo decide da solo
+   - Tolto il bot di Discord (!stato); il report con il webhook resta
+   - Tasso Zip 1.3.3 e Tasso PDF 1.1.3 nello stesso installatore
    - Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano: scritta
      sopra il testo, glossario per tipo di gioco, stesse voci tradotte sempre uguali,
      comandi più naturali, cartelli su due righe interi, più velocità
@@ -222,7 +280,7 @@ NOVITÀ DELLA 3.2
    - Ufficio: Modalità riunione sulla Home, accanto a PULISCI
    - Sfondi del desktop abbinati al tema (facoltativi), nitidi anche in 4K; "Rimetti il mio"
      (con Tasso installato con l'installatore)
-   - Nuovo Voto al PC: scheda video, RAM completa, raffreddamento e biglietto da visita
+   - Nuovo Voto al PC: scheda video, RAM completa, raffreddamento (se Tasso legge la temperatura) e biglietto da visita
    - Fai aiutare un amico: Assistenza rapida di Windows spiegata passo passo, con gli avvisi
      contro le truffe
    - Più equilibrio tra Gaming e Ufficio. Gaming: "Problemi di tutti i giorni" in Risolvi un

@@ -1,0 +1,402 @@
+TASSO ZIP 1.3.5 - Ecosistema Tasso
+==================================
+Comprime ed estrae i tuoi file. In un clic.
+(English below)
+
+COME SI USA
+-----------
+Di solito arriva con l'installatore dell'Ecosistema Tasso. Funziona anche da solo, senza
+installarlo: doppio clic su TassoZip.exe. Tasso Zip NON chiede i permessi da amministratore.
+Serve Windows 10 o 11 a 64 bit con Microsoft Edge WebView2 (c'è già in Windows 11 e quasi
+sempre in Windows 10; se manca, Tasso Zip apre la pagina ufficiale Microsoft per installarlo).
+
+NOVITÀ DELLA 1.3.1, 1.3.2, 1.3.3, 1.3.4 E 1.3.5
+  - 1.3.5: chi installa Tasso Zip per la prima volta trova già accesi il menu del tasto destro
+    e il doppio clic sugli archivi (li spegni con i due interruttori in basso). Chi aggiorna o
+    reinstalla tiene le sue scelte: se li avevi spenti restano spenti, e la scelta si ricorda
+    subito appena tocchi un interruttore (anche dopo una disinstallazione e una nuova
+    installazione). "Estrai qui" con due file dello stesso nome: il primo tiene il nome, il
+    secondo diventa "(2)". Gli spazi all'inizio di un nome restano. Il Cestino non prende mai
+    la cartella OneDrive (né una cartella che contiene Desktop, Documenti...). Più sicurezza
+    (variabili WEBVIEW2 ignorate, Tasso avviato da "Controlla aggiornamenti" solo se ha la
+    firma di Sergio Tassoni) e più facile con l'Assistente vocale e il contrasto elevato.
+    Nelle righe selezionate data e tipo si leggono meglio; le scritte più piccole sono un po'
+    più grandi; l'elenco dei file si disegna sempre intero anche scorrendo veloce.
+  - 1.3.4: la finestra si apre al centro dello schermo dove c'è il mouse, della misura giusta
+    anche con la scala di Windows al 125% o al 150%, e non esce mai dallo schermo. Archivi
+    enormi più veloci da sfogliare e da cercare. Niente più lampo all'avvio. Il titolo del
+    lavoro in corso cambia lingua insieme al resto. Colonne, pulsanti e finestrelle allineati
+    meglio. Lo stile di Tasso Zip resta lo stesso.
+  - 1.3.3: testi più corretti in francese (Ko/Mo/Go) e spagnolo, scelta del formato senza sigle
+    tecniche, lingua, nome e impostazioni che restano uguali dopo un aggiornamento.
+  - Il tuo nome: in basso nella finestra puoi scrivere il tuo nome (o un nickname) e Tasso Zip
+    ti saluta ("Ciao Sergio, cosa vuoi fare?"). È lo stesso nome di Tasso e di Tasso PDF:
+    se lo cambi in uno, cambia in tutti e tre. Sta solo sul PC, nel registro di Windows
+    (HKEY_CURRENT_USER\Software\Tasso, valore "Nome"). Vanno bene le lettere di tutti gli
+    alfabeti delle lingue vive, numeri, spazio, punto, apostrofo (anche ’), - e _ (per esempio D'Angelo).
+  - Nomi riservati di Windows: anche COM0 e LPT0 (oltre a CON, NUL, COM1...) diventano
+    "_COM0..." quando si estrae.
+  - Più estensioni pericolose: anche .msc, .appref-ms, .xll, .wsc, .sct, .diagcab,
+    .search-ms, .ps1xml, .mht e .mhtml chiedono conferma prima di aprirle.
+  - La versione si legge intera in basso (per esempio v1.3.5), così dopo un aggiornamento si
+    vede che è arrivato.
+
+TRASCINARE I FILE
+  Nella schermata iniziale, mentre trascini dei file sopra la finestra, la scheda sotto il
+  cursore (Comprimi o Estrai) si illumina: lasciali lì e parte quell'azione. Un archivio su
+  Comprimi va in un archivio nuovo; file normali su Estrai: Tasso Zip te lo dice e propone
+  di comprimerli.
+
+ESPLORA I FILE (nuovo nella 1.2)
+  Pulsante "Esplora i file" nella schermata iniziale: una vista come i classici gestori di
+  archivi. Parte dalla cartella Download (o dall'ultima che hai usato).
+  - Barra in alto: Comprimi, Estrai in... (scegli la cartella), Verifica (prova l'archivio
+    senza estrarre: legge tutti i dati e controlla le somme di controllo), Apri, Trova (per
+    nome qui e nelle sottocartelle, anche con * e ?; si ferma a 500 risultati, 20.000
+    cartelle o 15 secondi), Info (dimensioni, numero di file, formato, metodo, rapporto di
+    compressione), Ripara (solo per gli zip), Elimina, Procedura guidata, Inizio.
+  - Freccia su, indirizzo che puoi scrivere o incollare (Invio), a sinistra Desktop,
+    Download, Documenti, Immagini, la tua cartella e i dischi.
+  - Elenco con Nome / Dimensione / Tipo / Modificato il: clic sulle colonne per ordinare,
+    Ctrl e Maiusc per scegliere più file, Ctrl+A tutti, Canc = Elimina, Backspace = su.
+    Doppio clic: cartella = entra; archivio = lo apri e ci entri dentro come in una
+    cartella; file = si apre con il suo programma (per programmi e script chiede prima).
+  - Tasto destro sull'elenco: le stesse azioni e "Mostra in Esplora file".
+  - In basso: totale dei file e della selezione; "Mostra i file nascosti" (spento: i file
+    nascosti e di sistema di Windows non si vedono).
+  - Cartelle enormi: ne legge al massimo 20.000 voci e ne mostra le prime 5.000 (per le altre
+    c'è Trova); una cartella lenta (rete) si ferma dopo pochi secondi con quello che ha letto.
+    La finestra non si blocca mai.
+  - ELIMINA manda i file nel Cestino di Windows (si possono rimettere a posto), sempre dopo
+    una conferma; mai cancellazione definitiva in silenzio: se un file non può andare nel
+    Cestino (per es. su una chiavetta) è Windows a chiederlo prima. Non tocca mai i dischi
+    interi e le cartelle importanti (Desktop, Documenti, Windows, Programmi...). Dentro gli
+    archivi non si elimina niente.
+  - RIPARA (zip): se la fine dello zip è rovinata (download interrotto...), Tasso Zip legge
+    lo zip dall'inizio, ritrova i file uno per uno, controlla il CRC di ognuno e crea uno zip
+    NUOVO "Nome (riparato).zip" con un indice nuovo. L'originale non si tocca. I file con i
+    dati rovinati non si possono salvare e vengono elencati. Per 7z e rar non c'è.
+
+PROCEDURA GUIDATA (nuovo nella 1.2)
+  "Procedura guidata" nella schermata iniziale (o nella barra di Esplora), 3 passaggi:
+  1) Comprimere o estrarre; 2) i file (trascinali o "Sfoglia...", con l'elenco e "Togli");
+  3) per comprimere: formato, nome, dove salvarlo, livello; per estrarre: dove (accanto o in
+  un'altra cartella) e come (cartella nuova, cartella col nome dell'archivio, direttamente;
+  "cartella nuova" usa la cartella che c'è dentro l'archivio, se ce n'è una sola).
+  Poi avanzamento con Annulla e "Fatto!" con "Apri la cartella".
+  Formati che Tasso Zip sa CREARE: .zip, .7z, .tar, .tar.gz, .tar.xz, .tar.bz2, .tar.zst
+  (ognuno riletto byte per byte nei test). RAR: si può solo estrarre (formato chiuso, la
+  licenza non permette di crearlo). Password: per ora non crea archivi con password.
+
+COMPRIMI
+  1. "Scegli i file" o "Scegli una cartella" (oppure trascinali nella finestra, a sinistra).
+  2. Scegli come lo vuoi:
+     - "Compatibile con tutti (.zip)" (la scelta di partenza): si apre ovunque, anche con un
+       doppio clic in Esplora file di Windows 10/11, sul Mac e sui telefoni. Zip standard:
+       Deflate, nomi in UTF-8 (con il segnale 0x800 che dice "questi nomi sono UTF-8"),
+       ZIP64 solo per file oltre 4 GB, date giuste, cartelle con "/". Foto, video e archivi
+       dentro lo zip vengono messi così come sono (non si comprimono più).
+     - "Super compressione (.7z)": il più piccolo. Archivio 7z SCRITTO DA NOI (pacchetto
+       archivio/settezip, dalla descrizione pubblica del formato 7z), solo metodo LZMA2,
+       solido. Si apre con 7-Zip, WinRAR, Tasso Zip, PeaZip, NanaZip, Keka (Mac) e con
+       Windows 11 aggiornato (Esplora file legge i .7z dal 2023). Livelli: Veloce, Normale,
+       Massima, Ultra (dizionario fino a 64 MB, ridotto da solo se c'è poca RAM).
+       Usa tutti i core del processore. Foto, video e archivi già compressi vanno in un
+       blocco a parte senza perdere tempo a ricomprimerli.
+  3. Premi Comprimi. L'archivio nasce accanto ai file scelti. Alla fine vedi per esempio
+     "da 120 MB a 31 MB (-74%)".
+
+APRI UN ARCHIVIO
+  "Guarda dentro" (o doppio clic su un archivio, se l'hai scelto, o tasto destro >
+  Tasso Zip > Apri con Tasso Zip). Vedi nome, dimensione, compresso e data di ogni file,
+  entri nelle cartelle con un doppio clic, cerchi, ordini cliccando sulle colonne.
+  - Spunta i file e premi "Estrai selezionati", oppure "Estrai tutto".
+  - Doppio clic su un file: Tasso Zip lo mette in una cartella temporanea
+    (%LOCALAPPDATA%\Tasso Zip\Temp, che si svuota quando chiudi Tasso Zip; un file ancora
+    aperto in un altro programma va via al primo avvio dopo un giorno) e lo apre col suo
+    programma. È una copia in sola lettura: per tenere le modifiche salvala in un'altra
+    cartella. Per programmi e script (.exe .bat .cmd .ps1 .vbs .js .msi .lnk ...) chiede
+    prima di aprirli (Tasso Zip ricontrolla il file vero prima di aprirlo). Se l'archivio viene da internet, anche il file aperto lo "sa"
+    (marchio del web: Windows fa i suoi controlli), come tutti i file estratti.
+  - Interruttore in basso "Apri gli archivi con doppio clic con Tasso Zip": acceso,
+    .zip .7z .rar .tar .gz .tgz .bz2 .xz .zst si aprono con Tasso Zip (solo per il tuo
+    utente, HKCU, tipo TassoZip.Archivio). Alla prima installazione è già acceso (insieme al
+    menu del tasto destro); se lo spegni resta spento, anche dopo gli aggiornamenti. Quando lo
+    riaccendi tu chiede conferma; spento, tutto torna com'era.
+    Windows 10/11 non lasciano a nessun programma cambiare da solo una scelta fatta con
+    "Apri con > Usa sempre": in quel caso tasto destro > Apri con > Scegli un'altra app >
+    Tasso Zip > Sempre. Tasso Zip dice "fatto" solo se il doppio clic apre davvero Tasso Zip;
+    se per qualche estensione c'è ancora un altro programma, lo dice e spiega come fare.
+    Spegnendo, se avevi scelto "Apri con > Tasso Zip > Sempre", Tasso Zip toglie anche quella
+    scelta, così Windows torna al programma di prima invece di chiedere "Come vuoi aprire
+    questo file?". Se prima di Tasso Zip avevi scelto tu un altro programma con "Sempre",
+    Windows non lascia rimettere quella scelta a nessun programma: Tasso Zip te lo dice e si
+    rifà da Apri con.
+
+ESTRAI
+  "Scegli l'archivio" (o trascinalo nella finestra, a destra). Tasso Zip apre:
+  zip, 7z, rar (anche RAR5), tar, gz/tgz, bz2/tbz2, xz/txz, zst/tzst.
+  - Archivi divisi in parti: .7z.001/.002..., .part1.rar/.part2.rar..., .rar/.r00/.r01...,
+    e anche .zip.001, .tar.001... Puoi scegliere una parte qualunque: si parte dalla prima.
+  - Password: per i 7z e i rar con password, Tasso Zip te la chiede.
+  - I file escono sempre in una cartella NUOVA accanto all'archivio. Se dentro l'archivio c'è
+    una sola cartella, viene usata quella (niente "Foto\Foto\...").
+  - Puoi scegliere più archivi insieme: li estrae uno dopo l'altro.
+
+  Cosa NON sa fare (per ora):
+  - zip con password (ZipCrypto/AES) e creare archivi con password: usa 7-Zip;
+  - zip divisi in parti .z01, .z02... (zip "spanned"): usa 7-Zip;
+  - creare .rar o archivi divisi in parti;
+  - collegamenti simbolici e collegamenti fisici dentro gli archivi: non li crea mai (li salta
+    e te lo dice), per sicurezza.
+
+TASTO DESTRO DEL MOUSE
+  In basso nella finestra c'è l'interruttore "Aggiungi Tasso Zip al tasto destro del mouse".
+  Alla prima installazione è già acceso; se lo spegni resta spento, anche dopo gli
+  aggiornamenti (la scelta si salva in %LOCALAPPDATA%\Tasso Zip\impostazioni.json). Acceso, compare il sottomenu "Tasso Zip" con la sua icona:
+  - su file e cartelle: "Comprimi in un archivio..." (apre la finestra), "Comprimi in .zip
+    (compatibile con tutti)", "Comprimi in .7z (super compressione)": questi due partono
+    subito con una piccola finestra di avanzamento; più file scelti insieme diventano un
+    archivio solo, col nome della loro cartella;
+  - sugli archivi: "Apri con Tasso Zip", "Estrai qui" (i file vanno nella cartella
+    dell'archivio; i nomi già presenti diventano "(2)"), "Estrai in una cartella col suo
+    nome", "Estrai in..." (scegli tu la cartella), "Comprimi in un archivio...".
+  Le voci sono solo per il tuo utente (HKEY_CURRENT_USER\Software\Classes): niente
+  amministratore. Funziona su Windows 10 e su Windows 11 sotto "Mostra altre opzioni".
+  Limiti: il menu nuovo e corto di Windows 11 accetta solo programmi con un'estensione COM
+  e un pacchetto MSIX firmato: Tasso Zip non lo fa (resta in "Mostra altre opzioni").
+  Per lo stesso motivo le voci non possono contenere il nome del file ("Comprimi in
+  Foto.zip"): dicono ".zip" e ".7z". Con più di 15 file scelti il menu c'è lo stesso.
+  Se sposti TassoZip.exe, alla prima apertura voci e associazioni si aggiornano da sole (anche
+  la lingua). Una copia di TassoZip.exe aperta da un'altra cartella (per esempio dentro lo zip
+  scaricato) non le sposta su di sé se quella di prima c'è ancora.
+  Un nuovo comando dal tasto destro mentre Tasso Zip sta già lavorando non si perde: aspetta
+  il suo turno e parte da solo appena finisce il lavoro in corso (più "Comprimi in .zip"
+  arrivati insieme diventano un archivio solo).
+
+SICUREZZA
+  - Non sovrascrive mai niente: se un nome c'è già, usa "nome (2)", "nome (3)"...
+  - Quando comprime o estrae non tocca i file originali. Solo "Elimina" in Esplora i file li
+    manda nel Cestino, quando lo chiedi tu e dopo una conferma.
+  - Protezione dai percorsi che escono dalla cartella ("zip slip": nomi con .., nomi assoluti
+    come C:\... o \\server\..., nomi riservati di Windows come CON o NUL).
+  - Non crea mai collegamenti simbolici.
+  - Limiti contro le "zip bomb": si ferma se l'archivio si espande più di 1000 volte la sua
+    dimensione (sopra 1 GB), oltre 1 milione di file, o se il disco sta per riempirsi
+    (lascia sempre almeno 512 MB liberi).
+  - Se annulli, chiudi la finestra o qualcosa va storto, non resta niente a metà: lavora in una
+    cartella temporanea accanto (".tassozip-....tmp", nascosta) e sposta il risultato solo alla
+    fine. Se il PC si spegne di colpo, gli avanzi vecchi si tolgono da soli al lavoro dopo.
+  - Marchio del web: se l'archivio viene da internet, TUTTI i file estratti (Estrai, Estrai qui,
+    tasto destro, procedura guidata, doppio clic nella vista) e l'archivio riparato lo "sanno":
+    SmartScreen e la Visualizzazione protetta di Office avvisano come per il file scaricato.
+  - Un file rovinato dentro l'archivio non blocca gli altri: i file buoni escono, quelli
+    rovinati restano fuori e Tasso Zip li elenca alla fine. Se non esce niente di buono, dice
+    che l'archivio è rovinato.
+  - Un archivio che chiede più memoria di quella libera (dizionario enorme) non si apre: lo
+    dice chiaramente invece di bloccare il PC.
+  - Se un file cambia mentre lo comprime in .7z, si ferma e lo dice (niente archivi rovinati).
+  - Niente internet: Tasso Zip non si collega mai a niente. Le uniche pagine che apre (nel
+    browser, solo se premi OK) sono quella Microsoft di WebView2, se WebView2 manca, e quella
+    delle versioni di Tasso su GitHub ("Controlla aggiornamenti" senza Tasso installato).
+  - "Controlla aggiornamenti" avvia Tasso solo dalla cartella scritta dal suo installatore
+    (HKLM\Software\Tasso, solo gli amministratori la cambiano), mai un Tasso.exe trovato in
+    un'altra cartella.
+  - Impostazioni e registro errori: %LOCALAPPDATA%\Tasso Zip
+    (impostazioni.json, errori.txt; la cartella WebView2 è della finestra).
+
+LINGUA
+  Italiano, English, Español, Français, Deutsch, Português, Polski: scegli in alto (IT EN ...).
+  Se non scegli, Tasso Zip usa in quest'ordine:
+    1. --lingua=xx sulla riga di comando;
+    2. la lingua scelta in alto nella finestra (salvata in impostazioni.json);
+    3. HKEY_CURRENT_USER\Software\Tasso, valore stringa "Lingua" (es. "it", "en", "pt-BR"):
+       la lingua dell'Ecosistema Tasso, scritta dal suo installatore;
+    4. la lingua di Windows; 5. inglese.
+  Per l'installatore: per far seguire a Tasso Zip la lingua dell'ecosistema basta scrivere il
+  valore "Lingua" e, se serve, togliere "lingua" da %LOCALAPPDATA%\Tasso Zip\impostazioni.json.
+
+RIGA DI COMANDO
+  TassoZip.exe "archivio.7z"                      apre la vista dell'archivio
+  TassoZip.exe --apri "archivio"                  idem
+  TassoZip.exe --comprimi "file o cartella" ...   apre la finestra con i file pronti da comprimere
+  TassoZip.exe --zip "file o cartella" ...        comprime subito in .zip (finestrella)
+  TassoZip.exe --7z "file o cartella" ...         comprime subito in .7z (finestrella)
+  TassoZip.exe --estrai "archivio" ...            estrae subito in una cartella nuova
+  TassoZip.exe --estrai-qui "archivio" ...        estrae subito nella cartella dell'archivio
+  TassoZip.exe --estrai-cartella "archivio" ...   estrae subito in una cartella col suo nome
+  TassoZip.exe --estrai-in "archivio" ...         chiede la cartella e poi estrae lì
+  TassoZip.exe "file" ...                          (o trascinati sull'icona) sceglie da solo
+  TassoZip.exe --lingua=en                         lingua solo per questa volta
+
+PER TOGLIERLO
+  Spegni i due interruttori in basso (tasto destro e doppio clic), poi cancella TassoZip.exe
+  e la cartella %LOCALAPPDATA%\Tasso Zip. Se l'hai installato con l'Ecosistema Tasso, usa il
+  suo disinstallatore: fa tutto lui. Se sul PC più account hanno acceso i due interruttori,
+  spegnili in ogni account prima di disinstallare (il disinstallatore pulisce l'account con
+  cui lo avvii).
+  Il tuo nome resta nel registro (HKEY_CURRENT_USER\Software\Tasso, valore "Nome") perché
+  è anche di Tasso e di Tasso PDF: lo togli da Tasso, oppure lo toglie il disinstallatore
+  dell'Ecosistema.
+
+PER CHI SVILUPPA
+  Codice in Go. ./compila.sh fa go vet, i test (girano anche su Linux) e crea dist\TassoZip.exe.
+  archivio/  comprime ed estrae (con tutti i controlli di sicurezza) - ha i test
+  archivio/settezip/  il nostro writer .7z (LZMA2 con l'encoder di ulikunitz/xz) - ha i test:
+             ogni .7z dei test viene riaperto ed estratto byte per byte con bodgit/sevenzip
+             (TASSOZIP_GRANDE=1 aggiunge il file da 200 MB)
+  testi/     testi dell'interfaccia nelle 7 lingue (testi.json)
+  ui/        la finestra (HTML/CSS/JS in WebView2)
+  *_windows.go  finestra, menu del tasto destro, associazioni, finestre "Apri", impostazioni
+  third_party/  librerie (copie locali, vedi third_party/LEGGIMI.txt)
+
+LICENZA
+  Tasso Zip (c) 2026 Sergio Tassoni. Software libero, licenza GNU GPL versione 3 (file LICENSE).
+  Licenze dei componenti usati: LICENZE.txt. Le licenze sono anche dentro il programma (link
+  "Licenze" in basso nella finestra) e compila.sh le copia accanto a TassoZip.exe in dist/.
+
+
+=====================================================================================
+TASSO ZIP 1.3.5 - Tasso Ecosystem  (English)
+=====================================================================================
+Compresses and extracts your files. In one click.
+
+HOW TO USE
+  It usually comes with the Tasso Ecosystem installer. It also works on its own, without
+  installing: double-click TassoZip.exe. Tasso Zip does NOT ask for administrator rights.
+  Needs 64-bit Windows 10 or 11 with Microsoft Edge WebView2 (already in Windows 11 and almost
+  always in Windows 10; if missing, Tasso Zip opens the official Microsoft page to install it).
+
+WHAT'S NEW IN 1.3.1, 1.3.2, 1.3.3, 1.3.4 AND 1.3.5
+  - 1.3.5: if you install Tasso Zip for the first time, the right-click menu and double-click
+    on archives are already on (turn them off with the two switches at the bottom). If you
+    update or reinstall, your choices stay: if you had turned them off they stay off, and the
+    choice is saved as soon as you touch a switch (even after uninstalling and installing
+    again). "Extract here" with two files of the same name: the first keeps the name, the
+    second becomes "(2)". Spaces at the start of a name are kept. The Recycle Bin never takes
+    the OneDrive folder (or a folder that contains Desktop, Documents...). More safety
+    (WEBVIEW2 variables ignored, Tasso started by "Check for updates" only if it carries
+    Sergio Tassoni's signature) and easier to use with Narrator and high contrast.
+    In selected rows date and type are easier to read; the smallest texts are a little
+    bigger; the file list is always drawn whole, even when you scroll fast.
+  - 1.3.4: the window opens in the middle of the screen where the mouse is, at the right size
+    even with Windows scaling at 125% or 150%, and never goes off the screen. Huge archives
+    are faster to browse and search. No more flash at startup. The title of the running job
+    changes language with the rest. Columns, buttons and small windows are better aligned.
+    Tasso Zip keeps its own style.
+  - 1.3.3: better French (KB/MB/GB as Ko/Mo/Go) and Spanish texts, format choice without
+    technical acronyms, language, name and settings that stay the same after an update.
+  - Your name: at the bottom of the window you can type your name (or a nickname) and
+    Tasso Zip greets you. It is the same name as in Tasso and Tasso PDF (change it in one,
+    it changes in all three). It stays on the PC only, in the Windows registry
+    (HKEY_CURRENT_USER\Software\Tasso, value "Nome"). Letters of every living script work.
+  - Reserved Windows names: COM0 and LPT0 too become "_COM0..." when extracting.
+  - More dangerous extensions (.msc, .appref-ms, .xll, .wsc, .sct, .diagcab, .search-ms,
+    .ps1xml, .mht, .mhtml) ask for confirmation before opening.
+  - The full version is shown at the bottom (for example v1.3.5).
+
+DRAG AND DROP
+  On the start screen, while you drag files over the window, the card under the cursor
+  (Compress or Extract) lights up: drop them there to start that action.
+
+BROWSE FILES (new in 1.2)
+  "Browse files" opens a classic archive-manager view (starts in Downloads or the last folder
+  used): toolbar with Compress, Extract to..., Test (checks every byte and checksum without
+  extracting), Open, Find (by name, with limits), Info, Repair (zip only), Delete (always to
+  the Windows Recycle Bin, after a confirmation), Wizard; up arrow, editable address, special
+  folders and drives, sortable columns, multiple selection, right-click menu, status bar.
+  Double-click a folder to enter, an archive to browse inside it, a file to open it.
+  REPAIR (zip): rebuilds a new "Name (repaired).zip" from the local headers, checking each
+  file's CRC; the original is never touched; damaged files are listed.
+
+WIZARD (new in 1.2)
+  3 steps: compress or extract, choose files, options. Formats Tasso Zip can CREATE: .zip,
+  .7z, .tar, .tar.gz, .tar.xz, .tar.bz2, .tar.zst. RAR can only be extracted (closed format).
+
+COMPRESS
+  1. "Choose files" or "Choose a folder" (or drag them into the window, left side).
+  2. Choose a format:
+     - "Compatible with everything (.zip)" (default): opens everywhere, including a double
+       click in Windows 10/11 File Explorer, on Macs and phones. Standard zip: Deflate,
+       UTF-8 names with the 0x800 flag, ZIP64 only when needed, correct dates.
+     - "Super compression (.7z)": smallest. A 7z writer of our own (archivio/settezip),
+       LZMA2 only, solid. Opens with 7-Zip, WinRAR, Tasso Zip, PeaZip, NanaZip, Keka and
+       up-to-date Windows 11. Levels Fast/Normal/Maximum/Ultra (dictionary up to 64 MB,
+       reduced automatically on low RAM). Uses all CPU cores.
+  3. Press Compress. The archive is created next to the chosen files; at the end you see
+     e.g. "from 120 MB to 31 MB (-74%)".
+
+OPEN AN ARCHIVE
+  "Look inside" (or double-click an archive if you turned that on, or right-click >
+  Tasso Zip > Open with Tasso Zip): name, size, packed size and date of every file,
+  folders, search, sorting, "Extract selected", "Extract all". Double-clicking a file
+  extracts a read-only copy to %LOCALAPPDATA%\Tasso Zip\Temp (emptied when you close Tasso
+  Zip; to keep changes, save it in another folder) and opens it with its program; programs
+  and scripts (.exe .bat .cmd .ps1 .vbs .js .msi .lnk ...) need a confirmation first.
+  The switch "Open archives with Tasso Zip on double click" registers the
+  TassoZip.Archivio file type in HKCU. On a first installation it is already on (together
+  with the right-click menu); if you turn it off it stays off, also after updates. When you
+  turn it on yourself it asks for confirmation; turning it off restores everything. It says "done" only if a double click really opens Tasso Zip; otherwise it
+  explains how to choose it with Open with. Turning it off also removes an "Open with >
+  Tasso Zip > Always" choice, so Windows goes back to the previous program; a different
+  program you had chosen with "Always" before cannot be put back by any program (Windows
+  rule): Tasso Zip tells you so.
+
+EXTRACT
+  "Choose the archive" (or drag it into the window, right side). Tasso Zip opens:
+  zip, 7z, rar (including RAR5), tar, gz/tgz, bz2/tbz2, xz/txz, zst/tzst.
+  - Split archives: .7z.001/.002..., .part1.rar/.part2.rar..., .rar/.r00/.r01..., and also
+    .zip.001, .tar.001... You can pick any part: it always starts from the first one.
+  - Passwords: for password-protected 7z and rar, Tasso Zip asks you for it.
+  - Files always go into a NEW folder next to the archive. If the archive contains just one
+    folder, that folder is used (no "Photos\Photos\...").
+
+  What it can NOT do (yet):
+  - password-protected zip (ZipCrypto/AES), creating password-protected archives: use 7-Zip;
+  - zip split into .z01, .z02... parts ("spanned" zip): use 7-Zip;
+  - create .rar or split archives;
+  - symbolic links and hard links inside archives: never created (skipped and reported).
+
+RIGHT-CLICK MENU
+  The switch "Add Tasso Zip to the right-click menu" adds a "Tasso Zip" submenu with icon (on a
+  first installation it is already on; if you turn it off it stays off, also after updates):
+  on files/folders "Compress with Tasso Zip...", "Compress to .zip", "Compress to .7z"
+  (the last two start right away with a small progress window); on archives "Open with
+  Tasso Zip", "Extract here", "Extract to a folder with its name", "Extract to..." (choose the
+  folder). On files and folders the first entry is now "Compress into an archive...". Only for your user
+  (HKEY_CURRENT_USER\Software\Classes), no administrator. Windows 10, and Windows 11 under
+  "Show more options". The new short Windows 11 menu requires a COM extension and a
+  signed MSIX package: not done, and for the same reason the entries cannot show the file
+  name ("Compress to Photos.zip").
+
+SAFETY
+  - Never overwrites anything: if a name exists it uses "name (2)", "name (3)"...
+  - When compressing or extracting it never touches the original files. Only "Delete" in
+    Browse files moves them to the Recycle Bin, when you ask and after a confirmation.
+  - Protection against paths escaping the folder ("zip slip": .., absolute names, C:\..., \\server\...,
+    reserved Windows names such as CON or NUL).
+  - Never creates symbolic links.
+  - "Zip bomb" limits: stops if the archive expands more than 1000 times its size (above 1 GB),
+    has more than 1 million entries, or the disk is about to fill up (always keeps 512 MB free).
+  - If you cancel, close the window or something goes wrong, nothing is left half-done: it works in
+    a temporary file/folder next to the target (".tassozip-....tmp") and renames it only at the end.
+  - No internet: Tasso Zip never connects to anything (only exception: the Microsoft WebView2
+    page, only if WebView2 is missing and only if you press OK).
+  - Settings and error log: %LOCALAPPDATA%\Tasso Zip
+
+LANGUAGE
+  Italian, English, Spanish, French, German, Portuguese, Polish: choose at the top.
+  Otherwise, in this order: the --lingua=xx command line option, the language chosen in the
+  window, HKEY_CURRENT_USER\Software\Tasso value "Lingua" (written by the Tasso Ecosystem
+  installer), the Windows language, English.
+
+TO REMOVE IT
+  Turn off both switches at the bottom, then delete TassoZip.exe and %LOCALAPPDATA%\Tasso Zip
+  (or use the Tasso Ecosystem uninstaller; with several accounts, turn the switches off in each
+  account first: the uninstaller cleans the account that runs it). Your name stays in the registry
+  (HKEY_CURRENT_USER\Software\Tasso, value "Nome") because Tasso and Tasso PDF use it too:
+  remove it from Tasso, or the Ecosystem uninstaller removes it.
+
+LICENSE
+  Tasso Zip (c) 2026 Sergio Tassoni. Free software, GNU GPL version 3 (file LICENSE).
+  Third-party licenses: LICENZE.txt.

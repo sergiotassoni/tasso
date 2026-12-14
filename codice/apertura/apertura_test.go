@@ -294,3 +294,58 @@ func TestSDDLCartella(t *testing.T) {
 		t.Fatalf("SDDLCartella: %s", SDDLCartella)
 	}
 }
+
+// La Pulizia programmata: il calendario letto dall'XML di Windows (come lo scrive Register-ScheduledTask).
+func TestSettimanale(t *testing.T) {
+	x := `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers>
+    <CalendarTrigger>
+      <StartBoundary>2026-12-02T20:00:00+01:00</StartBoundary>
+      <Enabled>true</Enabled>
+      <ScheduleByWeek>
+        <DaysOfWeek>
+          <Sunday />
+        </DaysOfWeek>
+        <WeeksInterval>2</WeeksInterval>
+      </ScheduleByWeek>
+    </CalendarTrigger>
+  </Triggers>
+  <Actions Context="Author"><Exec><Command>C:\Program Files\Tasso\Tasso.exe</Command><Arguments>--auto=2 --min --scheduled</Arguments></Exec></Actions>
+</Task>`
+	g, o, n, ok := Settimanale(x)
+	if !ok || g != "Sunday" || o != 20 || n != 2 {
+		t.Fatalf("letto %q %d %d %v", g, o, n, ok)
+	}
+	// senza WeeksInterval = ogni settimana
+	g, o, n, ok = Settimanale(strings.Replace(x, "<WeeksInterval>2</WeeksInterval>", "", 1))
+	if !ok || g != "Sunday" || o != 20 || n != 1 {
+		t.Fatalf("senza intervallo: %q %d %d %v", g, o, n, ok)
+	}
+	for nomeCaso, y := range map[string]string{
+		"spento":      strings.Replace(x, "<Enabled>true</Enabled>", "<Enabled>false</Enabled>", 1),
+		"due giorni":  strings.Replace(x, "<Sunday />", "<Sunday /><Monday />", 1),
+		"altro avvio": strings.Replace(x, "</CalendarTrigger>", "</CalendarTrigger><LogonTrigger/>", 1),
+		"ogni giorno": strings.Replace(strings.Replace(x, "<ScheduleByWeek>", "<ScheduleByDay><DaysInterval>1</DaysInterval>", 1), "</ScheduleByWeek>", "</ScheduleByDay>", 1),
+		"illeggibile": "<Task",
+	} {
+		if _, _, _, ok := Settimanale(y); ok {
+			t.Errorf("%s: doveva essere rifiutato", nomeCaso)
+		}
+	}
+}
+
+// grande-1 P3: la scrittura in Programmi\Tasso è ammessa solo agli amministratori e a Windows.
+func TestScritturaAmmessa(t *testing.T) {
+	for _, s := range []string{"S-1-5-32-544", "S-1-5-18", SidTrustedInstaller, "S-1-3-0", "S-1-3-4"} {
+		if !ScritturaAmmessa(s) {
+			t.Errorf("%s rifiutato", s)
+		}
+	}
+	for _, s := range []string{"S-1-5-32-545", "S-1-5-11", "S-1-1-0", "S-1-5-4", sidProva, "S-1-5-21-1-2-3-1002",
+		"S-1-5-32-547", "S-1-15-2-1", ""} {
+		if ScritturaAmmessa(s) {
+			t.Errorf("%s ammesso", s)
+		}
+	}
+}

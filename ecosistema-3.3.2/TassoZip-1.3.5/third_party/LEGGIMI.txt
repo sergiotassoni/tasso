@@ -1,0 +1,45 @@
+Librerie usate da Tasso Zip (copie locali, per compilare anche senza internet)
+==============================================================================
+
+Ogni cartella è la copia del tag ufficiale su GitHub indicato in go.mod (righe "replace").
+Per tenere piccolo il codice ho tolto: cartelle .git, test (*_test.go), testdata, i file di
+configurazione degli strumenti degli autori (prove automatiche, rilasci) e i pacchetti
+che Tasso Zip non usa. Nei go.mod di sevenzip, plumbing, brotli, go4 e x/text ho tolto le
+dipendenze usate solo dai loro test o da pacchetti non usati (testify, randomstring, cloud...).
+Il codice delle librerie non è cambiato, tranne in questi punti (ogni modifica è segnata nel
+codice con "Tasso Zip"):
+  - go-webview2: vedi go-webview2/README.md (anche pkg/edge/guardiano.go, il guardiano delle
+    pagine);
+  - xz/lzma/hashtable.go (encoder, non tocca la lettura): profondità di ricerca scelta dal
+    livello (cerca, fino a 1024 posizioni) e lunghezza che ferma la ricerca ("basta"); prova
+    anche le 4 distanze ripetute (rep0..rep3) e le corrispondenze che si sovrappongono;
+    correzione dell'indice nel buffer circolare (crash con alcuni file al livello Veloce);
+  - xz/lzma/writer2.go: i campi Profondita e Basta di Writer2Config, passati all'encoder;
+  - xz/writer.go e xz/lzmafilter.go: gli stessi due campi in WriterConfig, passati al filtro
+    LZMA2 (per i .tar.xz);
+  - sevenzip/reader.go: File.IsEncrypted, per riconoscere i file cifrati con AES anche senza
+    compressione (prima una password mancante sembrava un archivio rovinato).
+L'uscita resta LZMA/LZMA2 standard: i test riaprono ogni archivio con bodgit/sevenzip e
+(a mano) con libarchive. Per tornare all'originale basta ricopiare i file dai tag indicati.
+
+Le licenze sono in ogni cartella e, tutte insieme, in ../LICENZE.txt.
+
+  sevenzip       github.com/bodgit/sevenzip        v1.6.5       BSD-3-Clause
+  plumbing       github.com/bodgit/plumbing        v1.3.0       BSD-3-Clause
+  bodgit-windows github.com/bodgit/windows         v1.0.1       BSD-3-Clause
+  rardecode      github.com/nwaples/rardecode/v2   v2.4.6       BSD-2-Clause
+  xz             github.com/ulikunitz/xz           v0.5.15      BSD-3-Clause
+  compress       github.com/klauspost/compress     v1.19.0      BSD-3-Clause (e altre)
+  brotli         github.com/andybalholm/brotli     v1.2.2       MIT
+  lz4            github.com/pierrec/lz4/v4         v4.1.27      BSD-3-Clause
+  ppmd           github.com/stangelandcl/ppmd      v0.1.1       MIT
+  golang-lru     github.com/hashicorp/golang-lru/v2 v2.0.7      MPL-2.0
+  afero          github.com/spf13/afero            v1.15.0      Apache-2.0
+  go4            go4.org (commit a5071408f32f)     2026-01-12   Apache-2.0
+  x-sync         golang.org/x/sync                 v0.22.0      BSD-3-Clause
+  x-sys          golang.org/x/sys                  v0.30.0      BSD-3-Clause
+  x-text         golang.org/x/text                 v0.40.0      BSD-3-Clause
+  go-webview2    github.com/jchv/go-webview2       2026-02-05   MIT (copia di Tasso, modificata; il caricatore
+                 di WebView2 viene da github.com/wailsapp/go-webview2 v1.0.23, MIT)
+  dsnet-compress github.com/dsnet/compress (commit 39efe44ab707) 2023-09-04  BSD-3-Clause
+                 (solo bzip2 e i pacchetti interni che usa: scrive i .tar.bz2)

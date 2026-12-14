@@ -182,6 +182,9 @@ type PC struct {
 	HAGS          bool     // la scheda video e il driver permettono la pianificazione GPU hardware
 	HAGSAcceso    bool     // la pianificazione GPU hardware è già accesa (anche di base, dal driver)
 	Giochi        []string // programmi dei giochi trovati da Tasso (percorsi completi .exe)
+	// CPU (giro 9, G9-01): il nome del processore. Sui Ryzen X3D con due gruppi di core AMD vuole il
+	// piano Bilanciato (RyzenX3DDoppio): Ottimizza tutto non mette "Prestazioni elevate".
+	CPU string
 
 	// PianoUtente: il piano energetico dell'utente quando ne è acceso uno per un po' (Modalità
 	// riunione, una modalità di Tasso): le impostazioni della batteria vanno lì, così valgono anche
@@ -189,10 +192,13 @@ type PC struct {
 	// è quello dell'utente: le impostazioni della batteria si saltano (MsgPianoTemporaneo).
 	PianoUtente     string
 	PianoTemporaneo bool
+	// ClipIsola: la clip dell'isola di Tasso (Gaming) è accesa e usa la registrazione in sottofondo
+	// di Windows: "registrazione" si salta (MsgClipIsola).
+	ClipIsola bool
 }
 
 // Pulitore: la pulizia di Tasso (passaggi di "Pulisci"), per i file inutili dell'Ufficio. Non si
-// rimette com'era: i file tolti non servono più. Prima si fa il backup come nella pulizia Media.
+// rimette com'era: i file tolti non servono più. Il punto di ripristino si fa una volta all'inizio del giro (fin331-17).
 type Pulitore interface {
 	Pulisci(id string) (liberati int64, err error)
 }

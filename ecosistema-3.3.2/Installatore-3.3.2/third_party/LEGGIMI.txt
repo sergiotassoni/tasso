@@ -1,0 +1,9 @@
+Librerie usate da Tasso Setup (copie locali, per compilare senza internet)
+=========================================================================
+  go-webview2    github.com/jchv/go-webview2   2026-02-05   MIT  (copia di Tasso, da
+                 tasso/codice/third_party/go-webview2, con le modifiche di Tasso: caricatore di
+                 WebView2 scritto in Go da github.com/wailsapp/go-webview2 v1.0.23 (MIT, niente
+                 DLL dentro l'exe), tasti da browser spenti, chiamate in un filo a parte,
+                 ChiusuraHook - vedi go-webview2/README.md)
+  x-sys          golang.org/x/sys              v0.30.0      BSD-3-Clause (copia da tassozip/third_party)
+Le licenze sono in ogni cartella e, tutte insieme, in ../LICENZE.txt.

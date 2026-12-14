@@ -179,17 +179,19 @@ func Variante(profilo string) string {
 // TemaInUso: il tema che si vede adesso, con le stesse regole dell'interfaccia (curTheme in
 // ui/index.html): in Ufficio il tema dell'Ufficio (di base "ufficio"), altrimenti quello Gaming
 // (di base "tasso").
-// Un tema che non è della sua modalità (per esempio "notte", che non si sceglie più, o un tema
-// Gaming salvato come tema dell'Ufficio) torna al tema di base, come fa curTheme: così l'icona di
-// Windows è sempre quella del tema che si vede dentro Tasso.
+// Un tema che non è della sua modalità (per esempio un tema Gaming salvato come tema dell'Ufficio)
+// torna al tema di base, come fa curTheme: così l'icona di Windows è sempre quella del tema che si
+// vede dentro Tasso.
+// Salvia e Lavanda (Ufficio) e Notte (Gaming) non si scelgono più, ma chi le ha le tiene (Sergio
+// 3/12, GAME_TENUTI e OFFICE_TENUTI in ui/index.html): restano in uso, con le loro icone.
 func TemaInUso(profilo, tema, temaUfficio string) string {
 	if profilo == "ufficio" {
-		if !contiene(TemiUfficio, temaUfficio) {
+		if !contiene(TemiUfficio, temaUfficio) && !temiUfficioRitirati[temaUfficio] {
 			return "ufficio"
 		}
 		return temaUfficio
 	}
-	if !contiene(TemiGaming, tema) {
+	if !contiene(TemiGaming, tema) && !temiGamingTenuti[tema] {
 		return "tasso"
 	}
 	return tema
@@ -202,17 +204,14 @@ var (
 	TemiGaming  = []string{"tasso", "aurora", "lava", "neon", "neonrgb", "oro", "argento", "carbonio", "belva", "ghiaccio", "sabbia"}
 )
 
-// temiUfficioRitirati: i temi dell'Ufficio che dalla 3.2 non si scelgono più e il tema chiaro più
-// simile che prende il loro posto. Le loro icone restano dentro Tasso.exe e i loro numeri in
-// elenco.txt non si riusano mai.
-var temiUfficioRitirati = map[string]string{"salvia": "carta", "lavanda": "perla"}
+// temiUfficioRitirati: i temi dell'Ufficio che dalla 3.2 non si scelgono più. Chi li ha li tiene
+// (Sergio 3/12: settings.go non li cambia più): le loro icone restano dentro Tasso.exe e i loro
+// numeri in elenco.txt non si riusano mai.
+var temiUfficioRitirati = map[string]bool{"salvia": true, "lavanda": true}
 
-// TemaUfficioSostituto: per un tema dell'Ufficio ritirato (Salvia, Lavanda) il tema che lo
-// sostituisce e true; per gli altri temi "" e false.
-func TemaUfficioSostituto(tema string) (string, bool) {
-	n, ok := temiUfficioRitirati[tema]
-	return n, ok
-}
+// temiGamingTenuti: Notte non si sceglie più ma chi ce l'ha la tiene (GAME_TENUTI in ui/index.html):
+// la finestra mostra Notte, quindi anche l'icona è quella di Notte (numero 223 in elenco.txt).
+var temiGamingTenuti = map[string]bool{"notte": true}
 
 func contiene(l []string, s string) bool {
 	for _, x := range l {

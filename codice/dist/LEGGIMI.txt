@@ -1,19 +1,23 @@
-TASSO 3.3
+TASSO 3.3.2
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
-COME SI APRE
-1. Estrai la cartella dallo zip (tasto destro > Estrai tutto).
-   Puoi anche copiarla su una chiavetta USB: Tasso funziona da lì senza installarlo.
-   (Solo se accendi la pulizia programmata o "Avvia con Windows", Tasso mette una sua
-   copia in Programmi\Tasso, perché Windows possa avviarla da solo.)
-2. Doppio clic su Tasso.exe e rispondi "Sì" alla richiesta di Windows:
-   Tasso ha bisogno dei permessi di amministratore per pulire e riparare.
-   Se sul PC non sei amministratore, Windows ti chiede la password di un amministratore.
-3. Se compare la schermata blu "PC protetto da Windows":
-   clicca "Ulteriori informazioni" e poi "Esegui comunque".
-   Tasso ha la firma digitale (Open Source Developer Sergio Tassoni): l'avviso
-   compare solo finché Windows non conosce bene il programma. Non è un virus.
+COME SI INSTALLA
+1. Scarica TassoSetup.exe dal sito: https://sergiotassoni.github.io/tasso/
+2. Aprilo. Windows chiede il permesso: controlla che come editore ci sia
+   "Open Source Developer Sergio Tassoni" e rispondi "Sì".
+   Se c'è scritto "Editore sconosciuto", non aprirlo e riscarica Tasso dal sito.
+   Serve un account amministratore: Tasso usa questi permessi per pulire e riparare.
+3. Scegli la lingua, i programmi (Tasso Gaming, Tasso Ufficio, Tasso Zip,
+   Tasso PDF) e la cartella, poi premi "Installa".
+4. Dopo trovi Tasso nel menu Start. Alla prima apertura Tasso ti chiede una volta
+   se vuoi che si apra senza la domanda di Windows: lo cambi poi nelle Impostazioni.
+
+SE HAI GIÀ TASSO 3.0
+Quando c'è la versione nuova, Tasso te lo dice nella Home: vai in Impostazioni >
+Aggiornamenti di Tasso e premi "Aggiorna ora". Oppure scarica Tasso.zip
+(https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip), estrai la cartella
+(tasto destro > Estrai tutto) e apri Tasso.exe al posto di quello vecchio.
 
 SERVE
 - Windows 10 o Windows 11 a 64 bit.
@@ -28,7 +32,8 @@ cambiate da Tasso tornano come prima) oppure "lascia tutto così".
 Ricliccalo per riaccenderlo.
 
 SCARICARE L'ULTIMA VERSIONE
-Sempre allo stesso link: https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip
+Dal sito: https://sergiotassoni.github.io/tasso/ (TassoSetup.exe).
+Tasso controlla da solo se c'è una versione nuova (Impostazioni > Aggiornamenti di Tasso).
 
 DOVE SALVA LE SUE COSE
 %LOCALAPPDATA%\Tasso  (impostazioni, registri di ogni pulizia e portachiavi cifrato)
@@ -38,8 +43,118 @@ L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
 
 ------------------------------------------------------------
+NOVITÀ DELLA 3.3.2
+------------------------------------------------------------
+- Tasso Telecomando: usi il PC dal telefono, sulla rete Wi-Fi di casa,
+  senza installare app. Inquadri il codice QR e vedi lo schermo del PC dal
+  vivo, che tocchi con le dita come lo schermo del telefono; ci sono anche
+  mouse, tastiera, telecomando per Netflix, YouTube e gli altri, e i
+  pulsanti di Tasso. Resta spento finché non lo accendi tu: lo trovi nel
+  menu a sinistra, in Impostazioni > Telecomando. Funziona solo con Tasso
+  aperto con i permessi di amministratore. Ogni telefono ha la sua chiave:
+  "Stacca" lo butta fuori subito e cambia il QR (rientra solo inquadrando il
+  QR nuovo o scrivendo il codice a 6 cifre), "Scollega tutti" butta fuori
+  tutti e cambia il QR. Al massimo 8 dispositivi.
+- Aggiornamenti dei programmi: una barra mostra a che punto sei. Se accendi
+  "Aggiorna tutto da solo", Tasso prima chiede conferma una volta, poi
+  installa da solo i programmi spuntati.
+- Programmi che non si aggiornano: sotto il nome Tasso ti dice perché, in
+  parole semplici (per esempio "si aggiorna da solo quando lo apri" oppure
+  "è installato in un modo che winget non può aggiornare"), e c'è il
+  pulsante "Escludi dagli aggiornamenti". Gli esclusi stanno in fondo
+  all'elenco, anche dopo un riavvio o un aggiornamento di Tasso: rimetti la
+  spunta per riaverli.
+- Periferica che non si avvia (codice 10): nella guida passo passo Tasso
+  spiega lo spegnimento completo (l'avvio rapido di Windows non spegne del
+  tutto) e, se vuoi, lo fa lui con "Spegni del tutto il PC", sempre dopo la
+  tua conferma e mai mentre Tasso sta lavorando o con il Boost acceso.
+- Film e serie: nell'isola Netflix, Prime Video, Disney+ e Paramount+ si
+  vedono con il loro nome e l'isola non si allarga più a ogni episodio.
+- Tasso vivo: 10 facce nuove e le facce delle feste (Natale, Capodanno,
+  Pasqua, Halloween e le altre). Le feste si spengono nelle impostazioni
+  dell'isola.
+- Temperatura del processore: se HWiNFO è aperto ma la temperatura non
+  arriva, Tasso lo riapre da solo con le opzioni giuste. Se non basta, ti
+  dice perché. Un HWiNFO trovato sul Desktop, in Download o in Documenti si
+  apre solo se ha la firma digitale del suo autore.
+- HWiNFO parte da solo: se la temperatura del processore non arriva, Tasso
+  apre da solo l'HWiNFO che hai già (solo con la firma giusta). È acceso di
+  base, anche per chi aggiorna: Windows può chiederti il permesso finché
+  non usi "Sistema HWiNFO". Lo spegni in Impostazioni > Temperature del
+  processore ("Avvia HWiNFO da solo per le temperature"). Se chiudi tu
+  HWiNFO, per 12 ore non lo riapre. Un tocco su "Temp. CPU" lo apre sempre.
+- Sistema HWiNFO: in Impostazioni > Temperature del processore, un
+  pulsante copia HWiNFO in una cartella protetta di Tasso (Programmi\Tasso\
+  strumenti\HWiNFO), dopo aver controllato la firma della copia. Da lì Tasso
+  lo apre sempre senza richieste di Windows; il tuo HWiNFO resta dov'è. Se
+  poi scarichi un HWiNFO più nuovo, Tasso aggiorna la copia da solo (con
+  HWiNFO chiuso), oppure ti mostra "Aggiorna la copia di HWiNFO".
+- Telecomando con più schermi: se il PC ha più schermi, in alto sul
+  telefono scegli quale vedere e usare (1, 2, 3...).
+- File degli aggiornamenti di Windows (cache di Windows Update): se Windows
+  sta aggiornando, Tasso aspetta e li pulisce alla fine della pulizia.
+- Isola più ferma: non balla più quando cambia la misura di quello che
+  mostra.
+- Pulizia più completa: pulisce più browser e più app. Password, cookie,
+  accessi e salvataggi dei giochi non si toccano mai.
+- Boost più forte: rallenta i programmi noti in sottofondo, mette in
+  pausa la Ricerca di Windows e ti dice cosa ha fatto davvero, con le
+  cifre vere. Non tocca la priorità del gioco. Si rimette sempre com'era
+  (con "Rimetti com'era", chiudendo Tasso o dopo 30 minuti senza giochi).
+- Test Boost: con il gioco aperto misura gli FPS veri senza e con il
+  Boost (circa 2 minuti e mezzo) e ti dice in una frase se aiuta. I
+  numeri veri sono in "Dettagli".
+- Ti piace Tasso?: dai un voto con le facce del tasso (anche da
+  Impostazioni). Parte solo la faccina, la nota, la versione e la lingua.
+- Tasso Zip 1.3.5 e Tasso PDF 1.1.5 nello stesso installatore. Tasso Zip:
+  se avevi spento il menu del tasto destro o il doppio clic sugli archivi,
+  restano spenti anche dopo l'aggiornamento; con "Estrai qui" due file con
+  lo stesso nome non si sovrascrivono (il secondo diventa "(2)"). Tasso PDF:
+  Oscura toglie dal file anche il testo nascosto (script, metadati, dati
+  dei moduli) e Ripara toglie gli script e i link che avviano programmi.
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.3.1
+------------------------------------------------------------
+- Il Tasso vivo: nell'isola chiusa, in alto a sinistra, al posto della
+  scritta TASSO c'è il Tasso che cambia faccia secondo quello che succede
+  (Boost acceso, gioco finito, disco quasi pieno, musica, microfono
+  spento...). Le facce sono spiegate nelle impostazioni dell'isola, alla
+  voce "Le facce del Tasso". Lì puoi anche spegnerlo.
+- Chi installa Tasso adesso trova l'isola nera piena. Chi aggiorna tiene
+  le scelte che aveva: trasparenza e tema non cambiano.
+- Notifiche dell'isola più ordinate: al massimo 30, ognuna va via da sola
+  dopo 2 ore e i doppioni diventano uno solo. L'avviso dei messaggi è più
+  corto e il Tasso fa l'occhiolino.
+- "Serve HWiNFO aperto": un tocco e Tasso apre HWiNFO, se è installato.
+  Senza sensori la colonna CPU mostra quanto è usato il processore.
+- Tasto della clip: l'avviso arriva subito, e se non c'è un gioco aperto
+  Tasso lo dice.
+- Giochi nell'isola: gli ultimi 5 più "Tutti". Un tocco su un gioco apre
+  la sua scheda in Tasso.
+- Tasso Zip 1.3.4 e Tasso PDF 1.1.4 nello stesso installatore: finestre al
+  centro e della misura giusta anche su schermi con la scala di Windows
+  alta, e tante piccole correzioni.
+- Tante correzioni grafiche e di traduzione in tutto il programma.
+
+------------------------------------------------------------
 NOVITÀ DELLA 3.3
 ------------------------------------------------------------
+- Tasso Island: una piccola isola sul bordo dello schermo con numeri veri
+  del PC, musica, notifiche e i tuoi pannelli. Si apre passandoci sopra con
+  il mouse o con Ctrl+Alt+B e si cambia nella pagina Tasso Island. Se non la
+  vuoi, la nascondi dal menu dell'icona vicino all'orologio. Notifiche dei
+  messaggi, giochi gratis e offerte sono spenti all'inizio.
+- Apertura senza la domanda di Windows: alla prima apertura Tasso ti chiede
+  UNA volta "Vuoi che Tasso si apra subito, senza la domanda di Windows ogni
+  volta?". Sì: Tasso prepara un'attività di Windows che lo apre da
+  amministratore senza chiedere. No: Windows chiede il permesso a ogni
+  apertura. Cambi idea quando vuoi in Impostazioni ("Apri Tasso senza la
+  domanda di Windows"). L'installatore non lo decide più da solo.
+- Tolto il bot di Discord (il comando !stato). Il report su Discord con
+  l'indirizzo (webhook) del tuo canale resta, in Impostazioni.
+- Tasso Zip 1.3.3 e Tasso PDF 1.1.3 nello stesso installatore, con le
+  ultime correzioni.
 - Traduttore dei giochi migliorato, come se il gioco fosse nato in italiano:
   la traduzione si scrive sopra il testo del gioco, al suo posto, e il
   riquadro scuro torna solo sugli sfondi difficili. C'è un glossario per ogni
@@ -163,8 +278,8 @@ NOVITÀ DELLA 3.1
 - Frequenza dello schermo: Tasso propone solo quelle che il monitor dichiara
   (fino a 1000 Hz) e se non confermi entro 15 secondi torna indietro da solo.
 - Driver della scheda video dentro Tasso: NVIDIA scaricato solo dal sito NVIDIA e con la
-  firma di NVIDIA controllata, AMD da Windows Update; prima c'è sempre un punto di
-  ripristino, e puoi tornare al driver di prima.
+  firma di NVIDIA controllata, AMD da Windows Update; prima Tasso prova a fare un punto di
+  ripristino (se non ci riesce te lo dice e decidi tu), e puoi tornare al driver di prima.
 - Hardware dal vivo: nome dei pezzi e temperatura del processore.
 - Pannellino in gioco a scelta: cosa mostrare e in quale angolo.
 - 14 problemi dei giochi in più in Risolvi un problema.

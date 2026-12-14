@@ -6,7 +6,6 @@ package edge
 import (
 	"unsafe"
 
-	"github.com/jchv/go-webview2/internal/w32"
 )
 
 func (e *Chromium) Resize() {
@@ -14,8 +13,7 @@ func (e *Chromium) Resize() {
 		return
 	}
 
-	var bounds w32.Rect
-	w32.User32GetClientRect.Call(e.hwnd, uintptr(unsafe.Pointer(&bounds)))
+	bounds := e.limiti()
 
 	words := (*[2]uintptr)(unsafe.Pointer(&bounds))
 	e.controller.vtbl.PutBounds.Call(

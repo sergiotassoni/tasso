@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -30,7 +31,24 @@ type FileDaScaricare struct {
 	Gzip   bool   `json:"gzip"`   // il server lo manda compresso con gzip
 }
 
-var clientScarica = &http.Client{Timeout: 6 * time.Hour, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+// ProxyInternet: il proxy di Tasso (variabili d'ambiente, poi quello scelto in Windows). Lo imposta
+// Tasso una volta all'avvio, prima di ogni scaricamento. Senza: solo le variabili d'ambiente.
+var ProxyInternet func(*http.Request) (*url.URL, error)
+
+func proxyScarica(r *http.Request) (*url.URL, error) {
+	if ProxyInternet != nil {
+		return ProxyInternet(r)
+	}
+	return http.ProxyFromEnvironment(r)
+}
+
+func trasportoScarica() *http.Transport {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = proxyScarica
+	return t
+}
+
+var clientScarica = &http.Client{Timeout: 6 * time.Hour, Transport: trasportoScarica(), CheckRedirect: func(req *http.Request, via []*http.Request) error {
 	if req.URL.Scheme != "https" || len(via) > 10 {
 		return errors.New("scaricamento: rimando non sicuro rifiutato")
 	}
@@ -74,6 +92,27 @@ func presente(dir string, f FileDaScaricare) bool {
 	if visto {
 		return ok
 	}
+	// Officina SW-02: se lo stesso file si sta già controllando (ttStato, goMozillaPronto,
+	// preparaMotori e il controllo in sottofondo partono insieme all'avvio), aspetto quel controllo
+	// invece di rifare un'altra impronta di 5 GB in parallelo.
+	muVerificati.Lock()
+	if ch, inCorso := impronteInCorso[chiave]; inCorso {
+		muVerificati.Unlock()
+		<-ch
+		muVerificati.Lock()
+		ok = verificati[chiave]
+		muVerificati.Unlock()
+		return ok
+	}
+	fine := make(chan struct{})
+	impronteInCorso[chiave] = fine
+	muVerificati.Unlock()
+	defer func() {
+		muVerificati.Lock()
+		delete(impronteInCorso, chiave)
+		muVerificati.Unlock()
+		close(fine)
+	}()
 	h, err := impronta(p)
 	ok = err == nil && strings.EqualFold(h, f.SHA256)
 	muVerificati.Lock()
@@ -99,7 +138,8 @@ func ricordaSuDisco(p string) bool {
 var (
 	muVerificati     sync.Mutex
 	verificati       = map[string]bool{}
-	verificatiDisco  = map[string]bool{} // controlli riusciti nelle volte prima (dal file)
+	verificatiDisco  = map[string]bool{}          // controlli riusciti nelle volte prima (dal file)
+	impronteInCorso  = map[string]chan struct{}{} // Officina SW-02: impronte in corso (sotto muVerificati)
 	caricaVerDisco   sync.Once
 	muFileVerificati sync.Mutex
 )

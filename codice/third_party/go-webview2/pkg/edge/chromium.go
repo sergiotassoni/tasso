@@ -18,6 +18,10 @@ import (
 
 type Chromium struct {
 	hwnd                  uintptr
+	// Modifica di Tasso (isola): la pagina ha un posto fisso sullo schermo, più grande della
+	// finestra; la finestra ne mostra solo un pezzo (vedi limiti e VistaBarra in webview.go).
+	VistaSu bool
+	Vista   w32.Rect
 	focusOnInit           bool
 	controller            *ICoreWebView2Controller
 	webview               *ICoreWebView2
@@ -30,6 +34,7 @@ type Chromium struct {
 	acceleratorKeyPressed *ICoreWebView2AcceleratorKeyPressedEventHandler
 	navigationCompleted   *ICoreWebView2NavigationCompletedEventHandler
 	processFailed         *ICoreWebView2ProcessFailedEventHandler
+	navigationStarting    *ICoreWebView2NavigationStartingEventHandler
 
 	// Modifiche di Tasso: niente log.Fatal (chiudeva TUTTO Tasso se WebView2 non partiva).
 	// Errore: perché l'avvio non è riuscito (vuoto = riuscito). Scadenza: quanto aspettare al
@@ -55,6 +60,9 @@ type Chromium struct {
 	// ProcessFailedCallback (Tasso): un processo di WebView2 è caduto (tipo: 0 browser, 1 pagina,
 	// 2 pagina bloccata, altri: processi secondari). Gira nel filo della finestra.
 	ProcessFailedCallback func(tipo uint32)
+	// NavigationStartingCallback (Tasso): la pagina sta per andare a uri; false = annulla la
+	// navigazione. nil = tutte permesse (come prima). Gira nel filo della finestra.
+	NavigationStartingCallback func(uri string) bool
 }
 
 func NewChromium() *Chromium {
@@ -78,6 +86,7 @@ func NewChromium() *Chromium {
 	e.acceleratorKeyPressed = newICoreWebView2AcceleratorKeyPressedEventHandler(e)
 	e.navigationCompleted = newICoreWebView2NavigationCompletedEventHandler(e)
 	e.processFailed = newICoreWebView2ProcessFailedEventHandler(e)
+	e.navigationStarting = newICoreWebView2NavigationStartingEventHandler(e)
 	e.permissions = make(map[CoreWebView2PermissionKind]CoreWebView2PermissionState)
 
 	return e
@@ -192,6 +201,16 @@ func (e *Chromium) Hide() error {
 	return e.controller.PutIsVisible(false)
 }
 
+// MettiVisibile (modifica di Tasso): dice a WebView2 se la pagina si vede. Con false (finestra
+// ridotta a icona o nascosta vicino all'orologio) Chromium rallenta timer e animazioni, libera
+// memoria e la pagina vede document.hidden = true. Prima che WebView2 sia pronto non fa niente.
+func (e *Chromium) MettiVisibile(v bool) {
+	if e == nil || e.controller == nil {
+		return
+	}
+	_ = e.controller.PutIsVisible(v)
+}
+
 func (e *Chromium) QueryInterface(_, _ uintptr) uintptr {
 	return 0
 }
@@ -280,6 +299,11 @@ func (e *Chromium) CreateCoreWebView2ControllerCompleted(res uintptr, controller
 	_, _, _ = e.webview.vtbl.AddProcessFailed.Call( // Tasso: sapere se la pagina o il browser cadono
 		uintptr(unsafe.Pointer(e.webview)),
 		uintptr(unsafe.Pointer(e.processFailed)),
+		uintptr(unsafe.Pointer(&token)),
+	)
+	_, _, _ = e.webview.vtbl.AddNavigationStarting.Call( // Tasso: annullare le navigazioni non volute
+		uintptr(unsafe.Pointer(e.webview)),
+		uintptr(unsafe.Pointer(e.navigationStarting)),
 		uintptr(unsafe.Pointer(&token)),
 	)
 
@@ -427,6 +451,17 @@ func (e *Chromium) Focus() {
 }
 
 // ProcessFailed (Tasso): un processo di WebView2 è caduto.
+// NavigationStarting (Tasso): chiede a NavigationStartingCallback se la navigazione si fa.
+func (e *Chromium) NavigationStarting(sender *ICoreWebView2, args *ICoreWebView2NavigationStartingEventArgs) uintptr {
+	if args == nil || e.NavigationStartingCallback == nil {
+		return 0
+	}
+	if !e.NavigationStartingCallback(args.Uri()) {
+		args.Annulla()
+	}
+	return 0
+}
+
 func (e *Chromium) ProcessFailed(sender *ICoreWebView2, args *ICoreWebView2ProcessFailedEventArgs) uintptr {
 	var tipo uint32
 	if args != nil {
@@ -436,4 +471,16 @@ func (e *Chromium) ProcessFailed(sender *ICoreWebView2, args *ICoreWebView2Proce
 		e.ProcessFailedCallback(tipo)
 	}
 	return 0
+}
+
+// limiti (modifica di Tasso): dove sta la pagina dentro la finestra. Di solito tutta la finestra;
+// per l'isola il rettangolo fisso scelto dal programma (anche fuori dalla finestra: si vede solo
+// la parte dentro).
+func (e *Chromium) limiti() w32.Rect {
+	if e.VistaSu {
+		return e.Vista
+	}
+	var bounds w32.Rect
+	_, _, _ = w32.User32GetClientRect.Call(e.hwnd, uintptr(unsafe.Pointer(&bounds)))
+	return bounds
 }

@@ -126,12 +126,19 @@ func vaultFillCfg() map[string]interface{} {
 }
 
 func vaultFillSuggest(on bool) string {
-	updateSettings(func(s *Settings) {
+	// correzioni-3 (BUG-C3-01): settings.json non salvato → in memoria torna la scelta di prima e la pagina
+	// riceve il messaggio vero (non cambia l'interruttore), come le altre scelte (correzioni-2, UFF-01)
+	var prima int
+	if !updateSettings(func(s *Settings) {
+		prima = s.VtSuggest
 		s.VtSuggest = 0
 		if !on {
 			s.VtSuggest = 2
 		}
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) { s.VtSuggest = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	if !on {
 		vtNascondi()
 	}
@@ -205,7 +212,10 @@ func vaultFillKey(c uint32) string {
 	setMu.Lock()
 	old := settings.VtKey
 	setMu.Unlock()
-	updateSettings(func(s *Settings) { s.VtKey = c })
+	if !updateSettings(func(s *Settings) { s.VtKey = c }) {
+		rimettiInMemoria(func(s *Settings) { s.VtKey = old }) // BUG-C2-02: resta la scorciatoia di prima
+		return trGo(msgSalvaImpossibile)
+	}
 	if c != 0 && !vtRegistraTasto() {
 		updateSettings(func(s *Settings) { s.VtKey = old })
 		vtRegistraTasto()
@@ -429,7 +439,10 @@ func vtMetaDa(items []vaultEntry) {
 	cambia := settings.VtHasItems != has
 	setMu.Unlock()
 	if cambia {
-		go updateSettings(func(s *Settings) { s.VtHasItems = has })
+		go func() {
+			defer guard("vault_compila.go:updateSettings")
+			updateSettings(func(s *Settings) { s.VtHasItems = has })
+		}()
 	}
 }
 
@@ -1282,6 +1295,9 @@ func vtInvia(r vtRichiesta) {
 	}
 }
 
+// startVaultFill accende la parte "proposta/compila" del portachiavi (finestrella e ascolto del campo
+// attivo). Parte solo se il portachiavi esiste (all'avvio) o appena viene creato: chi non lo usa non ha
+// né finestre né ascolti. Si può chiamare più volte: parte una volta sola.
 func startVaultFill() {
 	vtOnce.Do(func() {
 		go vtLavoro()
@@ -1290,7 +1306,9 @@ func startVaultFill() {
 }
 
 func bindVaultFill(w webview2.WebView) {
-	startVaultFill()
+	if vaultExists() {
+		startVaultFill()
+	}
 	_ = w.Bind("goVaultFillCfg", func() map[string]interface{} { return vaultFillCfg() })
 	_ = w.Bind("goVaultFillSuggest", func(on bool) string { return vaultFillSuggest(on) })
 	_ = w.Bind("goVaultFillAccept", func() string { return vaultFillAccept() })

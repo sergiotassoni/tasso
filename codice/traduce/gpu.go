@@ -3,6 +3,8 @@ package traduce
 import (
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 )
 
 // InfoGPU: la scheda video più potente trovata.
@@ -45,6 +47,15 @@ func valutaGPU(g InfoGPU) InfoGPU {
 //
 // Regola di Sergio: sui PC deboli (8 GB di RAM, processore scarso) l'IA non deve pesare sul gioco,
 // quindi lì si usa solo Mozilla. Il lavoro sul processore solo su PC forti.
+// gbUnaCifra: "6,0" con la virgola nelle lingue che la usano (it, es, fr, de), "6.0" solo in inglese.
+func gbUnaCifra(x float64) string {
+	t := strconv.FormatFloat(x, 'f', 1, 64)
+	if linguaTasso() != "en" {
+		t = strings.Replace(t, ".", ",", 1)
+	}
+	return t
+}
+
 type ProfiloCorrettore struct {
 	Nome      string  // "scheda", "meta" o "" (solo Mozilla)
 	Strati    int     // strati del modello sulla scheda video (-1 = tutti)
@@ -190,15 +201,15 @@ func sceltaGrande(g InfoGPU, ramGB float64, core int) ProfiloCorrettore {
 	case ramGB < ramMinimaIA || core < coreMinimiIA:
 		return ProfiloCorrettore{"", 0, 0, fmt.Sprintf("Con questo PC (%.0f GB di memoria, %d core) l'IA rallenterebbe il gioco: uso solo il traduttore veloce.", ramGB, core)}
 	case libera >= vramIntero+margineGiocoGB:
-		return ProfiloCorrettore{"scheda", -1, vramIntero, fmt.Sprintf("%.1f GB liberi sulla scheda video: il correttore lavora tutto lì (circa %.0f GB).", libera, vramIntero)}
+		return ProfiloCorrettore{"scheda", -1, vramIntero, fmt.Sprintf("%s GB liberi sulla scheda video: il correttore lavora tutto lì (circa %.0f GB).", gbUnaCifra(libera), vramIntero)}
 	case libera >= vramMeta+margineGiocoGB && core >= coreMinimiMeta:
 		n := stratiPer(libera - margineGiocoGB)
 		if lim := limiteIA(g.MemoriaGB); g.MemoriaGB > 0 {
 			n = stratiPer(min(lim, libera-margineGiocoGB))
 		}
-		return ProfiloCorrettore{"meta", n, vramStrati(n), fmt.Sprintf("%.1f GB liberi: il correttore lavora in parte sulla scheda video (circa %.1f GB) e in parte sul processore, un po' più lento.", libera, vramStrati(n))}
+		return ProfiloCorrettore{"meta", n, vramStrati(n), fmt.Sprintf("%s GB liberi: il correttore lavora in parte sulla scheda video (circa %s GB) e in parte sul processore, un po' più lento.", gbUnaCifra(libera), gbUnaCifra(vramStrati(n)))}
 	default:
-		return ProfiloCorrettore{"", 0, 0, fmt.Sprintf("Liberi sulla scheda video solo %.1f GB: la lascio tutta al gioco e uso solo il traduttore veloce.", libera)}
+		return ProfiloCorrettore{"", 0, 0, fmt.Sprintf("Liberi sulla scheda video solo %s GB: la lascio tutta al gioco e uso solo il traduttore veloce.", gbUnaCifra(libera))}
 	}
 }
 
