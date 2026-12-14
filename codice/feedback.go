@@ -287,6 +287,9 @@ func feedbackMailOpen(kind, text, pc string) string {
 }
 
 func feedbackAsked() string {
-	updateSettings(func(s *Settings) { s.FeedbackAsked = true })
+	updateSettings(func(s *Settings) {
+		s.FeedbackAsked = true
+		s.FeedbackAskedDay = time.Now().Format("2006-01-02") // 3.3.2: il voto non si chiede lo stesso giorno
+	})
 	return "ok"
 }

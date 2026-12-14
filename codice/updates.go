@@ -4,10 +4,16 @@ package main
 // Tasso mostra quali programmi hanno una versione nuova e li aggiorna uno per uno o tutti insieme.
 
 import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"time"
+
+	"tasso/datiutente"
 )
 
 var wingetIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+\-]{1,127}$`)
@@ -30,6 +36,7 @@ func updatesList() {
 		if it, ok := m["items"].([]interface{}); ok {
 			for _, x := range it {
 				if v, ok := x.(map[string]interface{}); ok {
+					v["src"] = srcTesto(v["src"]) // correzioni-5: la fonte sempre come testo
 					id, _ := v["id"].(string)
 					n, _ := v["name"].(string)
 					if id != "" && nomeWingetValido(n) {
@@ -41,6 +48,9 @@ func updatesList() {
 		nomiAggMu.Lock()
 		nomiAggiornamenti = nomi
 		nomiAggMu.Unlock()
+		if it, ok := m["items"].([]interface{}); ok {
+			aggiungiPercheAgg(it)
+		}
 	}
 	emit("onUpdates", res)
 	// La lista è già sullo schermo: le icone vere dei programmi arrivano dopo (icone_programmi.go).
@@ -77,10 +87,102 @@ func updatesApply(ids []string) {
 		}
 		nomiAggMu.Unlock()
 		args := map[string]interface{}{"ids": ok, "names": nomi, "labels": etichette}
-		runPSArgs(updatesApplyScript, args, 90*time.Minute, func(m string) { msgs = append(msgs, m); emit("onUpdatesProgress", m) })
+		runPSArgs(updatesApplyScript, args, 90*time.Minute, func(m string) {
+			// "PASSO 3/28": a che punto siamo, per la barra di avanzamento (non è un messaggio da mostrare)
+			if pas, ok := strings.CutPrefix(m, "PASSO "); ok {
+				if i, n, ok2 := strings.Cut(strings.TrimSpace(pas), "/"); ok2 {
+					emit("onUpdatesStep", map[string]interface{}{"i": atoiSicuro(i), "n": atoiSicuro(n)})
+				}
+				return
+			}
+			// "REGISTRO {...}": come è andato un programma, solo per logs\aggiornamenti.txt (non si mostra)
+			if j, ok := strings.CutPrefix(m, "REGISTRO "); ok {
+				registraAggiornamento(j)
+				return
+			}
+			msgs = append(msgs, m)
+			emit("onUpdatesProgress", m)
+		})
 	}
 	emit("onUpdatesDone", map[string]interface{}{"msgs": msgs})
 	updatesList()
+}
+
+// registraAggiornamento: una riga in logs\aggiornamenti.txt per ogni programma provato (nome, id,
+// esito, codice di winget e dell'installatore, ultime righe di winget). Serve a capire perché un
+// aggiornamento non riesce. Niente dati personali: la cartella dell'utente e il suo nome diventano
+// %USERPROFILE% e %USERNAME%. Piccolo come avvio.txt (oltre i 64 KB diventa .old).
+func registraAggiornamento(j string) {
+	var r struct {
+		Nome         string   `json:"nome"`
+		Sel          string   `json:"sel"`
+		Esito        string   `json:"esito"`
+		Codice       string   `json:"codice"`
+		Installatore string   `json:"installatore"`
+		Secondi      int      `json:"secondi"`
+		Righe        []string `json:"righe"`
+	}
+	if json.Unmarshal([]byte(j), &r) != nil {
+		return
+	}
+	ricordaEsitoAgg(r.Sel, r.Esito, r.Codice, r.Installatore)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s  %s [%s]: esito %s, codice winget %s", time.Now().Format("02/01 15:04:05"), r.Nome, r.Sel, r.Esito, r.Codice)
+	if r.Installatore != "" {
+		fmt.Fprintf(&b, ", installatore %s", r.Installatore)
+	}
+	fmt.Fprintf(&b, ", %d s\r\n", r.Secondi)
+	if r.Esito != "ok" && r.Esito != "gia" {
+		for i, l := range r.Righe {
+			if i >= 6 {
+				break
+			}
+			l = senzaDatiUtente(l) // prima di accorciare: un nome tagliato a metà non verrebbe tolto
+			if len(l) > 200 {
+				l = strings.ToValidUTF8(l[:200], "")
+			}
+			fmt.Fprintf(&b, "    > %s\r\n", l)
+		}
+	}
+	p := filepath.Join(appDir, "logs", "aggiornamenti.txt")
+	giraRegistroBreve(p)
+	f, err := apriLogApp(p, os.O_WRONLY|os.O_CREATE|os.O_APPEND) // sicuro_scrittura.go: niente giunzioni
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	_, _ = f.WriteString(b.String())
+}
+
+// profiliSessione: su Windows la cartella del profilo dell'utente collegato, se Tasso gira come un
+// altro amministratore (sensori_avvio_windows.go). nil altrove.
+var profiliSessione func() []string
+
+// senzaDatiUtente: toglie da una riga la cartella dell'utente e il suo nome (maiuscole o minuscole).
+// Anche quelli dell'utente collegato quando Tasso gira come un altro amministratore (B-12).
+// Il lavoro vero è in datiutente.Togli (con i test, collaudo 3.3.2 D1).
+func senzaDatiUtente(l string) string {
+	profili := []string{os.Getenv("USERPROFILE")}
+	if profiliSessione != nil {
+		profili = append(profili, profiliSessione()...)
+	}
+	return datiutente.Togli(l, profili, []string{os.Getenv("USERNAME")})
+}
+
+// atoiSicuro: numero da un testo corto di sole cifre; 0 se non è un numero.
+func atoiSicuro(t string) int {
+	t = strings.TrimSpace(t)
+	if t == "" || len(t) > 6 {
+		return 0
+	}
+	n := 0
+	for _, r := range t {
+		if r < '0' || r > '9' {
+			return 0
+		}
+		n = n*10 + int(r-'0')
+	}
+	return n
 }
 
 // nomeWingetValido: un nome di programma che si può passare a "winget upgrade --name ... --exact".
@@ -124,19 +226,26 @@ if ($hi -ge 0) {
     for ($i = $hi + 2; $i -lt $lines.Count; $i++) {
       $l = $lines[$i]
       if (-not $l.Trim()) { break }
+      # la riga finale di winget ("2 pacchetti ... --include-unknown ...") non è un programma
+      if ($l -match '--include-(unknown|pinned)') { break }
       if ($l.Length -lt $cols[3]) { continue }
       $cut = { param($a, $b) if ($a -ge $l.Length) { return '' }; if ($b -lt 0 -or $b -gt $l.Length) { return $l.Substring($a).Trim() }; return $l.Substring($a, $b - $a).Trim() }
       $name = & $cut $cols[0] $cols[1]
       $id = & $cut $cols[1] $cols[2]
       $ver = & $cut $cols[2] $cols[3]
       $av = if ($cols.Count -ge 5) { & $cut $cols[3] $cols[4] } else { & $cut $cols[3] -1 }
+      # giro 4 (G4-03): la fonte (winget, msstore): la spunta tolta senza id vale solo per quel programma
+      $src = if ($cols.Count -ge 5) { & $cut $cols[4] -1 } else { '' }
       if (-not $id -or -not $av) { continue }
+      # un id di winget non ha mai spazi: se ne ha, la riga non è un programma
+      if ($id -match '\s') { continue }
       if ($id.EndsWith([string][char]0x2026)) {
         $pre = $id.TrimEnd([char]0x2026)
         $m = @($full | Where-Object { $_.StartsWith($pre, [StringComparison]::OrdinalIgnoreCase) })
         if ($m.Count -eq 1) { $id = $m[0] } else { $id = '' }
       }
-      [void]$items.Add([ordered]@{ name = $name; id = $id; ver = $ver; avail = $av })
+      # correzioni-5: sempre testo (mai un oggetto nel JSON)
+      [void]$items.Add([ordered]@{ name = [string]$name; id = [string]$id; ver = [string]$ver; avail = [string]$av; src = [string]$src })
     }
   }
 }
@@ -153,6 +262,14 @@ Say 'Aggiornando accetti le licenze dei programmi e i termini di winget e del Mi
 # programma è già alla versione nuova; 0x8A15002B winget non ha un aggiornamento che può installare
 # (di solito il programma si aggiorna da solo o va aggiornato dal suo sito). Solo 0 e 0x8A150109
 # vogliono dire "aggiornato davvero".
+# 3.3.2, codici documentati di winget per "in uso": 0x8A150101 INSTALL_PACKAGE_IN_USE, 0x8A150103
+# INSTALL_FILE_IN_USE, 0x8A150111 INSTALL_PACKAGE_IN_USE_BY_APPLICATION (solo con questi "chiudilo");
+# 0x8A150102 INSTALL_INSTALL_IN_PROGRESS (c'è già un'altra installazione); 0x8A15010A
+# INSTALL_REBOOT_REQUIRED_TO_INSTALL (serve prima un riavvio).
+# Assemblaggio 3.3.2 (registro del PC di Sergio, 12/12): 0x8A150011 il file scaricato non è quello
+# atteso (non si installa); 0x8A15008E installato in un altro modo; 0x8A150105 disco pieno; 0x8A150107
+# serve internet; 0x8A150056 l'installatore non parte da amministratore; 0x8A15010E c'è già una
+# versione più alta.
 function Esito-Winget([int]$c) {
   switch ($c) {
     0 { return 'ok' }
@@ -160,21 +277,76 @@ function Esito-Winget([int]$c) {
     -1978335135 { return 'gia' }
     -1978334963 { return 'gia' }
     -1978335189 { return 'nonapplicabile' }
+    -1978334975 { return 'inuso' }
+    -1978334973 { return 'inuso' }
+    -1978334959 { return 'inuso' }
+    -1978334974 { return 'altra' }
+    -1978334966 { return 'riavvioprima' }
+    -1978334962 { return 'gia' }
+    -1978335215 { return 'impronta' }
+    -1978335090 { return 'tecnologia' }
+    -1978334971 { return 'disco' }
+    -1978334969 { return 'rete' }
+    -1978335146 { return 'admin' }
     default { return 'no' }
   }
 }
-$ok = 0; $ko = 0; $na = 0
-$nomiNa = @(); $nomiKo = @()
+# Le ultime righe vere dell'uscita di winget (senza le barre di avanzamento e la rotellina), per il registro.
+function Righe-Winget([string]$t) {
+  $r = @()
+  foreach ($l in @($t -split "\r?\n")) {
+    $l = ([string]$l -replace '^.*\r', '').Trim()
+    if ($l.Length -lt 3 -or $l -notmatch '[A-Za-z]') { continue }
+    if ($l -match '^[\-\\|/\s]+$' -or $l -match '[\u2588\u2592]') { continue }
+    if ($l.Length -gt 200) { $l = $l.Substring(0, 200) }
+    $r += $l
+  }
+  return @($r | Select-Object -Last 6)
+}
+# Il codice di uscita dell'installatore che winget scrive ("Installer failed with exit code: 1603"),
+# in qualsiasi lingua: l'ultimo numero su una riga che parla di codice.
+function Codice-Installatore([string[]]$righe) {
+  foreach ($l in @($righe)) { if ($l -match '(?i)(exit code|codice|code|c\u00f3digo)\D{0,30}?(-?\d{1,10})\s*\.?\s*$') { return $Matches[2] } }
+  return ''
+}
+$ok = 0; $ko = 0; $na = 0; $er = 0
+$tot = @(@($A.ids) | Where-Object { [string]$_ -match '^[A-Za-z0-9][A-Za-z0-9._+\-]{1,127}$' }).Count + @(@($A.names) | Where-Object { $_ -and [string]$_ -notmatch '["\r\n]' -and -not ([string]$_).Contains([string][char]0x2026) }).Count
+$num = 0
+$nomiNa = @(); $nomiKo = @(); $nomiEr = @()
 # Un programma alla volta: $sel è l'argomento per winget (--id o --name, sempre --exact), $nome quello da mostrare.
 function Aggiorna-Uno([string]$sel, [string]$nome) {
+  $script:num++
+  Say ('PASSO ' + ($script:num - 1) + '/' + $tot)
   Say ('Aggiorno ' + $nome + '...')
+  $t0 = Get-Date
   $code = Run-Hidden $wg ('upgrade ' + $sel + ' --exact ' + $common)
-  switch (Esito-Winget $code) {
+  $righe = @(Righe-Winget $script:RunHiddenOut)
+  $inst = Codice-Installatore $righe
+  $esito = Esito-Winget $code
+  if ($esito -eq 'no' -and $inst -eq '1618') { $esito = 'altra' }
+  $hex = [string]$code
+  if ($code -lt -2 -or $code -gt 255) { $hex = '0x' + ([int64]$code -band 4294967295).ToString('X8') }
+  # Una riga per il registro logs\aggiornamenti.txt (la scrive Tasso): programma, esito, codici, ultime righe.
+  $reg = [ordered]@{ nome = $nome; sel = $sel; esito = $esito; codice = $hex; installatore = $inst; secondi = [int]((Get-Date) - $t0).TotalSeconds; righe = @($righe) }
+  Say ('REGISTRO ' + (ConvertTo-Json -InputObject $reg -Compress -Depth 3))
+  switch ($esito) {
     'ok' { $script:ok++; Say ('Aggiornato: ' + $nome) }
     'riavvio' { $script:ok++; Say ('Aggiornato: ' + $nome + ' (per finire serve un riavvio)'); [Console]::Out.WriteLine('REBOOT') }
     'gia' { $script:ok++; Say ('Già alla versione nuova: ' + $nome) }
     'nonapplicabile' { $script:na++; $script:nomiNa += $nome; Say ('Non aggiornato: ' + $nome + ' (winget non ha un aggiornamento che può installare: aggiornalo dal programma stesso o dal suo sito)') }
-    default { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (se è aperto, chiudilo e riprova)') }
+    'inuso' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (se è aperto, chiudilo e riprova)') }
+    'altra' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (c''è già un''altra installazione in corso: riprova tra qualche minuto)') }
+    'riavvioprima' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (prima serve un riavvio del PC: riavvia e riprova)') }
+    'impronta' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (il file scaricato non corrisponde a quello atteso: per sicurezza non è stato installato)') }
+    'tecnologia' { $script:na++; $script:nomiNa += $nome; Say ('Non aggiornato: ' + $nome + ' (è installato in un modo che winget non può aggiornare: aggiornalo dal programma stesso o dal suo sito)') }
+    'disco' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (non c''è abbastanza spazio sul disco)') }
+    'rete' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (serve internet: controlla la connessione e riprova)') }
+    'admin' { $script:na++; $script:nomiNa += $nome; Say ('Non aggiornato: ' + $nome + ' (il suo installatore non si può usare da amministratore: aggiornalo dal programma stesso o dal suo sito)') }
+    default {
+      $script:er++; $script:nomiEr += $nome
+      $c = $hex; if ($inst) { $c = $inst }
+      Say ('Non aggiornato: ' + $nome + ' (l''installatore ha dato errore, codice ' + $c + '). Puoi aggiornarlo dal suo sito.')
+    }
   }
 }
 foreach ($id in @($A.ids)) {
@@ -195,5 +367,7 @@ foreach ($n in @($A.names)) {
 $fine = 'Programmi aggiornati: ' + $ok + '.'
 if ($na) { $fine += ' Da aggiornare dal programma stesso: ' + $na + ' (' + ($nomiNa -join ', ') + ').' }
 if ($ko) { $fine += ' Da riprovare: ' + $ko + ' (' + ($nomiKo -join ', ') + ').' }
+if ($er) { $fine += ' Da aggiornare dal loro sito: ' + $er + ' (' + ($nomiEr -join ', ') + ').' }
+Say ('PASSO ' + $tot + '/' + $tot)
 Say $fine
 `

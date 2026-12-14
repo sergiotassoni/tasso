@@ -148,3 +148,26 @@ func TestAntiCheatArcRaiders(t *testing.T) {
 		t.Error("\"Trust\" preso per Rust")
 	}
 }
+
+// Collaudo 3.3.2 D2 (caccia ai fratelli): lettere che cambiano lunghezza in minuscolo ("Ⱥ" più
+// lunga, "K" Kelvin più corta) prima del pezzo cercato: niente panic, cartella giusta.
+func TestRiconosciGiocoLettereStrane(t *testing.T) {
+	casi := []struct{ percorso, nome, cartella string }{
+		{`D:\ȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺ\steamapps\common\Gioco Bello\x.exe`, "Gioco Bello", `D:\ȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺ\steamapps\common\Gioco Bello`},
+		{"D:\\\u212a\u212a\u212a\u212a\\SteamApps\\Common\\Altro\\x.exe", "Altro", "D:\\\u212a\u212a\u212a\u212a\\SteamApps\\Common\\Altro"},
+		{`C:\İİİİİİİİ\Epic Games\Fortnite\a.exe`, "Fortnite", `C:\İİİİİİİİ\Epic Games\Fortnite`},
+	}
+	for _, c := range casi {
+		g, ok := riconosciGiocoDaCapo(c.percorso)
+		if !ok || g.Nome != c.nome || g.Cartella != c.cartella {
+			t.Errorf("%s -> %+v %v", c.percorso, g, ok)
+		}
+	}
+	d := t.TempDir()
+	sa := filepath.Join(d, "ȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺȺ", "steamapps")
+	os.MkdirAll(filepath.Join(sa, "common", "Palworld"), 0o755)
+	os.WriteFile(filepath.Join(sa, "appmanifest_1623730.acf"), []byte("\"AppState\"\n{\n\t\"appid\"\t\t\"1623730\"\n\t\"installdir\"\t\t\"Palworld\"\n\t\"UserConfig\"\n\t{\n\t\t\"language\"\t\t\"koreana\"\n\t}\n}"), 0o644)
+	if l := linguaSteam(filepath.Join(sa, "common", "Palworld")); l != "ko" {
+		t.Fatalf("coreano con lettere strane nel percorso: %q", l)
+	}
+}

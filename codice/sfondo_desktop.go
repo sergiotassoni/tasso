@@ -397,7 +397,11 @@ func sfondoInfo(tema string, ufficio bool) map[string]interface{} {
 
 // sfondoMai: la casella "Non chiedermelo più" (salvata subito, così vale anche chiudendo con Esc).
 func sfondoMai(on bool) string {
-	updateSettings(func(s *Settings) { s.SfondoNoChiedere = on })
+	var prima bool
+	if !updateSettings(func(s *Settings) { prima, s.SfondoNoChiedere = s.SfondoNoChiedere, on }) {
+		rimettiInMemoria(func(s *Settings) { s.SfondoNoChiedere = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 

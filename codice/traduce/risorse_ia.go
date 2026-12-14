@@ -235,3 +235,25 @@ func iaPresenteSvelto() bool {
 	}
 	return iaUltimo.Load()
 }
+
+// mediaPresenteSvelto (Officina SW-02): come iaPresenteSvelto, per l'IA Media. stato() (ttStato,
+// goMozillaPronto) la chiede a ogni aggiornamento della pagina: mediaPresente() la prima volta fa
+// l'impronta di 4,5 GB e fermava la coda dei pulsanti per secondi.
+var (
+	mediaUltimo    atomic.Bool
+	mediaControllo atomic.Bool
+)
+
+func mediaPresenteSvelto() bool {
+	if mediaControllo.CompareAndSwap(false, true) {
+		go func() {
+			defer guard("controllo-ia-media")
+			defer mediaControllo.Store(false)
+			ora := mediaPresente()
+			if mediaUltimo.Swap(ora) != ora && quandoCambiaIA != nil {
+				quandoCambiaIA()
+			}
+		}()
+	}
+	return mediaUltimo.Load()
+}

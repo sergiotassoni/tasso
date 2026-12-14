@@ -242,9 +242,78 @@ func LeggiHWiNFO(b []byte, ora time.Time) (Lettura, error) {
 		migliore, pos = Lettura{Gradi: v, Fonte: FonteHWiNFO, Nome: et}, k
 	}
 	if pos == len(etichetteCPU) {
+		// 3.3.2: nessuna etichetta conosciuta (processori nuovi, portatili, HWiNFO diversi): prendo la
+		// temperatura più alta tra quelle del sensore del processore ("CPU [#0]: ...") con un nome da
+		// processore (package, tctl, tdie, core, cpu). Mai le temperature di altri sensori.
+		if l, ok := cpuDaSensore(b, h); ok {
+			return l, nil
+		}
 		return Lettura{}, ErrNessuna
 	}
 	return migliore, nil
+}
+
+// cpuDaSensore: la riserva di LeggiHWiNFO, guarda il nome del sensore oltre all'etichetta.
+func cpuDaSensore(b []byte, h Intestazione) (Lettura, bool) {
+	nomeSensore := func(idx uint32) string {
+		if idx >= h.NumSensori {
+			return ""
+		}
+		o := int(h.OffSensori) + int(idx)*int(h.DimSensore)
+		if o < 0 || o+8+128 > len(b) {
+			return ""
+		}
+		return strings.ToLower(testo(b[o+8 : o+8+128]))
+	}
+	migliore, ok := Lettura{}, false
+	for i := uint32(0); i < h.NumLetture; i++ {
+		o := int(h.OffLetture) + int(i)*int(h.DimLettura)
+		r := b[o : o+int(h.DimLettura)]
+		if binary.LittleEndian.Uint32(r) != tipoTemperatura {
+			continue
+		}
+		sn := nomeSensore(binary.LittleEndian.Uint32(r[4:]))
+		if !strings.HasPrefix(sn, "cpu [") && !strings.HasPrefix(sn, "cpu[") {
+			continue
+		}
+		et := testo(r[12 : 12+128])
+		el := strings.ToLower(et)
+		if !(strings.Contains(el, "package") || strings.Contains(el, "tctl") || strings.Contains(el, "tdie") ||
+			strings.Contains(el, "core") || strings.HasPrefix(el, "cpu")) ||
+			strings.Contains(el, "distance") || strings.Contains(el, "tjmax") || strings.Contains(el, "limit") {
+			continue // "Core Distance to TjMAX" e i limiti non sono temperature vere
+		}
+		unita := testo(r[12+256 : 12+256+16])
+		v := math.Float64frombits(binary.LittleEndian.Uint64(r[12+256+16:]))
+		if strings.HasSuffix(strings.ToUpper(unita), "F") {
+			v = (v - 32) * 5 / 9
+		}
+		if !Plausibile(FonteHWiNFO, v) {
+			continue
+		}
+		if !ok || v > migliore.Gradi {
+			migliore, ok = Lettura{Gradi: v, Fonte: FonteHWiNFO, Nome: et}, true
+		}
+	}
+	return migliore, ok
+}
+
+// MotivoHWiNFO: perché HWiNFO non dà la temperatura, in una parola per l'isola:
+// "spenta" (Shared Memory spenta o scaduta: la versione gratuita la spegne dopo 12 ore),
+// "ferma" (HWiNFO non aggiorna: la finestra dei sensori è chiusa o in pausa),
+// "nessuna" (nessun sensore del processore), "" (tutto bene o errore sconosciuto).
+func MotivoHWiNFO(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrSpenta):
+		return "spenta"
+	case errors.Is(err, ErrVecchia):
+		return "ferma"
+	case errors.Is(err, ErrNessuna):
+		return "nessuna"
+	}
+	return ""
 }
 
 // Ventola: una ventola letta da HWiNFO (nome come lo scrive HWiNFO, giri al minuto).

@@ -53,6 +53,7 @@ var vendorPages = map[string][2]string{
 // it, en, es, fr, de. I siti dei produttori si aprono nella lingua di Tasso, come la guida Microsoft
 // (B25); gli indirizzi senza lingua (Razer, SteelSeries…) restano uguali.
 var sitiInLingua = [][5]string{
+	{"https://store.epicgames.com/it/", "https://store.epicgames.com/en-US/", "https://store.epicgames.com/es-ES/", "https://store.epicgames.com/fr/", "https://store.epicgames.com/de/"}, // fin331-04: giochi gratis di Epic (isola)
 	{"https://www.nvidia.com/it-it/", "https://www.nvidia.com/en-us/", "https://www.nvidia.com/es-es/", "https://www.nvidia.com/fr-fr/", "https://www.nvidia.com/de-de/"},
 	{"https://www.amd.com/it/", "https://www.amd.com/en/", "https://www.amd.com/es/", "https://www.amd.com/fr/", "https://www.amd.com/de/"},
 	{"https://www.intel.it/content/www/it/it/", "https://www.intel.com/content/www/us/en/", "https://www.intel.es/content/www/es/es/", "https://www.intel.fr/content/www/fr/fr/", "https://www.intel.de/content/www/de/de/"},

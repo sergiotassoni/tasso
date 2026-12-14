@@ -292,6 +292,9 @@ if (-not $isMsi -and $file -match '^[A-Za-z]:\\' -and -not (Test-FileThere $file
   if (-not (Test-ProgramDir $p.InstallLocation)) { Out-Orphan $name ([string]$A.key); return }
   Say ('Il programma di disinstallazione non c''è più: ' + $file + '. La cartella del programma però c''è ancora: prova a reinstallarlo e poi a disinstallarlo.'); return
 }
+# fin331-06: un nome senza percorso che non è in System32 non parte mai da amministratore (ShellExecute lo
+# cercherebbe anche in App Paths dell'utente, scrivibile da qualsiasi programma): lo dico e mi fermo.
+if (-not $isMsi -and $file -and $file -notmatch '^[A-Za-z]:\\|^\\\\') { Say 'Il programma di disinstallazione non si trova: prova a toglierlo da Impostazioni di Windows > App.'; return }
 Say ('Avvio la disinstallazione di ' + $name + '. Segui le finestre che si aprono.')
 $t0 = Get-Date
 # Cartelle temporanee dove i disinstallatori fanno la copia di sé: quella di Tasso ($env:TEMP, per quelli

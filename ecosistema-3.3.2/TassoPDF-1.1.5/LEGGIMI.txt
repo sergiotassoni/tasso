@@ -1,0 +1,233 @@
+TASSO PDF 1.1.5 - Apri, modifica, unisci e firma i tuoi PDF
+Copyright (C) 2026 Sergio Tassoni - Software libero con licenza GNU GPL 3.0 (file LICENSE)
+Parte dell'ecosistema Tasso.
+
+==================================== ITALIANO ====================================
+
+COME SI USA
+Doppio clic su TassoPDF.exe. Non va installato e NON chiede permessi da amministratore.
+Puoi anche trascinare i file dentro la finestra.
+Serve Microsoft Edge WebView2 (già presente in Windows 10 e 11 aggiornati). Se manca,
+il programma lo dice e apre la pagina ufficiale Microsoft per installarlo.
+
+NOVITÀ DELLA 1.1.5
+- Oscura toglie dal file anche tutto quello che può nascondere testo: JavaScript (all'apertura,
+  automatici, dei link e dei campi), etichette delle pagine, dati XFA dei moduli, metadati XMP e
+  dati privati dei programmi su ogni pagina, voci personalizzate delle Proprietà, nomi dei
+  livelli.
+- Ripara toglie anche tutte le azioni pericolose, ovunque nel documento: script (anche quelli dei
+  campi dei moduli: calcoli e formati automatici non vanno più nella copia riparata; gli script
+  dei moduli XFA; gli script dei contenuti 3D e multimediali), link che avviano programmi o
+  inviano dati, link "javascript:" e link verso file che non sono PDF. I campi del modulo restano.
+- "Controlla aggiornamenti" avvia Tasso solo se è quello installato e ha la firma di Sergio
+  Tassoni; altrimenti propone la pagina per scaricarlo.
+- Foto enormi (per esempio PNG a 16 bit da centinaia di megapixel) rifiutate con "troppo grande"
+  invece di rischiare di chiudere il programma sui PC con 4 GB.
+- Più facile con l'Assistente vocale (i messaggi si leggono, i pulsanti con la sola icona hanno un
+  nome) e con il contrasto elevato di Windows. Meno lavoro in sottofondo: la finestra non
+  controlla più un file ogni 300 millisecondi.
+- In Firma il pulsante pieno è solo "Salva il PDF firmato" ("Metti la firma" ha il bordo colorato);
+  le scritte più piccole sono un po' più grandi.
+
+NOVITÀ DELLA 1.1.4
+- La finestra si apre al centro dello schermo dove c'è il mouse, della misura giusta anche con
+  la scala di Windows al 125% o al 150%, e non esce mai dallo schermo. Niente più schermata vuota
+  o lampo bianco all'avvio.
+- Aprire più PDF insieme è più veloce: si mostra l'ultimo, gli altri aspettano nelle loro schede.
+  Zoom e punto di lettura restano quando torni a un documento.
+- Organizza è più leggero con i PDF lunghi e non blocca più la finestra; le miniature non
+  lampeggiano e la barra segue la lingua scelta.
+- I pallini dei colori dicono il nome del colore (al passaggio del mouse e per i lettori di
+  schermo), in tutte le lingue.
+- Tante piccole correzioni: frecce delle pagine, nomi lunghi, spunte più facili da prendere,
+  fuoco della tastiera in Unisci.
+
+COSA FA
+- APRI E LEGGI: apre anche i PDF difficili: rovinati o scaricati a metà (prova a ripararli),
+  protetti da password (te la chiede), moduli da compilare, scansioni. Ingrandisci, cerca una
+  parola (Ctrl+F), stampa (Ctrl+P). "Salva una copia" salva anche i moduli compilati.
+- UNISCI: più PDF e foto del telefono (JPG, PNG; HEIC se Windows sa leggerle) in un PDF solo.
+  Cambi l'ordine trascinando i file o con le frecce, giri le pagine di ogni file.
+  Le foto del telefono vengono messe nel verso giusto (JPG) e su pagine A4.
+- FIRMA: crei la firma disegnandola col mouse (o dito/penna), scrivendo il nome con un carattere
+  "a mano", o da una foto della firma su un foglio (lo sfondo diventa trasparente).
+  La metti dove vuoi trascinandola sulla pagina, anche su tutte le pagine; puoi aggiungere la
+  data di oggi, un testo, una spunta.
+  ATTENZIONE: è un'immagine della tua firma, come una firma a penna scansionata: è una firma
+  elettronica semplice. NON è una firma elettronica avanzata o qualificata (FEA/FEQ) né una
+  firma digitale. Se un ufficio o un contratto chiede la firma digitale, usa il tuo kit di
+  firma digitale.
+  Se il PDF contiene già una firma digitale (per esempio un documento della PA o un contratto
+  firmato con PAdES), il programma avvisa: nella copia modificata quella firma non sarà più
+  valida (l'originale resta com'era: conservalo).
+  Se il PDF si apriva con una password, prima di salvare la copia firmata (o unita) il
+  programma propone di proteggerla con la stessa password.
+  Se vuoi, la firma resta salvata su questo PC, protetta con DPAPI di Windows (solo il tuo
+  utente su questo PC può rileggerla), in %LOCALAPPDATA%\Tasso PDF\firma.dat.
+- SBLOCCA: toglie i blocchi (stampa, copia, modifica) da un PDF tuo e salva una copia libera.
+  Se il PDF ha una password te la chiede: se la sai, salvi una copia senza password.
+  Il programma NON prova mai a indovinare o forzare le password.
+  Prima di sbloccare devi spuntare "Confermo che il PDF è mio o che ho il diritto di
+  sbloccarlo": i blocchi li ha messi chi ha creato il file. Usalo solo per i tuoi PDF o per
+  quelli che hai il diritto di modificare.
+
+LA VISTA DOCUMENTO (quando apri un PDF)
+- In alto le schede dei file aperti (anche più di uno; "+" per aprirne un altro), il tasto
+  Casa per tornare alla schermata iniziale, Cerca (Ctrl+F), Stampa (Ctrl+P), Salva una copia.
+- Sotto: Tutti gli strumenti, Modifica, Converti, Firma. A sinistra l'elenco degli strumenti
+  (il pannello si può chiudere); accanto la barra rapida: seleziona e scorri, seleziona testo,
+  nota, evidenziatore, penna, firma, istantanea (un'area della pagina negli appunti).
+- A destra le miniature delle pagine, il numero di pagina, su/giù, gira la vista, zoom.
+- Ogni modifica crea una nuova versione in memoria: "Annulla l'ultima modifica" torna indietro.
+  Niente viene scritto su disco finché non premi "Salva una copia" (mai sopra l'originale).
+STRUMENTI
+- Organizza pagine: trascina per riordinare, gira, elimina, estrai, inserisci pagine da un
+  altro PDF o pagine bianche. Scorciatoie: Ruota, Inserisci, Elimina, Estrai pagine.
+- Aggiungi testo (carattere, dimensione, colore), Aggiungi immagine (JPG, PNG), Intestazione e
+  piè di pagina (con "Pagina 1 di N" e la data), Filigrana (testo o immagine, opacità,
+  inclinazione, anche dietro al testo), Link (verso una pagina o un sito).
+  Il testo usa i caratteri standard del PDF (Helvetica, Times, Courier): resta testo vero.
+  Le lettere che quei caratteri non hanno (per esempio ł, ą, ę del polacco) vengono messe come
+  immagine: si vedono uguali ma non si possono cercare o copiare (il programma lo dice).
+- Note, evidenziazioni e disegni della barra rapida si salvano come annotazioni vere del PDF.
+- Proteggi: password per aprire (AES a 256 bit) e/o blocchi di stampa, copia, modifica.
+  Ricordati la password: se la perdi nessuno può più aprire il file.
+- Comprimi: leggera (riordina il file, qualità identica) o forte (rende più leggere le foto
+  grandi, in JPEG). Mostra "da X MB a Y MB"; se non si riesce a ridurlo, lo dice.
+- Oscura: copri con rettangoli neri le parti da nascondere. La pagina viene ricostruita come
+  immagine: il testo coperto sparisce davvero dal file (anche i campi dei moduli e le note di
+  quella pagina). Su quella pagina il testo non si potrà più selezionare o cercare.
+  Dal file spariscono anche titolo, autore, oggetto e parole chiave del documento (e le altre
+  voci personalizzate delle Proprietà), i metadati XMP, i file allegati, i JavaScript, le
+  etichette delle pagine, i dati XFA dei moduli e i nomi dei livelli. Restano i link, i
+  segnalibri (quelli delle pagine oscurate senza titolo) e i nomi interni delle destinazioni.
+- Esporta / Converti: PDF in immagini PNG o JPG (una per pagina), PDF in testo (.txt),
+  immagini in PDF (Crea PDF), Combina file (Unisci).
+
+MENU DEL TASTO DESTRO (facoltativo)
+In basso nella schermata iniziale: "Aggiungi Tasso PDF al tasto destro del mouse". Sui PDF
+compare il sottomenu "Tasso PDF" con Apri, Unisci, Firma, Sblocca, Comprimi (sulle foto JPG e
+PNG: Unisci). Se scegli più file (anche più di 15), si apre una sola finestra con tutti, in
+ordine di nome. Le voci stanno in HKEY_CURRENT_USER\Software\Classes (niente permessi da amministratore) e si tolgono
+spegnendo l'interruttore. Su Windows 11 sono sotto "Mostra altre opzioni".
+
+SICUREZZA
+- Il file originale non viene mai toccato: si salva sempre una copia con un nome nuovo
+  (es. "Contratto - firmato.pdf"). Se il file esiste già, Windows chiede prima di sostituirlo.
+  Se scegli proprio il file originale, il programma rifiuta e ti chiede un altro nome.
+  Le immagini esportate non sostituiscono mai un file che c'è già (usano "(2)").
+- Se il PDF viene da internet (Windows lo "marca" quando lo scarichi), anche le copie salvate
+  restano marcate: così Windows e il lettore di PDF continuano a fare i loro controlli.
+- I PDF non possono avviare programmi: il JavaScript dei PDF è spento.
+- I collegamenti dentro i PDF si aprono nel browser solo se rispondi "sì".
+- Il programma non usa internet: tutto avviene sul tuo PC.
+
+DOVE TIENE I SUOI DATI
+%LOCALAPPDATA%\Tasso PDF : lingua scelta, firma salvata (protetta), dati di WebView2.
+La toglie il disinstallatore quando togli Tasso PDF, firma compresa.
+Il tuo nome: HKCU\Software\Tasso\Nome, lo stesso di Tasso e Tasso Zip; resta sul PC.
+Lo toglie il disinstallatore con l'ultimo programma.
+Lingua: quella scelta in alto; altrimenti quella dell'installatore di Tasso
+(HKCU\Software\Tasso\Lingua); altrimenti quella di Windows.
+Lingue: italiano, inglese, spagnolo, francese, tedesco, portoghese, polacco.
+
+COSA NON FA (onestamente)
+- Non fa firme digitali certificate, non modifica il testo che c'è già nei PDF, non fa OCR
+  delle scansioni, non converte in Word o Excel (non si riesce a farlo bene senza internet).
+- Non crea moduli compilabili nuovi (compila quelli che ci sono già).
+- Le foto HEIC si leggono solo se Windows ha "Estensioni immagini HEIF" (e spesso
+  "Estensioni video HEVC"). Il verso delle foto HEIC dell'iPhone viene corretto in automatico;
+  se una foto resta storta puoi girarla con le frecce.
+- Le foto oltre i 100 megapixel vengono rimpicciolite (circa 50 megapixel, più che abbastanza
+  per una pagina A4). Oltre i 250 megapixel o i 20000 punti per lato non si possono usare.
+- Nell'unione la rotazione vale per tutto il file (tutte le sue pagine), non pagina per pagina.
+- Un PDF molto rovinato può perdere delle parti nella riparazione.
+
+==================================== ENGLISH =====================================
+
+HOW TO USE
+Double-click TassoPDF.exe. No installation, NO administrator rights. You can drag files into
+the window. Requires Microsoft Edge WebView2 (included in up-to-date Windows 10 and 11).
+
+WHAT'S NEW IN 1.1.5
+- Redact also removes from the file everything that can hide text: JavaScript (on open,
+  automatic, in links and fields), page labels, XFA form data, XMP metadata and private program
+  data on every page, custom Properties entries, layer names.
+- Repair also removes every dangerous action, anywhere in the document: scripts (form field
+  scripts too: automatic calculations and formats no longer work in the repaired copy; XFA form
+  scripts; scripts of 3D and multimedia content), links that start programs or send data,
+  "javascript:" links and links to files that are not PDFs. The form fields stay.
+- "Check for updates" starts Tasso only if it is the installed one and carries Sergio Tassoni's
+  signature; otherwise it offers the download page.
+- Huge photos (for example 16-bit PNGs with hundreds of megapixels) are refused as "too big"
+  instead of risking a crash on PCs with 4 GB.
+- Easier with Narrator (messages are read aloud, icon-only buttons have a name) and with Windows
+  high contrast. Less background work: the window no longer checks a file every 300 ms.
+- In Sign only "Save the signed PDF" is a full button ("Add signature" has a coloured border);
+  the smallest texts are a little bigger.
+
+WHAT'S NEW IN 1.1.4
+- The window opens in the middle of the screen where the mouse is, at the right size even with
+  Windows scaling at 125% or 150%, and never goes off the screen. No more empty screen or white
+  flash at startup.
+- Opening several PDFs together is faster: the last one is shown, the others wait in their tabs.
+  Zoom and reading position are kept when you go back to a document.
+- Organize is lighter with long PDFs and no longer freezes the window; thumbnails don't flicker
+  and the toolbar follows the chosen language.
+- The colour dots say the colour's name (on mouse hover and for screen readers), in every
+  language.
+- Many small fixes: page arrows, long names, checkboxes easier to hit, keyboard focus in Merge.
+
+WHAT IT DOES
+- OPEN AND READ: opens even difficult PDFs: damaged or partly downloaded (tries to repair them),
+  password-protected (asks for it), forms, scans. Zoom, find (Ctrl+F), print (Ctrl+P).
+  "Save a copy" also saves filled-in forms.
+- MERGE: several PDFs and phone photos (JPG, PNG; HEIC if Windows can read it) into one PDF.
+  Reorder by dragging or with the arrows, rotate each file's pages.
+- SIGN: draw your signature, type your name in a handwriting font, or use a photo of your
+  signature (the background becomes transparent). Drag it anywhere on the page, also on all
+  pages; add today's date, text, a check mark.
+  NOTE: this is an image of your signature, like a scanned pen signature: a simple electronic
+  signature. It is NOT an advanced or qualified electronic signature (AdES/QES) nor a digital
+  signature. If the PDF already has a digital signature (PAdES), the program warns you that the
+  edited copy will no longer have it valid; for password-protected PDFs it offers to protect
+  the signed or merged copy with the same password.
+  If you wish, it is kept on this PC protected with Windows DPAPI in
+  %LOCALAPPDATA%\Tasso PDF\firma.dat.
+- UNLOCK: removes restrictions (printing, copying, editing) from your own PDF and saves a free
+  copy. If it has a password it asks for it; if you know it, you save a copy without password.
+  The program NEVER tries to guess or crack passwords. Before unlocking you must tick "I confirm
+  that the PDF is mine or that I have the right to unlock it".
+
+SAFETY
+The original is never changed (a copy with a new name is always saved; Windows asks before
+replacing an existing file); copies of PDFs downloaded from the internet keep Windows' "mark of
+the web"; PDF JavaScript is off; links open only if you say yes; no internet.
+
+DOCUMENT VIEW AND TOOLS
+Opening a PDF shows a full editor: file tabs, Home, Find, Print, Save a copy; sections All
+tools / Edit / Convert / Sign; quick bar (select, text select, note, highlighter, pen,
+signature, snapshot); page thumbnails and zoom. Tools: Organize pages (reorder, rotate,
+delete, extract, insert from another PDF or blank pages), Add text, Add image, Header and
+footer with page numbers, Watermark, Links, Protect (256-bit AES password and/or
+permissions), Compress, Redact (the page is rebuilt as an image so the covered text really
+disappears; title, author, subject, keywords and custom properties, XMP metadata, attachments,
+JavaScript, page labels, XFA form data and layer names are removed too), Export to PNG/JPG images or .txt text. Every change is a new version in memory
+("Undo last change"); nothing is written until "Save a copy". Letters missing from the
+standard PDF fonts (e.g. Polish ł) are added as an image. Optional right-click menu
+("Tasso PDF" submenu, per-user, no admin rights).
+
+WHERE IT KEEPS ITS DATA
+%LOCALAPPDATA%\Tasso PDF : chosen language, saved signature (protected), WebView2 data.
+The uninstaller removes it when you remove Tasso PDF, signature included.
+Your name: HKCU\Software\Tasso\Nome, the same as Tasso and Tasso Zip; it stays on this PC.
+The uninstaller removes it together with the last program.
+
+WHAT IT DOES NOT DO
+No digital (advanced/qualified) signatures, no editing of existing text, no OCR, no Word/Excel
+conversion, no creation of new fillable forms. HEIC needs Microsoft's HEIF/HEVC
+extensions (iPhone orientation is corrected automatically). Photos over 100 megapixels are
+scaled down (about 50 MP); over 250 MP or 20000 pixels per side they cannot be used.
+Rotation in Merge applies to the whole file.
+
+Components and their licences: see LICENZE.txt.

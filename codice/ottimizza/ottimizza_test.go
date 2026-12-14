@@ -475,8 +475,14 @@ func TestPuliziaNonRimette(t *testing.T) {
 		t.Fatalf("%+v", es)
 	}
 	p := a.Pul.(*pulFinto)
-	if len(p.fatti) == 0 || p.fatti[0] != "backup" {
-		t.Fatalf("prima il backup (come la pulizia Media): %v", p.fatti)
+	// fin331-17: il punto di ripristino ("backup") si fa una volta all'inizio del giro, non qui
+	if len(p.fatti) == 0 || p.fatti[0] != "temp_user" {
+		t.Fatalf("la pulizia comincia dai temporanei: %v", p.fatti)
+	}
+	for _, f := range p.fatti {
+		if f == "backup" {
+			t.Fatalf("il backup non si ripete nella pulizia: %v", p.fatti)
+		}
 	}
 	if len(st.Attive()) != 0 {
 		t.Fatal("la pulizia non è una voce da rimettere")
@@ -547,7 +553,7 @@ func TestConfronta(t *testing.T) {
 		t.Fatal("+1 FPS e +1 voto: deve dire che era già messo bene")
 	}
 	// PC debole (sorpresa-53): 29,6/18,5 -> 29,4/18,4 è -0,7%: niente 30 -> 29 = -3,3%, un decimale,
-	// e 29,4 -> 29,6 non è "meglio" (+0,7% sotto la soglia del 3%)
+	// e 29,4 -> 29,6 non è "meglio" (+0,7% sotto la soglia del 5%, giro 9)
 	r = Risultato{Modo: ModoGioco, Prima: Misura{FPSOk: true, FPSMedi: 29.6, FPSBassi: 18.5}, Dopo: &Misura{FPSOk: true, FPSMedi: 29.4, FPSBassi: 18.4}}
 	if righe, piccolo := Confronta(r); len(righe) != 2 || righe[0].Prima != 29.6 || righe[0].Dopo != 29.4 || righe[1].Prima != 18.5 || righe[1].Dopo != 18.4 || righe[0].Meglio || !piccolo {
 		t.Fatalf("PC debole: %+v %v", righe, piccolo)

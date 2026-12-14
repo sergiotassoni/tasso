@@ -551,11 +551,12 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 				w.browser.Focus()
 			}
 		case 0x007E, 0x02E0, 0x0047: // WM_DISPLAYCHANGE, WM_DPICHANGED, WM_WINDOWPOSCHANGED
-			if msg == 0x02E0 && !w.fuori && !w.barra && lp != 0 {
+			if msg == 0x02E0 && !w.fuori && !w.barra && lp != 0 && !finestraIngrandita(hwnd) {
 				// Modifica di Tasso: la finestra principale passata su uno schermo con un'altra scala
 				// prende la misura che Windows suggerisce (stessa grandezza a vista, niente pagina
 				// piccola o enorme). SWP_NOZORDER|SWP_NOACTIVATE
-				r := (*[4]int32)(unsafe.Pointer(lp))
+				// fix331 (gra331-27): stretta all'area di lavoro dello schermo nuovo (finestra_tasso.go)
+				r := dentroLavoro(*(*[4]int32)(unsafe.Pointer(lp)))
 				_, _, _ = w32.User32SetWindowPos.Call(hwnd, 0, uintptr(r[0]), uintptr(r[1]), uintptr(r[2]-r[0]), uintptr(r[3]-r[1]), 0x4|0x10)
 				return 0
 			}
@@ -617,7 +618,21 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 				lpmmi.PtMaxTrackSize = w.maxsz
 			}
 			if w.minsz.X > 0 && w.minsz.Y > 0 {
-				lpmmi.PtMinTrackSize = w.minsz
+				// pacco-14: minsz è in punti a 100%: si moltiplica per la scala dello schermo della finestra
+				// (a 175% senza la moltiplicazione il minimo sarebbe troppo piccolo).
+				s := int32(96)
+				if user32GetDpiForWindow.Find() == nil {
+					if d, _, _ := user32GetDpiForWindow.Call(hwnd); int32(d) >= 96 {
+						s = int32(d)
+					}
+				}
+				mx, my := w.minsz.X*s/96, w.minsz.Y*s/96
+				// fix331 (sw331-16): mai più grande dell'area di lavoro dello schermo della finestra
+				// (1280x720 al 150%: il minimo 660 era più alto dell'area, 648)
+				if a, ok := lavoroFinestra(hwnd); ok {
+					mx, my = stringiMinimo(mx, my, a, s)
+				}
+				lpmmi.PtMinTrackSize = w32.Point{X: mx, Y: my}
 			}
 		default:
 			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)

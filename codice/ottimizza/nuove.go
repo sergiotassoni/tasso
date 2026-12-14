@@ -28,7 +28,7 @@ func modoACNoto(g string) bool {
 type modoACGest struct{}
 
 const (
-	msgModoACFisso    = "Solo sui portatili: sui PC fissi c'è già il piano Prestazioni elevate."
+	msgModoACFisso    = "Solo sui portatili." // giro 9: sui fissi con il solo Bilanciato non c'è "Prestazioni elevate" (lì Tasso mette la modalità)
 	msgModoACWindows  = "Questa versione di Windows non ha la modalità di risparmio energia per la corrente (serve Windows 11): la salto."
 	msgModoACPianoAlt = "Il piano energetico è già Prestazioni elevate: la modalità non serve."
 )

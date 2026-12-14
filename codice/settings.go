@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -104,6 +106,45 @@ type Settings struct {
 	// Temperatura del processore senza HWiNFO: Tasso la chiede a Windows con PowerShell solo dopo che
 	// l'utente ha toccato "Temp. CPU" una volta (Sergio 2/12: su un PC nuovo niente di nascosto all'avvio).
 	TempCPUSi bool `json:"tempCpuSi,omitempty"`
+	// 3.3.2: il percorso dell'HWiNFO che l'utente ha aperto lui (anche portatile, es. sul Desktop),
+	// ricordato quando Tasso lo vede acceso: la volta dopo, se è chiuso, Tasso lo apre da lì con
+	// openUser (come un doppio clic, senza i permessi di Tasso). Solo HWiNFO64.exe / HWiNFO32.exe /
+	// HWiNFO.exe che esiste e non è un collegamento; si ricontrolla prima di ogni apertura.
+	HwinfoVisto string `json:"hwinfoVisto,omitempty"`
+	// Giro 4 della 3.3.2: "Avvia HWiNFO da solo per le temperature" (hwinfo_auto_windows.go), accesa di
+	// base come "Aggiorna Tasso da solo": true = l'utente l'ha spenta e Tasso non apre più HWiNFO da solo
+	// (un tocco su "Temp. CPU" lo apre lo stesso). Un aggiornamento non la cambia mai.
+	NoHwinfoAuto bool `json:"noHwinfoAuto,omitempty"`
+	// 3.3.2: i programmi a cui l'utente ha tolto la spunta in "Aggiornamenti dei programmi": restano
+	// senza spunta anche dopo una nuova ricerca o un aggiornamento, finché non la rimette lui. Chiave:
+	// l'id di winget, oppure "n:" e il nome se winget non dà l'id; mai la versione (updates_esclusi.go).
+	// Salvati qui e non nel localStorage della pagina: la pagina è caricata con SetHtml
+	// (NavigateToString, origine about:blank) e lì il localStorage non c'è.
+	UpdEsclusi []string `json:"updEsclusi,omitempty"`
+	// 3.3.2: altre scelte della pagina che stavano nel localStorage (che con SetHtml non c'è):
+	// "Aggiorna tutto da solo" (spento di base), il riquadro "Altro" della home aperto (chiuso di
+	// base) e il giorno dell'ultimo "Buongiorno" del tasso nell'isola (pagina_salvate.go).
+	UpdAuto bool `json:"updAuto,omitempty"`
+	// collaudo 3.3.2 (D-01): l'utente ha confermato una volta la finestra "Aggiorna tutto da solo"
+	// (chiudere i programmi, licenze di winget e del Microsoft Store). Senza, la pagina chiede prima.
+	UpdAutoOk bool `json:"updAutoOk,omitempty"`
+	// 3.3.2 (Sergio): promemoria gentile "Offrimi un caffè" (promemoria/caffe.go, caffe.go): l'ultima
+	// volta che si è visto (AAAA-MM-GG) e "Non mostrarlo più". Vuoti = mai visto, si può mostrare.
+	CaffeUltimo string `json:"caffeUltimo,omitempty"`
+	CaffeMai    bool   `json:"caffeMai,omitempty"`
+	HomeAltro   bool   `json:"homeAltro,omitempty"`
+	TvGiorno    string `json:"tvGiorno,omitempty"`
+
+	// 3.3.2 (Sergio): il voto con le faccine (promemoria/voto.go, voto.go): l'ultima volta che la
+	// finestrella si è vista o si è votato (AAAA-MM-GG), la versione per cui si è già chiesto,
+	// "Non chiedermelo più". Il giorno in cui si è aperta la prima volta la versione di adesso è
+	// NovitaPatchDal (novita.go). Vuoti = mai chiesto.
+	VotoUltimo   string `json:"votoUltimo,omitempty"`
+	VotoVersione string `json:"votoVersione,omitempty"`
+	VotoMai      bool   `json:"votoMai,omitempty"`
+	// 3.3.2: il giorno dell'installazione (AAAA-MM-GG). Chi aggiorna da prima della 3.3.2 non ce l'ha:
+	// prende il giorno del primo avvio della 3.3.2 (segnaInstallDal), poi non cambia più.
+	InstallDal string `json:"installDal,omitempty"`
 	// Snapshot: le impostazioni di Windows com'erano prima che Tasso le cambiasse la prima volta.
 	Snapshot    json.RawMessage `json:"snapshot,omitempty"`
 	SnapshotAt  string          `json:"snapshotAt,omitempty"`
@@ -131,6 +172,9 @@ type Settings struct {
 	// risposto alla domanda della prima apertura; true/false = la sua scelta (si cambia dalle
 	// Impostazioni). Un aggiornamento non la cambia mai.
 	ApriSenzaUAC *bool `json:"apriSenzaUAC,omitempty"`
+	// Tasso Telecomando (telecomando_windows.go): spento di base, lo accende solo l'utente dalla
+	// pagina Telecomando. Un aggiornamento non lo cambia mai.
+	TelecomandoOn bool `json:"telecomandoOn,omitempty"`
 	// Ecosistema (ecoupdate.go): "<sha256 di TassoSetup.exe>|<ora unix>" dell'ultimo aggiornamento
 	// avviato, per non riprovarlo da solo per un giorno se non è andato.
 	EcoTentata string `json:"ecoTentata,omitempty"`
@@ -164,9 +208,16 @@ type Settings struct {
 	FeedbackDay   string `json:"feedbackDay,omitempty"`
 	FeedbackCount int    `json:"feedbackCount,omitempty"`
 	FeedbackSent  int    `json:"feedbackSent,omitempty"`
+
+	// 3.3.2: il giorno in cui si è fatta la domanda dopo la prima pulizia (il voto non si chiede lo stesso giorno).
+	FeedbackAskedDay string `json:"feedbackAskedDay,omitempty"`
 	// 3.2 (novita.go): giorno del primo avvio della versione NovitaVer; le scritte "NUOVO" durano 14 giorni.
 	NovitaDal string `json:"novitaDal,omitempty"`
 	NovitaVer string `json:"novitaVer,omitempty"`
+	// 3.3.1 (fin331-18, novita.go): la finestra di 14 giorni della scheda "Novità" della versione di
+	// correzioni (versione intera), separata da quella di maggiore.minore qui sopra.
+	NovitaPatchVer string `json:"novitaPatchVer,omitempty"`
+	NovitaPatchDal string `json:"novitaPatchDal,omitempty"`
 	// Portachiavi > Compila (vault_compila.go): finestrella sui campi di login (0 accesa di base,
 	// 2 spenta), scorciatoia (modificatori<<16|tasto, 0 = spenta), avviso già letto, ci sono account.
 	VtSuggest  int    `json:"vtSuggest,omitempty"`
@@ -197,6 +248,7 @@ func setPaused(on bool) string {
 		return "ok"
 	}
 	if on {
+		provaFermaPerSpento() // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
 		autoClickStop()
 		acDisarm()
 		ovPost() // in pausa niente Ctrl+Maiusc+F12
@@ -335,7 +387,9 @@ func setDetIgnored(id string, on bool) string {
 	if !known {
 		return "problema sconosciuto"
 	}
-	updateSettings(func(s *Settings) {
+	var prima []string
+	if !updateSettings(func(s *Settings) {
+		prima = s.DetIgnored
 		out := make([]string, 0, len(s.DetIgnored)+1)
 		for _, x := range s.DetIgnored {
 			if x != id {
@@ -346,7 +400,10 @@ func setDetIgnored(id string, on bool) string {
 			out = append(out, id)
 		}
 		s.DetIgnored = out
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) { s.DetIgnored = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -355,14 +412,24 @@ func setTheme(id, look string) string {
 		return "tema sconosciuto"
 	}
 	// Gaming e Ufficio ricordano ognuna il suo tema (look arriva dall'interfaccia: "ufficio" o "gioco").
-	updateSettings(func(s *Settings) {
+	// fin331-15: con il disco pieno non dice "ok": la pagina rimette il tema di prima e lo dice, e
+	// anche in memoria torna quello di prima (come setAutoUpdate)
+	setMu.Lock()
+	primaT, primaU := settings.Theme, settings.ThemeOffice
+	setMu.Unlock()
+	ok := updateSettings(func(s *Settings) {
 		if look == "ufficio" || (look == "" && s.Profile == "ufficio") {
 			s.ThemeOffice = id
 		} else {
 			s.Theme = id
 		}
 	})
-	return "ok"
+	if !ok {
+		setMu.Lock()
+		settings.Theme, settings.ThemeOffice = primaT, primaU
+		setMu.Unlock()
+	}
+	return salvatoOk(ok)
 }
 
 // setLook cambia solo la modalità di Tasso (Gaming o Ufficio): schermate, tema e strumenti
@@ -375,10 +442,18 @@ func setLook(p string) string {
 	if !modalitaPermessa(p) {
 		return trGo(msgModalitaFissa) // ecosistema.go: l'installatore ha messo solo l'altra modalità
 	}
-	updateSettings(func(s *Settings) {
+	var primaOn bool
+	var primaP string
+	if !updateSettings(func(s *Settings) {
+		primaOn, primaP = s.Onboarded, s.Profile
 		s.Onboarded = true
 		s.Profile = p
-	})
+	}) {
+		// UFF-01: la scelta non è salvata (al prossimo avvio tornerebbe l'altra modalità senza dirlo):
+		// resta la modalità di prima e la pagina lo dice.
+		rimettiInMemoria(func(s *Settings) { s.Onboarded, s.Profile = primaOn, primaP })
+		return trGo(msgSalvaImpossibile)
+	}
 	finePrimaConfig() // analisi_viva.go: adesso le letture possono partire
 	return "ok"
 }
@@ -478,6 +553,22 @@ func loadSettings() {
 			// niente reset: le scelte che si leggono restano, il resto prende i valori di base
 			if !daPrima {
 				scriviAvvio("attenzione: settings.json era rovinato in parte: tenute le scelte leggibili, copia com'era in settings.json.bad")
+				// fin331-15: file tagliato a metà: i campi dopo il taglio li riprendo dalla copia buona
+				// di prima (settings.json.prima), così nessuna scelta torna ai valori di base. Il file
+				// nuovo vince dove si legge (conserva.RiempiTaglio).
+				if pb, e := leggiFileApp(settingsPath() + ".prima"); e == nil && settingsGrezzo != nil {
+					var o Settings
+					if g2, es2 := conserva.Leggi(pb, &o); es2 == conserva.Intero {
+						if fatti := conserva.RiempiTaglio(reflect.TypeOf(Settings{}), settingsGrezzo, g2); len(fatti) > 0 {
+							if r, e := json.Marshal(settingsGrezzo); e == nil {
+								nuove := Settings{Mode: "normale"}
+								conserva.Leggi(r, &nuove)
+								settings = nuove
+								scriviAvvio("settings.json tagliato: ripresi dalla copia di prima (settings.json.prima) " + strconv.Itoa(len(fatti)) + " campi dopo il taglio: " + strings.Join(fatti, ", "))
+							}
+						}
+					}
+				}
 			}
 		}
 		if segretiDopoLettura(&settings) && !settingsReadOnly {
@@ -512,7 +603,39 @@ func loadSettings() {
 		settings.TempCPUSi = true
 		scriviAvvio("aggiornamento: temperatura del processore tenuta accesa (era nel pannellino o nel report di Discord)")
 	}
-	if segnaNovita(&settings, appVersion, time.Now()) && (err == nil || os.IsNotExist(err)) && !settingsReadOnly {
+	// 3.3.1 (controllo sw331-12): nella 3.3 l'isola partiva al 30% di trasparenza e, finché non si
+	// toccava, le sue impostazioni non si salvavano. Dalla 3.3.1 la base è 0 (nera piena), ma solo per
+	// chi installa da zero: chi aveva la 3.3 tiene quello che vedeva (le scelte non cambiano con gli
+	// aggiornamenti). Una volta sola: dopo, Dock non è più vuoto.
+	// Chi installa da zero (o arriva da prima della 3.3, NovitaVer vuota o 3.2) prende subito la base
+	// della 3.3.1 e la salva: al secondo avvio NovitaVer vale "3.3" anche per lui (segnaNovita tiene
+	// solo maggiore.minore) e senza questo verrebbe scambiato per uno che aveva la 3.3.
+	if !settingsReadOnly && settings.Dock == nil && settings.NovitaVer != "3.3" {
+		im := dock.Normalizza(dock.Impostazioni{}, true)
+		settings.Dock = &im
+		if err == nil {
+			saveSettings()
+		}
+	}
+	if err == nil && !settingsReadOnly && settings.Dock == nil && settings.NovitaVer == "3.3" {
+		im := dock.Normalizza(dock.Impostazioni{}, true)
+		im.Gaming.Trasparenza, im.Ufficio.Trasparenza = 30, 30
+		settings.Dock = &im
+		scriviAvvio("aggiornamento: isola tenuta al 30% di trasparenza come nella 3.3")
+		saveSettings() // scritta una volta nel file: una versione futura senza queste righe non la cambia (fin331-18)
+	}
+	cambiateNovita := segnaNovita(&settings, appVersion, time.Now())
+	if segnaInstallDal(&settings, time.Now()) { // 3.3.2: giorno dell'installazione, per il voto (voto.go)
+		cambiateNovita = true
+	}
+	if segnaNovitaPatch(&settings, appVersion, time.Now()) { // fin331-18: la scheda della 3.3.1 ha i suoi 14 giorni
+		cambiateNovita = true
+		novitaPatchAppena = err == nil // collaudo 3.3.2 (D-12): aggiornato adesso (non al primissimo avvio)
+	}
+	if sistemaDateFuture(&settings, time.Now(), true) { // giro 6 (G6-05): caffè, voto e novità salvati nel futuro = oggi
+		cambiateNovita = true
+	}
+	if cambiateNovita && (err == nil || os.IsNotExist(err)) && !settingsReadOnly {
 		saveSettings() // la data delle novità si salva subito: il conto dei 14 giorni parte da qui
 	}
 }
@@ -688,6 +811,15 @@ func updateSettings(f func(s *Settings)) bool {
 	return settingsUltimoOk
 }
 
+// rimettiInMemoria (correzioni-2, UFF-01 e BUG-C2-02): una scelta fatta nella pagina non si è salvata in
+// settings.json (disco pieno, file che non si legge). In memoria torna il valore di prima, così Tasso
+// fa quello che la pagina continua a mostrare; la pagina mostra il messaggio (msgSalvaImpossibile).
+func rimettiInMemoria(f func(s *Settings)) {
+	setMu.Lock()
+	f(&settings)
+	setMu.Unlock()
+}
+
 // setShowAll, setCoverInternet, setAutoUpdate: se settings.json non si salva (disco pieno) in
 // memoria torna il valore di prima, così Tasso in questa sessione fa quello che mostra la pagina.
 func setShowAll(on bool) string {
@@ -723,6 +855,18 @@ func setAutoUpdate(on bool) string {
 	return trGo(msgSalvaImpossibile)
 }
 
+// setHwinfoAuto: "Avvia HWiNFO da solo per le temperature" (giro 4, hwinfo_auto_windows.go).
+func setHwinfoAuto(on bool) string {
+	var prima bool
+	if updateSettings(func(s *Settings) { prima, s.NoHwinfoAuto = s.NoHwinfoAuto, !on }) {
+		return "ok"
+	}
+	setMu.Lock()
+	settings.NoHwinfoAuto = prima
+	setMu.Unlock()
+	return trGo(msgSalvaImpossibile)
+}
+
 // setProfile applica il profilo scelto alla prima apertura (gioco, ufficio, entrambi).
 func setProfile(p string) string {
 	switch p {
@@ -733,10 +877,12 @@ func setProfile(p string) string {
 	if !modalitaPermessa(p) {
 		return trGo(msgModalitaFissa) // ecosistema.go: l'installatore ha messo solo l'altra modalità
 	}
-	updateSettings(func(s *Settings) {
+	if !updateSettings(func(s *Settings) {
 		s.Onboarded = true
 		s.Profile = p
-	})
+	}) {
+		return trGo(msgSalvaImpossibile) // fin331-15: disco pieno, la scelta non è salvata: la pagina lo dice e resta qui
+	}
 	finePrimaConfig() // analisi_viva.go: dopo Continua partono le letture rimandate
 	lookChanged(p == "ufficio")
 	if r := profiloPC(p); r != "ok" {

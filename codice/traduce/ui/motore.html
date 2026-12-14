@@ -29,7 +29,7 @@ async function avviaMozilla(){
 
 window.tt = {
   // dopo aver scaricato una lingua: nuovi traduttori che rileggono l'elenco dei modelli
-  async ricaricaModelli(){
+  async ricaricaModelli(da, a){
     try {
       const nuovo = new LatencyOptimisedTranslator({registryUrl: base+'modelli/registry.json?'+Date.now(), pivotLanguage:'en'});
       await nuovo.translate({from:'en',to:'it',text:'Hello.',html:false});
@@ -37,7 +37,16 @@ window.tt = {
       const fili = Math.max(2, Math.min(4, Math.floor((navigator.hardwareConcurrency||4)/4)));
       const lotto = new BatchTranslator({registryUrl: base+'modelli/registry.json?'+Date.now(), pivotLanguage:'en', workers: fili, batchSize: 8});
       const vl = mozLotto; mozLotto = lotto; setTimeout(()=>{ try { vl && vl.delete && vl.delete(); } catch(e) {} }, 30000);
+      await window.tt.scalda(da, a);
     } catch(e) { console.error('Ricarico i modelli', e); }
+  },
+  // pacco-19: carica subito il modello della coppia scelta (es. inglese → tedesco), anche nei traduttori
+  // a gruppi: la prima scritta nel gioco non aspetta il caricamento. Se la coppia non c'è, niente di male.
+  async scalda(da, a){
+    da = da || 'en'; a = a || 'it';
+    const t = moz, l = mozLotto, prova = {from:da,to:a,text:'Hello.',html:false};
+    if (t) { const w = codaMoz.then(()=>t.translate(prova)); codaMoz = w.catch(()=>{}); try { await w; } catch(e) {} }
+    if (l) { try { const fili = Math.max(2, Math.min(4, Math.floor((navigator.hardwareConcurrency||4)/4))); await Promise.all(Array.from({length: fili}, ()=>l.translate(prova))); } catch(e) {} }
   },
   async moz(id, testo, da, a, lotto){
     da = da || 'en'; a = a || 'it';

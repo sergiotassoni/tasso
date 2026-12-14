@@ -21,6 +21,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+
+	"tasso/maiuscole"
 )
 
 var (
@@ -186,10 +188,9 @@ func exeFromCmd(cmd string) string {
 		}
 		return strings.Trim(c, "\"")
 	}
-	l := strings.ToLower(c)
 	for _, ext := range []string{".exe", ".lnk", ".bat", ".cmd", ".ico", ".dll"} {
-		if i := strings.Index(l, ext); i > 0 {
-			return c[:i+len(ext)]
+		if i, f := maiuscole.Indice(c, ext); i > 0 { // indici del testo vero (D2)
+			return c[:f]
 		}
 	}
 	return c

@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<!-- Tasso PDF - Copyright (C) 2026 Sergio Tassoni - GPL-3.0-or-later -->
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: blob:; worker-src 'self' blob:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Tasso PDF</title>
+<style>
+@font-face{font-family:'TassoArchivo';font-style:normal;font-weight:400 900;font-stretch:62% 125%;src:url(fonts/Archivo.woff2) format('woff2')}
+@font-face{font-family:'TassoOnest';font-style:normal;font-weight:400 700;src:url(fonts/Onest.woff2) format('woff2')}
+@font-face{font-family:'TassoMano';font-style:normal;font-weight:400 700;src:url(fonts/DancingScript.ttf) format('truetype')}
+:root{
+  --bg:#0A0B10;--head:#10121A;--panel:#13151F;--panel2:#181B27;--line:#23273A;--text:#F2F4F8;--muted:#8B91A7;--soft:#C3C7D4;
+  --blu:#4DA8FF;--viola:#A77BFF;--rosso:#FF6B5C;--verde:#2FF3A6;--giallo:#FFB547;
+  --display:'TassoArchivo','Bahnschrift','Segoe UI Variable Display','Segoe UI',sans-serif;
+  --body:'TassoOnest','Segoe UI Variable Text','Segoe UI',system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:var(--body);font-size:14px;overflow:hidden;user-select:none}
+button{font-family:inherit;cursor:pointer;color:inherit}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--verde);outline-offset:2px}
+input,select{font-family:inherit}
+.app{display:flex;flex-direction:column;height:100%}
+header{display:flex;align-items:center;gap:12px;padding:12px 24px;background:var(--head);border-bottom:1px solid var(--line);flex:0 0 auto}
+header img{width:34px;height:34px}
+.brand b{display:block;font-family:var(--display);font-weight:800;font-stretch:108%;font-size:18px;letter-spacing:-.01em}
+.brand small{color:var(--muted);font-size:12px}
+.spazio{flex:1}
+.lingue{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--bg)}
+.lingue button{border:0;background:transparent;color:var(--soft);font-size:12px;font-weight:700;padding:7px 9px;min-width:34px}
+.lingue button:hover{background:var(--panel2)}
+.lingue button.on{background:var(--text);color:var(--bg)}
+.tondo{width:34px;height:34px;border-radius:50%;border:0;background:transparent;display:grid;place-items:center;color:var(--text)}
+.tondo:hover{background:var(--panel2)}
+main{flex:1;min-height:0;position:relative}
+.vista{position:absolute;inset:0;display:none;flex-direction:column;overflow:auto}
+.vista.on{display:flex}
+.contenuto{padding:40px 50px 40px;max-width:1240px;width:100%;margin:0 auto}
+h1{font-family:var(--display);font-weight:800;font-stretch:110%;letter-spacing:-.02em;font-size:32px;margin:0}
+h2{font-family:var(--display);font-weight:700;font-stretch:105%;font-size:20px;margin:0}
+.sub{color:var(--muted);margin:10px 0 0;line-height:1.5;font-size:15px}
+.schede{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:30px}
+@media (max-width:1100px){.schede{grid-template-columns:repeat(2,1fr)}}
+.scheda{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px 22px 22px;display:flex;flex-direction:column;position:relative;overflow:hidden;min-height:285px}
+.scheda::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--c)}
+.scheda .ico{width:56px;height:56px;border-radius:13px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 16%,var(--panel));color:var(--c)}
+.scheda h3{font-family:var(--display);font-weight:800;font-stretch:105%;font-size:20px;margin:22px 0 10px}
+.scheda p{color:var(--soft);line-height:1.55;margin:0 0 22px;flex:1}
+.btn{border:0;border-radius:12px;padding:12px 18px;font-weight:700;font-size:15px;background:var(--panel2);color:var(--text);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;gap:8px;text-wrap:balance}
+.btn:hover{filter:brightness(1.12)}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
+.btn.prim{background:var(--rosso);color:#1A0805;border-color:transparent}
+.btn.grande{width:100%;padding:15px 18px}
+.btn.picc{padding:7px 12px;font-size:13px;border-radius:9px}
+/* barra delle viste di lavoro */
+.barra{display:flex;align-items:center;gap:10px;padding:10px 18px;background:var(--head);border-bottom:1px solid var(--line);flex:0 0 auto;flex-wrap:wrap}
+.barra .nome{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:46vw}
+.barra .nome small{color:var(--muted);font-weight:500;margin-left:6px}
+.avviso{margin:0;padding:10px 18px;background:color-mix(in srgb,var(--giallo) 14%,var(--bg));color:#FFE2B0;border-bottom:1px solid color-mix(in srgb,var(--giallo) 30%,var(--bg));font-size:13px;line-height:1.45;display:flex;gap:10px;align-items:center}
+.avviso.rosso{background:color-mix(in srgb,var(--rosso) 14%,var(--bg));color:#FFD2CC;border-color:color-mix(in srgb,var(--rosso) 30%,var(--bg))}
+.hidden{display:none!important}
+#visore{flex:1;border:0;width:100%;background:#1d1f27}
+/* Unisci */
+.lista{display:flex;flex-direction:column;gap:10px;margin-top:22px}
+.voce{display:flex;align-items:center;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px 12px}
+.voce.trascina{opacity:.4}
+.voce.sopra{border-color:var(--viola);box-shadow:0 0 0 2px color-mix(in srgb,var(--viola) 40%,transparent)}
+.voce .maniglia{cursor:grab;color:var(--muted);padding:6px}
+.voce .min{width:64px;height:64px;flex:0 0 64px;display:grid;place-items:center;background:#fff;border-radius:6px;overflow:hidden}
+.voce .min img,.voce .min canvas{max-width:64px;max-height:64px;transition:transform .2s}
+.voce .testo{flex:1;min-width:0}
+.voce .testo b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.voce .testo small{color:var(--muted);font-size:12px} /* correzioni-2: "5 pagine" a 12 px (era 11,7) */
+.voce .azioni{display:flex;gap:4px}
+.icobtn{width:36px;height:36px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);display:grid;place-items:center;color:var(--soft)}
+.icobtn:hover{color:var(--text);filter:brightness(1.2)}
+.etic{display:inline-block;font-size:12px;font-weight:700;padding:2px 7px;border-radius:6px;background:var(--panel2);color:var(--soft);margin-left:6px}
+.etic.rossa{background:color-mix(in srgb,var(--rosso) 22%,var(--panel));color:#FFC4BC}
+.zona{margin-top:18px;border:2px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--muted)}
+.piede{display:flex;gap:12px;align-items:center;margin-top:22px;flex-wrap:wrap}
+/* Firma */
+.firma-corpo{flex:1;min-height:0;display:flex}
+.attrezzi{width:290px;flex:0 0 290px;background:var(--head);border-right:1px solid var(--line);padding:18px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.attrezzi .btn{justify-content:flex-start}
+/* GR-15 (3.3.2): "Metti la firma" è uno strumento: bordo corallo e fondo leggero; il pieno resta solo a "Salva il PDF firmato" */
+.attrezzi #fUsa.prim{background:color-mix(in srgb,var(--rosso) 16%,var(--panel2));color:var(--text);border-color:var(--rosso)}
+.btn svg{flex:none}
+.attrezzi .sep{height:1px;background:var(--line);margin:4px 0}
+.attrezzi .piccolo{color:var(--muted);font-size:12.5px;line-height:1.45}
+.anteprimaFirma{background:#fff;border-radius:10px;height:80px;display:grid;place-items:center;overflow:hidden}
+.anteprimaFirma img{max-width:92%;max-height:72px}
+.scena{flex:1;min-width:0;overflow:auto;display:flex;flex-direction:column;align-items:center;padding:20px;background:#1a1c24}
+.navpag{display:flex;align-items:center;gap:10px;margin-bottom:12px;color:var(--soft)}
+.foglio{position:relative;box-shadow:0 6px 30px rgba(0,0,0,.5);background:#fff;flex:0 0 auto}
+.foglio canvas{display:block}
+.el{position:absolute;border:1.5px dashed transparent;cursor:move;touch-action:none}
+.el:hover,.el.sel{border-color:var(--viola);background:rgba(167,123,255,.08)}
+.el img{width:100%;height:100%;display:block;pointer-events:none}
+.el .ang{position:absolute;right:-8px;bottom:-8px;width:16px;height:16px;border-radius:50%;background:var(--viola);border:2px solid #fff;cursor:nwse-resize;display:none}
+.el.sel .ang,.el:hover .ang{display:block}
+.el .x{position:absolute;right:-10px;top:-10px;width:20px;height:20px;border-radius:50%;background:var(--rosso);color:#1A0805;border:0;font-weight:900;font-size:12px;line-height:20px;padding:0;display:none}
+.el.sel .x{display:block}
+.riga{display:flex;align-items:center;gap:8px}
+.riga label{display:flex;align-items:center;gap:8px;cursor:pointer}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--viola)}
+input[type=range]{accent-color:var(--viola)}
+.colori{display:flex;gap:8px}
+.colori button{width:28px;height:28px;border-radius:50%;border:2px solid var(--line)}
+.colori button.on{border-color:var(--text)}
+/* Sblocca */
+.box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;margin-top:22px;max-width:720px}
+.campo{display:flex;gap:8px;margin-top:12px}
+.campo input{flex:1;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:15px;user-select:text}
+/* finestre */
+.velo{position:fixed;inset:0;background:rgba(3,4,8,.72);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.velo.on{display:flex}
+.dlg{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:24px;width:min(560px,100%);max-height:90vh;overflow:auto;box-shadow:0 20px 60px rgba(0,0,0,.6)}
+.dlg.largo{width:min(760px,100%)}
+.dlg h2{margin-bottom:10px}
+.dlg p{color:var(--soft);line-height:1.55;white-space:pre-line;margin:8px 0;user-select:text;word-break:break-word}
+.dlg .tasti{display:flex;gap:10px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
+.schede-firma{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:6px 0 14px}
+.schede-firma button{border:0;background:transparent;color:var(--soft);padding:9px 14px;font-weight:700;border-bottom:2px solid transparent}
+.schede-firma button.on{color:var(--text);border-bottom-color:var(--viola)}
+#tavola{background:#fff;border-radius:12px;width:100%;height:220px;touch-action:none;cursor:crosshair;display:block}
+#scrittaNome{font-family:'TassoMano',cursive;font-size:44px;color:#1a3ea8;background:#fff;border-radius:12px;padding:16px;min-height:96px;text-align:center;overflow:hidden;white-space:nowrap}
+#fotoAnteprima{background:#fff repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/16px 16px;border-radius:12px;min-height:150px;display:grid;place-items:center;padding:10px}
+#fotoAnteprima img{max-width:100%;max-height:200px}
+.attesa{display:flex;flex-direction:column;align-items:center;gap:16px;color:var(--soft);font-size:16px}
+.ruota{width:44px;height:44px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--rosso);animation:gira 1s linear infinite}
+@keyframes gira{to{transform:rotate(360deg)}}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--panel2);border:1px solid var(--line);border-radius:14px;padding:12px 16px;display:none;align-items:center;gap:14px;z-index:60;box-shadow:0 10px 30px rgba(0,0,0,.5);max-width:90vw}
+.toast.on{display:flex}
+.toast span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:60vw}
+.toast .btn{white-space:nowrap;flex:none}
+.toast .ok{color:var(--verde);font-weight:900}
+.trascinaVelo{position:fixed;inset:10px;border:3px dashed var(--verde);border-radius:20px;background:rgba(47,243,166,.06);display:none;z-index:40;pointer-events:none}
+.trascinaVelo.on{display:block}
+/* schermata iniziale: trascinamento sulle schede, documenti aperti, menu del tasto destro */
+.scheda{transition:box-shadow .15s,border-color .15s,transform .15s}
+.scheda.bersaglio{border-color:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 55%,transparent),0 18px 50px color-mix(in srgb,var(--c) 25%,transparent);transform:translateY(-3px)}
+.scheda.bersaglio::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--c) 10%,transparent);pointer-events:none}
+.hAperti{margin-top:26px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+#hApertiLista{display:flex;gap:8px;flex-wrap:wrap}
+.chip{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel);border-radius:999px;padding:7px 12px;font-size:13px;font-weight:600;max-width:260px}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip:hover{border-color:var(--rosso)}
+.hMenu{margin-top:34px;padding-top:18px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.hMenu small{color:var(--muted);font-size:12.5px;margin-left:52px}
+.interruttore{display:inline-flex;align-items:center;gap:12px;cursor:pointer;font-weight:600}
+.interruttore input{position:absolute;opacity:0;width:1px;height:1px}
+.levetta{width:40px;height:22px;border-radius:11px;background:var(--panel2);border:1px solid var(--line);position:relative;flex:0 0 40px;transition:background .15s}
+.levetta::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .15s,background .15s}
+.interruttore input:checked+.levetta{background:color-mix(in srgb,var(--rosso) 70%,var(--panel))}
+.interruttore input:checked+.levetta::after{transform:translateX(18px);background:#fff}
+.interruttore input:focus-visible+.levetta{outline:2px solid var(--verde);outline-offset:2px}
+/* vista documento */
+#v-doc{overflow:hidden}
+.dTop{display:flex;align-items:center;gap:6px;padding:0 10px 0 8px;height:46px;background:var(--head);border-bottom:1px solid var(--line);flex:0 0 auto}
+.dIco{width:34px;height:34px;flex:0 0 34px;border-radius:9px;border:0;background:transparent;color:var(--soft);display:grid;place-items:center;padding:0}
+.dIco:hover{background:var(--panel2);color:var(--text)}
+.dIco.on{background:color-mix(in srgb,var(--rosso) 20%,var(--panel));color:#FFB4AA}
+.dIco:disabled{opacity:.35;cursor:default;background:transparent}
+.dHome{color:var(--text)}
+.dTabs{display:flex;gap:2px;align-items:flex-end;align-self:stretch;min-width:0;overflow:hidden;margin-left:4px}
+.dTab{display:flex;align-items:center;gap:8px;height:36px;margin-top:10px;padding:0 8px 0 12px;border-radius:10px 10px 0 0;border:1px solid transparent;border-bottom:0;background:transparent;color:var(--muted);font-weight:600;font-size:13px;max-width:230px;min-width:0;cursor:pointer}
+.dTab:hover{color:var(--text);background:var(--panel)}
+.dTab.on{background:var(--bg);border-color:var(--line);color:var(--text);position:relative}
+.dTab.on::before{content:"";position:absolute;left:10px;right:10px;top:-1px;height:2px;border-radius:2px;background:var(--rosso)}
+.dTab .tn{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dTab .tm{width:7px;height:7px;border-radius:50%;background:var(--giallo);flex:0 0 7px}
+.dTab .tx{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;flex:0 0 22px;border:0;background:transparent;color:var(--muted);padding:0}
+.dTab .tx:hover{background:var(--panel2);color:var(--text)}
+.dTab svg.tf{flex:0 0 16px;color:var(--rosso)}
+.dCerca{display:flex;align-items:center;gap:2px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 2px 0 10px;height:34px}
+.dCerca input{background:transparent;border:0;color:var(--text);width:190px;font-size:13.5px;outline:none;user-select:text}
+.dCerca span{color:var(--muted);font-size:12px;min-width:44px;text-align:right;margin-right:4px}
+.dCerca .dIco{width:28px;height:28px;flex-basis:28px}
+.dSalva{margin-left:6px;gap:7px}
+.dSez{display:flex;align-items:stretch;gap:2px;padding:0 14px;height:42px;background:var(--bg);border-bottom:1px solid var(--line);flex:0 0 auto}
+.dSez button[data-sez]{border:0;background:transparent;color:var(--muted);font-weight:700;font-size:13.5px;padding:0 14px;position:relative;font-family:var(--display);font-stretch:104%;letter-spacing:.01em}
+.dSez button[data-sez]:hover{color:var(--text)}
+.dSez button[data-sez].on{color:var(--text)}
+.dSez button[data-sez].on::after{content:"";position:absolute;left:10px;right:10px;bottom:-1px;height:3px;border-radius:3px 3px 0 0;background:var(--rosso)}
+.dAnnulla{align-self:center;border:1px solid var(--line);background:var(--panel);border-radius:9px;padding:6px 11px;display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--soft)}
+.dAnnulla:hover{color:var(--text);border-color:var(--soft)}
+.dCorpo{flex:1;min-height:0;display:flex;position:relative}
+.dPannello{width:272px;flex:0 0 272px;background:var(--head);border-right:1px solid var(--line);overflow:auto;padding:14px 12px 20px}
+.dPannello.chiuso{display:none}
+.dChiudiPan{position:absolute;left:259px;top:14px;z-index:5;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--panel2);color:var(--soft);display:grid;place-items:center;padding:0}
+.dChiudiPan:hover{color:var(--text)}
+.dChiudiPan.chiuso{left:35px}
+.pTit{font-family:var(--display);font-weight:800;font-stretch:106%;font-size:15px;margin:2px 4px 12px;letter-spacing:-.005em}
+.pVoce{display:flex;align-items:center;gap:11px;width:100%;border:0;background:transparent;border-radius:10px;padding:7px 8px;text-align:left;font-size:13.5px;font-weight:600;color:var(--text)}
+.pVoce:hover{background:var(--panel2)}
+.pVoce.on{background:color-mix(in srgb,var(--rosso) 14%,var(--panel))}
+.pVoce:disabled{opacity:.45;cursor:default;background:transparent}
+.pVoce small{display:block;color:var(--muted);font-weight:500;font-size:12px;margin-top:1px}
+.pIco{width:32px;height:32px;flex:0 0 32px;border-radius:9px;display:grid;place-items:center;background:color-mix(in srgb,var(--c) 17%,var(--panel));color:var(--c)}
+.pGruppo{color:var(--muted);font-size:11.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;margin:16px 8px 6px}
+.pIndietro{display:flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:12.5px;font-weight:600;padding:4px 4px;margin-bottom:8px}
+.pIndietro:hover{color:var(--text)}
+.pTesta{display:flex;align-items:center;gap:10px;margin:0 4px 10px}
+.pTesta h3{margin:0;font-family:var(--display);font-weight:800;font-stretch:105%;font-size:16px}
+.pDesc{color:var(--soft);font-size:12.5px;line-height:1.5;margin:0 4px 12px}
+.pAvviso{background:color-mix(in srgb,var(--giallo) 12%,var(--panel));border:1px solid color-mix(in srgb,var(--giallo) 30%,var(--line));color:#FFE2B0;border-radius:10px;padding:9px 11px;font-size:12px;line-height:1.45;margin:0 4px 12px}
+.pAvviso.rosso{background:color-mix(in srgb,var(--rosso) 12%,var(--panel));border-color:color-mix(in srgb,var(--rosso) 35%,var(--line));color:#FFD2CC}
+.pCampo{display:flex;flex-direction:column;gap:5px;margin:0 4px 12px;font-size:12.5px;color:var(--soft);font-weight:600}
+.pCampo input[type=text],.pCampo input[type=password],.pCampo input[type=number],.pCampo select,.pCampo textarea{background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:8px 10px;font-size:13.5px;font-family:inherit;user-select:text;width:100%}
+.pCampo textarea{resize:vertical;min-height:64px}
+.pRiga{display:flex;gap:8px;align-items:center}
+.pRiga>*{flex:1;min-width:0}
+.pCheck{display:flex;align-items:center;gap:9px;margin:0 4px 10px;font-size:13px;cursor:pointer}
+.pCheck input{flex:0 0 auto;accent-color:var(--rosso)}
+.pScelte{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--bg)}
+.pScelte button{flex:1;border:0;background:transparent;color:var(--soft);padding:7px 4px;font-size:12.5px;font-weight:700}
+.pScelte button.on{background:var(--panel2);color:var(--text);box-shadow:inset 0 -2px 0 var(--rosso)}
+.pColori{display:flex;gap:7px;flex-wrap:wrap}
+.pColori button{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);padding:0}
+.pColori button.on{border-color:var(--text);box-shadow:0 0 0 2px var(--bg) inset}
+.pAzioni{display:flex;flex-direction:column;gap:8px;margin:16px 4px 0}
+.pAzioni .btn{width:100%}
+.pRisultato{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 4px 0;font-size:13px;line-height:1.5}
+.pRisultato b{font-family:var(--display);font-size:20px;font-weight:800;display:block;margin:2px 0}
+.pRisultato .verde{color:var(--verde)}
+.pPiccolo{color:var(--muted);font-size:12px;line-height:1.45;margin:6px 4px}
+input[type=range].pRange{width:100%;accent-color:var(--rosso)}
+.pNd{opacity:.5}
+.pNd .pIco{filter:grayscale(1)}
+.dRapidi{width:48px;flex:0 0 48px;background:var(--bg);border-right:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0;position:relative}
+.dRapidi .sep{width:24px;height:1px;background:var(--line);margin:4px 0}
+.rColori{position:absolute;left:52px;z-index:20;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:8px;display:flex;flex-direction:column;gap:8px;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.rColori .pColori{flex-direction:column}
+.dCentro{flex:1;min-width:0;display:flex;flex-direction:column;background:#1d1f27}
+.fascia{display:flex;align-items:center;gap:10px;padding:9px 12px 9px 16px;font-size:13px;line-height:1.4;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--blu) 12%,var(--bg));color:#CFE6FF}
+.fascia.giallo{background:color-mix(in srgb,var(--giallo) 13%,var(--bg));color:#FFE2B0}
+.fascia.rosso{background:color-mix(in srgb,var(--rosso) 13%,var(--bg));color:#FFD2CC}
+.fascia span{flex:1}
+.fascia .dIco{width:26px;height:26px;flex-basis:26px;color:inherit}
+.dArea{flex:1;min-height:0;position:relative}
+#visore{position:absolute;inset:0;width:100%;height:100%;border:0;background:#1d1f27}
+.dScatto{position:absolute;inset:0;z-index:4;cursor:crosshair;background:rgba(0,0,0,.08)}
+#dScattoR{position:absolute;border:2px dashed var(--rosso);background:rgba(255,107,92,.12);display:none}
+.dEditor,.dOrg{position:absolute;inset:0;z-index:3;background:#1a1c24;overflow:auto}
+.dEditor{display:flex;flex-direction:column;align-items:center;padding:14px 20px 30px}
+.dEditor .foglio{cursor:default}
+.dEditor.disegna .foglio{cursor:crosshair}
+.eAiuto{color:var(--muted);font-size:12.5px;margin-left:12px}
+.el.testo{border-style:dashed}
+.el .tt{white-space:pre;line-height:1.2;pointer-events:none;transform-origin:0 0}
+.el.link{background:rgba(77,168,255,.16);border:1.5px solid var(--blu)!important}
+.el.link .lb{position:absolute;left:0;top:-20px;font-size:12px;background:var(--blu);color:#04111F;padding:1px 6px;border-radius:5px;white-space:nowrap;font-weight:700;max-width:260px;overflow:hidden;text-overflow:ellipsis}
+.el.oscura{background:#000;border:1.5px solid var(--rosso)!important}
+.oBarra{position:sticky;top:0;z-index:2;display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 18px;background:color-mix(in srgb,#1a1c24 92%,transparent);backdrop-filter:blur(6px);border-bottom:1px solid var(--line)}
+.oBarra .info{color:var(--muted);font-size:12.5px}
+.oGriglia{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px;padding:20px 22px 40px}
+.oCarta{position:relative;border-radius:12px;padding:10px 10px 8px;background:var(--panel);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:8px;cursor:grab}
+.oCarta:hover{border-color:#3a3f57}
+.oCarta.sel{border-color:var(--rosso);box-shadow:0 0 0 2px color-mix(in srgb,var(--rosso) 45%,transparent)}
+.oCarta.sopra{border-color:var(--viola);box-shadow:-4px 0 0 0 var(--viola)}
+.oCarta.trascina{opacity:.35}
+.oCarta .oMin{width:120px;height:150px;display:grid;place-items:center}
+.oCarta .oMin>*{max-width:120px;max-height:150px;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.4);transition:transform .2s}
+.oCarta .oMin .vuota{width:96px;height:136px}
+.oCarta .oNum{font-size:12px;color:var(--soft);font-weight:700}
+.oCarta .oNum em{font-style:normal;color:var(--viola);font-weight:600;margin-left:4px}
+.oCarta .oAz{position:absolute;top:6px;right:6px;display:none;gap:3px}
+.oCarta:hover .oAz,.oCarta.sel .oAz{display:flex}
+.oCarta .oAz button{width:26px;height:26px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);display:grid;place-items:center;padding:0;color:var(--soft)}
+.oCarta .oAz button:hover{color:var(--text)}
+.oCarta .oSpunta{position:absolute;top:8px;left:8px;width:18px;height:18px;accent-color:var(--rosso)}
+.dMini{width:150px;flex:0 0 150px;background:var(--head);border-left:1px solid var(--line);overflow:auto;padding:12px 0 20px;display:flex;flex-direction:column;align-items:center;gap:12px}
+.mPag{display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer;border:0;background:transparent;padding:0}
+.mPag .mBox{width:104px;display:grid;place-items:center;border-radius:4px;outline:2px solid transparent;outline-offset:3px;background:#fff}
+.mPag canvas{display:block;max-width:104px}
+.mPag span{font-size:12px;color:var(--muted);font-weight:600}
+.mPag.on .mBox{outline-color:var(--rosso)}
+.mPag.on span{color:var(--text)}
+.dNav{width:46px;flex:0 0 46px;background:var(--bg);border-left:1px solid var(--line);display:flex;flex-direction:column;align-items:center;gap:4px;padding:10px 0}
+.nPag{display:flex;flex-direction:column;align-items:center;gap:2px;margin:6px 0 2px}
+.nPag input{width:36px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:7px;color:var(--text);font-size:12.5px;padding:4px 0;font-weight:700;user-select:text}
+.nPag span{font-size:12px;color:var(--muted)}
+.nSep{width:22px;height:1px;background:var(--line);margin:6px 0}
+::-webkit-scrollbar{width:11px;height:11px}::-webkit-scrollbar-thumb{background:#2c3044;border-radius:8px;border:3px solid transparent;background-clip:padding-box}::-webkit-scrollbar-track{background:transparent}
+.oCarta .oSpunta{appearance:none;-webkit-appearance:none;border:2px solid #4a5070;border-radius:5px;background:var(--panel2);display:grid;place-items:center;margin:0;cursor:pointer}
+.oCarta .oSpunta:checked{background:var(--rosso);border-color:var(--rosso)}
+.oCarta .oSpunta:checked::after{content:"";width:5px;height:9px;border:solid #1A0805;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+.nZoom{font-size:12px;color:var(--muted);font-weight:700}
+/* "Il tuo nome" (Ecosistema Tasso 3.2): nella barra in basso della schermata iniziale e nella sua finestrella */
+.pieNome{margin-top:auto;display:flex;align-items:center;gap:8px;padding:9px max(50px,calc((100% - 1240px) / 2 + 50px));border-top:1px solid var(--line);background:var(--head);font-size:12.5px;color:var(--muted);flex:none}
+.pieNome svg{color:var(--rosso);flex:none}
+.pieNome b{color:var(--text);font-weight:700;max-width:320px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pieNome button{background:none;border:0;padding:2px 4px;color:#FF9A8E;font:inherit;font-weight:700;cursor:pointer;border-radius:4px}
+.pieNome button:hover{text-decoration:underline}
+.pieNome .fatto{color:var(--verde);margin-left:6px}
+#nomeMod{position:fixed;inset:0;background:rgba(5,6,10,.66);display:none;place-items:center;z-index:90;padding:20px}
+#nomeMod.on{display:grid}
+#nomeMod .box{margin:0;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px;width:min(500px,100%);display:flex;flex-direction:column;gap:12px;box-shadow:0 20px 60px rgba(0,0,0,.55)}
+#nomeMod h2{font-size:17px;margin:0}
+#nomeMod p{margin:0;color:var(--soft);line-height:1.55;font-size:13.5px}
+#nomeMod .riga{display:flex;align-items:center;gap:10px}
+#nomeMod input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:10px;color:var(--text);padding:11px 12px;font-size:16px;font-weight:700;user-select:text}
+#nomeMod input:focus{outline:none;border-color:color-mix(in srgb,var(--rosso) 60%,var(--line))}
+#nomeMod input.err{border-color:var(--giallo)}
+#nomeMod .cont{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#nomeMod .cont.err{color:var(--giallo)}
+#nomeMod .msg{font-size:12.5px;color:var(--muted);line-height:1.5}
+#nomeMod .msg.err{color:var(--giallo);font-weight:700}
+#nomeMod .solo{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--muted)}
+#nomeMod .solo svg{color:var(--rosso)}
+#nomeMod .bottoni{display:flex;justify-content:flex-end;gap:10px;margin-top:4px}
+/* controllo 17: niente schermata vuota all'avvio (A3), angolo tra le barre (B1), "Seite 1 von 40" su una riga (M8),
+   selettori allineati ai campi (B4), miniatura scelta non tagliata (B5), presa più grande sugli elementi della firma (M10),
+   finestra "Crea la firma" sempre alta uguale (B11) */
+html:not(.pronta) .app{visibility:hidden}
+::-webkit-scrollbar-corner{background:transparent}
+#ePagNum,#fPagNum{white-space:nowrap}
+.dPannello>div>.pScelte{margin:-4px 4px 14px}
+.mPag{scroll-margin:12px}
+.el::before{content:"";position:absolute;inset:-8px}
+#dFirma [data-pannello]{min-height:293px}
+/* --- fix331 (sw331-15/20, gra331-19/22/24/26/33/35) --- */
+/* la presa larga (8 px intorno) solo dove serve: in Oscura/Link (modo disegno) un clic vicino a un rettangolo ne disegna uno nuovo */
+.el::before{content:none}
+.dEditor:not(.disegna) .el::before,#fFoglio .el::before{content:"";position:absolute;inset:-8px}
+/* fuoco: lingue in alto con l'anello dentro (il riquadro taglia quello fuori); campo Cerca col bordo verde */
+.lingue button:focus-visible{outline-offset:-2px}
+.dCerca:focus-within{border-color:var(--verde)}
+/* barra in alto del documento con 3 documenti e la ricerca: "Salva copia" su una riga, schede leggibili */
+.dSalva{white-space:nowrap;flex:none}
+.dCerca{flex:0 1 auto;min-width:0}
+.dCerca input{width:190px;min-width:60px;flex:1 1 auto}
+.dTab{flex:0 1 auto;min-width:76px}
+.dTab.on{min-width:124px}
+@media (max-width:1000px){.dSalva>span[data-t]{display:none}.dSalva{padding:7px 10px}}
+/* "Crea la firma" su schermi bassi: i tasti finali si vedono */
+@media (max-height:640px){#dFirma [data-pannello]{min-height:0}#tavola{height:150px}}
+/* la X per eliminare sta sopra l'elemento, non lo copre; l'etichetta del link va sotto */
+.el .x{top:-26px;right:-10px}
+.el.link .lb{top:calc(100% + 10px);max-width:min(260px,40vw)}
+/* il cerchio "chiudi/apri pannello" in basso, dove la colonna rapida è vuota */
+.dChiudiPan{top:auto;bottom:16px}
+.dChiudiPan.chiuso{left:11px}
+/* il messaggio "Salvato" sta sotto le finestre di dialogo */
+.toast{z-index:45}
+/* Organizza: tasti solo icona sotto 1300 px (il nome nel suggerimento), separatore verticale */
+@media (max-width:1300px){.oBarra .btn.picc>span{display:none}.oBarra .btn.picc{padding:7px 9px}}
+.oBarra .nSep{width:1px;height:22px;margin:0 4px}
+.pScelte button{line-height:1.25}
+/* interruttore come quello di Tasso e dell'isola (pallino bianco, senza bordo); acceso resta rosso */
+.levetta{border:0;background:color-mix(in srgb,var(--muted) 35%,var(--panel2))}
+.levetta::after{left:3px;top:3px;background:#fff}
+/* prima apertura su 1366x768 al 125%: i 4 strumenti in una riga */
+@media (max-width:1100px) and (min-width:860px) and (max-height:760px){.schede{grid-template-columns:repeat(4,1fr);gap:12px;margin-top:22px}.contenuto{padding:28px 30px}.scheda{padding:18px;min-height:0}.scheda h3{font-size:18px}}
+/* finestra molto bassa (1366x768 al 200%): testata più stretta, il documento ha spazio */
+@media (max-height:440px){header{padding:6px 16px}header .brand small{display:none}header img,header .tp-logo{width:26px;height:26px}}
+/* numeri di zoom e pagine che non ballano; niente parola sola in fondo ai paragrafi (gra331-32). Solo text-wrap-style: non cambia dove il testo va a capo o no */
+.nZoom,.nPag{font-variant-numeric:tabular-nums}
+p,small{text-wrap-style:pretty}h1,h2{text-wrap-style:balance}
+/* solo per i lettori di schermo (giro 3, P4) */
+.soloLettore{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Contrasto elevato di Windows (giro 3, P4): bordi, selezioni e pulsanti visibili con i colori di sistema */
+@media (forced-colors:active){
+.btn,.tondo,.icobtn,.dIco,.toast,.velo .attesa,.lingue button,.schede-firma button,.pScelte button{border:1px solid ButtonText}
+.btn.prim,.dIco.on,.lingue button.on,.schede-firma button.on,.pScelte button.on,.colori button.on,.pColori button.on{outline:2px solid Highlight;outline-offset:1px}
+.pColori button,.colori button{forced-color-adjust:none;border:1px solid CanvasText}
+.el:hover,.el.sel{border-color:Highlight}
+.el .x{forced-color-adjust:none;background:ButtonFace;color:ButtonText;border:1px solid ButtonText}
+.velo{background:Canvas}
+:focus-visible{outline:2px solid Highlight!important;outline-offset:2px}
+/* F5E-03: col Tab sulla lingua, sul colore della firma (e sugli altri pulsanti GIÀ scelti) il fuoco si vede */
+.btn.prim:focus-visible,.dIco.on:focus-visible,.lingue button.on:focus-visible,.schede-firma button.on:focus-visible,.pScelte button.on:focus-visible,.colori button.on:focus-visible,.pColori button.on:focus-visible{outline:3px solid CanvasText!important;outline-offset:3px!important}
+/* PDF5-B-01 A: l'interruttore "tasto destro" (fondo e pallino spariti) con bordo e colori di sistema, come in Tasso; acceso = Highlight */
+.levetta{forced-color-adjust:none;background:Canvas;border:1px solid ButtonText}
+.levetta::after{forced-color-adjust:none;background:ButtonText}
+.interruttore input:checked+.levetta{background:Highlight;border-color:Highlight}
+.interruttore input:checked+.levetta::after{background:HighlightText}
+.interruttore input:focus-visible+.levetta{outline:3px solid CanvasText;outline-offset:2px}
+/* PDF5-B-01 B: la tavola dove si firma resta bianca (l'inchiostro è scuro) e ha il bordo */
+#tavola{forced-color-adjust:none;background:#fff;border:2px solid CanvasText}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <svg class="tp-logo" width="34" height="34" viewBox="0 0 256 256" aria-hidden="true"><style>.tp-look{animation:tp-look-k 7s ease-in-out infinite;transform-box:fill-box;transform-origin:center}.tp-pup{animation:tp-blink-k 7s infinite;transform-box:fill-box;transform-origin:center}@keyframes tp-look-k{0%,38%,100%{transform:translateX(0)}44%,54%{transform:translateX(-45%)}60%,70%{transform:translateX(45%)}76%{transform:translateX(0)}}@keyframes tp-blink-k{0%,20%,24%,86%,90%,100%{transform:scaleY(1)}22%,88%{transform:scaleY(.1)}}@media (prefers-reduced-motion:reduce){.tp-look,.tp-pup{animation:none}}</style><g transform="scale(1.28)"><defs><linearGradient id="tp-tg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FF8576"/><stop offset="1" stop-color="#DC2F2A"/></linearGradient><linearGradient id="tp-sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF" stop-opacity=".28"/><stop offset=".5" stop-color="#FFFFFF" stop-opacity="0"/></linearGradient></defs><rect x="4" y="4" width="192" height="192" rx="46" fill="url(#tp-tg)"/><rect x="4" y="4" width="192" height="96" rx="46" fill="url(#tp-sh)" opacity="1"/><rect x="4.0" y="4.0" width="192" height="192" rx="46.0" fill="none" stroke="#AE1F1C" stroke-width="4"/><g transform="translate(100 92) scale(.86) translate(-100 -100)"><path d="M100 172 L34 94 L58 38 L142 38 L166 94 Z" fill="#07080D" stroke="#07080D" stroke-width="9" stroke-linejoin="round"/><path d="M100 172 L34 94 L58 38 L142 38 L166 94 Z" fill="#F7F8FB"/><path d="M58 38 L86 38 L94 122 L76 132 L44 104 Z" fill="#07080D"/><path d="M142 38 L114 38 L106 122 L124 132 L156 104 Z" fill="#07080D"/><g class="tp-look"><circle class="tp-pup" cx="74" cy="98" r="9" fill="#FF6B5C"/></g><g class="tp-look"><circle class="tp-pup" cx="126" cy="98" r="9" fill="#FF6B5C"/></g></g><path d="M38 122 H138 L162 146 V174 Q162 184 152 184 H48 Q38 184 38 174 Z" fill="#F7F8FB" stroke="#07080D" stroke-width="6" stroke-linejoin="round"/><path d="M138 122 V140 Q138 146 144 146 H162 Z" fill="#C6CBD6" stroke="#07080D" stroke-width="4" stroke-linejoin="round"/><rect x="56" y="144" width="62" height="8" rx="4" fill="#07080D"/><path d="M56 172 C61 160 68 158 67 167 C66 176 75 174 80 166 C83 162 85 167 88 170 H100" fill="none" stroke="#E0362E" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></g></svg>
+    <div class="brand"><b>Tasso PDF</b><small data-t="sottotitolo"></small></div>
+    <div class="spazio"></div>
+    <div class="lingue" id="lingue"></div>
+    <button class="tondo" id="btnInfo" data-tt="info"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-5M12 8h.01" stroke-linecap="round"/></svg></button>
+  </header>
+  <main>
+    <!-- HOME -->
+    <section class="vista on" id="v-home">
+      <div class="contenuto">
+        <h1 data-t="cosa"></h1>
+        <p class="sub" data-t="cosaSub"></p>
+        <div class="schede">
+          <div class="scheda" data-azione="apri" style="--c:var(--blu)">
+            <div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><circle cx="11.5" cy="14.5" r="2.5"/><path d="M13.3 16.3 15 18"/></svg></div>
+            <h3 data-t="apriT"></h3><p data-t="apriD"></p>
+            <button class="btn prim grande" id="hApri" data-t="apriB"></button>
+          </div>
+          <div class="scheda" data-azione="unisci" style="--c:var(--viola)">
+            <div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="12" height="14" rx="2"/><rect x="9" y="7" width="12" height="14" rx="2"/><path d="M15 11v6M12 14h6"/></svg></div>
+            <h3 data-t="unisciT"></h3><p data-t="unisciD"></p>
+            <button class="btn prim grande" id="hUnisci" data-t="unisciB"></button>
+          </div>
+          <div class="scheda" data-azione="firma" style="--c:var(--rosso)">
+            <div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17c2-4 4-8 5-8s-1 6 1 6 3-5 4-5-1 4 1 4 3-2 4-2"/><path d="M3 21h18"/></svg></div>
+            <h3 data-t="firmaT"></h3><p data-t="firmaD"></p>
+            <button class="btn prim grande" id="hFirma" data-t="firmaB"></button>
+          </div>
+          <div class="scheda" data-azione="sblocca" style="--c:var(--verde)">
+            <div class="ico"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/><path d="M12 15v2"/></svg></div>
+            <h3 data-t="sbloccaT"></h3><p data-t="sbloccaD"></p>
+            <button class="btn prim grande" id="hSblocca" data-t="sbloccaB"></button>
+          </div>
+        </div>
+        <div class="hAperti hidden" id="hAperti"><span data-t="documentiAperti"></span><div id="hApertiLista"></div></div>
+        <div class="hMenu hidden" id="hMenu"><label class="interruttore"><input type="checkbox" id="hMenuIn"><span class="levetta"></span><span data-t="menuTasto"></span></label><small data-t="menuTastoSub"></small></div>
+      </div>
+      <footer class="pieNome" id="pieNome"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span data-t="nomeTuo"></span><b id="nomeB" translate="no"></b><button type="button" id="nomeBtn"></button><span class="fatto" id="nomeFatto" role="status"></span></footer>
+    </section>
+
+    <!-- DOCUMENTO (la vista completa di un PDF aperto) -->
+    <section class="vista" id="v-doc">
+      <div class="dTop">
+        <button class="dIco dHome" id="dHome" data-tt="home"></button>
+        <div class="dTabs" id="dTabs"></div>
+        <button class="dIco" id="dPiu" data-tt="apriAltro"></button>
+        <div class="spazio"></div>
+        <div class="dCerca hidden" id="dCercaBox"><input id="dCercaIn" type="search" spellcheck="false"><span id="dCercaN"></span><button class="dIco" id="dCercaSu" data-tt="precedente"></button><button class="dIco" id="dCercaGiu" data-tt="successivo"></button></div>
+        <button class="dIco" id="dCerca" data-tt="cercaTasto"></button>
+        <button class="dIco" id="dStampa" data-tt="stampaTasto"></button>
+        <button class="btn picc prim dSalva" id="dSalva" data-tt="salvaCopia"><span id="dSalvaIco"></span><span data-t="salvaCopia"></span></button>
+      </div>
+      <div class="dSez" id="dSez">
+        <button data-sez="tutti" data-t="sezTutti"></button>
+        <button data-sez="modifica" data-t="sezModifica"></button>
+        <button data-sez="converti" data-t="sezConverti"></button>
+        <button data-sez="firma" data-t="sezFirma"></button>
+        <div class="spazio"></div>
+        <button class="dAnnulla hidden" id="dAnnulla"><span id="dAnnullaIco"></span><span data-t="annullaModifica"></span></button>
+      </div>
+      <div class="dCorpo">
+        <aside class="dPannello" id="dPannello"></aside>
+        <button class="dChiudiPan" id="dChiudiPan" data-tt="pannello"></button>
+        <div class="dRapidi" id="dRapidi"></div>
+        <div class="dCentro">
+          <div id="dFasce"></div>
+          <div class="dArea" id="dArea">
+            <iframe id="visore" title="PDF"></iframe>
+            <div class="dScatto hidden" id="dScatto"><div id="dScattoR"></div></div>
+            <div class="dEditor hidden" id="dEditor">
+              <div class="navpag"><button class="icobtn" id="ePrec" data-tt="paginaPrec"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button><span id="ePagNum"></span><button class="icobtn" id="eSucc" data-tt="paginaSucc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button><span class="eAiuto" id="eAiuto"></span></div>
+              <div class="foglio" id="eFoglio"><canvas id="eCanvas"></canvas></div>
+            </div>
+            <div class="dOrg hidden" id="dOrg">
+              <div class="oBarra" id="oBarra"></div>
+              <div class="oGriglia" id="oGriglia"></div>
+            </div>
+          </div>
+        </div>
+        <aside class="dMini hidden" id="dMini"></aside>
+        <div class="dNav" id="dNav">
+          <button class="dIco" id="nMini" data-tt="miniature"></button>
+          <div class="nPag"><input id="nPagIn" inputmode="numeric" autocomplete="off" data-al="numPagina" aria-describedby="nPagTot"><span id="nPagTot"></span></div>
+          <button class="dIco" id="nSu" data-tt="paginaPrec"></button>
+          <button class="dIco" id="nGiu" data-tt="paginaSucc"></button>
+          <div class="nSep"></div>
+          <button class="dIco" id="nRuota" data-tt="ruotaVista"></button>
+          <button class="dIco" id="nPiu" data-tt="zoomPiu"></button>
+          <span class="nZoom" id="nZoom"></span>
+          <button class="dIco" id="nMeno" data-tt="zoomMeno"></button>
+          <button class="dIco" id="nAdatta" data-tt="adatta"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- UNISCI -->
+    <section class="vista" id="v-unisci">
+      <div class="barra">
+        <button class="btn picc" data-indietro data-t="indietro"></button>
+        <div class="nome" data-t="unisciTitolo"></div>
+      </div>
+      <div class="contenuto">
+        <h1 data-t="unisciTitolo"></h1>
+        <p class="sub" data-t="unisciSub"></p>
+        <div class="lista" id="uLista"></div>
+        <div class="zona" id="uZona" data-t="unisciVuoto"></div>
+        <div class="piede">
+          <button class="btn" id="uAggiungi" data-t="aggiungi"></button>
+          <div class="spazio"></div>
+          <button class="btn prim" id="uSalva" data-t="unisciSalva"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FIRMA -->
+    <section class="vista" id="v-firma">
+      <div class="barra">
+        <button class="btn picc" data-indietro data-t="indietro"></button>
+        <div class="nome" id="fNome"></div>
+        <div class="spazio"></div>
+        <button class="btn picc" id="fCambia" data-t="firmaB"></button>
+        <button class="btn picc prim" id="fSalva" data-t="firmaSalva"></button>
+      </div>
+      <p class="avviso"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:0 0 18px"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span data-t="firmaAvviso"></span></p>
+      <p class="avviso hidden" id="fAvvisoDig"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex:0 0 18px"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span data-t="firmaDigitaleAvviso"></span></p>
+      <div class="firma-corpo">
+        <div class="attrezzi">
+          <div class="anteprimaFirma" id="fAnteprima"></div>
+          <button class="btn" id="fCrea" data-t="creaFirma"></button>
+          <button class="btn prim" id="fUsa" data-t="usaFirma"></button>
+          <div class="sep"></div>
+          <button class="btn" id="fData" data-t="data"></button>
+          <button class="btn" id="fTesto" data-t="testo"></button>
+          <button class="btn" id="fSpunta" data-t="spunta"></button>
+          <div class="sep"></div>
+          <div class="riga"><span class="piccolo" data-t="colore"></span><div class="colori" id="fColori"><button data-c="#1a3ea8" class="on" style="background:#1a3ea8" data-tt="blu"></button><button data-c="#111111" style="background:#111" data-tt="nero"></button></div></div>
+          <div class="riga hidden" id="fTutteRiga"><label><input type="checkbox" id="fTutte"><span data-t="tuttePagine"></span></label></div>
+          <p class="piccolo" data-t="trascinaQui"></p>
+        </div>
+        <div class="scena" id="fScena">
+          <div class="navpag">
+            <button class="icobtn" id="fPrec" data-tt="paginaPrec"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>
+            <span id="fPagNum"></span>
+            <button class="icobtn" id="fSucc" data-tt="paginaSucc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
+          </div>
+          <div class="foglio" id="fFoglio"><canvas id="fCanvas"></canvas></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SBLOCCA -->
+    <section class="vista" id="v-sblocca">
+      <div class="barra">
+        <button class="btn picc" data-indietro data-t="indietro"></button>
+        <div class="nome" id="sNome"></div>
+      </div>
+      <div class="contenuto">
+        <h1 data-t="sbloccaTitolo"></h1>
+        <p class="sub" data-t="sbloccaSub"></p>
+        <p class="sub" style="color:#FFE2B0" data-t="sbloccaEtica"></p>
+        <div class="box">
+          <p id="sStato" style="margin:0;line-height:1.5"></p>
+          <div class="campo hidden" id="sCampo">
+            <input type="password" id="sPw" autocomplete="off" spellcheck="false">
+            <button class="btn" id="sMostra" data-t="mostraPw"></button>
+          </div>
+          <div class="riga hidden" id="sConfermaRiga" style="margin-top:12px"><label><input type="checkbox" id="sConferma"><span data-t="sbloccaConferma"></span></label></div>
+          <p id="sErrore" class="hidden" style="color:#FFB0A6;margin:10px 0 0"></p>
+          <div class="piede">
+            <button class="btn" id="sAltro" data-t="sbloccaB"></button>
+            <div class="spazio"></div>
+            <button class="btn prim" id="sVai" data-t="sbloccaBtn"></button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <div id="nomeMod" role="dialog" aria-modal="true" aria-labelledby="nomeTit"><div class="box">
+    <h2 id="nomeTit" data-t="nomeTitolo"></h2>
+    <p data-t="nomeSotto"></p>
+    <div class="riga"><input type="text" id="nomeIn" spellcheck="false" autocomplete="off" aria-describedby="nomeMsg"><span class="cont" id="nomeCont" aria-hidden="true"></span></div>
+    <div class="msg" id="nomeMsg" role="status" aria-live="polite"></div>
+    <div class="solo"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span data-t="nomeSoloPc"></span></div>
+    <div class="bottoni"><button class="btn" id="nomeNo" data-t="annulla"></button><button class="btn prim" id="nomeSi" data-t="nomeSalva"></button></div>
+  </div></div>
+</div>
+
+<!-- finestre -->
+<div class="velo" id="dMsg"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dMsgT" aria-describedby="dMsgP"><h2 id="dMsgT"></h2><p id="dMsgP"></p><div class="tasti" id="dMsgTasti"></div></div></div>
+<div class="velo" id="dPw"><div class="dlg">
+  <h2 data-t="pwTitolo"></h2><p id="dPwP"></p>
+  <div class="campo"><input type="password" id="dPwIn" autocomplete="off" spellcheck="false"></div>
+  <p id="dPwErr" class="hidden" style="color:#FFB0A6"></p>
+  <div class="tasti"><button class="btn" id="dPwNo" data-t="annulla"></button><button class="btn prim" id="dPwOk" data-t="ok"></button></div>
+</div></div>
+<div class="velo" id="dTesto"><div class="dlg">
+  <h2 data-t="testo"></h2><p data-t="testoChiedi"></p>
+  <div class="campo"><input type="text" id="dTestoIn" maxlength="300" spellcheck="false"></div>
+  <div class="tasti"><button class="btn" id="dTestoNo" data-t="annulla"></button><button class="btn prim" id="dTestoOk" data-t="ok"></button></div>
+</div></div>
+<div class="velo" id="dFirma"><div class="dlg largo">
+  <h2 data-t="creaFirma"></h2>
+  <div class="schede-firma">
+    <button data-scheda="disegna" class="on" data-t="disegna"></button>
+    <button data-scheda="scrivi" data-t="scrivi"></button>
+    <button data-scheda="foto" data-t="daFoto"></button>
+  </div>
+  <div data-pannello="disegna">
+    <p data-t="disegnaSub"></p>
+    <canvas id="tavola"></canvas>
+    <div class="tasti" style="justify-content:flex-start;margin-top:10px"><button class="btn picc" id="tCancella" data-t="cancella"></button></div>
+  </div>
+  <div data-pannello="scrivi" class="hidden">
+    <p data-t="scriviSub"></p>
+    <div class="campo"><input type="text" id="tNome" maxlength="60" spellcheck="false"></div>
+    <div id="scrittaNome" style="margin-top:12px"></div>
+  </div>
+  <div data-pannello="foto" class="hidden">
+    <p data-t="fotoSub"></p>
+    <input type="file" id="tFotoFile" accept="image/png,image/jpeg" class="hidden">
+    <button class="btn picc" id="tFotoScegli" data-t="scegliFoto"></button>
+    <div class="riga" style="margin:12px 0"><span class="piccolo" data-t="sogliaSfondo"></span><input type="range" id="tSoglia" min="80" max="250" value="170" style="flex:1"></div>
+    <div id="fotoAnteprima"></div>
+  </div>
+  <div class="riga" style="margin-top:14px"><label><input type="checkbox" id="tRicorda"><span data-t="ricorda"></span></label></div>
+  <div class="tasti">
+    <button class="btn hidden" id="tDimentica" data-t="dimenticaFirma" style="margin-right:auto"></button>
+    <button class="btn" id="tNo" data-t="annulla"></button>
+    <button class="btn prim" id="tOk" data-t="firmaPronta"></button>
+  </div>
+</div></div>
+<div class="velo" id="dAttesa"><div class="attesa"><div class="ruota"></div><span id="dAttesaT"></span></div></div>
+<div class="toast" id="toast"><span class="ok" aria-hidden="true">&#10003;</span><span id="toastT"></span><button class="btn picc" id="toastMostra" data-t="mostra"></button><button class="tondo" id="toastX" data-tt="chiudi"><span aria-hidden="true">&#10005;</span></button></div>
+<div class="soloLettore" id="annuncio" role="status" aria-live="polite" aria-atomic="true"></div>
+<div class="trascinaVelo" id="trascinaVelo"></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

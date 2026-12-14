@@ -546,6 +546,7 @@ func epicGratis() ([]fzOfferta, error) {
 		if slug != "" && slugOk(slug) {
 			u = "https://store.epicgames.com/it/p/" + url.PathEscape(slug)
 		}
+		u = sitoInLingua(u) // fin331-04: la pagina di Epic nella lingua di Tasso (drivers.go, sitiInLingua)
 		img := ""
 		for _, tipo := range []string{"OfferImageWide", "DieselStoreFrontWide", "featuredMedia", "Thumbnail", "DieselGameBoxWide"} {
 			for _, k := range e.KeyImages {
@@ -944,7 +945,7 @@ func dockAgendaLeggi(dir string) {
 		return
 	}
 	partito := time.Now().Unix()
-	args := `-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "` + ps + `"`
+	args := `-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "` + ps + `"` // fin331-06: niente -WindowStyle Hidden, la finestra la nasconde già avviaDaUtente (SW_HIDE)
 	if err := avviaDaUtente(sysExe("powershell.exe"), args, dir, true); err != nil {
 		if errors.Is(err, windows.ERROR_ACCESS_DISABLED_BY_POLICY) {
 			fallita("bloccati") // AppLocker vieta powershell.exe: è il blocco dell'ufficio

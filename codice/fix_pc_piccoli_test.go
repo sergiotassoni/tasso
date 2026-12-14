@@ -96,7 +96,7 @@ func TestRisolviRisultatoInRisolvi(t *testing.T) {
 	for _, q := range []string{
 		`<div id="fixRunHost" style="display:contents"></div>`,
 		`inFix = CURVIEW === 'fix'; RUN_FIX_NEXT = inFix;`,
-		`else show(inFix ? 'fix' : 'clean');`,
+		`else if (!(inFix && CURVIEW === 'fix')) show(inFix ? 'fix' : 'clean');`, // pacco-05: già in Risolvi niente salto in cima
 		`runHost(RUN_FIX_NEXT && !p.level); RUN_FIX_NEXT = false;`,
 	} {
 		if !strings.Contains(h, q) {

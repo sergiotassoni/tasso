@@ -65,10 +65,18 @@ func setDiscord(url string, on bool) string {
 			return "Windows non mi lascia proteggere l'indirizzo del webhook: non lo salvo."
 		}
 	}
-	updateSettings(func(s *Settings) {
+	var pW, pE, pV string
+	var pOn bool
+	if !updateSettings(func(s *Settings) {
+		pW, pE, pV, pOn = s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio, s.DiscordOn
 		s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio = url, enc, ""
 		s.DiscordOn = on
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) {
+			s.DiscordWebhook, s.DiscordWebhookEnc, s.DiscordWebhookVecchio, s.DiscordOn = pW, pE, pV, pOn
+		})
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -76,7 +84,11 @@ func setDiscordEvery(h int) string {
 	if !discordEveryOK[h] {
 		return "Scegli 3, 6, 12 o 24 ore."
 	}
-	updateSettings(func(s *Settings) { s.DiscordEvery = h })
+	var prima int
+	if !updateSettings(func(s *Settings) { prima, s.DiscordEvery = s.DiscordEvery, h }) {
+		rimettiInMemoria(func(s *Settings) { s.DiscordEvery = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
@@ -121,7 +133,10 @@ func startDiscordReporter() {
 			if on {
 				every := time.Duration(discordEvery()) * time.Hour
 				t, err := time.Parse(time.RFC3339, last)
-				if err != nil || time.Since(t) >= every || t.After(time.Now()) {
+				// 3.3.1 (fin331-07 B4, fin331-09): in partita il report aspetta. Salute e sensori sono
+				// PowerShell pesanti (disco e processore occupati: scatti nel gioco). Riprova al giro dopo,
+				// tra 10 minuti, come la pulizia programmata.
+				if (err != nil || time.Since(t) >= every || t.After(time.Now())) && !discordInPartita() {
 					if e := sendDiscordStatus(""); e == errWebhookGone {
 						// Il webhook è stato cancellato su Discord: spengo l'invio automatico.
 						updateSettings(func(s *Settings) { s.DiscordOn = false })
@@ -131,6 +146,11 @@ func startDiscordReporter() {
 			time.Sleep(10 * time.Minute)
 		}
 	}()
+}
+
+// discordInPartita: si sta giocando (gioco riconosciuto o programma a schermo intero davanti)?
+func discordInPartita() bool {
+	return runningGame() != "" || primoPianoSchermoIntero()
 }
 
 // discordAfterClean: dopo una pulizia completa manda il riepilogo, se attivo.
@@ -621,7 +641,7 @@ func modeName(m string) string {
 	case "film":
 		return "Film"
 	case "silenzioso":
-		return "Silenzioso"
+		return "Silenziosa"
 	case "", "normale":
 		return "Normale"
 	case "originale":

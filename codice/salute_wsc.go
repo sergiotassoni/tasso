@@ -20,7 +20,8 @@ const (
 )
 
 // statoWSC: "ok" (acceso e aggiornato), "poor" (spento o non aggiornato), "off" (nessuno attivo o
-// in pausa), "" se Windows non risponde (allora lo script usa Defender come prima).
+// in pausa), "" se Windows non risponde. È solo il primo indizio: il giudizio lo dà sicurezza/
+// (sicurezza_windows.go), che con "poor", "off" o "" guarda Defender e firewall direttamente.
 func statoWSC(provider uint32) string {
 	if pWscHealth.Find() != nil {
 		return ""
@@ -61,7 +62,8 @@ func statoWSC(provider uint32) string {
 	return <-ch
 }
 
-// healthScriptPronto: lo script della Salute con lo stato di antivirus e firewall già letto.
+// healthScriptPronto: lo script della Salute. Antivirus e firewall arrivano già giudicati
+// ($TassoSicAV, $TassoSicFW: writeScript in runner.go, sicurezza_windows.go).
 func healthScriptPronto() string {
-	return "$TassoAV = '" + statoWSC(wscAntivirus) + "'\n$TassoFW = '" + statoWSC(wscFirewall) + "'\n" + healthScript
+	return healthScript
 }

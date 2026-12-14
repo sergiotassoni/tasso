@@ -138,6 +138,7 @@ const (
 	wmMostra      = wmApp + 3 // mostra/nascondi la finestrella
 	wmTasti       = wmApp + 4 // registra di nuovo i tasti rapidi
 	wmGancioVuole = wmApp + 5 // al filo del gancio: wParam 1 = c'è un gioco davanti (metti il gancio), 0 = toglilo
+	wmTastoSolo   = wmApp + 6 // alla finestrella: wParam 1 = registra il tasto che accende (gioco con anti-cheat), 0 = toglilo
 
 	smXVirtual  = 76
 	smYVirtual  = 77
@@ -784,6 +785,9 @@ func ovProc(hwnd, msg, wp, lp uintptr) uintptr {
 	case wmSeleziona:
 		apriSelezione()
 		return 0
+	case wmTastoSolo:
+		tastoSoloNelGioco(hwnd, wp == 1)
+		return 0
 	case wmTasti:
 		pag := tastiDaRegistrare.Load()
 		if pag == nil {
@@ -999,6 +1003,8 @@ func registraTasti(h uintptr, t map[string]uint32) []string {
 	for _, id := range idTasti {
 		pUnregisterHotKey.Call(h, id)
 	}
+	soloTastoOra.Store(false)
+	defer soloTastoGen.Add(1) // seguiGiocoDavanti rimette il tasto, se serve (i tasti sono appena stati tolti)
 	// Traduzione spenta (resta solo il tasto che la accende, F7): niente tasto rapido di tutto
 	// Windows. Solo il gancio della tastiera, che lo prende quando davanti c'è un gioco (anche
 	// a schermo intero non conosciuto); negli altri programmi F7 resta loro (Word, browser…:
@@ -1009,10 +1015,13 @@ func registraTasti(h uintptr, t map[string]uint32) []string {
 				presi[c] = id
 			}
 		}
+		soloTastoCodice.Store(t["pagina"])
+		soloTastoOra.Store(true) // prima del gancio: seguiGiocoDavanti lo legge da subito
 		aggiornaGancio(h, presi)
 		if gancioOra.Load() != nil {
 			return nil
 		}
+		soloTastoOra.Store(false)
 		presi = map[uint32]uintptr{} // niente gancio: si torna al tasto rapido normale
 	}
 	for nome, id := range idTasti {
@@ -1030,6 +1039,48 @@ func registraTasti(h uintptr, t map[string]uint32) []string {
 	aggiornaGancio(h, presi)
 	sort.Strings(falliti)
 	return falliti
+}
+
+// 3.3.1 (fin331-09): a traduzione spenta, nei giochi con anti-cheat niente gancio della tastiera.
+// Lì il tasto che accende la traduzione si registra come un tasto rapido normale solo finché quel
+// gioco è davanti (il gioco vede anche lui il tasto: va bene). Vanguard, Easy Anti-Cheat, BattlEye
+// e FACEIT guardano proprio i ganci della tastiera dentro le partite: Tasso non ne mette.
+var (
+	soloTastoOra    atomic.Bool   // registraTasti ha scelto "solo il tasto che accende, col gancio"
+	soloTastoCodice atomic.Uint32 // il tasto che accende (come in tasti.go)
+	soloTastoGen    atomic.Uint32 // cresce a ogni registraTasti (che toglie tutti i tasti)
+)
+
+// tastoSoloNelGioco (sul filo della finestrella, da wmTastoSolo): mette o toglie il tasto che accende
+// come tasto rapido normale. Fa qualcosa solo se la traduzione è spenta (soloTastoOra): a traduzione
+// accesa i tasti sono di registraTasti e non si toccano.
+func tastoSoloNelGioco(h uintptr, metti bool) {
+	if !soloTastoOra.Load() {
+		return
+	}
+	pUnregisterHotKey.Call(h, tastoPagina)
+	if c := soloTastoCodice.Load(); metti && c != 0 {
+		pRegisterHotKey.Call(h, tastoPagina, uintptr(c>>16)|0x4000, uintptr(c&0xFFFF)) // 0x4000: MOD_NOREPEAT
+	}
+}
+
+// giocoConAntiCheatDavanti: la finestra h è di un gioco riconosciuto con anti-cheat.
+func giocoConAntiCheatDavanti(h uintptr) bool {
+	g, ok := riconosciGioco(percorsoDiFinestra(h))
+	return ok && ConAntiCheat(g)
+}
+
+// statoGancio (3.3.1): cosa serve con la finestra davanti. 0 = niente, 1 = gancio della tastiera,
+// 2 = niente gancio ma il tasto che accende come tasto rapido normale (gioco con anti-cheat a
+// traduzione spenta).
+func statoGancio(gioco, antiCheat, soloTasto bool) int {
+	switch {
+	case !gioco:
+		return 0
+	case antiCheat && soloTasto:
+		return 2
+	}
+	return 1
 }
 
 // soloTastoNelGioco: i tasti sono solo quello che accende la traduzione (traduzione spenta).
@@ -1233,8 +1284,9 @@ func seguiGiocoDavanti(g *istanzaGancio, ferma <-chan struct{}) {
 	defer guard("gioco-davanti")
 	defer g.giocoInPrimo.Store(0)
 	var ultimo uintptr
-	var gioco bool
+	var gioco, antiCheat bool
 	vuole := -1 // l'ultima richiesta al filo del gancio (-1 = nessuna ancora)
+	var genVisto uint32
 	var quando time.Time
 	t := time.NewTicker(250 * time.Millisecond)
 	defer t.Stop()
@@ -1244,6 +1296,7 @@ func seguiGiocoDavanti(g *istanzaGancio, ferma <-chan struct{}) {
 			// un gioco riconosciuto, o una finestra che la traduzione considera un gioco (anche a
 			// schermo intero non conosciuto): lì i tasti di Tasso sono di Tasso
 			ultimo, quando, gioco = fg, time.Now(), finestraDiGioco(fg) || finestraPerTradurre(fg)
+			antiCheat = gioco && giocoConAntiCheatDavanti(fg)
 			ricordaGioco(fg, gioco, quando)
 		}
 		if gioco {
@@ -1251,14 +1304,24 @@ func seguiGiocoDavanti(g *istanzaGancio, ferma <-chan struct{}) {
 		} else {
 			g.giocoInPrimo.Store(0)
 		}
-		// gancio della tastiera solo con un gioco davanti: si chiede al suo filo di metterlo o toglierlo
-		v := 0
-		if gioco {
-			v = 1
-		}
-		if v != vuole {
-			if r, _, _ := pPostThreadMsg.Call(uintptr(g.id), wmGancioVuole, uintptr(v), 0); r != 0 {
-				vuole = v
+		// gancio della tastiera solo con un gioco davanti: si chiede al suo filo di metterlo o toglierlo.
+		// 3.3.1: a traduzione spenta, nei giochi con anti-cheat al posto del gancio il tasto rapido normale.
+		v := statoGancio(gioco, antiCheat, soloTastoOra.Load())
+		gen := soloTastoGen.Load()
+		if v != vuole || (v == 2 && gen != genVisto) {
+			metti := uintptr(0)
+			if v == 1 {
+				metti = 1
+			}
+			if r, _, _ := pPostThreadMsg.Call(uintptr(g.id), wmGancioVuole, metti, 0); r != 0 {
+				if h := ovGancio.Load(); h != 0 && (v == 2 || vuole == 2) {
+					tasto := uintptr(0)
+					if v == 2 {
+						tasto = 1
+					}
+					pPostMessage.Call(h, wmTastoSolo, tasto, 0)
+				}
+				vuole, genVisto = v, gen
 			}
 		}
 		select {

@@ -40,7 +40,8 @@ M = 18 * mm
 
 st = {
     'h1': ParagraphStyle('h1', fontName='PopB', fontSize=22, leading=27, textColor=INK, spaceBefore=4, spaceAfter=8),
-    'h2': ParagraphStyle('h2', fontName='PopB', fontSize=13.5, leading=18, textColor=INK, spaceBefore=12, spaceAfter=4),
+    # GR-04 (3.3.2): keepWithNext, un titolo non resta mai da solo in fondo alla pagina
+    'h2': ParagraphStyle('h2', fontName='PopB', fontSize=13.5, leading=18, textColor=INK, spaceBefore=12, spaceAfter=4, keepWithNext=1),
     'p': ParagraphStyle('p', fontName='Pop', fontSize=10, leading=15, textColor=INK, spaceAfter=6),
     'small': ParagraphStyle('small', fontName='Pop', fontSize=8.8, leading=12.5, textColor=MUTED),
     'li': ParagraphStyle('li', fontName='Pop', fontSize=10, leading=14.5, textColor=INK, leftIndent=14, bulletIndent=2, spaceAfter=3),
@@ -120,7 +121,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Pulisce, ripara e spinge il tuo PC. In un clic.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3  ·  Windows 10 e 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.2  ·  Windows 10 e 11  ·  2026')
     c.restoreState()
 
 
@@ -140,7 +141,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3')
+                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.2')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -298,7 +299,7 @@ SCHEDE = [
     ('fix_game_ping', 'Ping alto o lag online', 'Il "ping" è il tempo che serve a un tuo comando per arrivare al server del gioco. Tasso svuota la memoria degli indirizzi internet, rimette la rete di Windows come deve essere, ferma la condivisione nascosta degli aggiornamenti e ti dice se il Wi-Fi ti sta rallentando.'),
     ('fix_game_launcher', 'Steam, Epic o altri launcher non si aprono', 'Il "launcher" è il programma da cui apri i giochi (Steam, Epic, EA, Battle.net, Riot, Ubisoft, GOG). Se resta bianco, nero o non si apre, Tasso lo chiude e svuota le sue pagine salvate. Giochi, account e salvataggi non vengono toccati.'),
     ('fix_game_screen', 'Schermo nero o risoluzione sbagliata', 'Prova a far ripartire la scheda video senza riavviare il PC (lo schermo lampeggia) e ti spiega i tasti per rimettere il gioco a schermo intero o lo schermo giusto.'),
-    ('fix_game_fps', 'Pochi FPS (il gioco va lento)', 'Gli "FPS" sono le immagini al secondo: più sono, più il gioco è fluido. Tasso sceglie il piano energetico più veloce per il tuo PC, accende la Modalità Gioco e ti dice cosa sta rubando potenza (batteria, memoria piena, programmi pesanti).'),
+    ('fix_game_fps', 'Pochi FPS (il gioco va lento)', 'Gli "FPS" sono le immagini al secondo: più sono, più il gioco è fluido. Sui PC fissi Tasso sceglie il piano energetico più veloce (sui portatili non lo cambia, come Ottimizza tutto), accende la Modalità Gioco e ti dice cosa sta rubando potenza (batteria, memoria piena, programmi pesanti).'),
     ('fix_game_xbox', 'App Xbox e Game Pass non vanno', "Quando i giochi Game Pass non si installano, non partono o ti chiedono sempre l'accesso: Tasso riavvia i servizi Xbox di Windows e ripara l'app Xbox e lo Store."),
     ('fix_game_anticheat', "Errore dell'anti-cheat", 'L\'"anti-cheat" è il programma che blocca chi bara nei giochi online (Vanguard di LoL e Valorant, Easy Anti-Cheat di Fortnite e Apex, BattlEye). Se un altro programma l\'ha spento il gioco non parte: Tasso lo rimette a posto senza toccare i suoi file.'),
     ('fix_game_mouse', 'La mira con il mouse non è precisa', 'Spegne l\'"accelerazione" del puntatore di Windows: lo stesso movimento del mouse sposta la mira sempre della stessa quantità, piano o veloce. Si torna indietro con un doppio clic.'),
@@ -414,9 +415,12 @@ S += [P('<b>Il Boost</b>', 'h2'),
       P('Premi <b>BOOST</b> (in Home, nella pagina Giochi o nel menu dell\'icona vicino all\'orologio). Tasso:')]
 S += bullets(['mette la modalità <b>Gaming</b> (piano energetico al massimo, Modalità Gioco di Windows, notifiche in pausa);',
               'spegne la registrazione in sottofondo di Windows e accende le ottimizzazioni per i giochi in finestra;',
-              'chiude con gentilezza i programmi di sincronizzazione e chat rimasti aperti <b>in sottofondo, senza finestra</b> (come OneDrive, Dropbox, Teams, Zoom). Non chiude mai Discord, OBS e i programmi per lo stream, Spotify, Steam e gli altri launcher, i browser e niente che abbia una finestra aperta. In <b>Cosa chiude il Boost</b> puoi segnare i programmi da lasciare sempre aperti.'])
-S += [P('Con il Boost acceso, <b>dopo due minuti di gioco</b> Tasso misura gli FPS (FPS medi, cali e scatti) con Intel PresentMon, da fuori, senza entrare nel gioco. Il Boost <b>si spegne da solo dopo 15 minuti senza giochi aperti</b>; con <b>Rimetti com\'era</b> lo spegni subito: torna la modalità di prima e si riaprono i programmi chiusi. Con <b>Boost automatico</b> (Impostazioni di Tasso) parte da solo quando apri un gioco.')]
-S += [box('Onestamente', ['Le regolazioni di Windows di solito danno pochi FPS in più (spesso da 0 al 10%), soprattutto sui PC con tanti programmi aperti e sui portatili. Il Boost non aggiunge potenza che il PC non ha: lo prepara e poi rimette tutto com\'era.'], AMBER, AMBER_BG)]
+              'chiude con gentilezza i programmi di sincronizzazione e chat rimasti aperti <b>in sottofondo, senza finestra</b> (come OneDrive, Dropbox, Teams, Zoom). Non chiude mai Discord, OBS e i programmi per lo stream, Spotify, Steam e gli altri launcher, i browser e niente che abbia una finestra aperta. In <b>Cosa chiude il Boost</b> puoi segnare i programmi da lasciare sempre aperti;',
+              'dà una priorità più bassa ai programmi noti in sottofondo (sincronizzazione, launcher, aggiornamenti) e toglie loro la memoria che non usano; mette in pausa la <b>Ricerca di Windows</b>. La priorità del gioco non la tocca: Windows la gestisce già bene.'])
+S += [P('Appena acceso, nella carta del Boost vedi <b>cosa ha fatto davvero</b>, con le cifre vere (per esempio «Memoria liberata: 312 MB», «3 programmi in sottofondo rallentati», «Ricerca di Windows in pausa»). Se non c\'era niente da cambiare leggi «Boost attivo: il PC era già sistemato». Finché è acceso vedi da quanti minuti.')]
+S += [P('<b>Test Boost</b>: con il gioco aperto misura 60 secondi senza e 60 secondi con il Boost e ti dice in una frase com\'è andata: «Il Boost aiuta», «Nessuna differenza misurabile» oppure «Con questo gioco il Boost non aiuta: meglio giocare senza». I numeri veri sono in <b>Dettagli</b>.')]
+S += [P('Con il Boost acceso, <b>dopo due minuti di gioco</b> Tasso misura gli FPS (FPS medi, cali e scatti) con Intel PresentMon, da fuori, senza entrare nel gioco. Il Boost <b>si spegne da solo dopo 30 minuti senza giochi aperti</b>; con <b>Rimetti com\'era</b> lo spegni subito: torna la modalità di prima e si riaprono i programmi chiusi. Con <b>Boost automatico</b> (Impostazioni di Tasso) parte da solo quando apri un gioco.')]
+S += [box('Onestamente', ['Il Boost non promette FPS in più: su tanti PC il gioco va già al massimo. Aiuta soprattutto i PC con tanti programmi aperti. Non aggiunge potenza che il PC non ha: lo prepara e poi rimette tutto com\'era. Con <b>Test Boost</b> lo misuri nel tuo gioco.'], AMBER, AMBER_BG)]
 S += [P('<b>La pagina Giochi</b>', 'h2')]
 S += [table([['Scheda', 'Cosa c\'è'],
              ['<b>I miei giochi</b>', 'Tutti i giochi del PC (Steam, Epic, GOG, EA, Ubisoft, Battle.net, Xbox, Riot e quelli aggiunti a mano con <b>Aggiungi un gioco</b>). Le copertine dei giochi Steam arrivano da Steam; per gli altri solo con <b>Copertine dei giochi da internet</b> acceso.'],
@@ -494,13 +498,13 @@ for g, lst in UFFICIO:
         rows.append(['<b>%s</b>' % _esc(n), _esc(d)])
 S += tableS(rows, [56 * mm, W - 2 * M - 56 * mm], insieme=gruppi)
 S += [P('<b>Driver di tutto il PC</b>', 'h2'),
-      P('In fondo a Risolvi un problema. <b>Controlla le periferiche</b> e <b>Cerca driver nuovi</b>: Tasso aggiorna quelli che può da Windows Update (driver certificati da Microsoft) e per il resto apre il sito ufficiale del produttore; per le schede NVIDIA può installare il driver del sito NVIDIA, solo quando lo chiedi e dopo aver controllato la firma di NVIDIA. Non usare mai i programmi che "aggiornano tutti i driver" o i siti di "driver gratis".')]
+      P('In fondo a Risolvi un problema. <b>Controlla le periferiche</b> e <b>Cerca driver nuovi</b>: Tasso aggiorna quelli che può da Windows Update (driver certificati da Microsoft) e per il resto apre il sito ufficiale del produttore; per le schede NVIDIA può installare il driver del sito NVIDIA, solo quando lo chiedi e dopo aver controllato la firma di NVIDIA. Non usare mai i programmi che "aggiornano tutti i driver" o i siti di "driver gratis". Se una periferica non si avvia (<b>codice 10</b>), la guida passo passo spiega anche lo <b>spegnimento completo</b> (l\'avvio rapido di Windows non spegne del tutto): stacca la corrente per 30 secondi e riaccendi. Con <b>Spegni del tutto il PC</b> lo fa Tasso, sempre dopo la tua conferma e mai mentre sta lavorando o con il Boost acceso.')]
 
 # 7 Altre pagine
 S += chapter(7, 'Le altre pagine di Pulisci e ripara', 'conosci e sistema il PC')
 S += tableS([['Pagina', 'Cosa fa'],
-             ['<b>Avvio del PC</b>', '<b>Programmi all\'avvio</b>: un interruttore per ognuno; meno sono, prima il PC è pronto. Tasso ti avvisa se se ne aggiunge uno nuovo. <b>Modalità</b> del PC: Normale, Gaming, FPS competitivo, Film, Silenzioso (in Ufficio: Normale, Film e Silenzioso). Per giocare usa il Boost.'],
-             ['<b>Programmi</b>', 'Disinstalla i programmi <b>per bene</b>: dopo, Tasso cerca le cartelle rimaste e te le fa buttare nel Cestino. <b>App preinstallate</b>: i giochini e le app pubblicitarie di Windows (<b>Rimuovi le selezionate</b>). <b>Aggiornamenti dei programmi</b> con winget: <b>Cerca aggiornamenti</b>, poi <b>Aggiorna i selezionati</b>. Non disinstallare da qui giochi e launcher, né i programmi del lavoro.'],
+             ['<b>Avvio del PC</b>', '<b>Programmi all\'avvio</b>: un interruttore per ognuno; meno sono, prima il PC è pronto. Tasso ti avvisa se se ne aggiunge uno nuovo. <b>Modalità</b> del PC: Normale, Gaming, FPS competitivo, Film, Silenziosa (in Ufficio: Normale, Film e Silenziosa). Per giocare usa il Boost.'],
+             ['<b>Programmi</b>', 'Disinstalla i programmi <b>per bene</b>: dopo, Tasso cerca le cartelle rimaste e te le fa buttare nel Cestino. <b>App preinstallate</b>: i giochini e le app pubblicitarie di Windows (<b>Rimuovi le selezionate</b>). <b>Aggiornamenti dei programmi</b> con winget: <b>Cerca aggiornamenti</b>, poi <b>Aggiorna i selezionati</b>. Se un programma non si aggiorna, sotto il nome Tasso dice perché e c\'è <b>Escludi dagli aggiornamenti</b>: gli esclusi vanno in fondo, rimetti la spunta per riaverli. Non disinstallare da qui giochi e launcher, né i programmi del lavoro.'],
              ['<b>Internet</b>', '<b>Test di velocità</b> (circa 30 secondi), <b>Ping ai server dei giochi</b> (circa 20 secondi), <b>La tua connessione</b> con qualche consiglio, <b>Wi-Fi salvati e password</b>: le password sono nascoste con i pallini e appaiono solo con <b>Mostra</b>.'],
              ['<b>Hardware</b>', 'Uso dei componenti dal vivo, l\'elenco dei componenti, i dischi, il <b>BIOS della scheda madre</b> (<b>Cerca la pagina ufficiale</b>: Tasso non aggiorna il BIOS da solo) e la scheda video, con il pannello NVIDIA o AMD. La temperatura del processore appare con HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor aperto.'],
              ['<b>Prestazioni+</b> (solo Gaming)', 'Più potenza con controlli di sicurezza: Tasso guarda i componenti e ti consiglia cosa fare. Non cambia da solo frequenze o voltaggi: ti apre gli strumenti ufficiali e ti guida.'],
@@ -542,6 +546,7 @@ S += tableS([['Impostazione', 'Cosa fa'],
              ['<b>Aspetto</b>', 'I temi: tocca una scheda e Tasso cambia colore subito. Gaming e Ufficio ricordano ognuna il suo tema. Se vuoi, <b>Metti quello del tema</b> come sfondo del desktop; <b>Rimetti il mio</b> torna al tuo. Qui ci sono anche <b>Mostra tutte le funzioni</b> e <b>Copertine dei giochi da internet</b> (spento).'],
              ['<b>Avvisi</b>', 'Scegli di cosa vuoi che Tasso ti avvisi; spegni quello che non ti interessa.'],
              ['<b>Backup e collegamenti</b>', '<b>Backup foto e documenti</b> copia (non sposta) Foto, Documenti, Desktop, Video e Musica dove scegli tu. <b>Collegamento sul Desktop</b>.'],
+             ['<b>Temperature del processore</b>', '<b>Avvia HWiNFO da solo per le temperature</b> (acceso di base, anche per chi aggiorna): se la temperatura non arriva, Tasso apre da solo l\'HWiNFO che hai già, solo con la firma giusta. Windows può chiederti il permesso finché non usi <b>Sistema HWiNFO</b>: questo pulsante copia HWiNFO in una cartella protetta di Tasso (Programmi\\Tasso\\strumenti\\HWiNFO) e da lì lo apre sempre senza richieste. Il tuo HWiNFO resta dov\'è. Se scarichi un HWiNFO più nuovo, Tasso aggiorna la copia da solo, oppure compare <b>Aggiorna la copia di HWiNFO</b>. Se chiudi tu HWiNFO, per 12 ore non lo riapre. <b>Come avere le temperature</b> apre la pagina ufficiale di HWiNFO.'],
              ['<b>Interruttori</b>', '<b>Tasso acceso</b>, <b>Avvia con Windows</b>, <b>Apri Tasso senza la domanda di Windows</b>, <b>Resta acceso vicino all\'orologio</b>, <b>Boost automatico</b> (in Gaming), <b>Avvisi intelligenti</b> (piccoli avvisi in basso a destra, per esempio disco quasi pieno; mentre giochi con il Boost solo temperatura e salute dei dischi).'],
              ['<b>Stato del PC su Discord</b>', 'Spento di base. Tasso manda in un tuo canale Discord il report del PC ogni tot ore e dopo ogni pulizia. Serve l\'indirizzo (webhook) del canale: la guida è dentro Tasso. Da Discord si può solo leggere, non comandare il PC.'],
              ['<b>Aiuta a migliorare Tasso</b>', 'Numeri anonimi, spenti finché non dici sì. Niente nome, niente file.'],
@@ -582,11 +587,28 @@ faq = [
     ('Dove salva le sue cose?', 'Nella cartella <b>%LOCALAPPDATA%\\Tasso</b>: impostazioni, registri di ogni pulizia e Portachiavi cifrato.'),
     ('Una pulizia ci mette tanto: è normale?', 'Sì per Profonda ed Eccezionale: aggiornamenti di Windows, riparazione e deframmentazione possono richiedere tempo. Se un passaggio si blocca troppo a lungo, Tasso lo salta e va avanti.'),
     ('Si apre una finestra bianca o un messaggio su WebView2.', 'Manca un componente gratuito di Microsoft: accetta di aprire la pagina ufficiale, installalo, poi riapri Tasso.'),
+    ('Posso usare il PC dal telefono?', 'Sì, con <b>Tasso Telecomando</b> (novità della 3.3.2). Lo trovi nel menu a sinistra, in <b>Impostazioni &gt; Telecomando</b>: è spento finché non lo accendi tu e funziona solo con Tasso aperto con i permessi di amministratore. Acceso, Tasso mostra un codice QR: lo inquadri con la fotocamera del telefono (sulla stessa rete Wi-Fi) e vedi lo schermo del PC dal vivo, che tocchi con le dita; ci sono anche mouse, tastiera, telecomando per Netflix e YouTube e i pulsanti di Tasso. Ogni telefono ha la sua chiave: <b>Stacca</b> lo butta fuori subito e cambia il QR (rientra solo inquadrando il QR nuovo o scrivendo il codice a 6 cifre), <b>Scollega tutti</b> butta fuori tutti e cambia il QR. Al massimo 8 dispositivi. Se il PC ha più schermi, in alto sul telefono scegli quale vedere e usare. Non mostrare il QR in diretta o in foto: è come una chiave.'),
+    ('HWiNFO si apre da solo e Windows chiede il permesso: è normale?', 'Sì. Se la temperatura del processore non arriva, Tasso apre da solo l\'HWiNFO che hai già (solo con la firma giusta del suo autore) e HWiNFO chiede i permessi di amministratore. Per non vedere più la richiesta usa <b>Sistema HWiNFO</b> in <b>Impostazioni &gt; Temperature del processore</b>. Se non lo vuoi, spegni lì <b>Avvia HWiNFO da solo per le temperature</b>.'),
     ('Ho un problema o un\'idea: a chi lo dico?', 'Usa <b>Scrivici</b> dentro Tasso o scrivi a <b>tasso.services@proton.me</b>.'),
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.2', 'small')]
 
+# GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
+# subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).
+import io
+from reportlab.pdfgen.canvas import Canvas
+_misura = Canvas(io.BytesIO())
+S2 = []
+for i, f in enumerate(S):
+    if isinstance(f, Paragraph) and f.style.name == 'h2' and not (S2 and isinstance(S2[-1], CondPageBreak)):
+        nxt = S[i + 1] if i + 1 < len(S) else None
+        serve = 30 * mm
+        if nxt is not None and not isinstance(nxt, Paragraph):  # tabella o riquadro: non si spezza, serve tutto
+            serve = min(nxt.wrapOn(_misura, W - 2 * M, H)[1], 120 * mm) + 14 * mm
+        S2.append(CondPageBreak(serve))
+    S2.append(f)
+S = S2
 doc.build(S)
 print('ok')

@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"tasso/aspettagioco"
 )
 
 // ovChat: il riquadro con i messaggi tradotti, accanto alla chat del gioco.
@@ -74,6 +76,33 @@ func zonaChatPresente(i Impostazioni) bool {
 	return false
 }
 
+// finestraDelGioco (giro 9, LoL di Sergio): dopo che Tasso è andato a icona, la finestra su cui
+// disegnare il riquadro. Un gioco a schermo intero lasciato con Alt+Tab resta ridotto a icona e non
+// torna davanti da solo: prima dopo 3 secondi Tasso diceva "Apri prima il gioco". Adesso, se davanti
+// non c'è un gioco, dice "Torna nel gioco: lo aspetto per 20 secondi" e guarda ogni secondo. Se in
+// 20 secondi non arriva un gioco, vale come prima una finestra qualsiasi che non sia Tasso (ma non il
+// desktop). 0 = niente.
+func finestraDelGioco() uintptr {
+	time.Sleep(3 * time.Second)
+	var fg uintptr
+	guarda := func() bool {
+		fg, _, _ = pGetForeground.Call()
+		return fg != 0 && finestraPerTradurre(fg)
+	}
+	if guarda() {
+		return fg
+	}
+	emetti("info", map[string]string{"testo": aspettagioco.MsgAspetto})
+	if aspettagioco.Aspetta(aspettagioco.Secondi*time.Second, aspettagioco.Passo, guarda, nil, time.Sleep) {
+		return fg
+	}
+	fg, _, _ = pGetForeground.Call()
+	if fg == 0 || !finestraComePrima(exeDiFinestra(fg), eNostro(exeDiFinestra(fg))) {
+		return 0
+	}
+	return fg
+}
+
 // scegliZonaChat: Tasso va a icona, così davanti torna il gioco; dopo 3 secondi si apre il velo
 // per disegnare il riquadro della chat sopra il gioco vero (non alla cieca).
 func scegliZonaChat() {
@@ -84,9 +113,8 @@ func scegliZonaChat() {
 		h = uintptr(wv.Window())
 		pShowWindow.Call(h, 6) // SW_MINIMIZE
 	}
-	time.Sleep(3 * time.Second)
-	fg, _, _ := pGetForeground.Call()
-	if fg == 0 || eNostro(exeDiFinestra(fg)) {
+	fg := finestraDelGioco()
+	if fg == 0 {
 		if h != 0 {
 			pShowWindow.Call(h, 9) // SW_RESTORE
 			pSetForeground.Call(h)
@@ -112,9 +140,8 @@ func scegliZonaGioco() {
 		h = uintptr(wv.Window())
 		pShowWindow.Call(h, 6) // SW_MINIMIZE
 	}
-	time.Sleep(3 * time.Second)
-	fg, _, _ := pGetForeground.Call()
-	if fg == 0 || eNostro(exeDiFinestra(fg)) {
+	fg := finestraDelGioco()
+	if fg == 0 {
 		if h != 0 {
 			pShowWindow.Call(h, 9) // SW_RESTORE
 			pSetForeground.Call(h)

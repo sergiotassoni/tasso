@@ -44,6 +44,7 @@ func finePrimaConfig() {
 	if !primaConfig.Swap(false) {
 		return
 	}
+	startDock() // l'isola, rimandata durante la prima apertura (main.go); due chiamate non fanno danni
 	if !avvioNascosto.Load() {
 		eseguiRimandate()
 	}
@@ -123,7 +124,8 @@ func startAnalisiViva() {
 			}
 			// l'isola conta solo se aperta apposta (clic, Ctrl+Alt+B, clic dentro): passarci sopra col
 			// mouse per 0,2 s non fa partire nessun PowerShell (squadra 6), nemmeno dopo l'avvio con --min
-			guarda := finestra || dockApertaApposta()
+			// 3.3.1 (fin331-07 B2): Tasso conta solo se è davanti, non aperto dietro al browser o a un gioco
+			guarda := tassoDavanti() || dockApertaApposta()
 			appena := guarda && !guardava
 			guardava = guarda
 			if time.Since(inizio) < 30*time.Second {
@@ -138,7 +140,9 @@ func startAnalisiViva() {
 			if time.Since(ultima) < analisiOgni {
 				continue
 			}
-			if gamePid.Load() != 0 || isRunning() || ottInCorso.Load() {
+			// primoPianoSchermoIntero: anche i giochi non riconosciuti (emulatori, Minecraft Java…) a
+			// schermo intero contano come partita (3.3.1, fin331-07 B2)
+			if gamePid.Load() != 0 || isRunning() || ottInCorso.Load() || primoPianoSchermoIntero() {
 				continue
 			}
 			if on, _ := boostInfo()["on"].(bool); on {

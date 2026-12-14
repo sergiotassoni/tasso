@@ -118,7 +118,8 @@ if ($ct) { $any = $true; $r = [math]::Round($ct); $fx = ' (fonte: ' + $ctNome + 
 else { Say 'Per vedere la temperatura del processore apri HWiNFO (con Memoria condivisa attiva) o LibreHardwareMonitor: Tasso la legge da lì, senza installare niente.' }
 if ($gt) { $any = $true; if ($gt -ge 87) { Say ('Scheda video: ' + $gt + '°C adesso. Troppo calda: oltre 85-90°C rallenta.') } elseif ($gt -ge 75) { if ($TassoUfficio) { Say ('Scheda video: ' + $gt + '°C adesso. Calda: per il lavoro d''ufficio è tanto, guarda se un programma la sta usando molto.') } else { Say ('Scheda video: ' + $gt + '°C adesso. Calda, normale mentre giochi.') } } else { Say ('Scheda video: ' + $gt + '°C adesso: va bene.') } }
 try { $thr = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Processor-Power'; Id = 37; StartTime = (Get-Date).AddDays(-7) } -ErrorAction Stop); if ($thr.Count) { Say ('Negli ultimi 7 giorni il processore è stato rallentato dal sistema ' + $thr.Count + ' volte (di solito per il caldo o per il caricatore).') } } catch {}
-$lap = $false; try { $lap = [bool](Get-CimInstance Win32_Battery -ErrorAction Stop) } catch {}
+# giro 10 (G10-02): la decisione di Ottimizza tutto (un UPS in USB non è un portatile)
+$lap = [bool]($TassoPortatile -and -not $TassoPortatileDubbio)
 if ($lap) { Say 'È un portatile: tienilo su un piano rigido (non sul letto o sul cuscino), con le griglie di sotto libere. Una base con ventole aiuta molto.' }
 if ($TassoUfficio) { Say 'Cosa fare: 1) pulisci la polvere dalle griglie e dalle ventole (aria compressa, a PC spento); 2) chiudi i programmi e le schede del browser che non usi; 3) se il PC ha più di 4-5 anni, la pasta termica sul processore va cambiata (da un tecnico).' }
 else { Say 'Cosa fare: 1) pulisci la polvere dalle griglie e dalle ventole (aria compressa, a PC spento); 2) metti un limite agli FPS uguale ai Hz dello schermo: la scheda video lavora meno e scalda meno; 3) se il PC ha più di 4-5 anni, la pasta termica sul processore va cambiata (da un tecnico).' }
@@ -201,7 +202,7 @@ $pref = 'HKCU\Software\Microsoft\DirectX\UserGpuPreferences'
 $k = Get-Item -LiteralPath ('Registry::' + (Get-FullKey $pref)) -ErrorAction SilentlyContinue
 $saving = @(); if ($k) { foreach ($n in $k.GetValueNames()) { if ($n -ne 'DirectXUserGlobalSettings' -and [string]$k.GetValue($n) -match 'GpuPreference=1;') { $saving += [IO.Path]::GetFileName($n) } } }
 if ($saving.Count) { Say ('Questi programmi sono impostati sulla scheda "a risparmio energetico": ' + (($saving | Select-Object -First 8) -join ', ') + '. Se sono giochi, cambiali in Impostazioni > Schermo > Grafica.') }
-if (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Where-Object { $_.BatteryStatus -eq 1 }) { Say 'Stai andando a batteria: molti portatili spengono la scheda potente senza il caricatore. Gioca con il caricatore attaccato.' }
+if ($TassoPortatile -and (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Where-Object { $_.BatteryStatus -eq 1 })) { Say 'Stai andando a batteria: molti portatili spengono la scheda potente senza il caricatore. Gioca con il caricatore attaccato.' }
 Say 'Come fissare la scheda potente: apri Giochi, tocca il gioco > "Prepara a passi" > impostazioni consigliate e scegli la scheda video ad alte prestazioni. Oppure Impostazioni > Schermo > Grafica > scegli il gioco > "Prestazioni elevate".'
 Say 'Se il portatile ha la modalità "MUX" o "solo scheda dedicata" (nel programma del produttore: Armoury Crate, Legion Vantage, Omen, Alienware, MSI Center…), attivala per avere più FPS.'
 Open-User 'ms-settings:display-advancedgraphics'

@@ -26,6 +26,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"tasso/promemoria"
 	"tasso/traduce"
 )
 
@@ -395,6 +396,21 @@ func scanFolders(known map[string]bool, deadline time.Time) []gameEntry {
 		add(filepath.Join(home, "Desktop"), 0, false, true, "Altro")
 		add(filepath.Join(home, "Downloads"), 0, false, true, "Altro")
 	}
+	// fin331-15: le cartelle vere di Windows (il Desktop spostato da OneDrive, i Download su un altro
+	// disco), se sono diverse da quelle qui sopra
+	for _, kf := range []*windows.KNOWNFOLDERID{windows.FOLDERID_Desktop, windows.FOLDERID_Downloads} {
+		if v := cartellaNota(kf); v != "" {
+			gia := false
+			for _, r := range roots {
+				if strings.EqualFold(filepath.Clean(r.path), v) {
+					gia = true
+				}
+			}
+			if !gia {
+				add(v, 0, false, true, "Altro")
+			}
+		}
+	}
 	if la := os.Getenv("LOCALAPPDATA"); la != "" {
 		add(filepath.Join(la, "Programs"), 0, false, false, "Altro")
 	}
@@ -632,7 +648,10 @@ func addGame() string {
 		}
 	}
 	libMu.Unlock()
-	updateSettings(func(s *Settings) {
+	var pH []string
+	var pC []CustomGame
+	if !updateSettings(func(s *Settings) {
+		pH, pC = append([]string(nil), s.HiddenGames...), append([]CustomGame(nil), s.CustomGames...)
 		if giaID != "" {
 			s.HiddenGames = withoutStr(s.HiddenGames, giaID)
 		}
@@ -648,7 +667,10 @@ func addGame() string {
 		if gia == "" && len(s.CustomGames) < 300 {
 			s.CustomGames = append(s.CustomGames, CustomGame{Name: name, Exe: p})
 		}
-	})
+	}) {
+		rimettiInMemoria(func(s *Settings) { s.HiddenGames, s.CustomGames = pH, pC }) // BUG-C2-02
+		return trGo(msgSalvaImpossibile)
+	}
 	rescanLibrary()
 	if gia != "" {
 		return "gia:" + gia
@@ -662,6 +684,7 @@ func hideGame(id string, on bool) string {
 		return "Gioco non valido."
 	}
 	libMu.Lock()
+	vecchio, cera := library[id]
 	if strings.HasPrefix(id, "man:") && on {
 		delete(library, id)
 	} else if g, ok := library[id]; ok {
@@ -671,7 +694,10 @@ func hideGame(id string, on bool) string {
 	}
 	libMu.Unlock()
 	traduce.LibreriaCambiata() // gioco tolto o rimesso: i nomi da non tradurre si rileggono subito (dopo libMu)
-	updateSettings(func(s *Settings) {
+	var pH []string
+	var pC []CustomGame
+	if !updateSettings(func(s *Settings) {
+		pH, pC = append([]string(nil), s.HiddenGames...), append([]CustomGame(nil), s.CustomGames...)
 		if strings.HasPrefix(id, "man:") && on {
 			out := s.CustomGames[:0]
 			for _, c := range s.CustomGames {
@@ -686,12 +712,26 @@ func hideGame(id string, on bool) string {
 		if on && len(s.HiddenGames) < 1000 {
 			s.HiddenGames = append(s.HiddenGames, id)
 		}
-	})
+	}) {
+		// BUG-C2-02: non salvato: il gioco torna com'era anche in memoria (la pagina lo dice)
+		rimettiInMemoria(func(s *Settings) { s.HiddenGames, s.CustomGames = pH, pC })
+		libMu.Lock()
+		if cera {
+			library[id] = vecchio
+		}
+		libMu.Unlock()
+		traduce.LibreriaCambiata()
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 
 func unhideAllGames() string {
-	updateSettings(func(s *Settings) { s.HiddenGames = nil })
+	var prima []string
+	if !updateSettings(func(s *Settings) { prima, s.HiddenGames = s.HiddenGames, nil }) {
+		rimettiInMemoria(func(s *Settings) { s.HiddenGames = prima }) // BUG-C2-02
+		return trGo(msgSalvaImpossibile)
+	}
 	rescanLibrary()
 	return "ok"
 }
@@ -793,11 +833,44 @@ func loadCoverCache() {
 			_ = json.Unmarshal(b, &coverCache)
 		}
 	}
-	for k, h := range coverCache {
-		if h.App != "" && strings.Trim(h.App, "0123456789") != "" {
-			delete(coverCache, k)
+	if sistemaCopertineFuture(coverCache, time.Now()) {
+		if b, err := json.Marshal(coverCache); err == nil {
+			_ = scriviFileApp(coverCacheFile(), b, 0o644) // F20-6: niente collegamenti o giunzioni
 		}
 	}
+}
+
+// sistemaCopertineFuture: toglie le voci con un codice Steam non numerico e riporta ad adesso le date
+// nel futuro, NELLA MAPPA. Dice se ha cambiato qualcosa (allora copertine.json va riscritto).
+// G7-04: una risposta "non trovato" salvata con l'orologio avanti vale come adesso (e si salva): se no
+// Tasso non richiedeva più quella copertina finché l'orologio arrivava a quella data.
+// Giro 8 (G8-01): prima era "h.When, coverCache[k], cambiata = w, h, true": in Go tutti i valori a destra
+// si calcolano PRIMA di assegnare, quindi nella mappa finiva la copia vecchia di h (data futura). Ora
+// tre assegnazioni separate, nell'ordine giusto.
+func sistemaCopertineFuture(m map[string]coverHit, adesso time.Time) bool {
+	cambiata := false
+	for k, h := range m {
+		if h.App != "" && strings.Trim(h.App, "0123456789") != "" {
+			delete(m, k) // come prima: si toglie in memoria, il file si riscrive solo se serve per le date
+			continue
+		}
+		if w, futura := promemoria.UnixNonFutura(h.When, adesso); futura {
+			h.When = w
+			m[k] = h
+			cambiata = true
+		}
+	}
+	return cambiata
+}
+
+// rispostaRecente (giro 9, G9-03): una risposta "non trovata" salvata alle when vale ancora (non si
+// richiede a Steam) solo se ha meno di 7 giorni. Una data nel futuro (orologio rimesso indietro
+// mentre Tasso è aperto: sistemaCopertineFuture la corregge solo alla lettura del file) vale "non
+// nota": prima time.Since negativo era "meno di 7 giorni" e la copertina non si chiedeva più fino al
+// riavvio di Tasso.
+func rispostaRecente(when int64, adesso time.Time) bool {
+	d := adesso.Sub(time.Unix(when, 0))
+	return d >= 0 && d < 7*24*time.Hour
 }
 
 // cachedCover: la risposta già nota (known=false se va chiesta a Steam).
@@ -810,7 +883,7 @@ func cachedCover(name string) (app string, known bool) {
 	defer coverMu.Unlock()
 	loadCoverCache()
 	h, ok := coverCache[key]
-	if ok && (h.App != "" || time.Since(time.Unix(h.When, 0)) < 7*24*time.Hour) {
+	if ok && (h.App != "" || rispostaRecente(h.When, time.Now())) {
 		return h.App, true
 	}
 	return "", false
@@ -865,7 +938,7 @@ func cachedHeader(app string) (string, bool) {
 	defer coverMu.Unlock()
 	loadCoverCache()
 	h, ok := coverCache["#"+app]
-	if ok && (h.Hdr != "" || time.Since(time.Unix(h.When, 0)) < 7*24*time.Hour) {
+	if ok && (h.Hdr != "" || rispostaRecente(h.When, time.Now())) {
 		return h.Hdr, true
 	}
 	return "", false

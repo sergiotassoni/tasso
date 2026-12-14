@@ -18,7 +18,9 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"tasso/maiuscole"
 	"tasso/ottimizza"
+	"tasso/promemoria"
 	"tasso/votopc"
 )
 
@@ -94,9 +96,18 @@ func giroOtt(modo string) {
 	elenco := ottimizza.Elenco(modo)
 	emit("onOttStato", map[string]interface{}{"fase": "sistemo", "modo": modo, "totale": len(elenco)})
 	a := ambienteOtt(ctx, logf)
+	// fin331-17 (3): un punto di ripristino una volta, PRIMA di ogni cambio, in Gaming e in Ufficio
+	// (prima c'era solo in Ufficio e dopo i cambi "win"). Se ce n'è già uno delle ultime 24 ore il
+	// passo lo usa senza crearne un altro. Se non riesce vado avanti: ogni voce ha il suo com'era.
+	if !ottStop.Load() {
+		if _, err := (pulVero{ctx: ctx, log: logf}).Pulisci("backup"); err != nil {
+			logf("Punto di ripristino non creato (" + err.Error() + "): vado avanti, ogni modifica ha comunque il suo com'era.")
+		}
+	}
 	var fatteOra []string
 	fatte, pulite, fatti := 0, 0, 0
 	nonRiuscite, saltate, parziali := 0, 0, 0
+	giaAPosto, daTe := 0, 0 // giro 9: solo per il registro "Fine"
 	for _, c := range ottimizza.Categorie(modo) {
 		if ottStop.Load() {
 			break
@@ -118,6 +129,7 @@ func giroOtt(modo string) {
 				e := ottimizza.Esito{ID: m.ID, Stato: ottimizza.VoceSaltata, Motivo: "Saltata da te: resta com'era."}
 				fatti++
 				saltate++
+				daTe++
 				emit("onOttPasso", map[string]interface{}{"id": m.ID, "cat": c.ID, "fase": "fine", "esito": e, "fatti": fatti, "totale": len(elenco)})
 				continue
 			}
@@ -137,6 +149,9 @@ func giroOtt(modo string) {
 			// F04-6: anche quelle già messe da Tasso in un giro di prima (restano attive, con l'interruttore)
 			if e.Stato == ottimizza.VoceFatta || e.Stato == ottimizza.VoceAPosto && e.Motivo == ottimizza.MsgGiaFatta {
 				fatte++
+			}
+			if e.Stato == ottimizza.VoceAPosto {
+				giaAPosto++ // giro 9: per il registro "Fine" (anche quelle già messe da Tasso in un giro di prima)
 			}
 			if e.Stato == ottimizza.VocePulita {
 				pulite++
@@ -200,7 +215,10 @@ func giroOtt(modo string) {
 	st.Risultati[modo] = r
 	_ = salvaOtt(st)
 	ottMu.Unlock()
-	logf(fmt.Sprintf("Fine: %d modifiche fatte su %d.", fatte, len(elenco)))
+	// giro 9 (reparto Gaming ⚪): il registro distingue le modifiche fatte adesso da quelle già a posto e
+	// da quelle che su questo PC non servono (prima "10 fatte su 19" sembrava un lavoro a metà).
+	logf(fmt.Sprintf("Fine: %d cambiate adesso, %d già a posto, %d non servono su questo PC, %d saltate da te, %d non riuscite, %d pulizie (in tutto %d).",
+		len(fatteOra), giaAPosto, saltate-daTe, daTe, nonRiuscite, pulite, len(elenco)))
 	emit("onOttStato", map[string]interface{}{"fase": "fine", "info": infoOtt()})
 }
 
@@ -343,12 +361,19 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 		pct = 15
 		prog(pct, "Apro i programmi di tutti i giorni…")
 		tAp := time.Now()
-		m.Apertura = aperturaOtt(ctx, func(f float64) {
-			resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
-			prog(15+f*30, "Apro i programmi di tutti i giorni…")
-		}, logf)
-		if ctx.Err() == nil {
-			salvaStimaAperturaOtt(time.Since(tAp).Seconds())
+		if modo == ottimizza.ModoUfficio && inChiamataOtt() {
+			// fin331-10: in chiamata (microfono in uso o riunione di Teams/Zoom) non apro Esplora file,
+			// Blocco note e browser: chi guarda lo schermo condiviso li vedrebbe, e la misura sarebbe falsata
+			logf("Apertura dei programmi: saltata, sei in una chiamata (si vedrebbe sullo schermo condiviso).")
+			m.Apertura = map[string]int{}
+		} else {
+			m.Apertura = aperturaOtt(ctx, func(f float64) {
+				resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
+				prog(15+f*30, "Apro i programmi di tutti i giorni…")
+			}, logf)
+			if ctx.Err() == nil {
+				salvaStimaAperturaOtt(time.Since(tAp).Seconds())
+			}
 		}
 		if p, _, ok := ottimizza.AperturaTotale(m.Apertura, nil); ok {
 			valori["apertura"] = math.Round(p*10) / 10
@@ -576,6 +601,18 @@ func accensioneDopoOtt() bool {
 	if err != nil {
 		return false
 	}
+	// G7-04: Ottimizza tutto fatto con l'orologio avanti: vale come adesso (e si salva), se no la prima
+	// accensione dopo non si trovava finché l'orologio arrivava a quella data
+	if ora, futura := promemoria.OraNonFutura(fatto, time.Now()); futura {
+		fatto = ora
+		ottMu.Lock()
+		st = caricaOtt()
+		if r2 := st.Risultati[ottimizza.ModoUfficio]; r2 != nil && r2.Quando == r.Quando {
+			r2.Quando = ora.Format(time.RFC3339)
+			_ = salvaOtt(st)
+		}
+		ottMu.Unlock()
+	}
 	l, _ := leggiAccensioniOtt()
 	a, ok := ottimizza.AccensioneDopo(l, fatto)
 	if !ok {
@@ -675,8 +712,8 @@ func browserOtt() string {
 			if i := strings.Index(cmd[1:], `"`); i > 0 {
 				exe = cmd[1 : 1+i]
 			}
-		} else if i := strings.Index(strings.ToLower(cmd), ".exe"); i > 0 {
-			exe = cmd[:i+4]
+		} else if i, f := maiuscole.Indice(cmd, ".exe"); i > 0 { // indici del testo vero (D2)
+			exe = cmd[:f]
 		}
 		if strings.HasSuffix(strings.ToLower(exe), ".exe") {
 			return strings.ToLower(filepath.Base(exe))
@@ -798,3 +835,6 @@ func secondiUnaCifra(x float64) string {
 	}
 	return t
 }
+
+// inChiamataOtt: fin331-10, un programma usa il microfono o l'isola vede una riunione (Teams, Zoom…).
+func inChiamataOtt() bool { return micInUso() || dockInRiunione() }

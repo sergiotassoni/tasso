@@ -1,0 +1,170 @@
+TASSO SETUP - installatore unico dell'Ecosistema Tasso
+======================================================
+Un solo file, dist/TassoSetup.exe, che installa (tutti spuntati di base):
+  Tasso Gaming, Tasso Ufficio  -> C:\Program Files\Tasso\Tasso.exe (stesso programma, due modalità)
+  Tasso Zip 1.3.5              -> C:\Program Files\Tasso\Tasso Zip\TassoZip.exe
+  Tasso PDF 1.1.5              -> C:\Program Files\Tasso\Tasso PDF\TassoPDF.exe
+più C:\Program Files\Tasso\Disinstalla Tasso.exe e tasso-setup.json (cosa è installato).
+Niente internet: i programmi sono DENTRO l'exe (go:embed, cartella pacco/file).
+
+PAGINE
+  1 Lingua (it, en, es, fr, de, pt, pl; parte con quella di Windows, altrimenti inglese)
+  2 Programmi (caselle, tutte spuntate)
+  3 Cartella (Sfoglia, percorsi di Zip e PDF, spazio libero, collegamenti sul Desktop facoltativi)
+  4 Installazione (barra, Annulla) -> Fatto (caselle "Apri ...")
+Grafica di Tasso: nero #07080D, verde menta, caratteri Archivo/Onest/JetBrains Mono
+dentro la pagina, icone definitive con gli occhi animati.
+
+COSA SCRIVE
+  File: solo quelli dell'elenco; la cartella "lavoro" di Tasso e gli altri file non si toccano.
+  Collegamenti: menu Start di tutti (Tasso, Tasso Zip, Tasso PDF), Desktop pubblico se scelto.
+  HKLM\Software\Microsoft\Windows\CurrentVersion\Uninstall\Tasso
+      DisplayName "Tasso", Publisher "Sergio Tassoni", DisplayVersion, DisplayIcon
+      (Tasso.exe, o il disinstallatore se Tasso non c'è), InstallLocation, UninstallString,
+      InstallDate, EstimatedSize, NoModify, NoRepair
+  HKLM\Software\Tasso   Cartella, Componenti (es. "gaming,ufficio,zip,pdf"), Versione,
+                        Modalita = gioco | ufficio | entrambi   (la legge Tasso: con una sola
+                        modalità installata non si passa all'altra)
+  HKCU\Software\Tasso   Lingua (la leggono già Tasso Zip e Tasso PDF)
+
+COME FUNZIONA L'INSTALLAZIONE (atomica)
+  1. copia ogni file in <cartella>\.tasso-setup-nuovo, lo rilegge dal disco e controlla
+     l'SHA-256 con quello di elenco.json (qui si può Annullare: non è cambiato niente);
+  2. sposta i file vecchi in .tasso-setup-vecchio e mette i nuovi (solo rinomine);
+     se una non riesce rimette tutto com'era;
+  3. scrive tasso-setup.json e il registro (se il registro non riesce torna indietro);
+  4. collegamenti, poi cancella le cartelle temporanee.
+  PC spento a metà: alla volta dopo "Ripara" rimette i file vecchi al loro posto.
+  Aggiornamento: se Tasso è già installato usa la stessa cartella, aggiorna i programmi
+  spuntati e lascia com'è quello che non spunti. Prima chiede di chiudere Tasso / Zip / PDF
+  se sono aperti. Tasso lo chiude con "Tasso.exe --chiudi": Tasso salva e si chiude da solo
+  (codice 0), oppure rifiuta se sta facendo una pulizia o un aggiornamento (codice 1: allora
+  NON lo chiudo a forza e chiedo di riprovare). Un Tasso vecchio senza --chiudi, Zip e PDF li
+  avvisa come allo spegnimento di Windows (così salvano), poi li chiude.
+
+AGGIORNAMENTO SILENZIOSO (lo usa Tasso: Impostazioni > Aggiornamenti)
+  TassoSetup.exe --aggiorna-silenzioso [--riapri-tasso] [--solo-controlla]
+  - legge tasso-setup.json della cartella installata (HKLM\Software\Tasso\Cartella) e aggiorna
+    SOLO i programmi già installati e SOLO quelli che in questo installatore sono più nuovi
+    (versione per versione, "3.10" > "3.9"; per Tasso vale anche il file VERSIONE): mai indietro.
+    Stessa cartella, stesse caselle (Gaming/Ufficio), stessa lingua, collegamenti sul Desktop
+    solo se c'erano già. Il disinstallatore non si sostituisce con uno di un ecosistema più vecchio.
+  - nessuna pagina: solo una finestrella con la barra (senza WebView2 lavora senza finestra);
+  - chiude i programmi da aggiornare come l'installazione normale (Tasso con --chiudi);
+    --riapri-tasso: Tasso l'ha avviato e si sta chiudendo da solo, lo aspetta (max 1 minuto);
+    alla fine riapre Tasso se era aperto ("Tasso.exe --after-update");
+  - --solo-controlla: nessuna finestra, nessuna modifica, dice solo se c'è qualcosa da fare.
+  Codici d'uscita: 0 aggiornato (con --solo-controlla: c'è da aggiornare), 1 errore (non è
+  cambiato niente), 2 niente da fare (non installato, o versioni uguali o più vecchie).
+
+INSTALLAZIONE E DISINSTALLAZIONE SILENZIOSE (Microsoft Store, installazioni automatiche)
+  TassoSetup.exe /S                   (anche /s, /silent, --silenzioso)
+  - nessuna finestra e nessuna domanda; sceglie come la pagina se premi sempre "Avanti":
+    installazione nuova = Tasso (Gaming e Ufficio), Tasso Zip e Tasso PDF in C:\Program Files\Tasso;
+    se c'è già = stessa cartella, solo i programmi installati, mai una versione più vecchia,
+    stessa lingua, Desktop com'era. "Come ti chiami?" non si chiede (il nome che c'è resta).
+    Se tutto è già installato in una versione uguale o più nuova: niente da fare, codice 0.
+  - non crea l'attività "Apri Tasso" (vedi AMMINISTRATORE): la domanda la fa Tasso alla prima
+    apertura.
+  - stesso motore della pagina; i programmi aperti come l'aggiornamento silenzioso (Tasso con
+    --chiudi e poi riaperto; Tasso Zip o Tasso PDF aperti = non installo: potrebbero avere
+    lavoro non salvato).
+  Disinstalla Tasso.exe /S            (o TassoSetup.exe --disinstalla /S; nel registro c'è
+                                       anche QuietUninstallString)
+  - toglie tutti i programmi installati (con --scegli= solo quelli); prima Tasso toglie le sue
+    cose (Tasso.exe --togli-silenzioso, se rifiuta non si toglie niente).
+  - in %LOCALAPPDATA% RESTANO impostazioni, Portachiavi, memoria e librerie delle traduzioni
+    (come la pagina, dove vanno spuntati a mano). VANNO VIA sempre i file che si possono
+    riscaricare: TassoTraduce\modelli (modelli del traduttore e dell'IA, con llama-server.exe e le
+    sue DLL, anche 5-10 GB) e TassoTraduce\lavoro. Questo vale per /S (account di chi lancia).
+  - LIMITE: lanciato come SYSTEM (SCCM, Intune, psexec -s) o da un altro account, Tasso rimette
+    solo quello che sta nella cartella comune (Ottimizza tutto). Le impostazioni cambiate da
+    ogni utente e salvate nel suo profilo (%LOCALAPPDATA%\Tasso e HKCU: per esempio piano
+    energetico, programmi all'avvio, modalità Gaming, "Rimetti com'era") NON vengono rimesse.
+    Prima di disinstallare cosi', ogni utente usi "Rimetti tutto com'era prima di Tasso".
+  Codici d'uscita di /S (installazione e disinstallazione, quelli che si aspetta il Microsoft
+  Store; il motivo è sempre nel diario, %ProgramData%\TassoSetup):
+    0     riuscito (dopo la disinstallazione resta C:\Program Files\tasso-disinstalla-*.tmp, il
+          disinstallatore stesso, fino al riavvio: Windows lo cancella da solo)
+    3010  riuscito, ma un file ancora in uso si cancella al prossimo riavvio
+    1618  un altro Tasso Setup è già aperto su questo PC
+    1     Tasso Zip o Tasso PDF aperti, o Tasso che sta lavorando: non si chiudono mai a forza,
+          non è cambiato niente; si riprova dopo averli chiusi
+    1603  altro errore (non riuscito, oppure niente da disinstallare)
+  (L'aggiornamento silenzioso chiesto da Tasso, --aggiorna-silenzioso, tiene i suoi 0/1/2.)
+
+PUBBLICARE L'AGGIORNAMENTO (progetto sergiotassoni/tasso su GitHub, ramo main, accanto a
+Tasso.zip, Tasso.sha256 e VERSION; Tasso li scarica da github.com/.../raw/main/)
+  I passi esatti sono in ISTRUZIONI-3.3.2.txt (PASSO 8b e PASSO 10). In breve:
+  - Tasso.zip (Tasso.exe FIRMATO nella radice, con i testi e i manuali) e Tasso.sha256 con una
+    riga "<impronta>  Tasso.zip  3.3.2" servono a chi ha Tasso 3.0 o una 3.3 non installata con
+    TassoSetup (quella dello zip): si aggiornano solo con loro.
+  - Tasso.zip e TassoSetup.exe pesano più di 25 MB: si caricano con git push, non dal sito.
+  - Prima i file, per ultimi gli annunci: TassoSetup.sha256 e VERSION.
+  TassoSetup.exe     l'installatore FIRMATO (stesso certificato di Tasso.exe)
+  TassoSetup.sha256  scritto da compila.sh (go run ./strumenti/impronta): DOPO la firma rifallo,
+                     perché la firma cambia l'impronta. Righe:
+                       <sha256>  TassoSetup.exe  <versione ecosistema>
+                       tasso <versione>
+                       zip <versione>
+                       pdf <versione>
+  Tasso controlla impronta e firma (Certum, "Open Source Developer Sergio Tassoni", come per
+  Tasso.exe), poi prova "--solo-controlla" e solo se risponde 0 si chiude e lancia
+  l'aggiornamento. Un Tasso di prova non firmato non si aggiorna da solo (né con Tasso.zip né
+  con l'installatore): si scarica a mano.
+
+DISINSTALLAZIONE ("Programmi e funzionalità" > Tasso > Disinstalla)
+  Si sceglie cosa togliere. Toglie solo i file e i collegamenti scritti in tasso-setup.json.
+  "Disinstalla Tasso.exe --disinstalla --scegli=gaming,ufficio": parte con spuntati solo quelli
+  (lo usa "Togli Tasso dal PC" dentro Tasso, dopo aver tolto le sue impostazioni e cartelle).
+  Gaming senza Ufficio: Tasso.exe resta e Modalita diventa "ufficio" (e viceversa).
+  Con l'ultimo programma vanno via anche disinstallatore, voce di registro e cartella (se vuota).
+  Le voci che Tasso Zip e Tasso PDF scrivono da soli (tasto destro, doppio clic, "Apri con")
+  vanno via dall'account dell'utente della sessione. Con più account sul PC: in ogni altro
+  account spegni i due interruttori di Zip e PDF prima di disinstallare. Le voci di un'altra
+  copia di Zip o PDF restano solo se quella copia c'è ancora.
+
+AMMINISTRATORE
+  TassoSetup.exe e il disinstallatore: requireAdministrator (scrivono in Programmi e HKLM).
+  Tasso Zip e Tasso PDF restano asInvoker e, dalla pagina finale, partono come utente normale.
+  Tasso.exe dalla 3.1.1 è asInvoker (così Windows non mette lo scudo sull'icona) e si riapre da
+  amministratore. Senza attività Windows fa la sua domanda (UAC) a ogni apertura.
+  Attività pianificata \Tasso\Apri Tasso <SID> (una per utente, solo per il Tasso dentro
+  Programmi): apre Tasso senza la domanda di Windows. Dalla 3.3 (decisione di Sergio, 3/12)
+  l'installatore NON la crea più, né con la finestra né con /S. La domanda la fa Tasso UNA volta
+  alla prima apertura: "Vuoi che Tasso si apra subito, senza la domanda di Windows ogni volta?"
+  Sì = la crea, No = niente attività. Si cambia dopo in Tasso, Impostazioni, interruttore "Apri
+  Tasso senza la domanda di Windows".
+  Se l'attività c'è già (scelta prima o messa da una versione di prima) l'installatore non la
+  toglie: la fa solo rinnovare da Tasso ("Tasso.exe --prepara-apertura", solo se Tasso.exe
+  contiene "tasso-prepara-apertura-v1"; non con UAC e la password di un altro account), così
+  punta al Tasso.exe nuovo. La toglie, con le altre, togliAttivitaTasso.
+  Dalla pagina finale Tasso parte direttamente e prende i permessi dell'installatore.
+
+WEBVIEW2
+  Se manca il Runtime: un messaggio di Windows lo spiega e chiede se aprire la pagina di
+  Microsoft (si apre solo rispondendo Sì). L'installatore non scarica niente.
+
+COMPILARE (anche da Linux)
+  TASSO_EXE=/percorso/Tasso.exe ./compila.sh      (installatore di prova, senza firme)
+  - prova tutto (go vet anche GOOS=windows, go test), rifà le risorse (risorse/setup e
+    risorse/disinstalla) con ../strumenti/risorse (icona Tasso Gaming, manifest
+    requireAdministrator, versione): escono uguali a quelle salvate, così i due exe risultano
+    compilati da codice pulito (niente "+dirty");
+  - compila build/Disinstalla Tasso.exe (go build -tags disinstallatore: niente programmi dentro);
+  - strumenti/prepara copia in pacco/file Tasso.exe, ../tassozip, ../tassopdf (le loro
+    cartelle dist/ vanno compilate prima) e il disinstallatore, e scrive elenco.json;
+  - compila dist/TassoSetup.exe e controlla icona e manifest.
+
+  TASSO.EXE: compila.sh vuole sempre TASSO_EXE (senza si ferma). Per la versione da
+  distribuire l'ordine è in ISTRUZIONI-3.3.2.txt (in questa cartella):
+     ./compila.sh disinstallatore      (poi firma build/Disinstalla Tasso.exe)
+     FIRMA=si TASSO_EXE=/percorso/Tasso-firmato.exe DISINSTALLA_EXE="build/Disinstalla Tasso.exe" ./compila.sh
+  e poi firma anche dist/TassoSetup.exe (signtool) e rifai go run ./strumenti/impronta.
+  La firma di Tasso.exe resta valida: il file viene copiato byte per byte (controllo SHA-256).
+
+PROVE
+  go test ./...   installa/ (componenti, cartelle, registro simulato, annulla, ritorno indietro,
+                  aggiornamento, disinstallazione selettiva), testi/ (7 lingue, stesse chiavi),
+                  ui/ (ogni testo usato dalla pagina esiste), pacco/ (installa i file veri in una
+                  cartella temporanea, se compila.sh li ha già preparati).

@@ -92,6 +92,27 @@ func presente(dir string, f FileDaScaricare) bool {
 	if visto {
 		return ok
 	}
+	// Officina SW-02: se lo stesso file si sta già controllando (ttStato, goMozillaPronto,
+	// preparaMotori e il controllo in sottofondo partono insieme all'avvio), aspetto quel controllo
+	// invece di rifare un'altra impronta di 5 GB in parallelo.
+	muVerificati.Lock()
+	if ch, inCorso := impronteInCorso[chiave]; inCorso {
+		muVerificati.Unlock()
+		<-ch
+		muVerificati.Lock()
+		ok = verificati[chiave]
+		muVerificati.Unlock()
+		return ok
+	}
+	fine := make(chan struct{})
+	impronteInCorso[chiave] = fine
+	muVerificati.Unlock()
+	defer func() {
+		muVerificati.Lock()
+		delete(impronteInCorso, chiave)
+		muVerificati.Unlock()
+		close(fine)
+	}()
 	h, err := impronta(p)
 	ok = err == nil && strings.EqualFold(h, f.SHA256)
 	muVerificati.Lock()
@@ -117,7 +138,8 @@ func ricordaSuDisco(p string) bool {
 var (
 	muVerificati     sync.Mutex
 	verificati       = map[string]bool{}
-	verificatiDisco  = map[string]bool{} // controlli riusciti nelle volte prima (dal file)
+	verificatiDisco  = map[string]bool{}          // controlli riusciti nelle volte prima (dal file)
+	impronteInCorso  = map[string]chan struct{}{} // Officina SW-02: impronte in corso (sotto muVerificati)
 	caricaVerDisco   sync.Once
 	muFileVerificati sync.Mutex
 )

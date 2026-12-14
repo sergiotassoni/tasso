@@ -28,6 +28,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"tasso/dock"
+	"tasso/modipc"
+	"tasso/wuocc"
 )
 
 type psResult struct {
@@ -199,7 +201,9 @@ func scriptDiTassoChiuso(nome string) bool {
 
 // corpoScript: il testo del .ps1 (BOM, a capo di Windows): prima psLimitato, poi le cartelle vere.
 func corpoScript(resto string) string {
-	return "\uFEFF" + strings.ReplaceAll(psLimitato+"\n"+psCartelle()+"\n"+resto, "\n", "\r\n")
+	// 3.3.2: $TassoWUOccupato solo negli script che lo usano (la misura dura 2 secondi); lo stesso per
+	// $TassoPortatile (giro 10, G10-02: la decisione di Ottimizza tutto, un UPS non è un portatile)
+	return "\uFEFF" + strings.ReplaceAll(psLimitato+"\n"+psCartelle()+psWUOccupato(resto)+psPortatile(resto)+"\n"+resto, "\n", "\r\n")
 }
 
 // writeScript salva lo script come normale file .ps1 (UTF-8 con BOM, così PowerShell 5.1 legge bene le lettere accentate).
@@ -235,6 +239,11 @@ func writeScript(script string) (string, error) {
 	// Windows: chi la spegnerebbe (Risolvi: programmi sopra al gioco) la lascia accesa.
 	if strings.Contains(script, "$TassoClipIsola") {
 		auto += "\n$TassoClipIsola = " + map[bool]string{true: "$true", false: "$false"}[clipIsolaPerScript()]
+	}
+	// $TassoSicAV/$TassoSicFW: il giudizio su antivirus e firewall, lo stesso per tutta Tasso
+	// (sicurezza_windows.go): Salute del PC, Controllo sicurezza, scansione dell'Ufficio.
+	if strings.Contains(script, "$TassoSicAV") || strings.Contains(script, "$TassoSicFW") {
+		auto += sicurezzaPerScript()
 	}
 	// Le cartelle vere vanno per prime (fuori dalla traduzione: sono percorsi, non frasi).
 	// Prima riga: con AppLocker (regole degli script) uno script fuori da Windows/Programmi gira in
@@ -686,6 +695,19 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 	}
 	running = true
 	runMu.Unlock()
+	// correzioni-4 (BUG-C4-01): la Modalità riunione non parte (o si spegne) mentre una modalità cambia.
+	riunione := false
+	for _, s := range sel {
+		riunione = riunione || s.ID == "of_new_meeting"
+	}
+	if riunione {
+		if m := riunionePrendi(); m != "" {
+			runMu.Lock()
+			running = false
+			runMu.Unlock()
+			return m
+		}
+	}
 	runAuto.Store(takeAutoRun(level))
 	runSingle.Store((len(sel) == 1 || level == 0) && fine == fineAcceso) // Risolvi (livello 0): si può chiedere/aprire come per un passaggio solo
 	cancelReq.Store(false)
@@ -696,6 +718,9 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 	var liberati atomic.Int64
 	var probl atomic.Int32
 	go func() {
+		if riunione {
+			defer riunioneModo.RiunioneFine() // per ultimo, anche se la pulizia va in errore
+		}
 		// Se un passaggio va in errore grave, Tasso non si chiude: lo scrive in crash.txt
 		// e mostra la pulizia come interrotta, così l'interfaccia non resta bloccata.
 		defer func() {
@@ -703,7 +728,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				logPanic("pulizia", r, debug.Stack())
 				// una parte dei file può essere già cancellata: il "da liberare" di prima non vale più
 				letturaAnalisi.vecchia()
-				go analyze(false)
+				go func() { defer guard("runner.go:analyze"); analyze(false) }() // giro 2 (N-03)
 				emit("onRunDone", map[string]interface{}{
 					"freed": liberati.Load(), "problemi": int(probl.Load()), "seconds": int(time.Since(inizio).Seconds()), "reboot": false, "cancelled": true,
 					"done": int(fatti.Load()), "total": len(sel), "log": "", "shutdown": false, "restart": false,
@@ -714,6 +739,15 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		// Il PC resta sveglio fino alla fine (anche se la pulizia va in errore o la fermi).
 		sveglio := tienSveglio()
 		defer sveglio()
+		// correzioni-5 (F5-UB-01): la Modalità riunione sta per accendersi e i fumetti sono in pausa per una
+		// partita (Ottimizza tutto): li rimetto com'erano prima che la riunione li salvi spenti come "tuoi"
+		// (a fine riunione resterebbero spenti per sempre). Come setModeOpt. Mentre la riunione cambia la
+		// pausa non riparte (ottNotificheInizio guarda riunioneModo).
+		if riunione {
+			if _, err := os.Stat(fileUfficio("riunione")); os.IsNotExist(err) {
+				ottNotificheFine()
+			}
+		}
 		defer func() {
 			for _, x := range sel {
 				if x.ID == "wipe_free" {
@@ -750,6 +784,23 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		}
 		emit("onRunStart", map[string]interface{}{"level": level, "steps": list, "end": fine})
 		logLine(fmt.Sprintf(trGo("Tasso %s - inizio (%d passaggi)"), appVersion, len(sel)))
+		// fin331-17 (6): per il tecnico, solo nel file (non nella finestra): livello, chi l'ha avviata, permessi
+		soloFile := func(s string) {
+			if lf != nil {
+				fmt.Fprintln(lf, time.Now().Format("15:04:05")+"  "+s)
+			}
+		}
+		{
+			chi := "avviata da te"
+			if scheduledRun.Load() || runAuto.Load() {
+				chi = "programmata"
+			}
+			adm := "no"
+			if elevato() {
+				adm = "sì"
+			}
+			soloFile(fmt.Sprintf("   livello %d, %s, amministratore: %s", level, chi, adm))
+		}
 
 		snapOK := true
 		for _, s := range sel {
@@ -778,6 +829,12 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		var passi []passoFatto // per il "Bentornato"
 		wuInst := 0
 		wuCacheSaltata := false
+		// 3.3.2: passaggi saltati perché Windows Update lavorava, da riprovare a fine pulizia
+		type daRiprovare struct {
+			indice, passo int
+			problema      bool // contato fra i problemi al primo giro
+		}
+		var riprova []daRiprovare
 		for i, s := range sel {
 			if cancelReq.Load() {
 				logLine("Interrotto da te: i passaggi rimanenti sono stati saltati.")
@@ -793,6 +850,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				fatti.Store(int32(done))
 				problemi++
 				probl.Store(int32(problemi))
+				soloFile("   → saltato")
 				emit("onStepDone", map[string]interface{}{"index": i, "freed": 0, "stato": "saltato"})
 				continue
 			}
@@ -848,7 +906,66 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			if stato == "errore" && passoChePulisce[s.ID] {
 				errori++
 			}
+			soloFile("   → " + stato) // fin331-17 (6): l'esito di ogni passaggio anche nel file
 			emit("onStepDone", map[string]interface{}{"index": i, "freed": r.Freed, "stato": stato})
+			if (s.ID == "wu_cache" || s.ID == "dism_cleanup") && r.Skipped && !r.Failed && windowsUpdateOccupato() == wuocc.Lavora {
+				riprova = append(riprova, daRiprovare{indice: i, passo: len(passi) - 1, problema: stato != "ok" && s.ID != "wu_cache"})
+			}
+		}
+		// 3.3.2: cache di Windows Update e pulizia dei componenti saltate perché Windows Update stava
+		// lavorando: a fine pulizia aspetto che finisca (al massimo 2 minuti) e le riprovo. Se lavora
+		// ancora le lascio, e il riepilogo lo dice come prima.
+		if len(riprova) > 0 && !cancelReq.Load() {
+			primo := riprova[0].indice
+			emit("onStepStart", map[string]interface{}{"index": primo})
+			logLine("Windows Update stava lavorando: aspetto che finisca (al massimo 2 minuti) e riprovo.")
+			emit("onStepInfo", map[string]interface{}{"index": primo, "text": trGo("Windows Update stava lavorando: aspetto che finisca (al massimo 2 minuti) e riprovo.")})
+			m := aspettaWindowsUpdate(func() bool { return cancelReq.Load() || runCtx().Err() != nil })
+			if m != wuocc.Libero || cancelReq.Load() {
+				logLine("Windows Update lavora ancora: lascio questi passaggi per la prossima pulizia.")
+				emit("onStepDone", map[string]interface{}{"index": primo, "freed": 0, "stato": "saltato"})
+			} else {
+				for _, rp := range riprova {
+					s := sel[rp.indice]
+					idx := rp.indice
+					emit("onStepStart", map[string]interface{}{"index": idx})
+					logLine("» " + s.Name)
+					r := eseguiPasso(runCtx(), s, func(m string) { logLine("   " + m) }, func(f float64) {
+						emit("onStepProgress", map[string]interface{}{"index": idx, "frac": f})
+					}, func(t string) {
+						emit("onStepInfo", map[string]interface{}{"index": idx, "text": t})
+					})
+					total += r.Freed
+					liberati.Store(total)
+					if r.Reboot {
+						reboot = true
+					}
+					stato := "ok"
+					if r.TooSlow || r.Skipped || (r.Err != nil && cancelReq.Load()) {
+						stato = "saltato"
+					} else if r.Failed || (r.Err != nil && r.Freed == 0) {
+						stato = "errore"
+					}
+					passi[rp.passo] = passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato != "ok"}
+					if s.ID == "wu_cache" && stato == "ok" {
+						wuCacheSaltata = false
+					}
+					problema := stato != "ok" && !(s.ID == "wu_cache" && r.Skipped && !r.Failed)
+					if problema != rp.problema {
+						if problema {
+							problemi++
+						} else {
+							problemi--
+						}
+						probl.Store(int32(problemi))
+					}
+					if stato == "errore" && passoChePulisce[s.ID] {
+						errori++
+					}
+					soloFile("   → " + stato)
+					emit("onStepDone", map[string]interface{}{"index": idx, "freed": r.Freed, "stato": stato})
+				}
+			}
 		}
 		// Spazio liberato onesto: oltre alla somma di quello che i passaggi dicono di aver tolto,
 		// misuro lo spazio libero dei dischi prima e dopo (DISM, Ottimizzazione recapito, punti di
@@ -1198,6 +1315,14 @@ func setModeOpt(id string, noPiano bool) bool {
 	}
 	modeMu.Lock()
 	defer modeMu.Unlock()
+	// correzioni-4 (BUG-C4-01, U4-O3): se la Modalità riunione sta partendo o spegnendosi aspetto che abbia
+	// finito, così lo script vede com'è davvero (e non riscrive il file di una riunione appena spenta).
+	if !modoAspettaRiunione(3 * time.Minute) {
+		// correzioni-5 (gaming-B): la riunione poteva anche spegnersi: non dico "è accesa"
+		emit("onModeDone", map[string]interface{}{"id": id, "ok": false, "msgs": []string{modipc.MsgInCorso}})
+		return false
+	}
+	defer riunioneModo.ModoFine()
 	if !ensureSnapshot() {
 		emit("onModeDone", map[string]interface{}{"id": id, "ok": false, "msgs": []string{"Non riesco a salvare com'era Windows, quindi per sicurezza non cambio niente. Riprova tra poco."}})
 		return false
@@ -1218,9 +1343,17 @@ func setModeOpt(id string, noPiano bool) bool {
 	// Se il Boost ha tolto l'accelerazione del mouse (solo finché gioca), Save-Prev deve salvare
 	// quella di prima, non lo 0,0,0 di adesso: se no "Normale" la spegnerebbe per sempre.
 	mousePrev := "$TassoMousePrev = ''\n"
+	// 3.3.2 Silenziosa: la ricerca di Windows fermata dal Boost resta in pausa e passa alla
+	// Silenziosa (che la riprende uscendo), così il Boost spegnendosi non la riaccende.
+	ricercaBoost := "$TassoRicercaDalBoost = $false\n"
 	bMu.Lock()
 	if m := loadBoost().Mouse; m != nil {
 		mousePrev = fmt.Sprintf("$TassoMousePrev = '%d,%d,%d'\n", m[0], m[1], m[2])
+	}
+	if id == "silenzioso" {
+		if p := loadBoost().Piu; p != nil && hasStr(p.Servizi, "WSearch") {
+			ricercaBoost = "$TassoRicercaDalBoost = $true\n"
+		}
 	}
 	bMu.Unlock()
 	// Undo-FpsMouse rimette l'accelerazione solo uscendo da FPS competitivo (che l'aveva spenta).
@@ -1244,29 +1377,36 @@ func setModeOpt(id string, noPiano bool) bool {
 		batt += "$TassoNoPiano = $false\n"
 	}
 	var msgs []string
-	r := runPS(canSave+mousePrev+fromFps+riunione+batt+script, 2*time.Minute, func(m string) { msgs = append(msgs, m) })
+	r := runPS(canSave+mousePrev+fromFps+riunione+batt+ricercaBoost+script, 2*time.Minute, func(m string) { msgs = append(msgs, m) })
 	if r.Err == nil {
 		updateSettings(func(s *Settings) { s.Mode = id })
+		if strings.HasSuffix(ricercaBoost, "$true\n") {
+			silenziosaPrendeRicerca()
+		}
 	}
 	emit("onModeDone", map[string]interface{}{"id": id, "ok": r.Err == nil, "msgs": msgs, "settings": getSettings()})
+	dockModoAggiorna(false, "") // Tasso Island mostra subito la modalità nuova (anche quella messa dal Boost)
 	return r.Err == nil
 }
 
 // riunionePrima: le variabili per gli script delle modalità con la Modalità riunione accesa.
 // $TassoMeetToast e $TassoMeetPlan sono le notifiche e il piano di prima della riunione, letti dal
-// suo file e controllati (solo 0/1 e un GUID: niente altro finisce nello script).
+// suo file e controllati (solo 0/1 e un GUID: niente altro finisce nello script). $TassoMeetPlanTasso
+// (correzioni-3, UFF3-01) è il piano messo dalla riunione (planTasso: ” se non l'ha cambiato, '*' se
+// il file è di una versione di prima, senza planTasso).
 func riunionePrima(f string) string {
 	b, err := os.ReadFile(f)
 	if err != nil {
-		return "$TassoInMeeting = $false\n$TassoMeetOk = $false\n$TassoMeetToast = '1'\n$TassoMeetPlan = ''\n$TassoMeetFile = ''\n"
+		return "$TassoInMeeting = $false\n$TassoMeetOk = $false\n$TassoMeetToast = '1'\n$TassoMeetPlan = ''\n$TassoMeetPlanTasso = ''\n$TassoMeetFile = ''\n"
 	}
 	file := "$TassoMeetFile = " + psQuote(f) + "\n" // psQuote: anche gli apici tipografici (D’Amico)
 	var st struct {
-		Toast interface{} `json:"toast"`
-		Plan  string      `json:"plan"`
+		Toast     interface{} `json:"toast"`
+		Plan      string      `json:"plan"`
+		PlanTasso *string     `json:"planTasso"`
 	}
 	if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &st) != nil {
-		return "$TassoInMeeting = $true\n$TassoMeetOk = $false\n$TassoMeetToast = '0'\n$TassoMeetPlan = ''\n" + file
+		return "$TassoInMeeting = $true\n$TassoMeetOk = $false\n$TassoMeetToast = '0'\n$TassoMeetPlan = ''\n$TassoMeetPlanTasso = ''\n" + file
 	}
 	// toast vuoto: a fine riunione Fine-Riunione toglie il valore e Windows tiene le notifiche accese
 	toast := "1"
@@ -1277,7 +1417,14 @@ func riunionePrima(f string) string {
 	if guidPiano.MatchString(st.Plan) {
 		plan = st.Plan
 	}
-	return "$TassoInMeeting = $true\n$TassoMeetOk = $true\n$TassoMeetToast = '" + toast + "'\n$TassoMeetPlan = '" + plan + "'\n" + file
+	pt := "*"
+	if st.PlanTasso != nil {
+		pt = ""
+		if guidPiano.MatchString(*st.PlanTasso) {
+			pt = *st.PlanTasso
+		}
+	}
+	return "$TassoInMeeting = $true\n$TassoMeetOk = $true\n$TassoMeetToast = '" + toast + "'\n$TassoMeetPlan = '" + plan + "'\n$TassoMeetPlanTasso = '" + pt + "'\n" + file
 }
 
 var guidPiano = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)

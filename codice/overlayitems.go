@@ -53,7 +53,11 @@ func setOverlayItems(items []string) string {
 	if len(out) == 0 {
 		return "Scegli almeno una cosa da mostrare."
 	}
-	updateSettings(func(s *Settings) { s.OverlayItems = out })
+	var prima []string
+	if !updateSettings(func(s *Settings) { prima, s.OverlayItems = s.OverlayItems, out }) {
+		rimettiInMemoria(func(s *Settings) { s.OverlayItems = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	ovPost()
 	return "ok"
 }

@@ -384,7 +384,11 @@ func benchHistory() []benchResult {
 }
 
 func setBenchAround(on bool) string {
-	updateSettings(func(s *Settings) { s.BenchAround = on })
+	var prima bool
+	if !updateSettings(func(s *Settings) { prima, s.BenchAround = s.BenchAround, on }) {
+		rimettiInMemoria(func(s *Settings) { s.BenchAround = prima })
+		return trGo(msgSalvaImpossibile)
+	}
 	return "ok"
 }
 

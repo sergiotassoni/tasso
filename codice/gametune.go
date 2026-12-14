@@ -94,14 +94,40 @@ var steamGenreIT = map[string]string{
 	"free to play":          "gratuito",
 }
 
+// steamGenreAltre (pacco-13): gli stessi generi in tedesco, spagnolo e francese. Prima in queste lingue
+// uscivano i nomi di Steam in inglese minuscolo dentro una frase tradotta ("aus dem Steam-Shop: strategy").
+// Restano qui e non nei .json: le chiavi lunghe della sezione "go" diventano pezzi che si sostituiscono
+// anche dentro altre parole.
+var steamGenreAltre = map[string]map[string]string{
+	"de": {"action": "Action", "adventure": "Abenteuer", "casual": "Casual", "indie": "Indie", "massively multiplayer": "MMO",
+		"racing": "Rennspiel", "rpg": "Rollenspiel", "simulation": "Simulation", "sports": "Sport", "strategy": "Strategie",
+		"early access": "Early Access", "free to play": "Free-to-Play"},
+	"es": {"action": "acción", "adventure": "aventura", "casual": "casual", "indie": "indie", "massively multiplayer": "multijugador masivo",
+		"racing": "carreras", "rpg": "rol", "simulation": "simulación", "sports": "deportes", "strategy": "estrategia",
+		"early access": "acceso anticipado", "free to play": "gratuito"},
+	"fr": {"action": "action", "adventure": "aventure", "casual": "occasionnel", "indie": "indépendant", "massively multiplayer": "multijoueur massif",
+		"racing": "course", "rpg": "jeu de rôle", "simulation": "simulation", "sports": "sport", "strategy": "stratégie",
+		"early access": "accès anticipé", "free to play": "gratuit"},
+}
+
 // steamGenresShown: i generi di Steam da mostrare, nella lingua di Tasso.
 func steamGenresShown(genres []string) string {
+	return steamGenresIn(curLang(), genres)
+}
+
+// steamGenresIn: in italiano, tedesco, spagnolo e francese solo i generi della tabella (gli altri non si
+// mostrano, come prima in italiano); in inglese i nomi di Steam così come arrivano.
+func steamGenresIn(lang string, genres []string) string {
+	tab := steamGenreAltre[lang]
+	if lang == "it" {
+		tab = steamGenreIT
+	}
 	var out []string
 	for _, g := range genres {
-		if traduciTasso() { // fuori dall'italiano: i nomi di Steam, in inglese
+		if tab == nil {
 			out = append(out, g)
-		} else if it, ok := steamGenreIT[g]; ok {
-			out = append(out, it)
+		} else if x, ok := tab[g]; ok {
+			out = append(out, x)
 		}
 	}
 	return strings.Join(out, ", ")

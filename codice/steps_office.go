@@ -508,7 +508,12 @@ foreach ($ver in @('16.0', '15.0')) {
   $k = 'HKCU\Software\Microsoft\Office\' + $ver + '\Common\Identity'
   if (Test-Path -LiteralPath ('Registry::HKEY_CURRENT_USER\Software\Microsoft\Office\' + $ver + '\Common\Identity')) {
     $b = Backup-Reg $k ('office-accesso-' + $ver)
-    if ($b) { Remove-Item -LiteralPath ('Registry::HKEY_CURRENT_USER\Software\Microsoft\Office\' + $ver + '\Common\Identity') -Recurse -Force -ErrorAction SilentlyContinue; $done++; Say ('Accesso salvato di Office svuotato. Copia di sicurezza: ' + $b) }
+    if ($b) {
+      Remove-Item -LiteralPath ('Registry::HKEY_CURRENT_USER\Software\Microsoft\Office\' + $ver + '\Common\Identity') -Recurse -Force -ErrorAction SilentlyContinue
+      # giro 4: "svuotato" solo se la chiave non c'è più
+      if (Test-Path -LiteralPath ('Registry::HKEY_CURRENT_USER\Software\Microsoft\Office\' + $ver + '\Common\Identity')) { Say ('Non sono riuscito a svuotare l''accesso salvato di Office: Windows non me l''ha lasciato fare. Copia di sicurezza: ' + $b) }
+      else { $done++; Say ('Accesso salvato di Office svuotato. Copia di sicurezza: ' + $b) }
+    }
     else { Say 'Non sono riuscito a fare la copia di sicurezza, quindi per sicurezza non tocco niente.' }
   }
 }
@@ -527,9 +532,12 @@ if (Stop-IfOfficeOpen) { return }
 $f = [long]0
 $wef = Join-Path $env:LOCALAPPDATA 'Microsoft\Office\16.0\Wef'
 if (Test-Path -LiteralPath $wef) {
+  Reset-Rimasti
   $f += Clear-Folder $wef
-  # "Svuotata" solo se Tasso l'ha pulita davvero (rifiuta per esempio AppData in rete o con una giunzione).
+  # "Svuotata" solo se Tasso l'ha pulita davvero (rifiuta per esempio AppData in rete o con una giunzione;
+  # giro 3: o ha lasciato file in uso).
   if ($TassoRifiuto) { Say ('Non ho svuotato la cache dei componenti aggiuntivi di Office: la cartella non è sul disco del PC o non è sicura da pulire (' + $TassoRifiuto + ').') }
+  elseif (Test-Rimasti) { Say 'Cache dei componenti aggiuntivi di Office svuotata solo in parte.'; Say-Rimasti }
   else { Say 'Cache dei componenti aggiuntivi di Office svuotata (si riscaricano da soli).' }
 }
 Freed $f
@@ -714,34 +722,34 @@ if ($p.Count) {
   Say 'Chiudo Teams...'; $p | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3
 }
 $f = [long]0; $any = $false
-# "Svuotata" solo se ho liberato qualcosa o se la cartella adesso è vuota: Clear-Folder può rifiutare
-# (per esempio AppData su una cartella di rete, o una giunzione), e allora lo dico.
-function Test-TeamsSvuotata([string]$d, [long]$lib) {
-  if ($lib -gt 0) { return $true }
-  return -not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1)
-}
+# "Svuotata" solo se è vero (giro 3): Tasso.exe dice cosa ha lasciato (file in uso, protetti, cartella
+# rifiutata perché per esempio AppData è su una cartella di rete o c'è una giunzione), e allora lo dico.
 $new = Join-Path $env:LOCALAPPDATA 'Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams'
 if (Test-Path -LiteralPath $new) {
   $any = $true
-  $x = Clear-Folder $new; $f += $x
-  if (Test-TeamsSvuotata $new $x) { Say 'Cache del nuovo Teams svuotata.' }
+  # giro 3 (G3-01): tutta la cartella del nuovo Teams, anche il suo browser interno (EBWebView), come
+  # nella 3.3.1 (la soluzione ufficiale di Microsoft): Tasso.exe lo fa solo per questa cartella precisa.
+  Reset-Rimasti
+  $x = Clear-FolderIntera $new; $f += $x
+  if (-not (Test-Rimasti)) { Say 'Cache del nuovo Teams svuotata.' }
   elseif ($TassoRifiuto) { Say ('Non ho svuotato la cache del nuovo Teams: la cartella non è sul disco del PC o non è sicura da pulire (' + $TassoRifiuto + '). Se il tuo profilo è in rete (PC dell''ufficio), chiedi all''assistenza.') }
-  else { Say 'Non sono riuscito a svuotare la cache del nuovo Teams: qualche file è ancora in uso. Riavvia il PC e riprova.' }
+  elseif ($TassoTotInUso -gt 0 -and -not $TassoTotProtetti -and -not $TassoTotFermato) { Say 'Non sono riuscito a svuotare la cache del nuovo Teams: qualche file è ancora in uso. Riavvia il PC e riprova.' }
+  else { Say 'Cache del nuovo Teams svuotata solo in parte.'; Say-Rimasti }
 }
 $old = Join-Path $env:APPDATA 'Microsoft\Teams'
 if (Test-Path -LiteralPath $old) {
-  $okOld = $true; $why = ''
+  Reset-Rimasti
   foreach ($s in @('application cache\cache', 'blob_storage', 'Cache', 'Code Cache', 'databases', 'GPUCache', 'IndexedDB', 'Local Storage', 'tmp')) {
     $d = Join-Path $old $s
     if (Test-Path -LiteralPath $d) {
       $any = $true
       $x = Clear-Folder $d; $f += $x
-      if (-not (Test-TeamsSvuotata $d $x)) { $okOld = $false; if ($TassoRifiuto) { $why = $TassoRifiuto } }
     }
   }
-  if ($okOld) { Say 'Cache di Teams classico svuotata.' }
-  elseif ($why) { Say ('Non ho svuotato del tutto la cache di Teams classico: la cartella non è sul disco del PC o non è sicura da pulire (' + $why + '). Se il tuo profilo è in rete (PC dell''ufficio), chiedi all''assistenza.') }
-  else { Say 'Ho svuotato solo in parte la cache di Teams classico: qualche file è ancora in uso. Riavvia il PC e riprova.' }
+  if (-not (Test-Rimasti)) { Say 'Cache di Teams classico svuotata.' }
+  elseif ($TassoTotRifiuto) { Say ('Non ho svuotato del tutto la cache di Teams classico: la cartella non è sul disco del PC o non è sicura da pulire (' + $TassoTotRifiuto + '). Se il tuo profilo è in rete (PC dell''ufficio), chiedi all''assistenza.') }
+  elseif ($TassoTotInUso -gt 0 -and -not $TassoTotProtetti -and -not $TassoTotFermato) { Say 'Ho svuotato solo in parte la cache di Teams classico: qualche file è ancora in uso. Riavvia il PC e riprova.' }
+  else { Say 'Ho svuotato solo in parte la cache di Teams classico.'; Say-Rimasti }
 }
 Freed $f
 if (-not $any) { Say 'Non trovo Teams su questo PC.'; return }
@@ -1154,14 +1162,15 @@ Say 'Fermo il servizio dei caratteri...'
 foreach ($s in @('FontCache', 'FontCache3.0.0.0')) { Stop-Service -Name $s -Force -ErrorAction SilentlyContinue }
 Start-Sleep -Seconds 2
 $f = [long]0
-$trov = 0
+$trov = 0; $tolti = 0
 $dir = Join-Path $env:SystemRoot 'ServiceProfiles\LocalService\AppData\Local\FontCache'
 foreach ($x in @(Get-ChildItem -LiteralPath $dir -Filter '*FontCache*' -File -Force -ErrorAction SilentlyContinue) + @(Get-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\FNTCACHE.DAT') -Force -ErrorAction SilentlyContinue)) {
-  if ($x) { $trov++; $len = $x.Length; Remove-Item -LiteralPath $x.FullName -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $x.FullName)) { $f += $len } }
+  if ($x) { $trov++; $len = $x.Length; Remove-Item -LiteralPath $x.FullName -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $x.FullName)) { $f += $len; $tolti++ } }
 }
 foreach ($s in @('FontCache', 'FontCache3.0.0.0')) { Start-Service -Name $s -ErrorAction SilentlyContinue }
 Freed $f
-if ($f -gt 0) { Say 'Memoria dei caratteri svuotata: Windows la rifà da sola. Riavvia il PC per vedere le scritte a posto.' }
+if ($trov -gt 0 -and $tolti -eq $trov) { Say 'Memoria dei caratteri svuotata: Windows la rifà da sola. Riavvia il PC per vedere le scritte a posto.' }
+elseif ($tolti -gt 0) { Say 'Memoria dei caratteri svuotata solo in parte (qualche file è in uso): riavvia il PC e premi di nuovo Risolvi.' }
 elseif ($trov -eq 0) { Say 'La memoria dei caratteri era già vuota: Windows la rifà da sola. Riavvia il PC.' }
 else { Say 'Windows non mi ha lasciato svuotare la memoria dei caratteri (forse è in uso): riavvia il PC e premi di nuovo Risolvi.' }
 Say 'Se manca un carattere preciso in un documento (es. ricevuto da un collega), va installato: doppio clic sul file del carattere > Installa.'
@@ -1322,7 +1331,8 @@ if ($found.Count) { Say ('Da controllare (programmi senza firma che partono da s
 else { Say 'Nessun programma sospetto che parte da solo da cartelle insolite.' }
 $mp = Get-MpComputerStatus -ErrorAction SilentlyContinue
 if (-not $mp -or -not $mp.AntivirusEnabled) { Say 'L''antivirus di Windows non è attivo: probabilmente c''è un altro antivirus. Fai una scansione con quello.'; return }
-if (-not $mp.RealTimeProtectionEnabled) { Say 'ATTENZIONE: la protezione in tempo reale di Windows è SPENTA. Riaccendila in Sicurezza di Windows > Protezione da virus e minacce.'; Open-User 'windowsdefender://threat' }
+# Tempo reale spento: lo stesso giudizio della Salute del PC ($TassoSicAV, sicurezza_windows.go).
+if ($TassoSicAVCodice -eq 'rt_off') { Say 'ATTENZIONE: la protezione in tempo reale di Windows è SPENTA. Riaccendila in Sicurezza di Windows > Protezione da virus e minacce.'; Open-User 'windowsdefender://threat' }
 Say 'Aggiorno l''antivirus di Windows e faccio la scansione veloce (5-10 minuti, puoi usare il PC)...'
 Update-MpSignature -ErrorAction SilentlyContinue
 $t0 = Get-Date

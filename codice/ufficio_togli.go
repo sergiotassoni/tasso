@@ -53,6 +53,8 @@ type statoRiunioneUff struct {
 	Plan   string `json:"plan"`
 	WU     bool   `json:"wu"`
 	WUFine string `json:"wufine"`
+	// PlanTasso: il piano messo dalla riunione (correzioni-2); nil = file di una versione di prima
+	PlanTasso *string `json:"planTasso"`
 }
 
 type statoBloccoUff struct {
@@ -225,14 +227,23 @@ func togliPausaAggUff(fine string) bool {
 }
 
 // rimettiPianoUff: il piano di alimentazione di prima, solo se adesso c'è ancora "Prestazioni
-// elevate" messo dalla riunione (il piano attivo è di tutto il PC).
-func rimettiPianoUff(piano string) {
+// elevate" messo dalla riunione (il piano attivo è di tutto il PC). correzioni-3 (UFF3-01): la stessa
+// regola di Fine-Riunione: planTasso vuoto (la riunione non l'aveva cambiato, o l'ha preso una
+// modalità di Tasso) → resta com'è; file di una versione di prima (senza planTasso) → come prima.
+func rimettiPianoUff(piano string, planTasso *string) {
 	if !reGUIDUff.MatchString(piano) || strings.EqualFold(piano, pianoMassimoUff) {
 		return
 	}
+	atteso := pianoMassimoUff
+	if planTasso != nil {
+		if !reGUIDUff.MatchString(*planTasso) {
+			return
+		}
+		atteso = *planTasso
+	}
 	pc := filepath.Join(sistema32(), "powercfg.exe")
 	out, err := runHidden(pc, "/getactivescheme")
-	if err != nil || !strings.EqualFold(reGUIDIn.FindString(out), pianoMassimoUff) {
+	if err != nil || !strings.EqualFold(reGUIDIn.FindString(out), atteso) {
 		return
 	}
 	_, _ = runHidden(pc, "/setactive", piano)
@@ -265,7 +276,7 @@ func officeAltriAccount() (avvisi []string) {
 					if s.WU && !togliPausaAggUff(s.WUFine) {
 						pausaNo = true
 					}
-					rimettiPianoUff(s.Plan)
+					rimettiPianoUff(s.Plan, s.PlanTasso)
 					valori = valoriRiunioneUff(s)
 				}
 			} else {
@@ -296,7 +307,7 @@ func officeAltriAccount() (avvisi []string) {
 		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: ho rimesso io le impostazioni di prima di quell'account (notifiche, screensaver, aggiornamenti e alimentazione).")
 	}
 	if conReg > 0 {
-		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: aggiornamenti e alimentazione li ho rimessi io, notifiche e screensaver di quell'account no (Tasso non può cambiarli da qui). Per rimetterli: entra in Windows con quell'account, fai doppio clic sul file \"Tasso - rimetti com'era…\" che trovi sul suo Desktop, rispondi Sì, poi esci e rientra.")
+		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: aggiornamenti e alimentazione li ho rimessi io, notifiche e screensaver di quell'account no (Tasso non può cambiarli da qui). Per rimetterli: entra in Windows con quell'account, fai doppio clic sul file \"Tasso - rimetti com'era…\" che trovi sul suo Desktop, rispondi Sì, poi esci e rientra. Se non lo trovi sul Desktop (succede se il Desktop è in OneDrive), guarda nella cartella personale di quell'account: in Esplora file, Disco locale (C:) > Utenti > nome dell'account, e lì nella cartella Desktop.")
 	}
 	if senzaReg > 0 {
 		avvisi = append(avvisi, "Modalità riunione o blocco del PC accesi in un altro account del PC: aggiornamenti e alimentazione li ho rimessi io, ma non ho potuto lasciare un file nella cartella di quell'account. Se l'account c'è ancora, entra in Windows con lui e controlla le notifiche (Impostazioni > Sistema > Notifiche) e lo screensaver (Impostazioni > Personalizzazione > Schermata di blocco > Screensaver). I valori di prima vanno con le copie di sicurezza in Documenti.")

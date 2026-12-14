@@ -264,7 +264,7 @@ Say 'Per non vederla più su un file: tasto destro sul file > Proprietà > in ba
 Say 'Se la barra è ROSSA o parla di macro bloccate: non sbloccare se non sei sicuro di chi l''ha mandato. Chiedi al mittente per telefono.'
 Say 'Tasso non spegne questa protezione per tutti i file: è una delle difese più utili contro i virus nelle email.'
 `)},
-	{ID: "of_excel_locked", Name: "Il file è \"bloccato da un altro utente\"", Desc: "Chiude le copie di Word, Excel e PowerPoint rimaste aperte in sottofondo senza finestra (spesso l'\"altro utente\" sei tu) e ti spiega cosa fare se il file è aperto davvero da un collega.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_excel_locked", Name: "Il file è \"bloccato da un altro utente\"", Desc: "Chiude le copie di Word, Excel e PowerPoint rimaste aperte in sottofondo senza finestra (spesso l'altro utente sei tu) e ti spiega cosa fare se il file è aperto davvero da un collega.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
 $ghost = @(Get-MyProcess WINWORD, EXCEL, POWERPNT | Where-Object { $_.MainWindowHandle -eq 0 -and $_.StartTime -lt (Get-Date).AddMinutes(-2) })
 $vis = @(Get-MyProcess WINWORD, EXCEL, POWERPNT | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName.ToUpper() })
 $closed = @()
@@ -694,10 +694,12 @@ Say 'Per misurare la velocità vera: in Tasso, pagina Internet > Test di velocit
 `)},
 	{ID: "of_rdp", Name: "Desktop remoto: schermo nero, lento o non si collega", Desc: "Svuota la memoria delle immagini del Desktop remoto (causa schermi neri e pezzi di finestra sbagliati) e controlla se i computer a cui ti colleghi rispondono. Le connessioni salvate restano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 if (Get-Process -Name mstsc -ErrorAction SilentlyContinue) { Say 'Il Desktop remoto è aperto: chiudi la connessione (salva il lavoro sul PC remoto) e premi di nuovo Risolvi.'; return }
+Reset-Rimasti
 $f = Clear-Folder (Join-Path $env:LOCALAPPDATA 'Microsoft\Terminal Server Client\Cache')
 Freed $f
 # F10-14: "svuotata" solo se Tasso l'ha pulita davvero (come per Teams e i componenti di Office).
 if ($TassoRifiuto) { Say ('Non ho svuotato la memoria delle immagini del Desktop remoto: la cartella non è sul disco del PC o non è sicura da pulire (' + $TassoRifiuto + ').') }
+elseif (Test-Rimasti) { Say ('Memoria delle immagini del Desktop remoto svuotata solo in parte (' + (Fmt $f) + ').'); Say-Rimasti }
 else { Say ('Memoria delle immagini del Desktop remoto svuotata (' + (Fmt $f) + ').') }
 $mru = @()
 foreach ($i in 0..9) { $v = [string](Get-RegValue 'HKCU\Software\Microsoft\Terminal Server Client\Default' ('MRU' + $i)); if ($v) { $mru += $v } }
