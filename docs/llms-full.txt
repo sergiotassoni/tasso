@@ -238,7 +238,7 @@ Tasso Ufficio è la versione calma di Tasso: colori chiari, poche parole e un pu
 - Mouse, tastiera e portatile, OneDrive, ora sbagliata, password che scade, BitLocker, PC che scalda, programmi sospetti.
 - **Modalità riunione**: niente notifiche, OneDrive e aggiornamenti di Windows in pausa e, se il PC lo permette, alimentazione al massimo. Con Tasso aperto, 10 minuti dopo la fine della chiamata tutto torna com’era.
 - **“Tutto pronto per la videochiamata?”**: prova in pochi secondi webcam, microfono, cuffie e internet.
-- **Blocco quando ti alzi**, **chi ha usato webcam e microfono** negli ultimi 30 giorni, **Ottimizza tutto** per il lavoro (misura accensione e apertura dei programmi), 9 temi calmi.
+- **Blocco quando ti alzi**, **chi ha usato webcam e microfono** negli ultimi 30 giorni, **Ottimizza tutto** per il lavoro (misura l’accensione e il Voto al PC), 9 temi calmi.
 - Per tanti PC: `TassoSetup.exe /S` installa senza finestre e `"C:\Program Files\Tasso\Disinstalla Tasso.exe" /S` lo toglie (servono i permessi da amministratore).
 
 Onestamente: se il guasto è nell’hardware (una stampante rotta, un cavo danneggiato) o in una regola dell’azienda, nessun programma lo risolve. Sul PC del lavoro chiedi prima a chi si occupa dei computer in ufficio.
