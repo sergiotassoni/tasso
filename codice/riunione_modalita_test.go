@@ -81,9 +81,10 @@ func TestRiunioneECambioModalita(t *testing.T) {
 		!strings.Contains(modeBase, "$ms.toast = [string][int]$p.Toasts") {
 		t.Error("Restore-Prev non deve riaccendere le notifiche durante la riunione")
 	}
-	// Silenzioso: Set-Toasts 1 solo senza riunione, e lo dice
+	// Silenzioso: le notifiche tornano come le avevi solo senza riunione, e lo dice.
+	// C2B-9 (lotto E1): non più sempre accese (Set-Toasts 1) ma il valore salvato da Save-Prev.
 	sil := strings.TrimPrefix(modeScripts["silenzioso"], modeBase)
-	if strings.Count(sil, "Set-Toasts 1") != 1 || !strings.Contains(sil, "else { Set-Toasts 1 }") || !strings.Contains(sil, "restano spente finché è accesa la Modalità riunione") {
+	if strings.Count(sil, "Set-Toasts") != 1 || strings.Contains(sil, "Set-Toasts 1") || !strings.Contains(sil, "Set-Toasts ([int]$pt.Toasts)") || !strings.Contains(sil, "restano spente finché è accesa la Modalità riunione") {
 		t.Error("Silenzioso non deve riaccendere le notifiche durante la riunione")
 	}
 	// Normale con la riunione accesa non dice "notifiche" rimesse o attive

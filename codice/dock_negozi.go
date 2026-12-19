@@ -799,8 +799,8 @@ func dockAgendaOra() map[string]interface{} {
 		if fzAgPerche == "chiuso" { // acceso ma non ancora pronto (appena aperto): si riprova
 			return map[string]interface{}{"perche": "attesa"}
 		}
-		if fzAgPerche == "lettura" {
-			return map[string]interface{}{"perche": "lettura"}
+		if fzAgPerche == "lettura" || fzAgPerche == "bloccati" { // G2-N2: script bloccati non è "Outlook non risponde"
+			return map[string]interface{}{"perche": fzAgPerche}
 		}
 		return map[string]interface{}{"perche": "errore"}
 	}
@@ -848,7 +848,10 @@ func dockAgendaLoop() {
 	for !dockChiusura.Load() {
 		im := dockImp()
 		// solo con Outlook aperto e l'isola sullo schermo
-		if im.Fa("agenda") && officeMode() && !im.Nascosta && processiAccesi()["outlook.exe"] {
+		// P72 (A7-12): l'elenco dei processi (Outlook) solo con l'agenda accesa
+		if !im.Fa("agenda") {
+			// niente: la parte "funzione spenta" qui sotto pulisce
+		} else if officeMode() && !im.Nascosta && processiAccesi()["outlook.exe"] {
 			dockAgendaLeggi(dir)
 		} else if !processiAccesi()["outlook.exe"] {
 			// Outlook chiuso: i "chiuso" di fila di prima non contano più, e appena si riapre si legge subito

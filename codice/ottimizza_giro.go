@@ -81,6 +81,7 @@ func giroOtt(modo string) {
 
 	// 1. prima misura
 	emit("onOttStato", map[string]interface{}{"fase": "misura", "modo": modo})
+	battPrima := onBattery() // C1B-6: prima e dopo si confrontano solo con la stessa corrente
 	prima, comp := misuraOtt(ctx, modo, true, logf)
 	if ottStop.Load() {
 		logf("Fermato da te durante la prima misura: non ho cambiato niente.")
@@ -108,6 +109,7 @@ func giroOtt(modo string) {
 	fatte, pulite, fatti := 0, 0, 0
 	nonRiuscite, saltate, parziali := 0, 0, 0
 	giaAPosto, daTe := 0, 0 // giro 9: solo per il registro "Fine"
+	nonTornate := 0         // 3.3.3 (AZ2): non riuscite e non tornate com'erano (restano in Rimetti com'era)
 	for _, c := range ottimizza.Categorie(modo) {
 		if ottStop.Load() {
 			break
@@ -145,6 +147,11 @@ func giroOtt(modo string) {
 			logf(m.ID + ": " + e.Stato + " - " + e.Motivo)
 			if e.Stato == ottimizza.VoceFatta {
 				fatteOra = append(fatteOra, m.ID)
+			}
+			// 3.3.3 (AZ2): non riuscita e il valore di Tasso è rimasto: se fermi la rimetto com'era anche lei
+			if e.Stato == ottimizza.VoceErrore && e.Motivo == ottimizza.MsgNonRimetto {
+				fatteOra = append(fatteOra, m.ID)
+				nonTornate++
 			}
 			// F04-6: anche quelle già messe da Tasso in un giro di prima (restano attive, con l'interruttore)
 			if e.Stato == ottimizza.VoceFatta || e.Stato == ottimizza.VoceAPosto && e.Motivo == ottimizza.MsgGiaFatta {
@@ -189,6 +196,9 @@ func giroOtt(modo string) {
 		switch {
 		case errori > 0:
 			msg = "Fermato: qualcosa non è tornato com'era. Lo trovi in Rimetti com'era, da dove puoi riprovare."
+		case pulite > 0 && len(fatteOra) == 0:
+			// 3.3.3 (AZ2): solo pulizie, nessuna impostazione da rimettere
+			msg = "Fermato: non ho cambiato impostazioni (i file inutili già tolti non tornano)."
 		case pulite > 0:
 			msg = "Fermato: ho rimesso com'era quello che avevo cambiato (i file inutili già tolti non tornano)."
 		case len(fatteOra) == 0:
@@ -202,11 +212,23 @@ func giroOtt(modo string) {
 
 	// 3. seconda misura e risultato
 	emit("onOttStato", map[string]interface{}{"fase": "dopo", "modo": modo})
-	dopo, comp2 := misuraOtt(context.Background(), modo, false, logf)
+	// S04 (3.3.3): con ctx, "Fermati" (o Tasso che si chiude, fermaGiroOtt) interrompe anche questa misura
+	// (prima durava 30-40 s lo stesso). Le modifiche restano: è solo il confronto che manca.
+	dopo, comp2 := misuraOtt(ctx, modo, false, logf)
 	if len(comp2) > 0 {
 		comp = comp2
 	}
-	r := &ottimizza.Risultato{Modo: modo, Quando: time.Now().Format(time.RFC3339), Prima: prima, Dopo: &dopo, Componenti: comp, Fatte: fatte, Pulite: pulite, Totale: len(elenco), NonRiuscite: nonRiuscite, Saltate: saltate, Parziali: parziali}
+	r := &ottimizza.Risultato{Modo: modo, Quando: time.Now().Format(time.RFC3339), Prima: prima, Dopo: &dopo, Componenti: comp, Fatte: fatte, Pulite: pulite, Totale: len(elenco), NonRiuscite: nonRiuscite, Saltate: saltate, Parziali: parziali, NonTornate: nonTornate}
+	if ctx.Err() != nil {
+		// misura a metà: un confronto con valori mancanti sarebbe falso
+		r.Dopo = nil
+		logf("Misura dopo interrotta: niente confronto prima e dopo. Le modifiche fatte restano (le togli con Rimetti com'era).")
+	} else if b := onBattery(); b != battPrima {
+		// C1B-6 (3.3.3): a batteria processore e scheda video vanno molto più piano: un confronto tra una
+		// misura a corrente e una a batteria mostrerebbe un miglioramento o un peggioramento finto
+		r.Dopo = nil
+		logf(msgCorrenteCambiata(battPrima))
+	}
 	if modo == ottimizza.ModoUfficio && prima.Accensione > 0 {
 		r.AccInAttesa = true // l'accensione "dopo" si misura alla prossima riaccensione del PC
 	}
@@ -217,9 +239,18 @@ func giroOtt(modo string) {
 	ottMu.Unlock()
 	// giro 9 (reparto Gaming ⚪): il registro distingue le modifiche fatte adesso da quelle già a posto e
 	// da quelle che su questo PC non servono (prima "10 fatte su 19" sembrava un lavoro a metà).
-	logf(fmt.Sprintf("Fine: %d cambiate adesso, %d già a posto, %d non servono su questo PC, %d saltate da te, %d non riuscite, %d pulizie (in tutto %d).",
-		len(fatteOra), giaAPosto, saltate-daTe, daTe, nonRiuscite, pulite, len(elenco)))
+	// 3.3.3 (AZ2): le non riuscite rimaste cambiate si contano a parte (fatteOra ha anche loro)
+	logf(fmt.Sprintf("Fine: %d cambiate adesso, %d già a posto, %d non servono su questo PC, %d saltate da te, %d non riuscite (%d non tornate com'erano: sono in Rimetti com'era), %d pulizie (in tutto %d).",
+		len(fatteOra)-nonTornate, giaAPosto, saltate-daTe, daTe, nonRiuscite, nonTornate, pulite, len(elenco)))
 	emit("onOttStato", map[string]interface{}{"fase": "fine", "info": infoOtt()})
+}
+
+// msgCorrenteCambiata (C1B-6): niente confronto prima/dopo perché è cambiata la corrente.
+func msgCorrenteCambiata(primaBatteria bool) string {
+	if primaBatteria {
+		return "Non confronto prima e dopo: prima eri a batteria, dopo a corrente."
+	}
+	return "Non confronto prima e dopo: prima eri a corrente, dopo a batteria."
 }
 
 // contaAvvioOtt: quanti programmi partono all'avvio (stesso elenco della pagina Avvio del PC).
@@ -291,7 +322,7 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 		votoTot += d
 	}
 	gioco := modo != ottimizza.ModoUfficio
-	fase := stima.apertura
+	fase := 0.0 // 3.3.3: niente più apertura dei programmi (Esplora file, Blocco note, browser)
 	if gioco {
 		fase = 34 // la scena di prova: 3 secondi di riscaldamento e 30 di misura
 	}
@@ -359,22 +390,10 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 			}
 		}
 		pct = 15
-		prog(pct, "Apro i programmi di tutti i giorni…")
-		tAp := time.Now()
-		if modo == ottimizza.ModoUfficio && inChiamataOtt() {
-			// fin331-10: in chiamata (microfono in uso o riunione di Teams/Zoom) non apro Esplora file,
-			// Blocco note e browser: chi guarda lo schermo condiviso li vedrebbe, e la misura sarebbe falsata
-			logf("Apertura dei programmi: saltata, sei in una chiamata (si vedrebbe sullo schermo condiviso).")
-			m.Apertura = map[string]int{}
-		} else {
-			m.Apertura = aperturaOtt(ctx, func(f float64) {
-				resta = math.Max((1-f)*fase, fase-time.Since(tAp).Seconds()) + votoTot
-				prog(15+f*30, "Apro i programmi di tutti i giorni…")
-			}, logf)
-			if ctx.Err() == nil {
-				salvaStimaAperturaOtt(time.Since(tAp).Seconds())
-			}
-		}
+		// 3.3.3 (Sergio 18/12, "mi apre delle cartelle, non si dovrebbero aprire"): la misura non apre più
+		// Esplora file, Blocco note e browser. Restano l'accensione e il voto al PC. Il codice di aperturaOtt
+		// resta per la prova a mano (--prova-ottimizza=apertura).
+		m.Apertura = map[string]int{}
 		if p, _, ok := ottimizza.AperturaTotale(m.Apertura, nil); ok {
 			valori["apertura"] = math.Round(p*10) / 10
 		}

@@ -168,7 +168,10 @@ func profileOn(p *gameProfile) []string {
 			msgs = append(msgs, gamingTitles[id]+": "+r)
 		}
 	}
-	setMode(p.Mode)
+	// 3.3.3: se la modalità non parte lo dico (prima il profilo diceva "acceso" e basta).
+	if !setMode(p.Mode) {
+		msgs = append(msgs, "La modalità Gaming non è partita: riprova.")
+	}
 	if p.AutoGame && !ag {
 		setAutoGame(true)
 	}
@@ -262,8 +265,10 @@ func profileSet(on bool, mode string, cmds []string, overlay, autoGame, standby 
 		for _, id := range p.Added {
 			if hasStr(newCmds, id) {
 				keep = append(keep, id)
-			} else {
-				gamingSet(id, false)
+			} else if r := gamingSet(id, false); !strings.HasPrefix(r, "ok:") {
+				// 3.3.3: non si è spento: resta tra quelli messi da Tasso, così si toglie allo spegnimento.
+				keep = append(keep, id)
+				msgs = append(msgs, gamingTitles[id]+": "+r)
 			}
 		}
 		p.Added = keep
@@ -279,14 +284,23 @@ func profileSet(on bool, mode string, cmds []string, overlay, autoGame, standby 
 			}
 		}
 	}
+	// 3.3.3: spegnendo, prima rimetto le cose con le scelte di quando l'ho acceso (modalità,
+	// pannellino, modalità gioco automatica) e solo dopo scrivo le scelte nuove.
+	spento := !on && p.On
+	if spento {
+		msgs = profileOff(p)
+	}
 	p.Mode, p.Cmds, p.Overlay, p.AutoGame, p.Standby = mode, newCmds, overlay, autoGame, standby
 	if p.Overlay {
 		p.AutoGame = true // il pannellino appare da solo solo con la modalità gioco automatica
 	}
 	if on {
-		msgs = profileOn(p)
-	} else if p.On {
-		msgs = profileOff(p)
+		msgs = append(profileOn(p), msgs...)
+	} else if spento {
+		// 3.3.3: appena spento: salvo anche le scelte nuove
+		if !saveProfile(p) && !hasStr(msgs, msgSalvaImpossibile) {
+			msgs = append(msgs, msgSalvaImpossibile)
+		}
 	} else {
 		setMu.Lock()
 		prima := settings.GameProfile
@@ -318,10 +332,11 @@ func profileCheck() []string {
 		return nil
 	}
 	var fixed []string
-	if cur != p.Mode || !highPlanActive() {
+	serve := cur != p.Mode || !highPlanActive()
+	// la rimetto sempre: è veloce e non cambia niente se era già giusta. 3.3.3: "rimesso" solo se ci è riuscita
+	if setMode(p.Mode) && serve {
 		fixed = append(fixed, "Il piano energetico non era più al massimo (di solito lo cambia un aggiornamento di Windows o il programma del produttore del PC): rimesso.")
 	}
-	setMode(p.Mode) // la rimetto sempre: è veloce e non cambia niente se era già giusta
 	st := gamingState()
 	for _, id := range p.Cmds {
 		if v, _ := st[id].(bool); !v {
@@ -455,8 +470,9 @@ func runProfileOnly() {
 
 // ---------------- Potenza per ogni gioco ----------------
 // Scegli un gioco e quanta potenza vuoi: quando lo apri Tasso la mette da sola e quando lo chiudi
-// rimette com'era. Livelli: "gaming" (Potenza alta), "max" (Massima potenza: FPS competitivo e
-// memoria in standby svuotata all'avvio del gioco). Si basa sulla Modalità gioco automatica.
+// rimette com'era. Livelli: "gaming" (Potenza alta), "max" (Massima potenza: la modalità competitiva).
+// S03 (3.3.3): la memoria in standby NON si svuota da sola all'avvio del gioco (vedi boost.go): c'è solo
+// il pulsante "Svuota ora" della pagina Ottimizza. Si basa sulla Modalità gioco automatica.
 
 type gamePower struct {
 	Name string   `json:"name"`

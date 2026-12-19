@@ -6,6 +6,7 @@ package main
 // Si avvia e si ferma con un tasto a scelta (di base F6) anche da dentro il gioco.
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -105,7 +106,11 @@ var antiCheatExes = []string{"VALORANT-Win64-Shipping.exe", "vgc.exe", "vgtray.e
 
 const antiCheatMsg = "È aperto un gioco con anti-cheat (per esempio Valorant, League of Legends, Fortnite, Apex, Call of Duty o i giochi con BattlEye): lì l'autoclick può farti bannare l'account, quindi non lo uso."
 
-func antiCheatRunning() bool { return exeRunning(antiCheatExes) || primoPianoConAntiCheat() }
+// 3.3.3 (G1-N1): stessa regola della clip (antiCheatPartita): conta il gioco DAVANTI con anti-cheat o
+// un servizio che gira solo in partita (Easy Anti-Cheat, BattlEye, EA, Valorant aperto). Prima bastava
+// Vanguard vicino all'orologio o il client FACEIT, accesi tutto il giorno: l'autoclick non partiva
+// mai, neanche in Minecraft, con una frase non vera. Dentro Valorant o League resta bloccato.
+func antiCheatRunning() bool { return antiCheatPartita() }
 
 // primoPianoConAntiCheat: il programma davanti è un gioco che Tasso Traduce riconosce con anti-cheat.
 func primoPianoConAntiCheat() bool {
@@ -115,6 +120,12 @@ func primoPianoConAntiCheat() bool {
 	}
 	return traduce.ConAntiCheat(traduce.GiocoRiconosciuto{Nome: strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe)), Cartella: filepath.Dir(exe)})
 }
+
+// 3.3.3: l'attesa è finita ma davanti c'è ancora Tasso: non clicco dentro Tasso.
+const acTornaNelGiocoMsg = "Torna nel gioco prima che finisca l'attesa, o usa il tasto dell'autoclick dentro il gioco."
+
+// 3.3.3: punto fisso scelto ma mai preso (0,0 = l'angolo dello schermo): non parto.
+const acPuntoMsg = "Prima premi \"Scegli il punto\"."
 
 const cambioFinestraMsg = "Autoclick fermato: è cambiata la finestra davanti (non clicco dentro altri programmi)."
 
@@ -131,13 +142,24 @@ func autoClickStart(fromHotkey bool) string {
 	setMu.Lock()
 	paused, office := settings.Paused, settings.Profile == "ufficio"
 	setMu.Unlock()
+	// 3.3.3: con il tasto rapido la pagina non riceve la risposta: il motivo lo mando anche come messaggio.
+	dici := func(m string) string {
+		if fromHotkey {
+			emit("onAutoClick", map[string]interface{}{"running": false, "msg": m})
+		}
+		return m
+	}
 	if paused {
-		return "Tasso è spento: riaccendilo per usare l'autoclick."
+		return dici("Tasso è spento: riaccendilo per usare l'autoclick.")
 	}
 	if office {
-		return "L'autoclick c'è solo in modalità Gaming."
+		return dici("L'autoclick c'è solo in modalità Gaming.")
 	}
 	acMu.Lock()
+	if acCfg.Fixed && acCfg.X == 0 && acCfg.Y == 0 {
+		acMu.Unlock()
+		return dici(acPuntoMsg)
+	}
 	if acRunning {
 		acMu.Unlock()
 		return "busy"
@@ -147,6 +169,7 @@ func autoClickStart(fromHotkey bool) string {
 	acStop = stop
 	cfg := acCfg
 	acMu.Unlock()
+	acRiarmaTimer() // P39: usato adesso, i 10 minuti ripartono
 	go func() {
 		defer guard("autoclick.go:129")
 		defer func() {
@@ -154,21 +177,11 @@ func autoClickStart(fromHotkey bool) string {
 			acRunning = false
 			n := acDone
 			acMu.Unlock()
+			acRiarmaTimer() // P39: finito adesso: il tasto resta 10 minuti, poi torna alle altre app
 			emit("onAutoClick", map[string]interface{}{"running": false, "done": n})
 		}()
-		delay := cfg.DelaySec
-		if fromHotkey {
-			delay = 0 // con il tasto rapido sei già nel gioco
-		}
-		for i := delay; i > 0; i-- {
-			emit("onAutoClick", map[string]interface{}{"running": true, "wait": i})
-			select {
-			case <-stop:
-				return
-			case <-time.After(time.Second):
-			}
-		}
 		// Esc ferma sempre l'autoclick: lo controllo spesso, anche se i click sono lenti.
+		// V1 (3.3.3): anche durante il conto alla rovescia ("Esc lo ferma sempre, in qualsiasi momento").
 		escStop := make(chan struct{})
 		runDone := make(chan struct{})
 		defer close(runDone)
@@ -191,8 +204,27 @@ func autoClickStart(fromHotkey bool) string {
 				}
 			}
 		}()
+		delay := cfg.DelaySec
+		if fromHotkey {
+			delay = 0 // con il tasto rapido sei già nel gioco
+		}
+		for i := delay; i > 0; i-- {
+			emit("onAutoClick", map[string]interface{}{"running": true, "wait": i})
+			select {
+			case <-stop:
+				return
+			case <-escStop:
+				return
+			case <-time.After(time.Second):
+			}
+		}
 		emit("onAutoClick", map[string]interface{}{"running": true, "done": 0})
 		fgStart, _, _ := pGetFgWindow.Call() // la finestra del gioco: se cambia (Alt+Tab, una finestra di Windows) mi fermo
+		if !fromHotkey && fgStart != 0 && foregroundPid() == uint32(os.Getpid()) {
+			// 3.3.3: partito dal pulsante e ancora su Tasso: prima cliccava dentro Tasso (anche "subito").
+			emit("onAutoClick", map[string]interface{}{"running": false, "msg": acTornaNelGiocoMsg})
+			return
+		}
 		t := time.NewTicker(time.Duration(cfg.IntervalMs) * time.Millisecond)
 		defer t.Stop()
 		lastEmit := time.Now()

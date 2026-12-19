@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Barra: le scelte di una delle due barre (Gaming e Ufficio sono separate: ognuna ha le sue).
@@ -718,8 +719,8 @@ func Normalizza(im Impostazioni, nuove bool) Impostazioni {
 		wg = append(wg, w)
 	}
 	im.Widget = wg
-	if r := []rune(im.Note); len(r) > 2000 {
-		im.Note = string(r[:2000])
+	if utf8.RuneCountInString(im.Note) > 2000 { // P72 (A7-11): contare senza copiare tutta la nota
+		im.Note = string([]rune(im.Note)[:2000])
 	}
 	return im
 }
@@ -906,7 +907,7 @@ func Riconosci(nomeApp, aumid, titolo string) App {
 	// le parole più lunghe prima: "msteams" contiene "steam", ma è Teams, non Steam
 	for _, pa := range paroleApp {
 		for _, t := range testi {
-			if t != "" && strings.Contains(t, pa.p) {
+			if t != "" && contieneParola(t, pa.p) {
 				return Apps[pa.i]
 			}
 		}
@@ -967,12 +968,36 @@ func EChiamata(titolo, testo string) bool {
 }
 
 func isBrowser(t string) bool {
-	for _, b := range []string{"chrome", "msedge", "edge", "firefox", "opera", "brave", "vivaldi"} {
-		if strings.Contains(t, b) {
+	for _, b := range []string{"chrome", "msedge", "microsoftedge", "edge", "firefox", "opera", "brave", "bravesoftware", "vivaldi"} {
+		if contieneParola(t, b) {
 			return true
 		}
 	}
 	return false
+}
+
+// paroleCorte (G1-N7): parole che si trovano facilmente dentro altre ("Patriot" contiene "riot",
+// "SignalRGB" contiene "signal", "Knowledge" contiene "edge"): valgono solo come parola intera.
+var paroleCorte = map[string]bool{"riot": true, "signal": true, "teams": true, "steam": true, "edge": true, "opera": true, "brave": true}
+
+// contieneParola: t contiene p; per le parole corte solo come parola intera (prima e dopo niente lettere).
+func contieneParola(t, p string) bool {
+	if !paroleCorte[p] {
+		return strings.Contains(t, p)
+	}
+	for da := 0; ; {
+		i := strings.Index(t[da:], p)
+		if i < 0 {
+			return false
+		}
+		i += da
+		prima, _ := utf8.DecodeLastRuneInString(t[:i])
+		dopo, _ := utf8.DecodeRuneInString(t[i+len(p):])
+		if (i == 0 || !unicode.IsLetter(prima)) && (i+len(p) == len(t) || !unicode.IsLetter(dopo)) {
+			return true
+		}
+		da = i + 1
+	}
 }
 
 // ------------------------------------------------------------------ posizione della finestra

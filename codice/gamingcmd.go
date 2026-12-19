@@ -150,15 +150,35 @@ func snapReg(hklm bool, path, name string) regPrev {
 	return p
 }
 
-func (p regPrev) restore() {
+// restore: 3.3.3, dice se Windows ha lasciato rimettere il valore (prima l'errore si perdeva e
+// "Rimetti com'era" diceva "rimessa" anche senza permessi).
+func (p regPrev) restore() error {
 	switch p.Kind {
 	case "dword":
-		_ = setDword(rootOf(p.HKLM), p.Path, p.Name, p.D)
+		return setDword(rootOf(p.HKLM), p.Path, p.Name, p.D)
 	case "sz":
-		_ = regSet(rootOf(p.HKLM), p.Path, p.Name, p.S)
+		return regSet(rootOf(p.HKLM), p.Path, p.Name, p.S)
 	default:
 		regDel(rootOf(p.HKLM), p.Path, p.Name)
+		if v, _, err := registryValueExists(rootOf(p.HKLM), p.Path, p.Name); err == nil && v {
+			return fmt.Errorf("valore non tolto: %s", p.Name)
+		}
+		return nil
 	}
+}
+
+// registryValueExists: il valore c'è ancora? (err se la chiave non si apre: allora non c'è niente da togliere)
+func registryValueExists(root registry.Key, path, name string) (bool, uint32, error) {
+	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+	if err != nil {
+		return false, 0, err
+	}
+	defer k.Close()
+	_, t, err := k.GetValue(name, nil)
+	if err != nil {
+		return false, 0, nil
+	}
+	return true, t, nil
 }
 
 func regPrevKey(p regPrev) string {
@@ -196,13 +216,15 @@ func gamingTargets(id string) []regPrev {
 	return t
 }
 
-// gamingRestore rimette i valori salvati prima dell'accensione; false se non c'era niente di salvato.
-func gamingRestore(id string) bool {
+// gamingRestore rimette i valori salvati prima dell'accensione; saved false se non c'era niente di
+// salvato. 3.3.3: se Windows non lascia rimettere un valore, la copia di com'era resta (solo i valori
+// non rimessi) ed err dice che non è riuscito: "Rimetti com'era" può riprovare.
+func gamingRestore(id string) (saved bool, err error) {
 	setMu.Lock()
 	prev, ok := settings.GamingPrev[id]
 	setMu.Unlock()
 	if !ok {
-		return false
+		return false, nil
 	}
 	// settings.json si può modificare senza essere amministratore: rimetto solo i valori che
 	// questo comando cambia davvero (stesse chiavi di gamingTargets), mai altre chiavi del registro.
@@ -222,12 +244,13 @@ func gamingRestore(id string) bool {
 			}
 			if err := setDxGlobal(dxRimettiParte(dxGlobal(), p, "SwapEffectUpgradeEnable")); err != nil {
 				// non riuscito: la copia di com'era resta, così "Rimetti com'era" ci riprova
-				return false
+				return true, err
 			}
 		}
 		updateSettings(func(s *Settings) { delete(s.GamingPrev, id) })
-		return true
+		return true, nil
 	}
+	var nonRimessi []regPrev
 	for _, p := range prev {
 		// Rete: le schede che hanno un indirizzo adesso possono non essere quelle di quando l'hai
 		// acceso (una scheda spenta o staccata resterebbe cambiata): rimetto i due valori su
@@ -241,11 +264,25 @@ func gamingRestore(id string) bool {
 		}
 		switch p.Kind {
 		case "dword", "sz", "none":
-			p.restore()
+			if e := p.restore(); e != nil {
+				nonRimessi = append(nonRimessi, p)
+				if err == nil {
+					err = e
+				}
+			}
 		}
 	}
-	updateSettings(func(s *Settings) { delete(s.GamingPrev, id) })
-	return true
+	updateSettings(func(s *Settings) {
+		if len(nonRimessi) > 0 {
+			if s.GamingPrev == nil {
+				s.GamingPrev = map[string][]regPrev{}
+			}
+			s.GamingPrev[id] = nonRimessi
+		} else {
+			delete(s.GamingPrev, id)
+		}
+	})
+	return true, err
 }
 
 func gamingState() map[string]interface{} {
@@ -253,7 +290,9 @@ func gamingState() map[string]interface{} {
 	// giro 9 (G9-04): come Ottimizza tutto (voce "registrazione") conta solo la registrazione in
 	// background: dopo Ottimizza tutto l'interruttore risulta acceso. GameDVR_Enabled non si legge più.
 	hist, ok2 := regDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
-	st["gamedvr"] = ok2 && hist == 0
+	// C1A-7 (3.3.3): valore assente = registrazione già spenta (come Ottimizza tutto, assenteO(0)):
+	// prima il Boost la "spegneva" su quasi ogni PC e diceva "✓ Registrazione in background spenta"
+	st["gamedvr"] = !ok2 || hist == 0
 	sr, _ := regDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness")
 	pr, _ := regDword(registry.LOCAL_MACHINE, gamesTask, "Priority")
 	st["mmcss"] = sr == 10 && pr == 6
@@ -342,16 +381,24 @@ func gamingSet(id string, on bool) string {
 		setMu.Unlock()
 		if !saved {
 			if t := gamingTargets(id); len(t) > 0 {
-				updateSettings(func(s *Settings) {
+				ok := updateSettings(func(s *Settings) {
 					if s.GamingPrev == nil {
 						s.GamingPrev = map[string][]regPrev{}
 					}
 					s.GamingPrev[id] = t
 				})
+				if !ok {
+					// P11 (3.3.3, E5-2): com'era non si è salvato su disco: non cambio niente
+					rimettiInMemoria(func(s *Settings) { delete(s.GamingPrev, id) })
+					return msgNonSalvoComEra
+				}
 			}
 		}
 	} else if id != "winopt" || winBuild() >= 22000 {
-		if gamingRestore(id) {
+		if saved, errR := gamingRestore(id); saved {
+			if errR != nil {
+				return "Windows non mi ha lasciato cambiare questa impostazione."
+			}
 			if id == "hags" {
 				updateSettings(func(s *Settings) { s.HagsReboot = time.Now().Format(time.RFC3339) })
 			}
@@ -374,12 +421,14 @@ func gamingSet(id string, on bool) string {
 		if on {
 			err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 0)
 		} else {
+			// C1A-7: senza copia di com'era torna il valore di Windows, cioè NESSUN valore (scrivere 1
+			// accendeva la registrazione in background, che toglie FPS)
 			err = setDword(registry.CURRENT_USER, `System\GameConfigStore`, "GameDVR_Enabled", 1)
 			if err == nil {
-				err = setDword(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled", 1)
+				regDel(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\GameDVR`, "HistoricalCaptureEnabled")
 			}
 		}
-		msg = map[bool]string{true: "Registrazione in background spenta (Win+Alt+R per registrare a mano funziona ancora). Aiuta solo se era accesa.", false: "Registrazione in background di Windows riaccesa."}[on]
+		msg = map[bool]string{true: "Registrazione in background spenta (Win+Alt+R per registrare a mano funziona ancora). Aiuta solo se era accesa.", false: "Registrazione in background rimessa come la tiene Windows di base."}[on] // C1A-7: frase vera
 	case "mmcss":
 		if on {
 			err = setDword(registry.LOCAL_MACHINE, sysProfKey, "SystemResponsiveness", 10)
@@ -532,7 +581,8 @@ func setNagle(on bool) {
 }
 
 // gamingResetAll: per "Rimetti com'era", spegne i comandi gaming che Tasso aveva acceso.
-func gamingResetAll() []string {
+// 3.3.3: ok false se Windows non ne ha lasciato rimettere qualcuno (prima l'errore si perdeva).
+func gamingResetAll() (msgs []string, ok bool) {
 	setMu.Lock()
 	var ids []string
 	for id, on := range settings.GamingCmds {
@@ -541,13 +591,19 @@ func gamingResetAll() []string {
 		}
 	}
 	setMu.Unlock()
-	var msgs []string
+	ok = true
 	for _, id := range ids {
 		if r := gamingSet(id, false); strings.HasPrefix(r, "ok:") {
 			msgs = append(msgs, strings.TrimPrefix(r, "ok:"))
+		} else if r == "Comando sconosciuto." || r == "Questa opzione c'è solo su Windows 11." {
+			// 3.3.3 (RIC1): una voce che questa versione non conosce più, o che su questo Windows non esiste (non c'è niente da spegnere): la
+			// tolgo, se no "Rimetti tutto com'era" diceva per sempre che qualcosa non è tornato
+			updateSettings(func(s *Settings) { delete(s.GamingCmds, id) })
+		} else {
+			ok = false
 		}
 	}
-	return msgs
+	return msgs, ok
 }
 
 // ---------------- Azioni immediate ----------------
@@ -557,6 +613,14 @@ var pNtSetSysInfo = windows.NewLazySystemDLL("ntdll.dll").NewProc("NtSetSystemIn
 // purgeStandby svuota la memoria in standby. Utile solo se un gioco scatta dopo
 // ore di gioco: Windows la riempie di nuovo da solo, ed è normale.
 func purgeStandby() string {
+	// C1B-12 (3.3.3): in partita svuotarla fa caricare di nuovo tutto dal disco (più scatti, non meno);
+	// e senza i permessi da amministratore Windows non lo permette: lo dico prima, con parole semplici.
+	if runningGame() != "" {
+		return "Chiudi il gioco prima: svuotarla in partita fa più scatti."
+	}
+	if !elevato() {
+		return "Serve aprire Tasso come amministratore."
+	}
 	var tok windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES, &tok); err != nil { // G6-03: TOKEN_QUERY serve solo con PreviousState
 		return "Non ho i permessi per farlo."

@@ -137,7 +137,12 @@ func startAnalisiViva() {
 			if appena && !ultima.IsZero() && time.Since(ultima) < riapertoOltre {
 				ultima = time.Now() // riaperto da poco: il numero di prima vale ancora
 			}
-			if time.Since(ultima) < analisiOgni {
+			// P31: a batteria l'analisi ogni 5 minuti e la Salute ogni 30 (prima 90 s e 10 min anche a batteria)
+			ogniAnalisi, ogniSalute := analisiOgni, saluteOgni
+			if onBattery() {
+				ogniAnalisi, ogniSalute = 5*time.Minute, 30*time.Minute
+			}
+			if time.Since(ultima) < ogniAnalisi {
 				continue
 			}
 			// primoPianoSchermoIntero: anche i giochi non riconosciuti (emulatori, Minecraft Java…) a
@@ -153,7 +158,7 @@ func startAnalisiViva() {
 			if !letturaAnalisi.recente(giroAppenaFatto) {
 				analyze(false)
 			}
-			if time.Since(salute) >= saluteOgni {
+			if time.Since(salute) >= ogniSalute {
 				salute = time.Now()
 				if time.Since(time.Unix(0, saluteAvviata.Load())) >= giroAppenaFatto {
 					async("health", healthCheck)

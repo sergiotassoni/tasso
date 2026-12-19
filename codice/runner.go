@@ -240,6 +240,10 @@ func writeScript(script string) (string, error) {
 	if strings.Contains(script, "$TassoClipIsola") {
 		auto += "\n$TassoClipIsola = " + map[bool]string{true: "$true", false: "$false"}[clipIsolaPerScript()]
 	}
+	// 3.3.3: $TassoGiocoAperto: c'è un gioco aperto (chi chiude i launcher, che chiuderebbero anche lui, si ferma).
+	if strings.Contains(script, "$TassoGiocoAperto") {
+		auto += "\n$TassoGiocoAperto = " + map[bool]string{true: "$true", false: "$false"}[giocoAperto()]
+	}
 	// $TassoSicAV/$TassoSicFW: il giudizio su antivirus e firewall, lo stesso per tutta Tasso
 	// (sicurezza_windows.go): Salute del PC, Controllo sicurezza, scansione dell'Ufficio.
 	if strings.Contains(script, "$TassoSicAV") || strings.Contains(script, "$TassoSicFW") {
@@ -736,18 +740,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				})
 			}
 		}()
-		// Il PC resta sveglio fino alla fine (anche se la pulizia va in errore o la fermi).
-		sveglio := tienSveglio()
-		defer sveglio()
-		// correzioni-5 (F5-UB-01): la Modalità riunione sta per accendersi e i fumetti sono in pausa per una
-		// partita (Ottimizza tutto): li rimetto com'erano prima che la riunione li salvi spenti come "tuoi"
-		// (a fine riunione resterebbero spenti per sempre). Come setModeOpt. Mentre la riunione cambia la
-		// pausa non riparte (ottNotificheInizio guarda riunioneModo).
-		if riunione {
-			if _, err := os.Stat(fileUfficio("riunione")); os.IsNotExist(err) {
-				ottNotificheFine()
-			}
-		}
+		// G5-N5 (3.3.3): subito dopo il recover, prima di tutto il resto: un errore in tienSveglio o nella
+		// riunione non lascia Tasso "occupato" fino al riavvio.
 		defer func() {
 			for _, x := range sel {
 				if x.ID == "wipe_free" {
@@ -762,6 +756,18 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			running = false
 			runMu.Unlock()
 		}()
+		// Il PC resta sveglio fino alla fine (anche se la pulizia va in errore o la fermi).
+		sveglio := tienSveglio()
+		defer sveglio()
+		// correzioni-5 (F5-UB-01): la Modalità riunione sta per accendersi e i fumetti sono in pausa per una
+		// partita (Ottimizza tutto): li rimetto com'erano prima che la riunione li salvi spenti come "tuoi"
+		// (a fine riunione resterebbero spenti per sempre). Come setModeOpt. Mentre la riunione cambia la
+		// pausa non riparte (ottNotificheInizio guarda riunioneModo).
+		if riunione {
+			if _, err := os.Stat(fileUfficio("riunione")); os.IsNotExist(err) {
+				ottNotificheFine()
+			}
+		}
 		logPath := filepath.Join(appDir, "logs", "tasso_"+time.Now().Format("20060102_150405")+".txt")
 		potaRegistri(filepath.Join(appDir, "logs"), registriDaTenere)
 		lf, _ := apriLogApp(logPath, os.O_RDWR|os.O_CREATE|os.O_TRUNC) // come os.Create, senza giunzioni
@@ -813,6 +819,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		benchOn := settings.BenchAround && level > 0
 		setMu.Unlock()
 		var before benchResult
+		battPrima := onBattery() // C1B-6: il voto prima/dopo solo con la stessa corrente
 		if benchOn {
 			logLine("Voto al PC prima della pulizia (circa 20 secondi)…")
 			before = runBench("prima")
@@ -1005,7 +1012,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			logLine(fmt.Sprintf(trGo("Fine: liberati %s in %s"), fmtBytes(total), fmtDurata(dur)))
 		}
 		// L'ultima pulizia si segna solo se è andata davvero (nessun passaggio non riuscito).
-		if level > 0 && done == len(sel) && errori == 0 {
+		// 3.3.3: fermata da te (anche durante l'ultimo passaggio) non conta come pulizia fatta.
+		if level > 0 && done == len(sel) && errori == 0 && !cancelReq.Load() {
 			updateSettings(func(st *Settings) {
 				st.LastClean = &LastClean{Date: time.Now().Format("2006-01-02"), Level: level, Freed: total}
 			})
@@ -1014,10 +1022,16 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		if benchOn && !cancelReq.Load() {
 			logLine("Voto al PC dopo la pulizia…")
 			after := runBench("dopo")
-			if before.Light >= 0 && after.Light >= 0 { // "—" (non misurata): niente prima/dopo inventato
-				logLine(fmt.Sprintf(trGo("Leggerezza di Windows: %d → %d su 100. Velocità dei componenti: %d → %d su 100."), before.Light, after.Light, score100(before.Score), score100(after.Score)))
+			if onBattery() != battPrima {
+				// C1B-6 (3.3.3): corrente cambiata a metà: niente confronto (sarebbe finto)
+				logLine(msgCorrenteCambiata(battPrima))
+				emit("onBench", map[string]interface{}{"result": after, "before": nil, "history": benchHistory()})
+			} else {
+				if before.Light >= 0 && after.Light >= 0 { // "—" (non misurata): niente prima/dopo inventato
+					logLine(fmt.Sprintf(trGo("Leggerezza di Windows: %d → %d su 100. Velocità dei componenti: %d → %d su 100."), before.Light, after.Light, score100(before.Score), score100(after.Score)))
+				}
+				emit("onBench", map[string]interface{}{"result": after, "before": before, "history": benchHistory()})
 			}
-			emit("onBench", map[string]interface{}{"result": after, "before": before, "history": benchHistory()})
 		}
 		cancelled := cancelReq.Load()
 		shutdown, restart, fineErr := false, false, false

@@ -16,6 +16,15 @@ function New-UndoCmd([string[]]$cmds, [string]$label, [string]$done) {
     $head = @('@echo off', 'chcp 65001 >nul', 'net session >nul 2>&1', 'if errorlevel 1 (', '  set "TASSO_UNDO=%~f0"', '  powershell.exe -NoProfile -Command "Start-Process -FilePath $env:TASSO_UNDO -Verb RunAs"', '  exit /b', ')')
     [IO.File]::WriteAllLines($s, [string[]]($head + $cmds + @(('echo ' + $done), 'pause')), (New-Object Text.UTF8Encoding $false))
     $f = Save-TassoCopy $s ($label + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.cmd')
+    # C3B-N5 (3.3.3): l'impronta SHA-256 del file va in Programmi\Tasso\lavoro\undo (scrivono solo gli
+    # amministratori). Il .cmd sta nella cartella dell'utente, dove un programma qualsiasi lo può
+    # cambiare: "Torna indietro" avvisa se non è più quello scritto da Tasso.
+    if ($f) {
+      $hd = Join-Path (Split-Path -Parent $TassoTmp) 'undo'
+      if (-not [IO.Directory]::Exists($hd)) { [void][IO.Directory]::CreateDirectory($hd) }
+      $h = (Get-FileHash -LiteralPath $s -Algorithm SHA256).Hash
+      if ($h) { [IO.File]::WriteAllText((Join-Path $hd ([IO.Path]::GetFileName($f) + '.sha256')), $h.ToLower()) }
+    }
   } catch {}
   Remove-Item -LiteralPath $s -Force -ErrorAction SilentlyContinue
   return $f

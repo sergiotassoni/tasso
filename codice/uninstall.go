@@ -265,6 +265,10 @@ func testoTogliCon(it, en, percorso string) string {
 // mostra con ⚠️ e non si chiude da sola; il disinstallatore lo scrive come TOGLI-AVVISO.
 const avvisoTogli = "\x00avviso\x00"
 
+// msgModoGiocoRimasto (3.3.3, RIC1): Togli Tasso a partita in corso, e la modalità di prima non è tornata.
+// Testo nuovo: TESTI-NUOVI-G1.
+const msgModoGiocoRimasto = "Modalità messa per la partita: non sono riuscito a rimettere quella di prima. Controlla il piano di alimentazione e le notifiche nelle Impostazioni di Windows."
+
 // togliTassoPassi: i passi 1-4 di "Togli Tasso dal PC" (impostazioni, traduzioni nei giochi,
 // attività, copie di sicurezza e registro), senza cancellare cartelle né chiudere Tasso. msg = il
 // motivo se si è fermato ("" = tutto fatto). Se va tutto bene il posto di claimRun resta preso:
@@ -361,6 +365,10 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 		var rimasti []string
 		if ok {
 			rimasti = valoriDiPrimaRimasti()
+			// 3.3.3: anche le regolazioni per giocare che gamingResetAll non ha potuto spegnere
+			if hasStr(msgs, msgGiocoRimasto) && !hasStr(rimasti, msgGiocoRimasto) {
+				rimasti = append(rimasti, msgGiocoRimasto)
+			}
 			for _, m := range rimasti {
 				avviso(0, trGo(m))
 			}
@@ -443,6 +451,12 @@ func togliTassoPassiDentro(rimetti, silenzioso bool, passo func(int, string), pi
 			avviso(0, trGo(msgBoostRimasto))
 		}
 	}
+	// 3.3.3: come chiudendo Tasso, anche la modalità messa dalla modalità gioco automatica per una partita in
+	// corso torna quella di prima (senza la spunta "Rimetti anche…" restava Gaming per sempre)
+	// 3.3.3 (RIC1): se non torna lo dico (prima si taceva, e Togli Tasso cancella la modalità di prima)
+	if !modalitaGiocoPerUscita() {
+		avviso(0, trGo(msgModoGiocoRimasto))
+	}
 	officeSpegniTutto()
 	// Se la Modalità riunione o il blocco del PC di QUESTO account sono ancora accesi, le loro
 	// impostazioni di prima stanno solo in quei file: cancellando le cartelle non si potrebbero più
@@ -510,6 +524,21 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 		avviso(2, "Non sono riuscito a togliere tutte le attività pianificate di Tasso: apri Utilità di pianificazione di Windows e cancella la cartella Tasso.")
 	}
 
+	// Richiesta del lotto F: il file .ini di HWiNFO dell'utente torna com'era PRIMA che la cartella
+	// dati di Tasso (con la sua copia) venga cancellata. La funzione è del lotto F
+	// (rimettiIniHWiNFOUtente, hwinfo_ini_windows.go): la collega con rimettiIniPrimaDiTogli.
+	if f := rimettiIniPrimaDiTogli; f != nil {
+		f()
+	}
+
+	// C6B-4 (lotto L): le regole del firewall di Windows che portano a QUESTO Tasso.exe (le crea
+	// Windows quando accendi il Telecomando e dici "Consenti"): senza Tasso non servono più. Solo
+	// quelle con il percorso uguale (anche scritto con %ProgramFiles%...), il percorso passa come dato.
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		runPSArgs(`$exe = [string]$A.exe
+Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { $_.Program -and ([Environment]::ExpandEnvironmentVariables([string]$_.Program) -ieq $exe) } | Get-NetFirewallRule -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue`, map[string]interface{}{"exe": exe}, time.Minute, nil)
+	}
+
 	// 4. copie di sicurezza in Documenti (backup del registro, plugin dei giochi messi da parte)
 	scriviTraccia(true) // prima delle copie: così rimetti.txt va in Documenti con la cartella logs
 	if nonSalvate, altrove := salvaCopieDiSicurezza(); len(nonSalvate) > 0 {
@@ -526,11 +555,16 @@ try { $resto = @(Get-ScheduledTask -TaskPath '\Tasso\' -ErrorAction Stop).Count 
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\PuntoRipristino`)
 	_ = registry.DeleteKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso\Portachiavi`) // il conto dei PIN sbagliati (vault.go)
 	adottaRegolaDriver32()                                                       // drivers.go: la regola della 3.2 (senza segno) su un PC di casa
-	togliRegolaDriverTasso()                                                     // drivers.go: la regola "niente driver da Windows Update", solo se l'ha messa Tasso
+	// drivers.go: la regola "niente driver da Windows Update", solo se l'ha messa Tasso
+	if !togliRegolaDriverTasso() { // S10 (3.3.3): Windows non ha lasciato rimettere la ricerca dei driver
+		avviso(2, "Windows non mi ha lasciato rimettere la ricerca automatica dei driver: in Impostazioni di sistema avanzate > Hardware > Impostazioni di installazione dispositivo scegli Sì.")
+	}
+	// G8-N5 (lotto L): AudioUSB va via in tutti e due i rami (DeleteKey non toglie una chiave con
+	// sottochiavi: senza, Software\Tasso restava sul PC)
+	_ = registry.DeleteKey(registry.CURRENT_USER, usbAudioKey)
 	if piano.eco {
 		// Software\Tasso è anche dell'installatore (Lingua, Modalita, Cartella...: le leggono Zip,
 		// PDF e il disinstallatore): tolgo solo le cose di Tasso.
-		_ = registry.DeleteKey(registry.CURRENT_USER, `Software\Tasso\AudioUSB`)
 		if k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Tasso`, registry.SET_VALUE); err == nil {
 			_ = k.DeleteValue("PianoAltoAggiunto") // il segno del piano aggiunto dalle modalità (3.2)
 			_ = k.DeleteValue("OfficeCacheAvviso") // il segno di "Word o Excel non salvano su OneDrive" (steps_office2.go)
@@ -587,7 +621,7 @@ func togliSilenzioso(out io.Writer) int {
 	// HKCU e le copie di "com'era" sono quelle del profilo di sistema, vuote. Quello che gli utenti
 	// hanno cambiato nei loro account non torna: lo dico invece di far credere che sia tutto rimesso.
 	if sidUtente() == "S-1-5-18" {
-		fmt.Fprintln(out, "TOGLI-AVVISO "+unaRiga(trGo("Disinstallato dal sistema (strumento dell'assistenza): le impostazioni cambiate dagli utenti nei loro account non sono state rimesse. Per rimetterle, prima di disinstallare ogni utente usa Impostazioni > Togli Tasso dal PC.")))
+		fmt.Fprintln(out, "TOGLI-AVVISO "+unaRiga(trGo("Disinstallato dal sistema (strumento dell'assistenza): le impostazioni cambiate dagli utenti nei loro account non sono state rimesse. Per rimetterle, prima di disinstallare ogni utente usa Impostazioni > Torna indietro > Rimetti tutto com'era prima di Tasso.")))
 	}
 	ultimo := 0
 	// F20-1: come "Togli Tasso dal PC" con "Rimetti anche le impostazioni di Windows" (acceso di
@@ -689,6 +723,12 @@ func salvaCopieDiSicurezza() (nonSalvate, altrove []string) {
 	riserva := "" // %ProgramData%\Tasso - copie di sicurezza: stesso disco di Programmi, non si cancella
 	if pd, e := windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0); e == nil && pd != "" {
 		riserva = filepath.Join(pd, "Tasso - copie di sicurezza")
+		// P19 (lotto L): in ProgramData un utente qualsiasi può creare cartelle e leggere quelle degli
+		// altri: la riserva nasce con permessi suoi (SYSTEM, Amministratori e questo utente) e, se c'è
+		// già, si usa solo se è degli amministratori
+		if !riservaProtetta(riserva) {
+			riserva = ""
+		}
 	}
 	copieNonSalvate = nil
 	defer func() { copieNonSalvate = append([]string(nil), nonSalvate...) }() // scriptCancellazione le tiene
@@ -899,12 +939,68 @@ func copiaCartellaSemplice(da, a string) error {
 		if !fi.Mode().IsRegular() {
 			return nil
 		}
-		b, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(t, b, 0o644)
+		return copiaFileSemplice(p, t) // C2B-12: a pezzi, mai tutto il file in memoria
 	})
+}
+
+// riservaProtetta (P19, lotto L): la cartella di riserva per le copie di sicurezza in ProgramData.
+// Se non c'è la crea con i permessi solo di SYSTEM, Amministratori e dell'utente di Tasso (nessun
+// istante con quelli di ProgramData). Se c'è già: va bene solo se è una cartella vera (non un
+// collegamento) e il proprietario è Amministratori o SYSTEM.
+func riservaProtetta(d string) bool {
+	if fi, err := os.Lstat(d); err == nil {
+		if !fi.IsDir() || fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+			return false
+		}
+		sd, err := windows.GetNamedSecurityInfo(d, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+		if err != nil {
+			return false
+		}
+		o, _, err := sd.Owner()
+		return err == nil && o != nil && (o.IsWellKnown(windows.WinBuiltinAdministratorsSid) || o.IsWellKnown(windows.WinLocalSystemSid))
+	} else if !os.IsNotExist(err) {
+		return false
+	}
+	sddl := "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+	if u, err := windows.GetCurrentProcessToken().GetTokenUser(); err == nil {
+		sddl += "(A;OICI;FA;;;" + u.User.Sid.String() + ")"
+	}
+	sd, err := windows.SecurityDescriptorFromString(sddl)
+	if err != nil {
+		return false
+	}
+	p, err := windows.UTF16PtrFromString(d)
+	if err != nil {
+		return false
+	}
+	sa := &windows.SecurityAttributes{Length: uint32(unsafe.Sizeof(windows.SecurityAttributes{})), SecurityDescriptor: sd}
+	return windows.CreateDirectory(p, sa) == nil
+}
+
+// rimettiIniPrimaDiTogli (lotto L, per il lotto F): se non è nil, "Togli Tasso" la chiama prima di
+// copie di sicurezza e cancellazioni. Dopo l'unione con il lotto F basta una riga in un file di F:
+//
+//	func init() { rimettiIniPrimaDiTogli = rimettiIniHWiNFOUtente }
+var rimettiIniPrimaDiTogli func()
+
+// copiaFileSemplice (C2B-12, lotto L): copia da in a con io.Copy (le copie dei giochi possono
+// essere grandi: prima finivano tutte in memoria con os.ReadFile). Un errore in scrittura o in
+// chiusura è un errore della copia.
+func copiaFileSemplice(da, a string) error {
+	in, err := os.Open(da)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(a, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // togliCollegamentoDesktop: solo Desktop\Tasso.lnk, e solo se porta a questo Tasso.
@@ -1073,7 +1169,12 @@ func cancellaDopoLaChiusura(piano pianoTogli) (esitoFile, string, error) {
 	}
 	exe, err := os.Executable()
 	if _, ok := percorsoLocale(exe); err != nil || !ok {
-		scriviAvvio("Togli Tasso: non trovo il file di Tasso: " + err.Error()) // fin331-15: il dettaglio tecnico solo nel registro
+		// G8-N6 (lotto L): con un percorso non locale err è nil: niente crash
+		dett := "percorso non locale: " + exe
+		if err != nil {
+			dett = err.Error()
+		}
+		scriviAvvio("Togli Tasso: non trovo il file di Tasso: " + dett) // fin331-15: il dettaglio tecnico solo nel registro
 		return fileNiente, "", errors.New("non trovo il file di Tasso")
 	}
 	args := argomentiTogli(v, os.Getpid(), curLang())

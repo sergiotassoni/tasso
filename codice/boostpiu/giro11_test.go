@@ -206,9 +206,10 @@ func TestG11CodiceTestBoostFermato(t *testing.T) {
 	}
 	pr := leggi("boost_prova.go")
 	// ogni boostOnOK() del test ha un provaPuoAccendere( prima (dopo il boostOnOK precedente)
-	for _, fn := range []string{"func boostProva()", "func provaRimetti("} {
+	// 3.3.3 (P24): nel test l'accensione è boostOnProva() (solo le parti che valgono subito)
+	for fn, acc := range map[string]string{"func boostProva()": "boostOnProva()", "func provaRimetti(": "boostOnOK()"} {
 		c := corpo(pr, fn)
-		pezzi := strings.Split(c, "boostOnOK()")
+		pezzi := strings.Split(c, acc)
 		if len(pezzi) < 2 {
 			t.Errorf("%s: niente boostOnOK", fn)
 		}
@@ -219,7 +220,7 @@ func TestG11CodiceTestBoostFermato(t *testing.T) {
 		}
 	}
 	bp := corpo(pr, "func boostProva()")
-	if strings.Contains(bp, "fpsMeasure(") || strings.Count(bp, "fpsMeasureCtx(ctx,") != 2 {
+	if strings.Contains(bp, "fpsMeasure(") || strings.Count(bp, "fpsMeasureCtx(ctx,") != 1 { // 3.3.3: un ciclo di 4 giri
 		t.Error("le due misure del test devono potersi fermare (fpsMeasureCtx con ctx)")
 	}
 	if strings.Contains(bp, "time.Sleep(") {
@@ -246,7 +247,7 @@ func TestG11CodiceTestBoostFermato(t *testing.T) {
 		}
 	}
 	// boostOnOK: in Ufficio rifiuta (prima di accendere)
-	on := corpo(leggi("boost.go"), "func boostOnOK()")
+	on := corpo(leggi("boost.go"), "func boostOnOpt(")
 	a, b := strings.Index(on, "if ufficio {"), strings.Index(on, "s.On = true")
 	if a < 0 || b < 0 || a > b {
 		t.Error("boostOnOK: manca il controllo di Ufficio prima di accendere")

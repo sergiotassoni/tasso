@@ -37,6 +37,7 @@ var (
 	pTranslateMsg    = user32.NewProc("TranslateMessage")
 	pDispatchMsg     = user32.NewProc("DispatchMessageW")
 	pPostQuit        = user32.NewProc("PostQuitMessage")
+	pPostMessage     = user32.NewProc("PostMessageW")
 	pShowWindow      = user32.NewProc("ShowWindow")
 	pInvalidateRect  = user32.NewProc("InvalidateRect")
 	pBeginPaint      = user32.NewProc("BeginPaint")
@@ -222,7 +223,11 @@ func lavora(dirExe string) {
 	scrivi("Prova finita. Risultati in:\n" + out + "\n(puoi chiudere)")
 	if ferma.Load() {
 		time.Sleep(1500 * time.Millisecond)
-		pPostQuit.Call(0) // chiusa dall'utente: esco appena il report è scritto
+		// G1-N9: chiusa dall'utente, esco appena il report è scritto. PostQuitMessage da questo filo
+		// non chiudeva niente (va al filo della finestra): segno "finito" e mando WM_CLOSE alla
+		// finestra, che con finito=true esce davvero.
+		finito.Store(true)
+		pPostMessage.Call(finestra, 0x0010, 0, 0)
 	}
 }
 

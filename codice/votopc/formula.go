@@ -11,7 +11,9 @@ import (
 //	1 = Tasso fino alla 3.1: 60% velocità dei componenti (processore, RAM, disco) + 40% leggerezza.
 //	2 = Tasso 3.2: entra la scheda video, la RAM conta anche quantità e configurazione, il
 //	    raffreddamento è un voto a parte (fuori dal totale).
-const Formula = 2
+//	3 = Tasso 3.3.3: nella leggerezza i processi in background tolgono punti da 220 (non da 130),
+//	    massimo -15 a 370 (C2A-2).
+const Formula = 3
 
 // Pesi della formula 2 (la parte "potenza del PC"). Sono uguali per tutti, Gaming o Ufficio:
 // così il numero si può confrontare tra PC diversi.

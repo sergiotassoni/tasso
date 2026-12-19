@@ -3,6 +3,7 @@ package telecomando
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -184,11 +185,35 @@ func TestPaginaSenzaChiave(t *testing.T) {
 	if r.StatusCode != 200 || strings.Contains(string(b), "__SENZA_CHIAVE__") || !strings.Contains(r.Header.Get("Set-Cookie"), cookieNome+"=") {
 		t.Fatalf("con la chiave: %d %s %q", r.StatusCode, b, r.Header.Get("Set-Cookie"))
 	}
-	r, b = p.get(t, "/manifest.webmanifest")
+	// 3.3.3 (C3B-N8): manifest e icona solo col cookie valido (quello appena avuto col QR)
+	kDisp := ""
+	for _, c := range r.Cookies() {
+		if c.Name == cookieNome {
+			kDisp = c.Value
+		}
+	}
+	if r, _ := p.get(t, "/manifest.webmanifest"); r.StatusCode != 404 {
+		t.Fatalf("manifest senza cookie: %d", r.StatusCode)
+	}
+	if r, _ := p.get(t, "/icona.png"); r.StatusCode != 404 {
+		t.Fatalf("icona senza cookie: %d", r.StatusCode)
+	}
+	conCookie := func(u string) (*http.Response, []byte) {
+		rq, _ := http.NewRequest("GET", p.ts.URL+u, nil)
+		rq.AddCookie(&http.Cookie{Name: cookieNome, Value: kDisp})
+		r, err := http.DefaultClient.Do(rq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(r.Body)
+		r.Body.Close()
+		return r, b
+	}
+	r, b = conCookie("/manifest.webmanifest")
 	if r.StatusCode != 200 || !strings.Contains(string(b), `"display":"standalone"`) || !strings.Contains(string(b), "Tasso Telecomando") {
 		t.Fatalf("manifest: %d %s", r.StatusCode, b)
 	}
-	if r, _ := p.get(t, "/icona.png"); r.StatusCode != 200 || r.Header.Get("Content-Type") != "image/png" {
+	if r, _ := conCookie("/icona.png"); r.StatusCode != 200 || r.Header.Get("Content-Type") != "image/png" {
 		t.Fatalf("icona: %d", r.StatusCode)
 	}
 	if !strings.Contains(r.Header.Get("Content-Security-Policy"), "manifest-src 'self'") {

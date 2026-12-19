@@ -53,7 +53,11 @@ type CodiceBreve struct {
 	MaxSospensioniOra int
 	sospensioni       []time.Time
 	fermo             bool
-	ora               func() time.Time
+	// 3.3.3: sbagli di tutti da quando la pagina Telecomando si è aperta. Con 1 o 2 indirizzi la
+	// sospensione per tutti non scatta mai (servono MinIndirizzi): ognuno provava 15 codici ogni 15
+	// minuti per sempre. Dopo MaxSbagli*MaxBruciati*4 sbagli il codice si ferma (come fermo).
+	sbagliPagina int
+	ora          func() time.Time
 }
 
 // NuovoCodiceBreve: 5 minuti, 5 tentativi; spento finché la pagina di Tasso non si vede; 3 codici
@@ -81,7 +85,8 @@ func (c *CodiceBreve) Attiva(on bool) {
 	}
 	c.vistaFino = time.Time{}
 	c.codice = ""
-	c.fermo = false // pagina chiusa: alla riapertura il codice riparte (sorpresa ⚪-5)
+	c.sbagliPagina = 0 // 3.3.3: riaperta la pagina, il conto riparte
+	c.fermo = false    // pagina chiusa: alla riapertura il codice riparte (sorpresa ⚪-5)
 }
 
 // Fermo: dopo troppe sospensioni il codice è spento finché la pagina Telecomando non si riapre.
@@ -188,6 +193,10 @@ func (c *CodiceBreve) EsitoDa(ip, dato string) string {
 		return CodiceOk
 	}
 	c.sbagli++
+	// 3.3.3: troppi sbagli in tutto con la pagina aperta: codice fermo finché la pagina non si riapre
+	if c.sbagliPagina++; c.sbagliPagina >= c.MaxSbagli*c.MaxBruciati*4 {
+		c.fermo = true
+	}
 	ora := c.ora()
 	if c.sbagliDa == nil {
 		c.sbagliDa = map[string][]time.Time{}
@@ -201,6 +210,13 @@ func (c *CodiceBreve) EsitoDa(ip, dato string) string {
 			delete(c.sbagliDa, k)
 		} else {
 			c.sbagliDa[k] = v
+		}
+	}
+	if len(c.sospesoDa) > 100 { // T1-N13: le sospensioni finite si tolgono anche se quell'indirizzo non torna
+		for k, f := range c.sospesoDa {
+			if !ora.Before(f) {
+				delete(c.sospesoDa, k)
+			}
 		}
 	}
 	c.sbagliDa[ip] = append(c.sbagliDa[ip], ora)

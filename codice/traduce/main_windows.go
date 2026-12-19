@@ -522,6 +522,7 @@ func creaMotoreCon(fuori bool) (w webview2.WebView) {
 	// Niente WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: il motore usa la stessa cartella dati della
 	// finestra di Tasso, e WebView2 rifiuta di creare l'ambiente se gli argomenti sono diversi
 	// (il motore non partiva più e il traduttore veloce restava "non pronto", 25/11/2026).
+	// 3.3.3: gli argomenti li mette ora per tutti webviewloader/opzioni.go (argomentiBrowser), uguali ovunque.
 	w = webview2.NewWithOptions(webview2.WebViewOptions{
 		DataPath:      motoreDati,
 		AutoFocus:     false,
@@ -1654,7 +1655,9 @@ func leggiETraduci(img *image.RGBA, impronta Impronta, forza bool) {
 		if sub {
 			erroreSub = time.Now()
 		}
-		ov.Mostra(z, testoTasso("Non riesco a tradurre adesso.", "I can't translate right now."), pulito, r.Errore)
+		// 3.3.3: sopra il gioco non il motivo tecnico (in italiano per tutti), ma una frase tradotta;
+		// il motivo resta nel diario qui sotto
+		ov.Mostra(z, testoTasso("Non riesco a tradurre adesso.", "I can't translate right now."), pulito, testoTasso("Riprova tra poco.", "Try again in a moment."))
 		erroreVisto = true
 		emetti("info", map[string]string{"testo": "Traduzione non riuscita: " + r.Errore})
 		return

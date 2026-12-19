@@ -69,7 +69,8 @@ func adlInit() bool {
 		return adlIndex >= 0
 	}
 	adlTried = true
-	if adlDLL.Load() != nil || adlCreate.Find() != nil || adlPMLog.Find() != nil {
+	if adlDLL.Load() != nil || adlCreate.Find() != nil || adlPMLog.Find() != nil ||
+		adlNumAd.Find() != nil || adlAdInfo.Find() != nil { // G1-N12: tutte e quattro, prima di chiamarle
 		return false
 	}
 	if r, _, _ := adlCreate.Call(adlAllocCb, 1, uintptr(unsafe.Pointer(&adlCtx))); r != 0 {
@@ -160,8 +161,8 @@ func sampleAMD() bool {
 	}
 	liveMu.Lock()
 	if gpuLive != nil {
-		if u, ok := gpuLive["util"]; ok && gpuLive["temp"] != nil {
-			g["util"] = u // tengo la percentuale dei contatori di Windows se c'è già
+		if u, ok := gpuLive["util"]; ok && time.Since(gpuUtilPdhAt) < 15*time.Second {
+			g["util"] = u // tengo la percentuale dei contatori di Windows se è recente (G1-N3)
 		}
 	}
 	gpuLive, gpuAt, gpuTempAt = g, time.Now(), time.Now()

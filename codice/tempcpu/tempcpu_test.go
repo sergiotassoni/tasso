@@ -217,12 +217,12 @@ func TestVentoleHWiNFO(t *testing.T) {
 	b := dump(FirmaHWiNFO, adesso, []string{"ASUS ROG STRIX B650E-F (Nuvoton NCT6799D)"}, []finta{
 		{1, 0, "CPU", gradiANSI, 55},
 		{3, 0, "CPU", "RPM", 1243.6},
-		{3, 0, "Chassis1", "RPM", 0}, // ferma: non si mostra
+		{3, 0, "Chassis1", "RPM", 0}, // ferma: si mostra con 0 giri (3.3.3)
 		{3, 0, "AIO Pump", "RPM", 2700},
 		{3, 0, "Rotta", "RPM", math.NaN()},
 	}, dimSensoreMin, dimLetturaMin)
 	v := VentoleHWiNFO(b, adesso)
-	if len(v) != 2 || v[0].Giri != 1244 || v[1].Giri != 2700 {
+	if len(v) != 3 || v[0].Giri != 1244 || v[1].Giri != 0 || v[2].Giri != 2700 {
 		t.Fatalf("ventole: %+v", v)
 	}
 	if v[0].Nome != "Etichetta dell'utente CPU" {

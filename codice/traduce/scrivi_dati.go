@@ -177,7 +177,7 @@ func scriviDati(p string, b []byte) error {
 	if err != nil {
 		return err
 	}
-	tmp := f.Name()
+	tmp := nomeVeroDati(f.Name())
 	_, err = f.Write(b)
 	if cerr := f.Close(); err == nil {
 		err = cerr
@@ -191,8 +191,25 @@ func scriviDati(p string, b []byte) error {
 	return err
 }
 
+// nomeVeroDati: il percorso completo di un file aperto con creaFileDati. Con Go 1.25 f.Name() di un
+// file aperto da una os.Root aperta da un'altra Root è relativo alla cartella sopra dirApp
+// ("TassoTraduce\x.tmp"): senza questa correzione il rinomino falliva e il Traduttore non salvava
+// impostazioni, memoria e modelli (A8-1, P8). Con Go 1.26 il nome è già completo e non cambia niente.
+func nomeVeroDati(n string) string {
+	if n == "" || filepath.IsAbs(n) || dirApp == "" {
+		return n
+	}
+	base := filepath.Clean(dirApp)
+	c := filepath.Clean(n)
+	if c == filepath.Base(base) || strings.HasPrefix(c, filepath.Base(base)+string(filepath.Separator)) {
+		return filepath.Join(filepath.Dir(base), c)
+	}
+	return n
+}
+
 // rinominaDati: os.Rename, solo se le cartelle di partenza e di arrivo sono sicure.
 func rinominaDati(da, a string) error {
+	da, a = nomeVeroDati(da), nomeVeroDati(a)
 	if err := cartellaDatiSicura(da); err != nil {
 		return err
 	}
@@ -215,6 +232,7 @@ func rinominaDati(da, a string) error {
 // rimuoviDati: os.Remove, solo se la cartella è sicura (un collegamento si toglie lui, non il file a
 // cui porta).
 func rimuoviDati(p string) error {
+	p = nomeVeroDati(p)
 	if err := cartellaDatiSicura(p); err != nil {
 		return err
 	}

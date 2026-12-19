@@ -414,8 +414,10 @@ func TestPrivacyRipristinaComEra(t *testing.T) {
 		t.Fatal(err, sc)
 	}
 	// l'utente riaccende a mano l'ID pubblicitario: quello resta
+	// 3.3.3 (AZ2): è tornato al valore di prima, quindi la voce è "rimessa" (non "l'hai cambiata tu"):
+	// lo stesso caso di un giro interrotto prima di scriverlo
 	r.metti(dw(HKCU, kPubblicita, "Enabled", 1))
-	if es := RimettiM(p, a, st2, salvaFinto(&n)); es.Stato != VoceLasciata {
+	if es := RimettiM(p, a, st2, salvaFinto(&n)); es.Stato != VoceRimessa {
 		t.Fatal(es)
 	}
 	if !reflect.DeepEqual(prima, r.v) {

@@ -87,7 +87,10 @@ func openUser(p, args string) bool {
 			}
 		}
 		if lnk == "" {
-			logPanic("openuser", "collegamento non creato per "+p, nil)
+			// G4-5: chi ha chiamato ha già detto "aperto": lo si dice all'utente, e nel registro il
+			// percorso senza il nome dell'utente.
+			logPanic("openuser", "collegamento non creato per "+senzaDatiUtente(p), nil)
+			trayAvviso("Tasso", trGo("Non sono riuscito ad aprire il programma: aprilo dal menu Start."), false)
 			return
 		}
 		openPath(explorerExe(), "\""+lnk+"\"")

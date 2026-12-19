@@ -362,6 +362,11 @@ Enabled = false
 Enabled = true
 `
 
+// ErrModRimasta (3.3.3): l'installazione non è riuscita e nemmeno togliere quello che avevo già
+// aggiunto (per esempio un antivirus tiene winhttp.dll): il gioco NON è com'era. L'elenco dei file
+// aggiunti resta, così «Togli la traduzione» li toglie appena si può.
+var ErrModRimasta = errors.New("alcuni file aggiunti sono rimasti nel gioco")
+
 // InstallaModGioco mette BepInEx + XUnity nel gioco. zips: [bepinex, xunity] già scaricati.
 func InstallaModGioco(dirApp, nome, cartella, chiave string, zips []string, da, a string) (ManifestoMod, error) {
 	tipo, exe := TipoUnity(cartella)
@@ -390,25 +395,30 @@ func InstallaModGioco(dirApp, nome, cartella, chiave string, zips []string, da, 
 	if err := salva(); err != nil {
 		return ManifestoMod{}, err
 	}
+	// 3.3.3: se non riesco a togliere quello che ho già aggiunto lo dico (prima l'errore si perdeva e
+	// la pagina diceva "Il gioco è rimasto com'era")
+	annulla := func(err error) (ManifestoMod, error) {
+		if e2 := TogliModGioco(dirApp, chiave); e2 != nil {
+			return ManifestoMod{}, fmt.Errorf("%w (%w: %v)", err, ErrModRimasta, e2)
+		}
+		return ManifestoMod{}, err
+	}
 	for _, z := range zips {
 		err := estraiInGioco(z, cartella, copie, &m, inCima, salva)
 		if err == nil {
 			err = salva()
 		}
 		if err != nil {
-			_ = TogliModGioco(dirApp, chiave)
-			return ManifestoMod{}, err
+			return annulla(err) // 3.3.3
 		}
 	}
 	cfg := filepath.Join(cartella, "BepInEx", "config")
 	if !senzaLink(cartella, filepath.Join("BepInEx", "config", "AutoTranslatorConfig.ini")) || !senzaLink(cartella, filepath.Join("BepInEx", "config", "BepInEx.cfg")) {
-		_ = TogliModGioco(dirApp, chiave)
-		return ManifestoMod{}, errors.New("nella cartella BepInEx c'è un link o una giunzione: per sicurezza non lo tocco")
+		return annulla(errors.New("nella cartella BepInEx c'è un link o una giunzione: per sicurezza non lo tocco")) // 3.3.3
 	}
 	_ = os.MkdirAll(cfg, 0o755)
 	if err := os.WriteFile(filepath.Join(cfg, "AutoTranslatorConfig.ini"), []byte(configXUnity(chiave, m.Token, da, a)), 0o644); err != nil {
-		_ = TogliModGioco(dirApp, chiave)
-		return ManifestoMod{}, err
+		return annulla(err) // 3.3.3
 	}
 	_ = os.WriteFile(filepath.Join(cfg, "BepInEx.cfg"), []byte(configBepInEx), 0o644)
 	// traduzioni già fatte in una prova precedente: le rimetto, così non si riparte da zero
@@ -711,6 +721,12 @@ func escapeXUnity(s string) string {
 
 // CorreggiFileXUnity sostituisce le righe "inglese=bozza" con "inglese=corretta". Ritorna quante.
 func CorreggiFileXUnity(file string, corr map[string][2]string) (int, error) {
+	// 3.3.3: la cartella del gioco la può cambiare un programma normale: con un link o una giunzione
+	// (per esempio al posto di Text) Tasso da amministratore scriverebbe fuori dal gioco
+	dir, nome := filepath.Dir(file), filepath.Base(file)
+	if !percorsoSenzaLink(dir) || !senzaLink(dir, nome) || !senzaLink(dir, nome+".tasso") {
+		return 0, errors.New(motivoCartellaCollegamento)
+	}
 	b, err := os.ReadFile(file)
 	if err != nil {
 		return 0, err

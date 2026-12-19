@@ -5,15 +5,69 @@ package main
 
 import (
 	"bytes"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
+
+	"tasso/ecoagg"
 )
 
 const versionURL = "https://raw.githubusercontent.com/sergiotassoni/tasso/main/VERSION"
 const downloadURL = "https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip"
+
+// P10 "ponte" degli aggiornamenti: i Tasso già installati (3.3.2 e prima) leggono per sempre i file su
+// main, che restano fermi alla 3.3.3. Dalla 3.3.3 Tasso guarda PRIMA l'elenco dell'ultima Release
+// pubblicata (releases/latest) e scarica dall'indirizzo fissato sul tag della versione letta
+// (releases/download/v<versione>/...): così il file è proprio quello dell'elenco, anche se "latest"
+// cambia tra le due richieste. Se la Release non c'è ancora (o non ha niente di più nuovo) resta il
+// controllo di prima su main: nessun Tasso resta senza aggiornamenti. I controlli (impronta, firma,
+// "mai indietro", prova dell'installatore) sono gli stessi per le due strade.
+const (
+	releaseBase        = "https://github.com/sergiotassoni/tasso/releases"
+	releaseElencoTasso = releaseBase + "/latest/download/Tasso.sha256"
+	releaseElencoSetup = releaseBase + "/latest/download/" + ecoagg.NomeManifesto
+)
+
+// urlRelease: l'indirizzo di un file della Release di quella versione ("" se la versione non è solo
+// cifre e punti: niente pezzi di indirizzo presi dalla rete).
+func urlRelease(ver, nome string) string {
+	if !ecoagg.VersioneValida(ver) || nome == "" || strings.ContainsAny(nome, "/\\?#%") {
+		return ""
+	}
+	return releaseBase + "/download/v" + ver + "/" + nome
+}
+
+// leggiElencoTasso: l'elenco Tasso.sha256 di una Release, "impronta  Tasso.zip  versione" (la versione
+// qui è obbligatoria: dice anche da quale Release scaricare).
+func leggiElencoTasso(b []byte) (sha, ver string, ok bool) {
+	riga := strings.SplitN(strings.ReplaceAll(string(b), "\r", ""), "\n", 2)[0]
+	f := strings.Fields(riga)
+	if len(f) < 3 || f[1] != "Tasso.zip" || !ecoagg.VersioneValida(f[2]) {
+		return "", "", false
+	}
+	sha = strings.ToLower(f[0])
+	if h, err := hex.DecodeString(sha); err != nil || len(h) != 32 {
+		return "", "", false
+	}
+	return sha, f[2], true
+}
+
+// elencoTassoRelease: la versione più nuova di questa nelle Release (ok false = niente Release, elenco
+// strano o niente di più nuovo: allora vale il controllo su main).
+func elencoTassoRelease() (sha, ver string, ok bool) {
+	b, err := httpGet(releaseElencoTasso, 200, 12*time.Second)
+	if err != nil {
+		return "", "", false
+	}
+	sha, ver, ok = leggiElencoTasso(b)
+	if !ok || !verNewer(ver, appVersion) || urlRelease(ver, "Tasso.zip") == "" {
+		return "", "", false
+	}
+	return sha, ver, true
+}
 
 // Contatto: niente più server Discord di Tasso (deciso il 4/11/2026), solo email.
 const discordURL = "mailto:tasso.services@proton.me?subject=Tasso"
@@ -90,8 +144,27 @@ func checkUpdate() map[string]interface{} {
 		return eco
 	}
 	res := map[string]interface{}{"current": appVersion, "download": downloadURL}
+	if eco == nil {
+		// V1 (3.3.3): Tasso installato con l'installatore ma il manifesto (TassoSetup.sha256) non si legge:
+		// niente ripiego sul solo Tasso.zip (aggiornerebbe Tasso.exe senza Zip, PDF e Studio).
+		if _, st := ecoInstallato(); st != nil {
+			res["error"] = "Non riesco a controllare gli aggiornamenti: controlla la connessione."
+			return res
+		}
+	}
 	if eco != nil {
-		res["componenti"] = eco["componenti"] // da mostrare; se c'è solo Tasso.zip più nuovo, vale quello
+		// S07 (3.3.3): Tasso installato con l'installatore e manifesto letto, niente di nuovo:
+		// è aggiornato. Niente ripiego sul solo Tasso.zip (aggiornerebbe Tasso.exe senza Zip, PDF
+		// e Studio): l'ecosistema si aggiorna solo con TassoSetup e il suo manifesto. Il ripiego
+		// su Tasso.zip/Release/main resta solo per le copie portatili.
+		return eco
+	}
+	// P10: prima l'ultima Release; se non c'è o non ha niente di nuovo, main come prima
+	if sha, ver, ok := elencoTassoRelease(); ok {
+		z := urlRelease(ver, "Tasso.zip")
+		res["latest"], res["newer"], res["sha"], res["zip"], res["download"] = ver, true, sha, z, z
+		res["prova"], res["msgProva"] = provaAgg()
+		return res
 	}
 	client := clientInternet(12 * time.Second)
 	req, _ := http.NewRequest("GET", versionURL, nil)

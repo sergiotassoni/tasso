@@ -3,10 +3,12 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -46,48 +48,72 @@ func preparaIniHWiNFO(exe string) { preparaIniHWiNFOCon(exe, hwinfoIniChiavi) }
 
 // preparaIniHWiNFOCon: come preparaIniHWiNFO, con le chiavi date (giro 4: l'avvio automatico usa
 // tempcpu.ChiaviINIAuto, che parte a icona vicino all'orologio).
+// 3.3.3 (C1A-13): se l'HWiNFO è dell'utente (non la copia di Tasso), prima di scrivere si segna i
+// valori di prima di quelle chiavi (hwinfo-ini-com-era.json nella cartella di Tasso): "Rimetti tutto
+// com'era" e "Togli Tasso" li rimettono (rimettiIniHWiNFOUtente). Se non riesce a segnarli, non scrive.
 func preparaIniHWiNFOCon(exe string, chiavi [][2]string) {
+	utente := !èCopiaTasso(exe)
+	cambiaIniHWiNFO(exe, func(b []byte) ([]byte, bool, bool) {
+		nuovo, cambiato, ok := tempcpu.PreparaINI(b, chiavi)
+		if !ok || !cambiato {
+			return nil, false, ok
+		}
+		if utente && !ricordaIniHWiNFOUtente(exe, tempcpu.ValoriPrima(string(b), chiavi)) {
+			return nil, false, false // com'era non salvato: non cambio niente
+		}
+		return nuovo, true, true
+	})
+}
+
+// cambiaIniHWiNFO: legge il file di impostazioni di quell'HWiNFO (HWiNFO64.INI accanto all'exe) con
+// tutte le protezioni (cartella aperta una volta, niente collegamenti, un solo collegamento fisico), lo
+// passa a cambia e scrive il risultato in modo sicuro (file nuovo, poi al posto del vecchio).
+// Vero se il file alla fine è come lo vuole cambia (scritto, o niente da cambiare).
+func cambiaIniHWiNFO(exe string, cambia func(b []byte) (nuovo []byte, cambiato, ok bool)) bool {
 	dir := filepath.Dir(exe)
 	base := strings.TrimSuffix(filepath.Base(exe), filepath.Ext(exe))
 	nome := base + ".INI"
 	fd, e := os.Lstat(dir)
 	if e != nil || èLink(fd) || !fd.IsDir() {
-		return
+		return false
 	}
 	r, err := os.OpenRoot(dir)
 	if err != nil {
-		return
+		return false
 	}
 	defer r.Close()
 	if fr, err := r.Stat("."); err != nil || !os.SameFile(fd, fr) {
-		return // la cartella è cambiata tra il controllo e l'apertura
+		return false // la cartella è cambiata tra il controllo e l'apertura
 	}
 	var b []byte
 	if fi, e := r.Lstat(nome); e == nil {
 		if èLink(fi) || !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
-			return
+			return false
 		}
 		f, err := r.Open(nome)
 		if err != nil {
-			return
+			return false
 		}
 		b, err = leggiIniControllato(f, fi)
 		f.Close()
 		if err != nil {
-			return
+			return false
 		}
 	} else if !os.IsNotExist(e) {
-		return
+		return false
 	}
-	nuovo, cambiato, ok := tempcpu.PreparaINI(b, chiavi)
-	if !ok || !cambiato {
-		return
+	nuovo, cambiato, ok := cambia(b)
+	if !ok {
+		return false
+	}
+	if !cambiato {
+		return true
 	}
 	tmp := nome + ".tasso"
 	_ = r.Remove(tmp)                                                   // un avanzo di prima (un collegamento si toglie lui, non il file a cui punta)
 	f, err := r.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // sempre un file nuovo, mai uno che c'era
 	if err != nil {
-		return
+		return false
 	}
 	_, err = f.Write(nuovo)
 	if err == nil {
@@ -98,11 +124,105 @@ func preparaIniHWiNFOCon(exe string, chiavi [][2]string) {
 	}
 	if err != nil {
 		_ = r.Remove(tmp)
-		return
+		return false
 	}
 	if r.Rename(tmp, nome) != nil {
 		_ = r.Remove(tmp)
+		return false
 	}
+	return true
+}
+
+var hwIniComEraMu sync.Mutex
+
+func hwIniComEraFile() string { return filepath.Join(appDir, "hwinfo-ini-com-era.json") }
+
+func caricaIniComEra() map[string]map[string]string {
+	m, _ := caricaIniComEraOk()
+	return m
+}
+
+// caricaIniComEraOk (V1, 3.3.3): false se il file c'è ma non si legge (rotto, troppo grande): allora
+// non si salva niente sopra, se no il "com'era" vero dell'utente si perderebbe senza avviso.
+func caricaIniComEraOk() (map[string]map[string]string, bool) {
+	m := map[string]map[string]string{}
+	b, err := os.ReadFile(hwIniComEraFile())
+	if err != nil {
+		return m, os.IsNotExist(err)
+	}
+	if len(b) >= 1<<20 || json.Unmarshal(b, &m) != nil {
+		return map[string]map[string]string{}, false
+	}
+	if m == nil {
+		m = map[string]map[string]string{}
+	}
+	return m, true
+}
+
+// ricordaIniHWiNFOUtente: segna i valori di prima (solo le chiavi non ancora segnate: conta il primo
+// "com'era", quello di prima di Tasso). Vero se sono salvati.
+func ricordaIniHWiNFOUtente(exe string, prima map[string]string) bool {
+	if appDir == "" {
+		return false
+	}
+	hwIniComEraMu.Lock()
+	defer hwIniComEraMu.Unlock()
+	m, ok := caricaIniComEraOk()
+	if !ok {
+		return false // il file di prima non si legge: non lo riscrivo (il chiamante non cambia l'.ini)
+	}
+	k := strings.ToLower(filepath.Clean(exe))
+	if m[k] == nil {
+		m[k] = map[string]string{}
+	}
+	nuove := false
+	for c, v := range prima {
+		if _, gia := m[k][c]; !gia {
+			m[k][c] = v
+			nuove = true
+		}
+	}
+	if !nuove {
+		return true
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return false
+	}
+	return scriviFileApp(hwIniComEraFile(), b, 0o644) == nil
+}
+
+// rimettiIniHWiNFOUtente (3.3.3, C1A-13): rimette com'erano le impostazioni degli HWiNFO dell'utente che
+// Tasso aveva cambiato. Da chiamare in "Rimetti tutto com'era" e in "Togli Tasso". Con HWiNFO aperto
+// non tocca niente (alla chiusura HWiNFO riscrive il suo file): resta segnato e si riprova la volta dopo.
+// Restituisce quanti file ha rimesso e quanti restano da rimettere.
+func rimettiIniHWiNFOUtente() (rimessi, rimasti int) {
+	hwIniComEraMu.Lock()
+	defer hwIniComEraMu.Unlock()
+	m := caricaIniComEra()
+	if len(m) == 0 {
+		return 0, 0
+	}
+	// F2-1: "aperto" si guarda per ogni HWiNFO segnato (quel percorso), non uno qualsiasi
+	accesi, ignoti := hwinfoPercorsiAccesi()
+	for exe, prima := range m {
+		if ignoti || hwinfoTraAccesi(accesi, exe) {
+			rimasti++
+			continue
+		}
+		if cambiaIniHWiNFO(exe, func(b []byte) ([]byte, bool, bool) { return tempcpu.RimettiINI(b, prima) }) || !fileVero(exe) {
+			delete(m, exe) // rimesso (o l'HWiNFO non c'è più: niente da rimettere)
+			rimessi++
+		} else {
+			rimasti++
+		}
+	}
+	if len(m) == 0 {
+		_ = os.Remove(hwIniComEraFile())
+	} else if b, err := json.Marshal(m); err == nil {
+		_ = scriviFileApp(hwIniComEraFile(), b, 0o644)
+	}
+	return rimessi, rimasti
 }
 
 // leggiIniControllato: legge il file aperto solo se è quello controllato (stesso file) e ha un solo
@@ -136,7 +256,6 @@ func chiudiHWiNFOPercorso(p string) bool {
 // chiudiHWiNFOSe: chiude gli HWiNFO accesi il cui percorso va bene a scegli (un HWiNFO di cui non si
 // legge il percorso non si chiude). Vero se alla fine nessuno di quelli scelti è ancora acceso.
 func chiudiHWiNFOSe(scegli func(percorso string) bool) bool {
-	hwAuto.SegnaChiusoDaTasso(time.Now()) // giro 4: non è l'utente che lo chiude (hwinfo_auto_windows.go)
 	ancora := func(chiudi bool) bool {
 		snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 		if err != nil {
@@ -159,6 +278,8 @@ func chiudiHWiNFOSe(scegli func(percorso string) bool) bool {
 				continue
 			}
 			if h, e := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE, false, pe.ProcessID); e == nil {
+				// 3.3.3 (G4-10): segnato solo subito prima di chiuderlo davvero (giro 4: non è l'utente che lo chiude)
+				hwAuto.SegnaChiusoDaTasso(time.Now())
 				windows.TerminateProcess(h, 0)
 				windows.WaitForSingleObject(h, 3000)
 				windows.CloseHandle(h)
@@ -177,3 +298,62 @@ func chiudiHWiNFOSe(scegli func(percorso string) bool) bool {
 	}
 	return false
 }
+
+// hwinfoPercorsiAccesi: i percorsi degli HWiNFO accesi adesso. ignoti = c'è un HWiNFO acceso di cui
+// Windows non dice il percorso (o l'elenco dei programmi non si legge): nel dubbio "aperto".
+func hwinfoPercorsiAccesi() (percorsi []string, ignoti bool) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, true
+	}
+	defer windows.CloseHandle(snap)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		if !nomiHWiNFO[strings.ToLower(windows.UTF16ToString(pe.ExeFile[:]))] {
+			continue
+		}
+		if q := processPath(pe.ProcessID); q != "" {
+			percorsi = append(percorsi, q)
+		} else {
+			ignoti = true
+		}
+	}
+	return percorsi, ignoti
+}
+
+// hwinfoTraAccesi: l'HWiNFO exe è tra quelli accesi.
+func hwinfoTraAccesi(accesi []string, exe string) bool {
+	for _, q := range accesi {
+		if tempcpu.StessoFile(q, exe) {
+			return true
+		}
+	}
+	return false
+}
+
+// Unione dei lotti F e L: "Togli Tasso" rimette le impostazioni degli HWiNFO dell'utente prima di cancellare.
+// F2-1: prima chiude gli HWiNFO segnati ancora aperti (se no il file non si tocca e, cancellata la
+// cartella di Tasso, "com'era" sarebbe perso per sempre). Chiusi di forza: HWiNFO non riscrive il file.
+func init() {
+	rimettiIniPrimaDiTogli = func() {
+		hwIniComEraMu.Lock()
+		m := caricaIniComEra()
+		hwIniComEraMu.Unlock()
+		if len(m) == 0 {
+			return
+		}
+		_ = chiudiHWiNFOSe(func(q string) bool {
+			for exe := range m {
+				if tempcpu.StessoFile(q, exe) {
+					return true
+				}
+			}
+			return false
+		})
+		_, _ = rimettiIniHWiNFOUtente()
+	}
+}
+
+// Unione dei lotti B e F (C1A-13): "Rimetti tutto com'era" rimette anche le impostazioni di HWiNFO.
+func init() { rimettiIniHWiNFOHook = rimettiIniHWiNFOUtente }

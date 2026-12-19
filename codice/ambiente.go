@@ -122,7 +122,7 @@ func tempOriginale(c *cartelle, t string) string {
 		return ""
 	}
 	// Il percorso vero (nomi lunghi, giunzioni seguite): Windows spesso dà TEMP con i nomi corti
-	// (C:\Users\SERGIO~1\AppData\Local\Temp). Confrontando solo il testo, la cartella solita sembrerebbe
+	// (C:\Users\MARIO~1\AppData\Local\Temp). Confrontando solo il testo, la cartella solita sembrerebbe
 	// un'altra: l'analisi la conterebbe due volte e i controlli qui sotto si potrebbero aggirare.
 	if f := finaleDi(t); f != "" && len(f) > 3 {
 		t = f

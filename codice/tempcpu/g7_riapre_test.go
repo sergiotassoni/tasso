@@ -28,7 +28,7 @@ type pcFinto struct {
 
 const (
 	g7Copia   = `C:\Program Files\Tasso\strumenti\HWiNFO\HWiNFO64.exe`
-	g7Desktop = `C:\Users\Sergio\OneDrive\Desktop\HWiNFO64.exe`
+	g7Desktop = `C:\Users\Mario\OneDrive\Desktop\HWiNFO64.exe`
 	g7Prog    = `C:\Program Files\HWiNFO64\HWiNFO64.exe`
 )
 

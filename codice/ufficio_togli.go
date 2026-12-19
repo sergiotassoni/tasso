@@ -105,6 +105,29 @@ func valoriBloccoUff(s statoBloccoUff) ([]ottimizza.Valore, bool) {
 	return out, true
 }
 
+// bloccoCambiatoDopoUff (G7-21): con le impostazioni dell'account caricate (HKEY_USERS\<SID>), lo
+// screensaver non ha più i valori messi da "Blocca il PC quando ti alzi" (300 secondi, acceso,
+// con la password): l'ha cambiato la persona dopo Tasso, e non va rimesso quello di prima.
+// Account non collegato o valori non letti: false (si rimette come prima).
+func bloccoCambiatoDopoUff(sid string) bool {
+	k, err := registry.OpenKey(registry.USERS, sid+`\`+chiaveDesktopUff, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	leggi := func(n string) (string, bool) {
+		v, _, err := k.GetStringValue(n)
+		return strings.TrimSpace(v), err == nil
+	}
+	to, ok1 := leggi("ScreenSaveTimeOut")
+	act, ok2 := leggi("ScreenSaveActive")
+	sec, ok3 := leggi("ScreenSaverIsSecure")
+	if !ok1 && !ok2 && !ok3 {
+		return false
+	}
+	return !(to == "300" && act == "1" && sec == "1")
+}
+
 // scriviValoriCaricati: se Windows ha caricato le impostazioni dell'account (HKEY_USERS\<SID>), le
 // rimetto lì. false = account non collegato (o non riuscito): allora serve il file .reg.
 func scriviValoriCaricati(sid string, valori []ottimizza.Valore) bool {
@@ -289,6 +312,10 @@ func officeAltriAccount() (avvisi []string) {
 			switch {
 			case !ok:
 				rovinati++
+			case strings.HasPrefix(base, "blocco-") && bloccoCambiatoDopoUff(sid):
+				// G7-21 (lotto L): quell'account ha cambiato lo screensaver dopo Tasso: tengo la sua
+				// scelta (come fa steps_office3.go per il proprio account)
+				fatti++
 			case scriviValoriCaricati(sid, valori):
 				fatti++
 			case regAltroAccountUff(sid, valori):

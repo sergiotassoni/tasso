@@ -149,8 +149,9 @@ func TestSVGSicuro(t *testing.T) {
 			t.Errorf("accettato: %s", s)
 		}
 	}
-	// tutti i disegni veri di T1, se ci sono
-	if m, _ := filepath.Glob("/home/claude/ecosistema/icone/temi/*/tasso-*.svg"); len(m) > 0 {
+	// tutti i disegni veri di T1, se ci sono (cartella in TASSO_ICONE_TEMI)
+	if d := os.Getenv("TASSO_ICONE_TEMI"); d != "" {
+		m, _ := filepath.Glob(filepath.Join(d, "*", "tasso-*.svg"))
 		for _, p := range m {
 			if !SVGSicuro(leggi(t, p)) {
 				t.Errorf("disegno vero rifiutato: %s", p)

@@ -52,7 +52,8 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 		dkPul.mu.Unlock()
 	case "onStepStart":
 		dkPul.mu.Lock()
-		if i, ok := m["index"].(int); ok {
+		// 3.3.3: mai indietro (un evento arrivato in ritardo non riporta l'isola a un passaggio già finito)
+		if i, ok := m["index"].(int); ok && i >= dkPul.ora {
 			dkPul.ora = i
 			dkPul.nuovoPasso()
 		}
@@ -60,7 +61,7 @@ func dockSeguiPulizia(nome string, payload interface{}) {
 	case "onStepDone":
 		// come la finestra di Tasso: il passaggio finito conta intero, si passa al prossimo
 		dkPul.mu.Lock()
-		if i, ok := m["index"].(int); ok {
+		if i, ok := m["index"].(int); ok && i+1 >= dkPul.ora { // 3.3.3: mai indietro
 			dkPul.ora = i + 1
 			dkPul.nuovoPasso()
 		}

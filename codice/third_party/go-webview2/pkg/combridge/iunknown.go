@@ -28,6 +28,10 @@ func iUnknownQueryInterface(this uintptr, refiid *windows.GUID, ppvObject *uintp
 	comIfcePointersL.RLock()
 	obj := comIfcePointers[this]
 	comIfcePointersL.RUnlock()
+	if obj == nil { // Tasso (G7-14): oggetto già liberato: niente panic dentro una chiamata di Windows
+		*ppvObject = 0
+		return uintptr(windows.E_NOINTERFACE)
+	}
 
 	ref := obj.queryInterface(refiid.String(), true)
 	if ref != 0 {
@@ -43,6 +47,9 @@ func iUnknownAddRef(this uintptr) uintptr {
 	comIfcePointersL.RLock()
 	obj := comIfcePointers[this]
 	comIfcePointersL.RUnlock()
+	if obj == nil { // Tasso (G7-14)
+		return 0
+	}
 
 	return uintptr(obj.addRef())
 }
@@ -51,6 +58,9 @@ func iUnknownRelease(this uintptr) uintptr {
 	comIfcePointersL.RLock()
 	obj := comIfcePointers[this]
 	comIfcePointersL.RUnlock()
+	if obj == nil { // Tasso (G7-14)
+		return 0
+	}
 
 	return uintptr(obj.release())
 }

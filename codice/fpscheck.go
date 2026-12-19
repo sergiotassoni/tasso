@@ -1,8 +1,9 @@
 package main
 
-// Controllo FPS (3.1): cerca i problemi che fanno perdere MOLTI FPS (anche più del 20%) e dice
-// onestamente quanto si guadagna sistemandoli. Le regolazioni di Windows del Boost danno di solito
-// 0-10%; i guadagni grandi vengono da qui, ma solo se il PC ha quel problema:
+// Controllo FPS (3.1): cerca i problemi che fanno perdere MOLTI FPS e dice onestamente se sistemarli
+// aiuta molto o poco. 3.3.3 (P46, decisione di Sergio): mai numeri di FPS o percentuali promessi, solo
+// parole ("molto più fluido", "di solito un piccolo aiuto"). I guadagni grandi vengono da qui, ma solo
+// se il PC ha quel problema:
 //   1. schermo a 60 Hz quando può andare a 144/165       -> il Tasso lo sistema (con 15 s per confermare)
 //   2. portatile: gioco sulla scheda video integrata     -> con "Sistemalo" il Tasso mette quella potente
 //   3. gioco bloccato da V-Sync o da un limite di FPS     -> visto dalla misura, si cambia nel gioco
@@ -177,6 +178,40 @@ func gameScreenHz() int {
 	return 0
 }
 
+// hzSchermiDaGuardare (3.3.3, C1A-1): solo lo schermo dove giochi, non tutti. Se c'è una misura FPS
+// con la frequenza dello schermo del gioco, gli schermi con quella frequenza; altrimenti il principale.
+// Così "Sistemalo" non cambia (né fa lampeggiare) gli schermi dove non giochi.
+func hzSchermiDaGuardare(scr []screenInfo, last *fpsResult) []screenInfo {
+	var out []screenInfo
+	if last != nil && last.Hz > 1 {
+		for _, s := range scr {
+			if s.Hz == last.Hz {
+				out = append(out, s)
+			}
+		}
+		if len(out) == 1 {
+			return out
+		}
+		if len(out) > 1 { // più schermi con la stessa frequenza: il principale, se è tra questi, sennò il primo
+			for _, s := range out {
+				if s.Primary {
+					return []screenInfo{s}
+				}
+			}
+			return out[:1]
+		}
+	}
+	for _, s := range scr {
+		if s.Primary {
+			return append(out, s)
+		}
+	}
+	if len(scr) == 1 {
+		return scr
+	}
+	return nil
+}
+
 // hzWorth: lo stesso criterio per il controllo e per "Sistemalo": almeno 15 Hz in più e oltre i 60.
 func hzWorth(s screenInfo) bool { return s.Hz > 0 && s.MaxHz >= s.Hz+15 && s.MaxHz > 60 }
 
@@ -225,7 +260,7 @@ func screenHzMax() {
 		hzUndo = map[string]int{}
 	}
 	var done []string
-	for _, s := range screens() {
+	for _, s := range hzSchermiDaGuardare(screens(), getLastFps()) {
 		if !hzWorth(s) {
 			continue
 		}
@@ -240,7 +275,10 @@ func screenHzMax() {
 		if hzTimer != nil {
 			hzTimer.Stop()
 		}
-		hzTimer = time.AfterFunc(15*time.Second, func() { screenHzUndo(true) })
+		hzTimer = time.AfterFunc(15*time.Second, func() {
+			defer guard("fpscheck.go:hzTimer") // 3.3.3: un errore grave qui non chiude Tasso
+			screenHzUndo(true)
+		})
 	}
 	hzMu.Unlock()
 	emit("onFpsHzTry", map[string]interface{}{"changed": done})
@@ -256,11 +294,32 @@ func screenHzUndo(timeout bool) {
 		hzTimer = nil
 	}
 	hzMu.Unlock()
+	// 3.3.3: se Windows non lascia rimettere uno schermo, resta in hzUndo (chiudendo Tasso si riprova) e
+	// la finestra lo dice invece di "rimessa com'era". Non era salvata in Windows: al riavvio torna da sola.
+	falliti := map[string]int{}
 	for dev, hz := range undo {
-		setScreenHz(dev, hz, false)
+		if !setScreenHz(dev, hz, false) {
+			falliti[dev] = hz
+		}
+	}
+	if len(falliti) > 0 {
+		hzMu.Lock()
+		if hzUndo == nil {
+			hzUndo = map[string]int{}
+		}
+		for dev, hz := range falliti {
+			if _, gia := hzUndo[dev]; !gia {
+				hzUndo[dev] = hz
+			}
+		}
+		hzMu.Unlock()
 	}
 	if len(undo) > 0 {
-		emit("onFpsHz", map[string]interface{}{"kept": false, "timeout": timeout})
+		out := map[string]interface{}{"kept": false, "timeout": timeout, "ok": len(falliti) == 0}
+		if len(falliti) > 0 {
+			out["msg"] = "Windows non mi ha lasciato rimettere la frequenza dello schermo di prima: torna da sola al prossimo riavvio del PC."
+		}
+		emit("onFpsHz", out)
 	}
 }
 
@@ -279,6 +338,16 @@ func screenHzUndoAllaChiusura() {
 		setScreenHz(dev, hz, false)
 	}
 }
+
+// 3.3.3 (C1A-15): una regola sola per il caldo del processore, uguale qui e in "Il PC si scalda troppo"
+// (steps_gamefix4.go, fix_game_heat): i Ryzen 7000/9000 lavorano a 95 °C per progetto e molti Intel
+// recenti arrivano a 100 °C. Le frasi sono scritte uguali anche nello script (un test lo controlla).
+const (
+	cpuCaldoC      = 95
+	cpuLimiteC     = 98
+	fraseCpuCaldo  = "Caldo, ma può essere normale: molti processori recenti lavorano fino a 95 °C."
+	fraseCpuLimite = "A questa temperatura il processore abbassa la sua velocità per proteggersi. Su molti processori recenti succede ogni tanto ed è normale."
+)
 
 // vicinoAlLimite: gli FPS sono quasi uguali ai Hz dello schermo o a un limite tipico (V-Sync,
 // limite FPS): allora la scheda video "aspetta" il limite, non il processore.
@@ -308,13 +377,25 @@ func screenHzKeep() {
 	if len(undo) == 0 {
 		return // tempo già scaduto: è già tornato com'era
 	}
-	hzTenuto.Store(true)
+	// 3.3.3: "tenuta" solo se Windows l'ha salvata davvero; se no lo dico (resta fino al riavvio)
+	salvati, falliti := 0, 0
 	for _, s := range screens() {
 		if _, ok := undo[s.Dev]; ok {
-			setScreenHz(s.Dev, s.Hz, true)
+			if setScreenHz(s.Dev, s.Hz, true) {
+				salvati++
+			} else {
+				falliti++
+			}
 		}
 	}
-	emit("onFpsHz", map[string]interface{}{"kept": true})
+	if salvati > 0 {
+		hzTenuto.Store(true)
+	}
+	out := map[string]interface{}{"kept": true, "ok": falliti == 0}
+	if falliti > 0 {
+		out["msg"] = "Windows non mi ha lasciato salvare la nuova frequenza dello schermo: resta fino al riavvio del PC, poi torna quella di prima."
+	}
+	emit("onFpsHz", out)
 }
 
 // ---------------- Temperature e memoria video ----------------
@@ -336,9 +417,15 @@ type tempRead struct {
 // PowerShell e nvidia-smi sporcherebbero l'1% low). 0 = non disponibile.
 func readTemps() tempRead {
 	var t tempRead
-	r := runPS(cpuTempLHMScript, 8*time.Second, nil)
-	if f, err := strconv.ParseFloat(strings.TrimSpace(r.JSON), 64); err == nil && f > 15 && f < 115 {
-		t.cpu = f
+	// 3.3.3: prima HWiNFO (memoria condivisa, la fonte principale di Tasso): prima si leggeva solo
+	// LibreHardwareMonitor e con HWiNFO il riepilogo non aveva mai la °CPU.
+	if l, ok := leggiHWiNFO(); ok && l.Gradi > 15 && l.Gradi < 115 {
+		t.cpu = l.Gradi
+	} else {
+		r := runPS(cpuTempLHMScript, 8*time.Second, nil)
+		if f, err := strconv.ParseFloat(strings.TrimSpace(r.JSON), 64); err == nil && f > 15 && f < 115 {
+			t.cpu = f
+		}
 	}
 	sampleGPUNow()
 	liveMu.Lock()
@@ -489,7 +576,7 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 			if s.Primary && integratedGPU(s.Name) {
 				add(fpsFinding{ID: "port", Sev: "big", Title: "Lo schermo è collegato alla scheda madre, non alla scheda video",
 					Why:  "Così i giochi possono girare sulla grafica del processore, molto più lenta, o fare un passaggio in più.",
-					Gain: "Spesso il doppio degli FPS o più.",
+					Gain: "Di solito molto più fluido: è uno dei problemi che pesano di più.",
 					Fix:  "Spegni il PC e sposta il cavo dello schermo nelle uscite della scheda video (quelle più in basso, dietro il PC).", Action: ""})
 				break
 			}
@@ -497,7 +584,7 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 	}
 	// 1. Schermo più lento di quanto può.
 	if !battery {
-		for _, s := range scr {
+		for _, s := range hzSchermiDaGuardare(scr, last) {
 			if hzWorth(s) {
 				add(fpsFinding{ID: "hz", Sev: "big", Title: "Lo schermo va a " + strconv.Itoa(s.Hz) + " Hz ma può andare a " + strconv.Itoa(s.MaxHz) + " Hz",
 					Why:  "Lo schermo mostra al massimo " + strconv.Itoa(s.Hz) + " immagini al secondo, anche se il gioco ne fa di più.",
@@ -512,7 +599,7 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 	if f.Laptop && disc && integ && last != nil && last.path != "" && !gpuPrefScelta {
 		add(fpsFinding{ID: "gpu", Sev: "mid", Title: last.Game + " potrebbe partire sulla scheda video integrata",
 			Why:  "Questo portatile ha due schede video e Windows non ha una preferenza salvata per questo gioco. Molti giochi scelgono da soli quella potente, ma non tutti.",
-			Gain: "Solo se ora usa quella integrata: anche il doppio degli FPS.",
+			Gain: "Solo se ora usa quella integrata: molto più fluido.",
 			Fix:  "Premi Sistemalo: Tasso dice a Windows di usare la scheda video potente per questo gioco. Poi riavvia il gioco e misura di nuovo.", Action: "gpu"})
 	}
 	// 3, 4 e altri: dalla misura.
@@ -535,23 +622,23 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 			}
 			add(fpsFinding{ID: "cap", Sev: "big", Title: last.Game + " è bloccato a " + strconv.Itoa(int(capped)) + " FPS",
 				Why:  why,
-				Gain: "Finché la scheda video arriva al massimo: spesso +20% e oltre.",
-				Fix:  "Nel gioco V-Sync spento e limite FPS uguale ai Hz dello schermo (con G-Sync/FreeSync: V-Sync acceso nel pannello NVIDIA/AMD).", Action: "tune"})
+				Gain: "Più FPS, finché la scheda video arriva al massimo.",
+				Fix:  "Senza G-Sync/FreeSync: nel gioco V-Sync spento e limite FPS uguale agli Hz dello schermo. " + fraseVRR + ".", Action: "tune"})
 		case last.GpuBusy >= 90 && last.Avg < 100:
 			add(fpsFinding{ID: "upscale", Sev: "big", Title: "La scheda video è al massimo in " + last.Game,
 				Why:  "Lavora per il " + strconv.Itoa(int(last.GpuBusy)) + "% di ogni fotogramma: il limite è lei, non Windows.",
-				Gain: "DLSS, FSR o XeSS su Qualità: di solito +20–40% (se non sono già accesi). La generazione di fotogrammi arriva quasi al doppio degli FPS mostrati, ma serve partire da almeno 50–60 FPS.",
+				Gain: "DLSS, FSR o XeSS su Qualità: di solito molto più fluido (se non sono già accesi). La generazione di fotogrammi aumenta gli FPS mostrati, ma serve partire da un gioco già fluido (almeno 50–60 FPS).",
 				Fix:  "Nelle impostazioni grafiche del gioco accendi DLSS (NVIDIA), FSR o XeSS su Qualità, oppure abbassa la grafica di un livello. Le \"Impostazioni consigliate\" (pagina del gioco → Prestazioni) ti dicono la grafica giusta per il tuo PC.", Action: "tune"})
 		case last.GpuBusy > 0 && last.GpuBusy < 60 && last.Avg < 120 && !vicinoAlLimite(last.Avg, last.Hz):
 			add(fpsFinding{ID: "cpu", Sev: "mid", Title: "In " + last.Game + " il limite è il processore",
 				Why:  "La scheda video lavora solo il " + strconv.Itoa(int(last.GpuBusy)) + "% del tempo: aspetta il processore.",
-				Gain: "Abbassare distanza di visibilità, folla, ombre e fisica: +10–25%. Qui la generazione di fotogrammi aiuta, DLSS/FSR da soli poco.",
+				Gain: "Abbassare distanza di visibilità, folla, ombre e fisica di solito aiuta. Qui la generazione di fotogrammi aiuta, DLSS/FSR da soli poco.",
 				Fix:  "Chiudi browser e programmi pesanti prima di giocare (il Boost lo fa per quelli in background) e abbassa quelle opzioni nel gioco.", Action: ""})
 		}
 		if last.VramPct >= 95 {
 			add(fpsFinding{ID: "vram", Sev: "mid", Title: "La memoria della scheda video è piena (" + strconv.Itoa(int(last.VramPct)) + "%)",
 				Why:  "Quando è piena il gioco deve usare la RAM normale, molto più lenta: arrivano cali e scatti.",
-				Gain: "Meno scatti e cali, a volte +10–20% nei momenti pesanti.",
+				Gain: "Meno scatti e cali nei momenti pesanti.",
 				Fix:  "Nel gioco abbassa la qualità delle texture di un livello.", Action: ""})
 		}
 		// Caldo: solo quando la scheda video rallenta davvero, o con temperature alte anche per un portatile.
@@ -566,13 +653,13 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 			}
 			add(fpsFinding{ID: "gpuhot", Sev: "mid", Title: t,
 				Why:  "Quando è troppo calda abbassa la sua velocità per proteggersi.",
-				Gain: "Di solito +5–15% quando smette di rallentare.",
+				Gain: "Di solito un piccolo aiuto, quando smette di rallentare.",
 				Fix:  "Pulisci la polvere da ventole e filtri, lascia spazio dietro e sotto il PC. Sui portatili usa una base con ventole.", Action: ""})
 		}
-		if last.CpuTemp >= 98 {
+		if last.CpuTemp >= cpuLimiteC {
 			add(fpsFinding{ID: "cpuhot", Sev: "mid", Title: "Il processore è al limite di temperatura (" + strconv.Itoa(int(last.CpuTemp)) + " °C)",
-				Why:  "A questa temperatura il processore abbassa la sua velocità. Su molti processori recenti un po' è normale.",
-				Gain: "Di solito +5–15% nei giochi che usano molto il processore.",
+				Why:  fraseCpuLimite,
+				Gain: "Di solito un piccolo aiuto nei giochi che usano molto il processore.",
 				Fix:  "Pulisci la polvere dal dissipatore e controlla che la ventola giri. Se il PC ha qualche anno, la pasta termica va cambiata (meglio da un tecnico).", Action: ""})
 		}
 	}
@@ -603,13 +690,13 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 		if len(f.RAM) == 1 && total >= 4<<30 && !lp && (ddr == 26 || ddr == 34 || ddr == 24) {
 			add(fpsFinding{ID: "ram1", Sev: "big", Title: "C'è un solo banco di RAM",
 				Why:  "Con un banco solo la memoria lavora a metà strada (single channel). Pesa soprattutto con la grafica integrata e nei giochi che usano tanto il processore.",
-				Gain: "Con due banchi uguali: di solito +10–25% (con DDR5 un po' meno), con la grafica integrata anche +30–50%.",
+				Gain: "Con due banchi uguali: di solito più fluido, soprattutto con la grafica integrata (con DDR5 un po' meno).",
 				Fix:  "Aggiungi un secondo banco identico (meglio comprare un kit da due). Sui portatili controlla prima che ci sia lo slot libero.", Action: ""})
 		}
 		if !f.Laptop && (ddr == 26 || ddr == 34) && conf > 0 && rated >= conf+200 {
 			add(fpsFinding{ID: "xmp", Sev: "mid", Title: "La RAM va a " + strconv.Itoa(conf) + " invece di " + strconv.Itoa(rated) + " (XMP o EXPO spento)",
 				Why:  "I tuoi banchi sono fatti per andare a " + strconv.Itoa(rated) + ", ma solo se nel BIOS è acceso XMP (Intel) o EXPO (AMD).",
-				Gain: "Di solito +5–15%, soprattutto nei cali di FPS.",
+				Gain: "Di solito un piccolo aiuto, soprattutto nei cali di FPS.",
 				Fix:  "Nel BIOS (tasto Canc o F2 all'accensione) cerca XMP, D.O.C.P. o EXPO e scegli il Profilo 1. Con DDR5 il primo avvio può restare nero qualche minuto: aspetta. Se poi il PC si blocca o va in crash, rimetti XMP spento.", Action: ""})
 		}
 	}
@@ -635,7 +722,7 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 				}
 				add(fpsFinding{ID: "driver", Sev: "mid", Title: "Il driver della scheda video è vecchio (" + strconv.Itoa(months) + " mesi fa)",
 					Why:  "I driver nuovi sistemano errori e a volte migliorano i giochi usciti da poco.",
-					Gain: "Di solito pochi FPS; nei giochi nuovi a volte +10% o più, e meno crash.",
+					Gain: "Di solito poco; nei giochi nuovi a volte di più, e meno crash.",
 					Fix:  fix, Action: "driver:" + v})
 				break
 			}
@@ -645,7 +732,7 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 	if battery {
 		add(fpsFinding{ID: "battery", Sev: "big", Title: "Il portatile va a batteria",
 			Why:  "A batteria processore e scheda video vanno molto più piano per consumare meno.",
-			Gain: "Con il caricatore attaccato: spesso +30–100%.",
+			Gain: "Con il caricatore attaccato: molto più fluido.",
 			Fix:  "Collega il caricatore prima di giocare.", Action: ""})
 	}
 	return out
@@ -725,13 +812,21 @@ func gpuPrefConAltre(old string, nuove ...string) string {
 
 // gpuPrefRestore: rimette le preferenze della scheda video com'erano (da "Rimetti com'era"), solo
 // dove c'è ancora la scheda potente messa da Tasso.
-func gpuPrefRestore(prev map[string]string) {
+// 3.3.3: restituisce quelle che Windows non ha lasciato rimettere (da tenere per riprovare).
+func gpuPrefRestore(prev map[string]string) map[string]string {
+	var resto map[string]string
 	for path, v := range prev {
 		if !strings.HasSuffix(strings.ToLower(path), ".exe") {
 			continue
 		}
-		gpuPrefUndo(path, v)
+		if !gpuPrefUndo(path, v) {
+			if resto == nil {
+				resto = map[string]string{}
+			}
+			resto[path] = v
+		}
 	}
+	return resto
 }
 
 // fpsAutoFix: dopo il Boost (o una misura automatica) il Tasso sistema da solo quello che si può
@@ -739,8 +834,8 @@ func gpuPrefRestore(prev map[string]string) {
 //   - scheda video potente per il gioco (portatili): MAI da sola, solo con "Sistemalo". Quando Windows
 //     non ha una scelta salvata decide il pannello NVIDIA/AMD, dove puoi aver scelto la scheda integrata
 //     per quel gioco: scriverla in Windows passerebbe sopra al pannello della scheda video.
-//   - frequenza dello schermo: solo quando premi BOOST (sei davanti al Tasso), con 15 secondi per
-//     confermare; mai durante una partita, perché non potresti vedere la conferma
+//   - frequenza dello schermo: MAI da sola (3.3.3, C1A-1), solo con "Sistemalo" e 15 secondi per
+//     confermare, e solo sullo schermo del gioco (o il principale)
 //   - il resto (grafica nel gioco, BIOS, cavi, polvere) si fa a mano: il Tasso spiega come
 func fpsAutoFix(interactive bool) {
 	setMu.Lock()
@@ -753,12 +848,10 @@ func fpsAutoFix(interactive bool) {
 	found, _ := r["found"].([]fpsFinding)
 	var left []fpsFinding
 	var msgs []string
+	_ = interactive
 	for _, f := range found {
-		switch {
-		case f.Action == "hz" && interactive:
-			go func() { defer guard("fpscheck.go:screenHzMax"); screenHzMax() }()
-			continue
-		}
+		// 3.3.3 (C1A-1): il Boost NON cambia più da solo la frequenza dello schermo (lampo nero a ogni
+		// Boost, anche sugli schermi dove non giochi). Resta il consiglio con il pulsante "Sistemalo".
 		left = append(left, f)
 	}
 	r["found"] = left

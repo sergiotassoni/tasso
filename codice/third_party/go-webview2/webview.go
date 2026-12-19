@@ -78,6 +78,7 @@ type webview struct {
 	dispatchPronto int32 // 1 = finestra e WebView pronte: Dispatch usa PostMessage alla finestra
 	svuotando      int32 // 1 = svuotaDispatch sta già girando (niente rientri)
 	nascostaPagina int32 // modifica di Tasso: 1 = WebView2 sa che la pagina non si vede (finestra_tasso.go)
+	erroreBarra    atomic.Value // P95: esito dell'ultimo vetro/fondo trasparente della barra ("" = bene)
 }
 
 // idTimerDispatch: il timer della finestra che svuota la coda di Dispatch (modifica di Tasso).
@@ -158,6 +159,10 @@ type WebViewOptions struct {
 // ultimoErrore (modifica di Tasso): perché l'ultima NewWithOptions ha restituito nil.
 var ultimoErrore atomic.Value
 
+// SuErroreNavigazione (Tasso, G7-1): f riceve l'HRESULT quando WebView2 rifiuta la pagina data con
+// SetHtml (per esempio una pagina oltre i 2 MB): prima la finestra restava bianca senza una riga.
+func SuErroreNavigazione(f func(hr uint32)) { edge.ErroreNavigazione = f }
+
 // UltimoErrore: il motivo dell'ultima WebView non creata ("" se nessuno).
 func UltimoErrore() string { s, _ := ultimoErrore.Load().(string); return s }
 
@@ -191,7 +196,14 @@ func NewWithOptions(options WebViewOptions) WebView {
 	chromium.MessageCallback = w.msgcb
 	chromium.DataPath = options.DataPath
 	chromium.Scadenza = options.ScadenzaAvvio
-	chromium.SetPermission(edge.CoreWebView2PermissionKindClipboardRead, edge.CoreWebView2PermissionStateDeny)
+	// Tasso (G7-3/G8-N3): le pagine di Tasso non usano appunti in lettura, microfono, webcam, posizione,
+	// notifiche del browser né sensori: si negano tutti (prima il divieto non funzionava mai).
+	for _, k := range []edge.CoreWebView2PermissionKind{edge.CoreWebView2PermissionKindClipboardRead,
+		edge.CoreWebView2PermissionKindMicrophone, edge.CoreWebView2PermissionKindCamera,
+		edge.CoreWebView2PermissionKindGeolocation, edge.CoreWebView2PermissionKindNotifications,
+		edge.CoreWebView2PermissionKindOtherSensors} {
+		chromium.SetPermission(k, edge.CoreWebView2PermissionStateDeny)
+	}
 
 	w.browser = chromium
 	w.mainthread, _, _ = w32.Kernel32GetCurrentThreadID.Call()
@@ -550,7 +562,16 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 			if w.autofocus || (w.barra && atomic.LoadInt32(&w.attivabile) != 0) {
 				w.browser.Focus()
 			}
+		case 0x031E: // WM_DWMCOMPOSITIONCHANGED (P95): Microsoft chiede di rimettere il vetro
+			if w.barra {
+				w.rimettiTrasparenza()
+			}
+			r, _, _ := w32.User32DefWindowProcW.Call(hwnd, msg, wp, lp)
+			return r
 		case 0x007E, 0x02E0, 0x0047: // WM_DISPLAYCHANGE, WM_DPICHANGED, WM_WINDOWPOSCHANGED
+			if msg == 0x007E && w.barra {
+				w.rimettiTrasparenza() // P95: driver video riavviato o schermo cambiato
+			}
 			if msg == 0x02E0 && !w.fuori && !w.barra && lp != 0 && !finestraIngrandita(hwnd) {
 				// Modifica di Tasso: la finestra principale passata su uno schermo con un'altra scala
 				// prende la misura che Windows suggerisce (stessa grandezza a vista, niente pagina
@@ -610,6 +631,10 @@ func wndproc(hwnd, msg, wp, lp uintptr) uintptr {
 		case w32.WMDestroy:
 			atomic.StoreInt32(&w.dispatchPronto, 0)
 			_, _, _ = user32KillTimer.Call(hwnd, idTimerDispatch)
+			// Tasso (G7-13): la finestra distrutta esce dall'elenco (prima ogni isola rifatta restava in memoria)
+			windowContextSync.Lock()
+			delete(windowContext, hwnd)
+			windowContextSync.Unlock()
 			w.Terminate()
 		case w32.WMGetMinMaxInfo:
 			lpmmi := (*w32.MinMaxInfo)(unsafe.Pointer(lp))
@@ -1011,15 +1036,12 @@ func (w *webview) preparaBarra() {
 	_, _, _ = user32SetWindowLongPtrBarra.Call(w.hwnd, gwlStyle, stile)
 	// SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_FRAMECHANGED
 	_, _, _ = w32.User32SetWindowPos.Call(w.hwnd, 0, 0, 0, 0, 0, 0x2|0x1|0x4|0x10|0x20)
-	margini := [4]int32{-1, -1, -1, -1}
-	if dwmExtendFrameIntoClientArea.Find() == nil {
-		_, _, _ = dwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&margini)))
-	}
+	// P95: vetro e fondo trasparente in una funzione sola che dice com'è andata; si rifà quando
+	// Windows cambia la composizione, quando l'isola torna visibile e dopo una caduta del processo
+	// grafico di WebView2 (prima si mettevano una volta sola: dopo la caduta restava il rettangolo nero).
+	w.rimettiTrasparenza()
 	if c, ok := w.browser.(*edge.Chromium); ok {
 		if ctl := c.GetController(); ctl != nil {
-			if c2 := ctl.GetICoreWebView2Controller2(); c2 != nil {
-				_ = c2.PutDefaultBackgroundColor(edge.COREWEBVIEW2_COLOR{A: 0, R: 0, G: 0, B: 0})
-			}
 			// La barra sta sempre sopra a tutto: un file o un link lasciato sopra non deve arrivare
 			// alla pagina (WebView2 ci navigherebbe, e la pagina nuova avrebbe ancora i bind di Tasso).
 			if c4 := ctl.GetICoreWebView2Controller4(); c4 != nil {
@@ -1035,6 +1057,73 @@ func (w *webview) preparaBarra() {
 			return strings.HasPrefix(u, "data:") || strings.HasPrefix(u, "about:")
 		}
 	}
+}
+
+// vetroBarra (P95): il vetro di DWM su tutta la finestra della barra. Restituisce l'HRESULT
+// (0 = bene, 1 = dwmapi non c'è).
+func (w *webview) vetroBarra() uintptr {
+	if w.hwnd == 0 || dwmExtendFrameIntoClientArea.Find() != nil {
+		return 1
+	}
+	margini := [4]int32{-1, -1, -1, -1}
+	hr, _, _ := dwmExtendFrameIntoClientArea.Call(w.hwnd, uintptr(unsafe.Pointer(&margini)))
+	return hr
+}
+
+// fondoTrasparente (P95): il fondo della pagina trasparente (COREWEBVIEW2_COLOR con A = 0).
+// Restituisce l'HRESULT (0 = bene, 1 = WebView2 senza Controller2).
+func (w *webview) fondoTrasparente() uintptr {
+	c, ok := w.browser.(*edge.Chromium)
+	if !ok {
+		return 1
+	}
+	ctl := c.GetController()
+	if ctl == nil {
+		return 1
+	}
+	c2 := ctl.GetICoreWebView2Controller2()
+	if c2 == nil {
+		return 1
+	}
+	defer c2.Release()
+	return c2.MettiFondo(edge.COREWEBVIEW2_COLOR{A: 0, R: 0, G: 0, B: 0})
+}
+
+// rimettiTrasparenza (P95): vetro e fondo trasparente; l'esito si legge con ErroreBarra.
+func (w *webview) rimettiTrasparenza() {
+	e := ""
+	if hr := w.vetroBarra(); hr != 0 {
+		e = fmt.Sprintf("vetro %08x", uint32(hr))
+	}
+	if hr := w.fondoTrasparente(); hr != 0 {
+		if e != "" {
+			e += ", "
+		}
+		e += fmt.Sprintf("fondo %08x", uint32(hr))
+	}
+	w.erroreBarra.Store(e)
+}
+
+// VetroBarra (P95, modifica di Tasso): rimette vetro e fondo trasparente alla barra. Va chiamata
+// sul filo della finestra. Restituisce "" se è andata bene, altrimenti cosa non è riuscito.
+func VetroBarra(v WebView) string {
+	w, ok := v.(*webview)
+	if !ok || !w.barra {
+		return ""
+	}
+	w.rimettiTrasparenza()
+	return ErroreBarra(v)
+}
+
+// ErroreBarra (P95): l'esito dell'ultima volta che vetro e fondo trasparente sono stati messi
+// ("" = bene).
+func ErroreBarra(v WebView) string {
+	w, ok := v.(*webview)
+	if !ok {
+		return ""
+	}
+	s, _ := w.erroreBarra.Load().(string)
+	return s
 }
 
 // SoloPaginaInterna (modifica di Tasso): la finestra mostra solo la pagina data con SetHtml

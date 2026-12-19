@@ -132,7 +132,7 @@ func svApri() {
 	if svCls == nil || d.top == 0 {
 		return
 	}
-	if !vtAperto() {
+	if !vtApertoSicuro() {
 		go func() {
 			defer guard("vault_salva.go:vtMostraTasso")
 			vtMostraTasso("onVaultShow", map[string]interface{}{})
@@ -208,6 +208,15 @@ func svApri() {
 	}
 	c, _, _ := svgGetDlgItm.Call(h, uintptr(primo))
 	svgSetFocus.Call(c)
+	vtgSetTimer.Call(h, svTimer, 700, 0) // G8-N12: si chiude da sola se cambi finestra o il portachiavi si chiude
+}
+
+// svTimer (G8-N12): il controllo della finestra "Salva questo account" (ogni 0,7 secondi).
+const svTimer = 7
+
+// svDaChiudere: la finestra davanti non è più né la finestrella né la pagina, o il portachiavi è chiuso.
+func svDaChiudere(fg, sv, top uintptr, aperto bool) bool {
+	return !aperto || fg == 0 || (fg != sv && fg != top)
 }
 
 func svCampo(id int) uintptr {
@@ -334,13 +343,13 @@ func svSalva() {
 		vtgInvalidate.Call(svHwnd, 0, 0)
 		return
 	}
-	if !vtAperto() {
+	if !vtApertoSicuro() {
 		svMsg = "Il portachiavi si è chiuso: aprilo in Tasso e riprova."
 		vtgInvalidate.Call(svHwnd, 0, 0)
 		return
 	}
 	e := vaultEntry{Site: nome, User: utente, Pw: windows.UTF16ToString(pw), Web: svD.sito}
-	r := vaultSave(e)
+	r := vaultSalva(e)
 	e.Pw = ""
 	if r != "ok" {
 		if r == "locked" {
@@ -525,6 +534,24 @@ func svWndProc(hwnd uintptr, msg uint32, wp, lp uintptr) uintptr {
 			svSalva()
 		}
 		return 0
+	case 0x0113: // WM_TIMER (G8-N12)
+		if wp == svTimer {
+			if hwnd != svHwnd {
+				vtgKillTimer.Call(hwnd, svTimer)
+			} else {
+				// TryLock: il filo della finestra non aspetta mai il lucchetto (un'apertura in corso lo tiene
+				// per un attimo): se è occupato ricontrollo al giro dopo
+				aperto := true
+				if vaultMu.TryLock() {
+					aperto = vtAperto()
+					vaultMu.Unlock()
+				}
+				if svDaChiudere(vtFg(), svHwnd, svD.top, aperto) {
+					svChiudi()
+				}
+			}
+			return 0
+		}
 	case 0x0002: // WM_DESTROY
 		if hwnd == svHwnd {
 			svHwnd = 0

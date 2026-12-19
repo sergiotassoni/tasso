@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -304,20 +305,32 @@ func looksLikeGame(dir string) bool {
 	return false
 }
 
-// notGameExeRe: installatori e strumenti che stanno spesso nella cartella del gioco.
-var notGameExeRe = regexp.MustCompile(`(?i)(unins|uninst|setup|install|redist|vcredist|vc_redist|dxsetup|directx|dotnet|oalinst|physx|crash|report|helper|update|patch|config|settings|benchmark|server|editor|ue4prereq|prereq|easyanticheat|battleye|cefprocess|webhelper|7z|unitycrash)`)
+// 3.3.3 (G3-1): via notGameExeRe. Bastava una parola in mezzo al nome ("crash", "patch", "server",
+// "editor"...) per scartare il gioco: CrashBandicoot4.exe, Dispatch.exe, Observer.exe, Crashlands.exe non
+// entravano mai in libreria. Ora le stesse regole di gametune.go: skipExe (dall'inizio del nome),
+// setupWords (installatori: mai) e toolWords (programmi d'appoggio: perdono contro il gioco vero, ma se
+// c'è solo lui resta).
+var sempreFuoriExe = regexp.MustCompile(`(?i)^(7z|7za|7zg)\.exe$`)
 
-// bestExe: il programma del gioco in una cartella: preferisco quello con un nome simile alla cartella, se no il più grande.
-func bestExe(dir string) string {
+// bestExeConPunti: il programma del gioco in una cartella e se è "d'appoggio" (nome con toolWords).
+func bestExeConPunti(dir string) (string, bool) {
 	ents, err := os.ReadDir(dir)
 	if err != nil {
-		return ""
+		return "", false
 	}
 	want := normTitle(filepath.Base(dir))
-	best, bestScore := "", int64(-1)
+	best, bestScore, bestTool := "", int64(math.MinInt64), false
 	for _, e := range ents {
 		n := e.Name()
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(n), ".exe") || notGameExeRe.MatchString(n) {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(n), ".exe") || skipExe.MatchString(n) || sempreFuoriExe.MatchString(n) {
+			continue
+		}
+		ls := strings.ToLower(strings.TrimSuffix(n, filepath.Ext(n)))
+		salta := false
+		for _, w := range setupWords { // installatori con il nome in mezzo: mai
+			salta = salta || strings.Contains(ls, w)
+		}
+		if salta {
 			continue
 		}
 		fi, err := e.Info()
@@ -325,32 +338,62 @@ func bestExe(dir string) string {
 			continue
 		}
 		score := fi.Size()
-		if nt := normTitle(strings.TrimSuffix(n, filepath.Ext(n))); len(nt) >= 3 && len(want) >= 3 && (strings.Contains(want, nt) || strings.Contains(nt, want)) {
+		if nt := normTitle(ls); len(nt) >= 3 && len(want) >= 3 && (strings.Contains(want, nt) || strings.Contains(nt, want)) {
 			score += 1 << 40
 		}
-		if score > bestScore {
-			best, bestScore = filepath.Join(dir, n), score
+		tool := false
+		for _, w := range toolWords { // programmi d'appoggio: perdono contro il gioco vero
+			if strings.Contains(ls, w) {
+				score -= 1 << 41
+				tool = true
+				break
+			}
+		}
+		if best == "" || score > bestScore {
+			best, bestScore, bestTool = filepath.Join(dir, n), score, tool
 		}
 	}
-	return best
+	return best, bestTool
 }
 
-// gameDirExe: il programma del gioco (anche dentro Binaries\Win64 per Unreal).
+// bestExe: il programma del gioco in una cartella: preferisco quello con un nome simile alla cartella, se no il più grande.
+func bestExe(dir string) string {
+	e, _ := bestExeConPunti(dir)
+	return e
+}
+
+// gameDirExe: il programma del gioco (anche dentro Binaries\Win64 per Unreal). Se nella cartella c'è
+// solo un programma d'appoggio (Config.exe, Launcher.exe...), prima guardo nelle sottocartelle del
+// gioco; se lì non c'è niente di meglio, tengo quello.
 func gameDirExe(dir string) string {
-	if e := bestExe(dir); e != "" {
+	riserva := ""
+	prova := func(d string) string {
+		e, tool := bestExeConPunti(d)
+		if e == "" {
+			return ""
+		}
+		if tool {
+			if riserva == "" {
+				riserva = e
+			}
+			return ""
+		}
+		return e
+	}
+	if e := prova(dir); e != "" {
 		return e
 	}
 	for _, sub := range []string{"bin", "Bin", "x64", `Binaries\Win64`, "Game", "Content"} {
-		if e := bestExe(filepath.Join(dir, sub)); e != "" {
+		if e := prova(filepath.Join(dir, sub)); e != "" {
 			return e
 		}
 	}
 	if m, _ := filepath.Glob(filepath.Join(dir, "*", "Binaries", "Win64")); len(m) > 0 {
-		if e := bestExe(m[0]); e != "" {
+		if e := prova(m[0]); e != "" {
 			return e
 		}
 	}
-	return ""
+	return riserva
 }
 
 func fixedDrives() []string {
@@ -382,6 +425,14 @@ func scanFolders(known map[string]bool, deadline time.Time) []gameEntry {
 			return
 		}
 		roots = append(roots, root{p, depth, anyExe, private, store})
+	}
+	// 3.3.3 (P26): i giochi di HoYoPlay (Genshin, Star Rail, Zenless), Origin e Amazon Games stanno un
+	// livello più giù: prima di Program Files, così si trovano i giochi e non il loro programma d'avvio.
+	for _, d := range fixedDrives() {
+		add(filepath.Join(d, "Program Files", "HoYoPlay", "games"), 0, true, false, "Altro")
+		add(filepath.Join(d, "HoYoPlay", "games"), 0, true, false, "Altro")
+		add(filepath.Join(d, "Program Files (x86)", "Origin Games"), 0, true, false, "Altro")
+		add(filepath.Join(d, "Amazon Games", "Library"), 0, true, false, "Altro")
 	}
 	for _, d := range fixedDrives() {
 		for _, n := range []string{"Games", "Giochi", "Game", "Gioco", "GOG Games", "EA Games", "Ubisoft Games"} {

@@ -102,8 +102,10 @@ func cercaIcone(righe []rigaIcona, appx bool) {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// SHGetFileInfo (riserva di iconFrom) vuole COM inizializzato sul thread.
-	_ = windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
-	defer windows.CoUninitialize()
+	// G4-8: COM chiuso solo se l'apertura è riuscita (S_OK o S_FALSE)
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil || err == windows.Errno(1) {
+		defer windows.CoUninitialize()
+	}
 
 	grande := latoIcona() > 32
 	out := map[string]string{}

@@ -236,6 +236,11 @@ func vtWinEvent(_ uintptr, evento uintptr, hwnd uintptr, obj uintptr, _ uintptr,
 		}
 	case 0x8005:
 		if idObj >= -4 && vtSuggestOn() { // OBJID_WINDOW, CLIENT, ecc.: niente caret o menu
+			// G8-N1: un cambio di campo dentro il gioco aperto non sveglia nemmeno il filo del Portachiavi
+			// (solo il numero del processo della finestra: niente lavoro dentro il gioco)
+			if gp := gamePid.Load(); gp != 0 && hwnd != 0 && vtPid(hwnd) == gp {
+				break
+			}
 			vtInvia(vtRichiesta{tipo: vrFocus})
 		}
 	}

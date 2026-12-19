@@ -8,7 +8,7 @@ import (
 // giro 6 (G6-02): Tasso riconosce solo il processo HWiNFO che ha avviato lui (PID + ora di avvio +
 // percorso) e lo dimentica quando finisce; un HWiNFO riaperto dall'utente dallo stesso Desktop non è suo.
 func TestG6ApertoDaTasso(t *testing.T) {
-	desk := `C:\Users\Sergio\Desktop\HWiNFO\HWiNFO64.exe`
+	desk := `C:\Users\Mario\Desktop\HWiNFO\HWiNFO64.exe`
 	t0 := time.Date(2026, 12, 10, 21, 0, 0, 0, time.UTC)
 	suo := Processo{PID: 4100, Creato: t0.Add(300 * time.Millisecond), Percorso: desk}
 
@@ -18,7 +18,7 @@ func TestG6ApertoDaTasso(t *testing.T) {
 		t.Fatal("il processo avviato da Tasso è suo finché è acceso")
 	}
 	maiusc := suo
-	maiusc.Percorso = `c:\users\sergio\desktop\hwinfo\HWINFO64.EXE`
+	maiusc.Percorso = `c:\users\mario\desktop\hwinfo\HWINFO64.EXE`
 	if !a.DiTasso(maiusc) {
 		t.Error("stesso file con maiuscole diverse: è lo stesso processo")
 	}
@@ -46,7 +46,7 @@ func TestG6ApertoDaTasso(t *testing.T) {
 		t.Error("il processo di Tasso è finito (al suo PID c'è un altro): ricordo da azzerare")
 	}
 	// stesso PID e ora, ma un altro file
-	altro := Processo{PID: suo.PID, Creato: suo.Creato, Percorso: `C:\Users\Sergio\Downloads\HWiNFO64.exe`}
+	altro := Processo{PID: suo.PID, Creato: suo.Creato, Percorso: `C:\Users\Mario\Downloads\HWiNFO64.exe`}
 	if a.DiTasso(altro) {
 		t.Error("percorso diverso: non è di Tasso")
 	}
@@ -63,7 +63,7 @@ func TestG6ApertoDaTasso(t *testing.T) {
 // avvio con openUser (doppio clic, richiesta di Windows): il processo si riconosce dopo, ed è solo uno
 // partito DOPO che Tasso l'ha chiesto. Un HWiNFO dell'utente acceso da prima non diventa di Tasso.
 func TestG6ApertoDaTassoConDoppioClic(t *testing.T) {
-	desk := `C:\Users\Sergio\Desktop\HWiNFO64.exe`
+	desk := `C:\Users\Mario\Desktop\HWiNFO64.exe`
 	t0 := time.Date(2026, 12, 10, 21, 0, 0, 0, time.UTC)
 	a := ApertoDaTasso{Percorso: desk, Chiesto: t0}
 	utentePrima := Processo{PID: 900, Creato: t0.Add(-5 * time.Minute), Percorso: desk}

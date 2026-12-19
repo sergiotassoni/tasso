@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -385,13 +386,55 @@ func audioImposta(pid uint32, vol float64) (bool, error) {
 
 // micMutiDaTasso: gli ID dei microfoni che "Spegni il microfono" ha messo muti (erano accesi).
 // "Microfono" toglie il muto solo a questi: un microfono che avevi messo muto tu (la webcam, il
-// Missaggio stereo) resta muto. Solo in memoria: se Tasso riparte, si riaccende il microfono
-// predefinito di Windows.
+// Missaggio stereo) resta muto. 3.3.3 (G2-N5): salvati anche in settings.json (MicMuti), così dopo
+// un riavvio di Tasso "Microfono" riaccende proprio quelli (prima solo il predefinito di Windows, e
+// gli altri restavano muti per sempre).
 var (
 	micMuMuti      sync.Mutex
 	micMutiDaTasso map[string]bool
+	micMutiLetti   bool // micMutiDaTasso già preso da settings.json (una volta sola)
 	errMicSparito  = errors.New("microfono staccato")
 )
+
+// micMutiCarica: con micMuMuti preso. Dopo un riavvio di Tasso riprende gli ID salvati.
+func micMutiCarica() {
+	if micMutiLetti {
+		return
+	}
+	micMutiLetti = true
+	setMu.Lock()
+	ids := append([]string(nil), settings.MicMuti...)
+	setMu.Unlock()
+	if len(ids) > 0 && micMutiDaTasso == nil {
+		micMutiDaTasso = map[string]bool{}
+		for _, id := range ids {
+			if id != "" {
+				micMutiDaTasso[id] = true
+			}
+		}
+	}
+}
+
+// micMutiSalva: scrive in settings.json gli ID di adesso (fuori da micMuMuti).
+func micMutiSalva(ids []string) {
+	sort.Strings(ids)
+	updateSettings(func(st *Settings) {
+		if len(ids) == 0 {
+			st.MicMuti = nil
+		} else {
+			st.MicMuti = append([]string(nil), ids...)
+		}
+	})
+}
+
+// micMutiElenco: con micMuMuti preso.
+func micMutiElenco() []string {
+	var ids []string
+	for id := range micMutiDaTasso {
+		ids = append(ids, id)
+	}
+	return ids
+}
 
 // micSparito: Windows dice che il dispositivo non c'è più (staccato proprio adesso):
 // AUDCLNT_E_DEVICE_INVALIDATED o ERROR_NOT_FOUND. Non è un errore: quel microfono si salta.
@@ -491,6 +534,7 @@ func audioMic(imposta int) (bool, error) {
 				cambiati = append(cambiati, m)
 			}
 			micMuMuti.Lock()
+			micMutiCarica()
 			if micMutiDaTasso == nil {
 				micMutiDaTasso = map[string]bool{}
 			}
@@ -499,12 +543,20 @@ func audioMic(imposta int) (bool, error) {
 					micMutiDaTasso[c.id] = true
 				}
 			}
+			ids := micMutiElenco()
 			micMuMuti.Unlock()
+			if len(cambiati) > 0 {
+				micMutiSalva(ids)
+			}
 		case 0:
 			micMuMuti.Lock()
+			micMutiCarica()
 			da := micMutiDaTasso
 			micMutiDaTasso = nil
 			micMuMuti.Unlock()
+			if len(da) > 0 {
+				micMutiSalva(nil)
+			}
 			presenti := 0
 			for _, m := range vols {
 				if da[m.id] {
@@ -555,12 +607,19 @@ func audioMic(imposta int) (bool, error) {
 			// qualcuno ha riacceso un microfono (dal tasto delle cuffie, da Windows): quello non è più
 			// "messo muto da Tasso"
 			micMuMuti.Lock()
+			micMutiCarica()
+			tolti := false
 			for _, m := range vols {
-				if muto, err := micStato(m.v); err == nil && !muto {
+				if muto, err := micStato(m.v); err == nil && !muto && micMutiDaTasso[m.id] {
 					delete(micMutiDaTasso, m.id)
+					tolti = true
 				}
 			}
+			ids := micMutiElenco()
 			micMuMuti.Unlock()
+			if tolti {
+				micMutiSalva(ids)
+			}
 		}
 		return muti, nil
 	})
@@ -619,6 +678,10 @@ func audioUsciteCOM() []dkUscita {
 	return l
 }
 
+// errUscitaScollegata: l'uscita scelta non è più accesa in Windows (cuffie staccate, monitor spento):
+// l'elenco stabile (dock.UsciteStabili) la mostra ancora per circa 15 s. V7 (G1-4).
+var errUscitaScollegata = errors.New("uscita audio non collegata")
+
 // audioScegliUscita la rende predefinita per giochi, musica e video (console e multimedia), poi
 // ricontrolla: dice "fatto" solo se Windows la mostra davvero come quella di adesso.
 // Il "dispositivo di comunicazione" (Discord, Teams, chiamate) resta quello scelto in Windows: chi
@@ -630,7 +693,7 @@ func audioScegliUscita(id string) (bool, error) {
 			c = c || u.ID == id
 		}
 		if !c {
-			return false, nil // solo un'uscita che c'è davvero
+			return false, errUscitaScollegata // solo un'uscita che c'è davvero
 		}
 		p, err := windows.UTF16PtrFromString(id)
 		if err != nil {
@@ -800,6 +863,8 @@ type dkUscita struct {
 	ID   string `json:"id"`
 	Nome string `json:"nome"`
 	Pred bool   `json:"pred"`
+	// H05 (3.3.3): tenuta dall'elenco stabile ma assente dall'ultima lettura (il tasto della colonna la salta)
+	Assente bool `json:"assente,omitempty"`
 }
 
 // idUscita: com'è fatto l'indirizzo di un'uscita di Windows ({0.0.0.00000000}.{guid}): niente altro
@@ -812,7 +877,7 @@ func dockUscite() ([]dkUscita, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []dkUscita{}
+	lettura := []dock.Uscita{}
 	for _, u := range l {
 		if !idUscita.MatchString(u.ID) {
 			continue
@@ -820,10 +885,19 @@ func dockUscite() ([]dkUscita, error) {
 		if strings.TrimSpace(u.Nome) == "" {
 			u.Nome = "Uscita audio"
 		}
-		out = append(out, u)
+		lettura = append(lettura, dock.Uscita{ID: u.ID, Nome: u.Nome, Pred: u.Pred})
+	}
+	// V5 (Sergio 17/12): elenco stabile, ordine fisso, un'uscita che va e viene (monitor HDMI/DP) non
+	// fa più saltare l'isola (vedi dock.UsciteStabili)
+	out := []dkUscita{}
+	for _, u := range dkUsciteStabili.Aggiorna(lettura) {
+		out = append(out, dkUscita{ID: u.ID, Nome: u.Nome, Pred: u.Pred, Assente: u.Assente})
 	}
 	return out, nil
 }
+
+// dkUsciteStabili: le ultime letture delle uscite audio (V5).
+var dkUsciteStabili dock.UsciteStabili
 
 // dockScegliUscita: rende predefinita l'uscita scelta (come nelle Impostazioni audio di Windows).
 func dockScegliUscita(id string) string {
@@ -831,6 +905,9 @@ func dockScegliUscita(id string) string {
 		return "no"
 	}
 	ok, err := audioScegliUscita(id)
+	if errors.Is(err, errUscitaScollegata) {
+		return "Questa uscita audio adesso non è collegata: ricollegala (o accendi il monitor) e riprova."
+	}
 	if err != nil {
 		scriviAvvio("Tasso Dock, uscita audio: " + err.Error())
 		return "Windows non ha cambiato l'uscita audio."

@@ -21,7 +21,7 @@ const MinFotogrammi = 100
 // Test Boost (boostpiu.SogliaAiuta e ottPeggio in ui/index.html).
 const (
 	SogliaFPS      = 5.0  // FPS medi
-	SogliaFPSBassi = 10.0 // FPS più bassi (1%)
+	SogliaFPSBassi = 20.0 // FPS più bassi (1%): 3.3.3 (18/12) da 10 a 20, ballano molto tra due misure
 )
 
 func StatFotogrammi(d []time.Duration) (medi, bassi float64, ok bool) {
@@ -130,15 +130,16 @@ func Confronta(r Risultato) (righe []Riga, piccolo bool) {
 			dm = d.Apertura
 		}
 		if a, b, ok := AperturaTotale(p.Apertura, dm); ok {
-			_, _, okDopo := AperturaTotale(p.Apertura, dm)
-			aggiungi(Riga{Chiave: "apertura", Prima: a, Dopo: b, HaDopo: ha && okDopo && b > 0, Unita: "s", Decimali: 1}, 10, true)
+			aggiungi(Riga{Chiave: "apertura", Prima: a, Dopo: b, HaDopo: ha && b > 0, Unita: "s", Decimali: 1}, 10, true) // G5-N9
 		}
 	} else {
 		if p.FPSOk {
 			// giro 9 (G9-02): le stesse soglie del Test Boost (5% sui medi, 10% sui più bassi). Sul PC di
 			// Sergio tre misure dello stesso PC variano del 2-3%: con il 3% il rumore usciva "meglio".
 			aggiungi(Riga{Chiave: "fps", Prima: p.FPSMedi, Dopo: d.FPSMedi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, SogliaFPS, false)
-			aggiungi(Riga{Chiave: "fps1", Prima: p.FPSBassi, Dopo: d.FPSBassi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, SogliaFPSBassi, false)
+			// 3.3.3 (Sergio 18/12): sullo stesso PC, senza cambiare niente, +53%, −22%, +37%: i più bassi non
+			// dicono mai "meglio" (soglia infinita), si mostrano solo col loro numero
+			aggiungi(Riga{Chiave: "fps1", Prima: p.FPSBassi, Dopo: d.FPSBassi, HaDopo: ha && d.FPSOk, Unita: "FPS", Decimali: 1}, math.Inf(1), false)
 		}
 	}
 	if p.Voto > 0 {

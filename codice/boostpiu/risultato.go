@@ -7,19 +7,14 @@ package boostpiu
 //     cifre vere ("✓ Memoria liberata: 312 MB", "✓ 3 programmi in sottofondo rallentati"…); se non ha
 //     cambiato niente "✓ Boost attivo: il PC era già sistemato". Mai cose non fatte.
 //  2. Giudizio: una sola misura di gioco libero varia molto (in LoL i fotogrammi andavano da 40 a 110
-//     FPS), quindi tra -10% e +5% è rumore: "Nessuna differenza misurabile".
+//     FPS). 3.3.3 (P24, P91): il Test Boost fa 4 giri alternati (GiudizioGiri), guarda prima i cali
+//     e gli scatti, ha soglie uguali nei due sensi e, se va peggio, il Boost si spegne per quel gioco.
 //  3. I numeri veri (Dettagli) in una riga che la finestra apre a richiesta ("Dettagli").
 // La finestra (ui/index.html, boostRighe e boostGiudizioTesto) scrive le stesse frasi tradotte.
 
 import (
 	"fmt"
 	"math"
-)
-
-// Soglie del giudizio (in % sugli FPS medi, una misura senza e una con il Boost).
-const (
-	SogliaAiuta    = 5.0   // da +5% in su: il Boost aiuta
-	SogliaNonAiuta = -10.0 // sotto -10% (e sotto la frequenza dello schermo): meglio giocare senza
 )
 
 // Sessione: quello che il Boost ha cambiato DAVVERO da quando è acceso (boost.go, bSess). Ogni campo
@@ -109,19 +104,53 @@ func AttivoDa(da, adesso int64) int {
 	return int((adesso - da) / 60)
 }
 
-// Tipi di giudizio (per i test e per la finestra).
+// Tipi di giudizio (per i test e per la finestra). 3.3.3 (P24, C1A-6): niente più "massimo": un calo
+// oltre il rumore è sempre "non aiuta", anche sopra la frequenza dello schermo (punto 91: MAI MENO FPS).
 const (
 	GiudizioAiuta    = "aiuta"
-	GiudizioUguale   = "uguale"    // dentro il rumore di una misura
-	GiudizioMassimo  = "massimo"   // calo oltre il 10% ma sempre sopra la frequenza dello schermo: non si vede
-	GiudizioNonAiuta = "non-aiuta" // calo oltre il 10% e sotto la frequenza dello schermo
+	GiudizioUguale   = "uguale"    // dentro il rumore della misura
+	GiudizioNonAiuta = "non-aiuta" // con il Boost va peggio (FPS medi O cali)
+	GiudizioRifai    = "rifai"     // Test Boost: il gioco è cambiato troppo durante il test
 )
+
+// Frasi del giudizio (3.3.3, P91): ogni frase positiva parla di stabilità, mai di "+X FPS". I numeri
+// veri restano nei "Dettagli" della finestra.
+const (
+	FraseAiuta    = "Il Boost aiuta: partita più fluida, meno cali."
+	FraseUguale   = "Nessuna differenza misurabile: con questo gioco il Boost non cambia le cose."
+	FraseNonAiuta = "Con questo gioco il Boost non aiuta: meglio giocare senza. Premi «Rimetti com'era»."
+	// FraseNonAiutaSpento e FraseRifai: scritte uguali a quelle della pagina (P24-UI e P91-UI, lotto M)
+	// F2-6: Tasso ha già spento il Boost da solo (niente "Premi «Rimetti com'era»") e con questo gioco
+	// non lo accende nemmeno a mano finché non rifai il Test Boost
+	FraseNonAiutaSpento = "Con questo gioco il Boost non aiuta: l'ho spento. Con questo gioco resta spento finché non rifai il Test Boost."
+	FraseSpentoPerGioco = "Con questo gioco resta spento finché non rifai il Test Boost."
+	FraseRifai          = "Il gioco è cambiato troppo durante il test (zona diversa, caricamento, menu). Rifallo restando nello stesso posto."
+	FraseHz             = "Lo schermo mostra al massimo %d immagini al secondo e tu ne hai di più."
+)
+
+// Soglie (in %). Una misura sola di gioco libero varia facilmente del 5-10% (FPS medi) e di più nei cali
+// (1% low): per due misure sole (confronto della cronologia) le soglie sono larghe e UGUALI nei due sensi.
+const (
+	SogliaUnaMedia = 10.0 // FPS medi, una misura senza e una con
+	SogliaUnaCali  = 15.0 // 1% low, una misura senza e una con
+	SogliaGiri     = 5.0  // Test Boost a 4 giri: soglia minima (si alza fino al rumore misurato)
+	RumoreMaxMedia = 15.0 // Test Boost: oltre, il gioco è cambiato troppo ("rifai")
+	RumoreMaxCali  = 25.0
+)
+
+// Misura: i numeri di un giro di misura (fpsResult in boost.go).
+type Misura struct {
+	Avg       float64 // FPS medi
+	Low1      float64 // 1% low ("cali")
+	StutterPM float64 // scatti al minuto
+}
 
 // misuraValida: FPS medi veri (> 0 e finiti). Giro 10 (osservazione della squadra): con una misura
 // rovinata (NaN, infinito) niente giudizio, mai "++Inf%" nella frase.
-func misuraValida(v float64) bool { return v > 0 && !math.IsInf(v, 0) }
+func misuraValida(v float64) bool { return v > 0 && !math.IsInf(v, 0) && !math.IsNaN(v) }
 
-// Percentuale: la differenza degli FPS medi in %, arrotondata come la vede l'utente (+4,6% = +5%).
+// Percentuale: la differenza degli FPS medi in %, arrotondata SOLO per scriverla (+4,6% = +5%).
+// Il giudizio usa il valore vero (C1A-6: l'arrotondamento aiutava sempre il Boost).
 func Percentuale(senza, con float64) float64 {
 	if !misuraValida(senza) || !misuraValida(con) {
 		return 0
@@ -129,35 +158,102 @@ func Percentuale(senza, con float64) float64 {
 	return math.Round((con-senza)/senza*100) + 0 // +0: niente "-0"
 }
 
-// Giudizio: tipo e frase del risultato. senza e con = FPS medi, hz = frequenza dello schermo
-// (0 = non si sa).
-//   - da +5% in su: "Il Boost aiuta: +X% FPS."
-//   - calo oltre il 10% con gli FPS con Boost sotto la frequenza dello schermo (o frequenza non nota):
-//     "Con questo gioco il Boost non aiuta: meglio giocare senza. Premi «Rimetti com'era»."
-//   - tutto il resto: "Nessuna differenza misurabile: il tuo PC va già al massimo con questo gioco.";
-//     un calo oltre il 10% sempre sopra la frequenza dello schermo (LoL di Sergio: 188 → 160 a 144 Hz)
-//     non si vede: "Nessuna differenza visibile…" (vero: lo schermo ne mostra al massimo hz).
-//   - se gli FPS con il Boost sono più degli hz: "Lo schermo mostra al massimo N immagini al secondo e
-//     tu ne hai di più." (non con "aiuta").
-func Giudizio(senza, con float64, hz int) (tipo, frase string) {
-	if !misuraValida(senza) || !misuraValida(con) {
+func diffPct(senza, con float64) float64 { return (con - senza) / senza * 100 }
+
+func rigaHz(hz int, con float64) string {
+	if hz > 0 && con > float64(hz) {
+		return " " + fmt.Sprintf(FraseHz, hz)
+	}
+	return ""
+}
+
+// Giudizio: confronto di UNA misura senza e UNA con il Boost (cronologia, fpsCompare). Soglie uguali nei
+// due sensi: FPS medi ±10%, cali ±15%. Peggio sui medi O sui cali = "non aiuta" (punto 91).
+func Giudizio(senza, con Misura, hz int) (tipo, frase string) {
+	if !misuraValida(senza.Avg) || !misuraValida(con.Avg) {
 		return "", ""
 	}
-	d := Percentuale(senza, con)
-	sopraHz := hz > 0 && con > float64(hz)
-	rigaHz := ""
-	if sopraHz {
-		rigaHz = fmt.Sprintf(" Lo schermo mostra al massimo %d immagini al secondo e tu ne hai di più.", hz)
+	dm := diffPct(senza.Avg, con.Avg)
+	dc := 0.0
+	if misuraValida(senza.Low1) && misuraValida(con.Low1) {
+		dc = diffPct(senza.Low1, con.Low1)
 	}
 	switch {
-	case d >= SogliaAiuta:
-		return GiudizioAiuta, fmt.Sprintf("Il Boost aiuta: +%.0f%% FPS.", d)
-	case d < SogliaNonAiuta && (hz <= 0 || con < float64(hz)):
-		return GiudizioNonAiuta, "Con questo gioco il Boost non aiuta: meglio giocare senza. Premi «Rimetti com'era»."
-	case d < SogliaNonAiuta:
-		return GiudizioMassimo, "Nessuna differenza visibile: il tuo PC va già al massimo con questo gioco." + rigaHz
+	case dm <= -SogliaUnaMedia || dc <= -SogliaUnaCali:
+		return GiudizioNonAiuta, FraseNonAiuta
+	case dc >= SogliaUnaCali || dm >= SogliaUnaMedia:
+		return GiudizioAiuta, FraseAiuta
 	}
-	return GiudizioUguale, "Nessuna differenza misurabile: il tuo PC va già al massimo con questo gioco." + rigaHz
+	return GiudizioUguale, FraseUguale + rigaHz(hz, con.Avg)
+}
+
+// Esito del Test Boost a 4 giri (GiudizioGiri). Effetti e rumori in %, NON arrotondati.
+type Esito struct {
+	Tipo, Frase             string
+	EffettoMedia            float64 // + = con il Boost più FPS medi
+	EffettoCali             float64 // + = con il Boost cali più alti (meglio)
+	RumoreMedia, RumoreCali float64 // quanto cambia il gioco da solo (le due misure senza)
+	ScattiSenza, ScattiCon  float64 // scatti al minuto, media dei due giri
+}
+
+// effettoGiri: la stima che annulla la deriva (PC che si scalda, mappa che cambia piano piano).
+// Ordine S1 C1 S2 C2: ogni "con" si confronta con i "senza" che gli stanno intorno e viceversa.
+//
+//	e1 = C1/((S1+S2)/2) - 1, e2 = 1 - S2/((C1+C2)/2), effetto = (e1+e2)/2, rumore = |S1-S2|/((S1+S2)/2)
+//
+// Con una deriva lineare il suo peso è zero. Risultati in %.
+func effettoGiri(s1, c1, s2, c2 float64) (effetto, e1, e2, rumore float64) {
+	ms, mc := (s1+s2)/2, (c1+c2)/2
+	e1 = (c1/ms - 1) * 100
+	e2 = (1 - s2/mc) * 100
+	return (e1 + e2) / 2, e1, e2, math.Abs(s1-s2) / ms * 100
+}
+
+// opposte: le due coppie dicono cose opposte (una oltre +soglia, l'altra oltre -soglia).
+func opposte(e1, e2, soglia float64) bool {
+	return (e1 >= soglia && e2 <= -soglia) || (e1 <= -soglia && e2 >= soglia)
+}
+
+// GiudizioGiri (P24, E7 M1): il giudizio del Test Boost con 4 giri S1 C1 S2 C2.
+//   - gioco cambiato troppo (rumore oltre RumoreMax* o coppie opposte) -> "rifai";
+//   - peggio oltre la soglia sui FPS medi O sui cali O più scatti -> "non aiuta" (punto 91);
+//   - meglio oltre la soglia sui cali (o meno scatti, o FPS medi) -> "aiuta" (frase sulla stabilità);
+//   - altrimenti "nessuna differenza misurabile".
+//
+// La soglia è uguale nei due sensi: max(SogliaGiri, rumore misurato).
+func GiudizioGiri(s1, c1, s2, c2 Misura, hz int) Esito {
+	for _, m := range []Misura{s1, c1, s2, c2} {
+		if !misuraValida(m.Avg) {
+			return Esito{}
+		}
+	}
+	var e Esito
+	var em1, em2, ec1, ec2 float64
+	e.EffettoMedia, em1, em2, e.RumoreMedia = effettoGiri(s1.Avg, c1.Avg, s2.Avg, c2.Avg)
+	cali := misuraValida(s1.Low1) && misuraValida(c1.Low1) && misuraValida(s2.Low1) && misuraValida(c2.Low1)
+	if cali {
+		e.EffettoCali, ec1, ec2, e.RumoreCali = effettoGiri(s1.Low1, c1.Low1, s2.Low1, c2.Low1)
+	}
+	e.ScattiSenza, e.ScattiCon = (s1.StutterPM+s2.StutterPM)/2, (c1.StutterPM+c2.StutterPM)/2
+	sogliaM, sogliaC := math.Max(SogliaGiri, e.RumoreMedia), math.Max(SogliaGiri, e.RumoreCali)
+	// scatti: differenza che conta solo se grande (almeno 3 al minuto e un terzo), oltre il rumore e
+	// nello STESSO verso in tutte e due le coppie (F2-4: prima 3 scatti in tutto nei giri "con" e 0 nei
+	// "senza" bastavano a dire "non aiuta" e a bloccare il Boost per quel gioco: rumore puro)
+	sogliaS := math.Max(3, math.Max(math.Abs(s1.StutterPM-s2.StutterPM), e.ScattiSenza/3))
+	piuScatti := c1.StutterPM > s1.StutterPM && c2.StutterPM > s2.StutterPM && e.ScattiCon-e.ScattiSenza >= sogliaS
+	menoScatti := c1.StutterPM < s1.StutterPM && c2.StutterPM < s2.StutterPM && e.ScattiSenza-e.ScattiCon >= sogliaS
+	switch {
+	case e.RumoreMedia > RumoreMaxMedia || (cali && e.RumoreCali > RumoreMaxCali) ||
+		opposte(em1, em2, SogliaGiri) || (cali && opposte(ec1, ec2, SogliaGiri)):
+		e.Tipo, e.Frase = GiudizioRifai, FraseRifai
+	case e.EffettoMedia <= -sogliaM || (cali && e.EffettoCali <= -sogliaC) || piuScatti:
+		e.Tipo, e.Frase = GiudizioNonAiuta, FraseNonAiutaSpento
+	case (cali && e.EffettoCali >= sogliaC) || menoScatti || e.EffettoMedia >= sogliaM:
+		e.Tipo, e.Frase = GiudizioAiuta, FraseAiuta
+	default:
+		e.Tipo, e.Frase = GiudizioUguale, FraseUguale+rigaHz(hz, (c1.Avg+c2.Avg)/2)
+	}
+	return e
 }
 
 // Dettagli: i numeri veri, in una riga piccola e neutra ("Senza Boost: 188 FPS · Con Boost: 168 FPS").

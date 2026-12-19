@@ -43,8 +43,12 @@ func TestScegliIP(t *testing.T) {
 	if ip := ScegliIP(c, nil); ip.String() != "192.168.1.23" {
 		t.Errorf("scelto %v, atteso il Wi-Fi", ip)
 	}
-	if ip := ScegliIP(c, net.ParseIP("172.20.0.1")); ip.String() != "172.20.0.1" {
-		t.Errorf("con preferito: %v", ip)
+	// 3.3.3 (P15): un preferito di una scheda virtuale non vince sulla scheda vera
+	if ip := ScegliIP(c, net.ParseIP("172.20.0.1")); ip.String() != "192.168.1.23" {
+		t.Errorf("con preferito virtuale: %v", ip)
+	}
+	if ip := ScegliIP(c, net.ParseIP("192.168.1.23")); ip.String() != "192.168.1.23" {
+		t.Errorf("con preferito vero: %v", ip)
 	}
 	if ip := ScegliIP(c, net.ParseIP("8.8.4.4")); ip.String() != "192.168.1.23" {
 		t.Errorf("preferito pubblico non va mai: %v", ip)

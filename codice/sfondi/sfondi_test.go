@@ -64,35 +64,35 @@ func TestPerTema(t *testing.T) {
 }
 
 func TestDaSalvareERipristino(t *testing.T) {
-	app := `C:\Users\Sergio\AppData\Local\Tasso\sfondi`
+	app := `C:\Users\Mario\AppData\Local\Tasso\sfondi`
 	prog := `C:\Program Files\Tasso\sfondi`
 	// Lo sfondo dell'utente si salva; uno di Tasso no (si tiene quello salvato prima).
-	if !DaSalvare(`C:\Users\Sergio\Pictures\mare.jpg`, app, prog) {
+	if !DaSalvare(`C:\Users\Mario\Pictures\mare.jpg`, app, prog) {
 		t.Error("lo sfondo dell'utente va salvato")
 	}
 	if !DaSalvare("", app, prog) {
 		t.Error("anche 'nessuna immagine' va salvato (si rimette il colore)")
 	}
-	if DaSalvare(`c:\users\sergio\appdata\local\tasso\SFONDI\tasso-oro.jpg`, app, prog) {
+	if DaSalvare(`c:\users\mario\appdata\local\tasso\SFONDI\tasso-oro.jpg`, app, prog) {
 		t.Error("lo sfondo Oro di Tasso non è 'il tuo sfondo'")
 	}
 	if DaSalvare(`C:\Program Files\Tasso\sfondi\tasso-gaming.jpg`, app, prog) {
 		t.Error("lo sfondo Gaming in Programmi non è 'il tuo sfondo'")
 	}
-	if !DaSalvare(`C:\Users\Sergio\AppData\Local\Tasso\sfondi-miei\tasso-oro.jpg`, app, prog) {
+	if !DaSalvare(`C:\Users\Mario\AppData\Local\Tasso\sfondi-miei\tasso-oro.jpg`, app, prog) {
 		t.Error("una cartella che solo comincia con lo stesso nome non è quella di Tasso")
 	}
-	if !DaSalvare(`C:\Users\Sergio\AppData\Local\Tasso\sfondi\mio-sfondo-prima.jpg`, app, prog) {
+	if !DaSalvare(`C:\Users\Mario\AppData\Local\Tasso\sfondi\mio-sfondo-prima.jpg`, app, prog) {
 		t.Error("la copia del tuo sfondo resta tua")
 	}
 
-	esiste := map[string]bool{`C:\Users\Sergio\Pictures\mare.jpg`: true, app + `\mio-sfondo-prima.jpg`: true}
+	esiste := map[string]bool{`C:\Users\Mario\Pictures\mare.jpg`: true, app + `\mio-sfondo-prima.jpg`: true}
 	usa := func(p string) bool { return esiste[p] }
 	copia := app + `\mio-sfondo-prima.jpg`
-	if p, ok := Ripristino(`C:\Users\Sergio\Pictures\mare.jpg`, copia, usa); !ok || p != `C:\Users\Sergio\Pictures\mare.jpg` {
+	if p, ok := Ripristino(`C:\Users\Mario\Pictures\mare.jpg`, copia, usa); !ok || p != `C:\Users\Mario\Pictures\mare.jpg` {
 		t.Errorf("rimetti: atteso l'originale, avuto %q %v", p, ok)
 	}
-	if p, ok := Ripristino(`C:\Users\Sergio\Pictures\cancellato.jpg`, copia, usa); !ok || p != copia {
+	if p, ok := Ripristino(`C:\Users\Mario\Pictures\cancellato.jpg`, copia, usa); !ok || p != copia {
 		t.Errorf("originale sparito: attesa la copia, avuto %q %v", p, ok)
 	}
 	if p, ok := Ripristino(`\\server\foto\mare.jpg`, copia, func(string) bool { return true }); !ok || p != copia {
@@ -155,7 +155,7 @@ func TestRadiciEstensioniMesso(t *testing.T) {
 			t.Errorf("Sotto(..., %q) = true: una radice di disco non protegge niente", b)
 		}
 	}
-	if !RadiceOk(`C:\Users\Sergio`) {
+	if !RadiceOk(`C:\Users\Mario`) {
 		t.Error("il profilo è una radice valida")
 	}
 	casi := map[string][]byte{
@@ -174,7 +174,7 @@ func TestRadiciEstensioniMesso(t *testing.T) {
 	if Messo("oro", prog+`\tasso-oro.jpg`, prog) != "oro" {
 		t.Error("Oro messo e visibile: atteso oro")
 	}
-	if Messo("oro", `C:\Users\Sergio\Pictures\mare.jpg`, prog) != "" {
+	if Messo("oro", `C:\Users\Mario\Pictures\mare.jpg`, prog) != "" {
 		t.Error("l'utente ha cambiato sfondo da Windows: atteso \"\"")
 	}
 	if Messo("oro", prog+`\tasso-argento.jpg`, prog) != "" || Messo("", prog+`\tasso-oro.jpg`, prog) != "" {

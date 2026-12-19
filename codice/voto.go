@@ -180,6 +180,8 @@ func bindVoto(w webview2.WebView) {
 	_ = w.Bind("goVotoPromemoria", func() bool { return votoDaMostrare() })
 	_ = w.Bind("goVotoVisto", func() string { return votoVisto() })
 	_ = w.Bind("goVotoMai", func() string { return votoMai() })
+	_ = w.Bind("goRecensioneNo", func() string { return recensioneNo() })     // P63
+	_ = w.Bind("goRecensioneApri", func() string { return recensioneApri() }) // P63
 	_ = w.Bind("goVotoInvia", func(faccia, nota string) string {
 		if !votoInvio.CompareAndSwap(false, true) {
 			return "busy"

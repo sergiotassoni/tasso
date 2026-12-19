@@ -341,7 +341,7 @@ func dockFoto() string {
 			img, err = nil, errors.New("schermo") // l'isola era sullo schermo: questa foto non va
 		}
 		dkFotoInCorso.Store(false)
-		dockVai(dkFilo)
+		dockChiudi() // G2-N9: con "solo tasto" o sopra un film resta nascosta (prima tornava visibile per 1 s)
 		ev := map[string]interface{}{"ok": false}
 		switch {
 		case errors.Is(err, errFotoNera):

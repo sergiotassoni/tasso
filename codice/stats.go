@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,11 +28,10 @@ func statsOn() bool {
 func setStats(on bool) string {
 	var prima *bool
 	salvato := updateSettings(func(s *Settings) { prima = s.Stats; v := on; s.Stats = &v })
-	if !salvato && on {
-		// disco pieno: la pagina rimette "spento", quindi niente invii in questa sessione
-		setMu.Lock()
-		settings.Stats = prima
-		setMu.Unlock()
+	if !salvato {
+		// disco pieno: la pagina rimette com'era ("spento": niente invii in questa sessione).
+		// 3.3.3: anche quando spegni: la pagina torna su "acceso" e Tasso fa quello che mostra.
+		rimettiInMemoria(func(s *Settings) { s.Stats = prima })
 		return trGo(msgSalvaImpossibile)
 	}
 	if on {
@@ -164,11 +164,19 @@ func statsBase(ev string) map[string]interface{} {
 	return map[string]interface{}{"ev": ev, "ver": appVersion, "lang": curLang(), "prof": prof}
 }
 
+var statsInCorso atomic.Bool
+
 // statsPending: una volta al giorno "Tasso è stato aperto" (con il PC, se l'ho già letto).
 func statsPending() {
 	if !statsOn() {
 		return
 	}
+	// G6-11: una sola richiesta alla volta (la data si salva solo dopo la risposta: due chiamate vicine
+	// contavano due volte lo stesso PC)
+	if !statsInCorso.CompareAndSwap(false, true) {
+		return
+	}
+	defer statsInCorso.Store(false)
 	today := time.Now().Format("2006-01-02")
 	month := today[:7]
 	setMu.Lock()

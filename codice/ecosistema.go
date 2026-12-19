@@ -392,7 +392,8 @@ func tassoNonSiChiude() bool {
 	togli := busy["uninstall-tasso"]
 	busyMu.Unlock()
 	// Distruggi file a metà: il file in lavoro resterebbe mezzo riscritto (rovinato e non cancellato)
-	return isRunning() || togli || shredInCorso() || updating.Load() || traduce.StaInstallando() // traduzione a metà dentro un gioco
+	return isRunning() || togli || shredInCorso() || updating.Load() || traduce.StaInstallando() || // traduzione a metà dentro un gioco
+		modoInCorso() != "" || riunioneModo.Occupata() // 3.3.3 (AZ8): una modalità o la Modalità riunione a metà
 }
 
 // shredInCorso: "Distruggi file" sta lavorando (features.go, async("shred")).
@@ -418,6 +419,9 @@ func fraseNonSiChiude() string {
 	if togli {
 		return "Tasso si sta togliendo dal PC: aspetta che finisca."
 	}
+	if !isRunning() && (modoInCorso() != "" || riunioneModo.Occupata()) { // 3.3.3 (AZ8), testo nuovo: TESTI-NUOVI-G1
+		return "Tasso sta cambiando modalità: aspetta un attimo, poi chiudi Tasso."
+	}
 	return "Aspetta la fine della pulizia prima di chiudere."
 }
 
@@ -427,8 +431,9 @@ var togliFinito atomic.Bool
 // Da chiamare quando la finestra c'è (wv pronto).
 func ascoltaChiudi() {
 	en, _ := windows.UTF16PtrFromString(eventoChiudi)
-	ev, err := windows.CreateEvent(nil, 0, 0, en)
-	if err != nil || ev == 0 {
+	// P38-C: con ERROR_ALREADY_EXISTS CreateEvent dà anche un errore, ma la maniglia è buona: conta solo quella
+	ev, _ := windows.CreateEvent(nil, 0, 0, en)
+	if ev == 0 {
 		return
 	}
 	go func() {

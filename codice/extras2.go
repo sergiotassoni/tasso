@@ -183,11 +183,63 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
   if (-not $name) { $name = Split-Path $p -Leaf }
   Say ('Copio ' + $name + '...')
   $d = Join-Path $out $name
-  # /XA:SHO: niente file nascosti o di sistema, e niente file "solo online" di OneDrive
-  # (altrimenti li scaricherebbe tutti e riempirebbe il disco).
+  # C2B-1: prima c'era /XJ, che salta anche le cartelle di OneDrive (hanno il segno ReparsePoint come le
+  # giunzioni): con Documenti in OneDrive si copiavano solo i file sciolti e Tasso diceva "Copiato tutto".
+  # Adesso una visita trova: i collegamenti veri (giunzioni e collegamenti simbolici, da saltare con /XD),
+  # i file "solo online" di OneDrive (0x441000: mai scaricarli) e i file veri da copiare (non nascosti né
+  # di sistema, come /XA:SH), per controllare alla fine che ci siano tutti.
+  $pFull = [IO.Path]::GetFullPath($p).TrimEnd('\')
+  $xd = New-Object System.Collections.ArrayList
+  $veri = New-Object System.Collections.ArrayList
+  $online = 0
+  $pila = New-Object System.Collections.Stack
+  $pila.Push($pFull)
+  while ($pila.Count) {
+    $c = [string]$pila.Pop()
+    foreach ($it in @(Get-ChildItem -LiteralPath $c -Force -ErrorAction SilentlyContinue)) {
+      if ($it.PSIsContainer) {
+        if ([string]$it.LinkType -in @('Junction', 'SymbolicLink')) { [void]$xd.Add($it.FullName) } else { $pila.Push($it.FullName) }
+        continue
+      }
+      $at = [int64]$it.Attributes
+      if ($at -band 0x441000) { $online++; continue }
+      if ($at -band 0x6) { continue }
+      [void]$veri.Add($it)
+    }
+  }
   $code = 16
-  try { & robocopy.exe $p $d /E /R:1 /W:1 /NFL /NDL /NJH /NJS /XA:SHO /XJ 2>$null | Out-Null; $code = $LASTEXITCODE } catch {}
-  if ($code -lt 8) { $n++ } else { $fail += $name; Say ('Attenzione: alcuni file di ' + $name + ' non sono stati copiati (disco pieno, file troppo grandi per la chiavetta, o file in uso).') }
+  if ($online -eq 0) {
+    # Niente file solo online: robocopy, come prima, ma senza /XJ (le giunzioni vere con /XD).
+    $arg = @($pFull, $d, '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/XA:SHO')
+    if ($xd.Count) { $arg += '/XD'; $arg += @($xd) }
+    try { & robocopy.exe @arg 2>$null | Out-Null; $code = $LASTEXITCODE } catch {}
+  } else {
+    # Ci sono file solo online: robocopy li scaricherebbe tutti. Copio uno per uno solo i file veri.
+    $code = 0
+    foreach ($it in $veri) {
+      $dst = Join-Path $d $it.FullName.Substring($pFull.Length).TrimStart('\')
+      try {
+        $q = [IO.FileInfo]::new($dst)
+        if ($q.Exists -and $q.Length -eq $it.Length -and $q.LastWriteTimeUtc -eq $it.LastWriteTimeUtc) { continue }
+        [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
+        [IO.File]::Copy($it.FullName, $dst, $true)
+      } catch {}
+    }
+  }
+  # Il controllo vero: ogni file di partenza deve esserci all'arrivo, con la stessa grandezza.
+  $manca = 0
+  foreach ($it in $veri) {
+    $dst = Join-Path $d $it.FullName.Substring($pFull.Length).TrimStart('\')
+    $q = $null; try { $q = [IO.FileInfo]::new($dst) } catch {}
+    if (-not $q -or -not $q.Exists -or $q.Length -ne $it.Length) { $manca++ }
+  }
+  if ($code -lt 8 -and $manca -eq 0) { $n++ }
+  else {
+    $fail += $name
+    $quanti = ''
+    if ($manca) { $quanti = ' (' + $manca + ' file su ' + $veri.Count + ')' }
+    Say ('Attenzione: alcuni file di ' + $name + ' non sono stati copiati' + $quanti + ': disco pieno, file troppo grandi per la chiavetta, percorsi troppo lunghi o file in uso.')
+  }
 }
 if ($fail.Count) { Say ('Backup finito, ma NON completo: controlla ' + ($fail -join ', ') + '. Le copie sono in: ' + $out) }
 else { Say ('Backup finito. Copiato tutto (tranne i file nascosti e di sistema) in: ' + $out) }

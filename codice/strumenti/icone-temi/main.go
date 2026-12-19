@@ -3,7 +3,7 @@
 //
 // Uso (dalla cartella codice/):
 //
-//	go run ./strumenti/icone-temi -da /home/claude/ecosistema/icone/temi
+//	go run ./strumenti/icone-temi -da /percorso/delle/icone/temi
 //
 // Per ogni cartella <tema> in -da (id del tema di Tasso: oro, argento, neonrgb, ...) prende
 //

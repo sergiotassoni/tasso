@@ -485,13 +485,50 @@ func pwStrength(pw string) int {
 		}
 	}
 	n := len([]rune(pw))
+	liv := 0
 	switch {
 	case n >= 14 && kinds >= 3, n >= 12 && kinds == 4:
-		return 2
+		liv = 2
 	case n >= 10 && kinds >= 2:
-		return 1
+		liv = 1
 	}
-	return 0
+	// C3A-N9: "Password123456" non è forte: una password famosa con numeri o simboli in coda, o una
+	// sequenza (123456, abcdef, aaaaaa), vale al massimo "media"
+	if liv == 2 && pwPrevedibile(pw) {
+		liv = 1
+	}
+	return liv
+}
+
+// pwFamose: le password (e le parole) più usate, in minuscolo, senza numeri e simboli in coda.
+var pwFamose = map[string]bool{
+	"password": true, "passw0rd": true, "qwerty": true, "qwertyuiop": true, "asdfgh": true, "asdfghjkl": true,
+	"zxcvbnm": true, "admin": true, "administrator": true, "welcome": true, "iloveyou": true, "tasso": true,
+	"ciao": true, "letmein": true, "monkey": true, "dragon": true, "football": true, "calcio": true,
+	"juventus": true, "milan": true, "inter": true, "napoli": true, "roma": true, "amore": true, "ciaociao": true,
+	"login": true, "master": true, "sunshine": true, "princess": true, "abc": true, "abcdef": true, "changeme": true,
+	"segreto": true, "segreta": true, "passwordsegreta": true, "test": true, "user": true, "utente": true,
+}
+
+// pwPrevedibile: password famosa (con o senza numeri e simboli in coda) o fatta solo di una sequenza.
+func pwPrevedibile(pw string) bool {
+	l := strings.ToLower(pw)
+	base := strings.TrimRightFunc(l, func(r rune) bool { return !unicode.IsLetter(r) })
+	base = strings.TrimLeftFunc(base, func(r rune) bool { return !unicode.IsLetter(r) })
+	if pwFamose[base] {
+		return true
+	}
+	// sequenza: ogni carattere è uguale, il seguente o il precedente di quello prima
+	r := []rune(l)
+	if len(r) < 2 {
+		return true
+	}
+	for i := 1; i < len(r); i++ {
+		if d := r[i] - r[i-1]; d < -1 || d > 1 {
+			return false
+		}
+	}
+	return true
 }
 
 func vaultList() map[string]interface{} {
@@ -501,17 +538,22 @@ func vaultList() map[string]interface{} {
 		return map[string]interface{}{"locked": true}
 	}
 	seen := map[string]int{}
+	doppie := map[string]int{} // P69: voci doppie (stesso sito, utente e password)
+	chiaveDoppia := func(e vaultEntry) string {
+		return strings.ToLower(strings.TrimSpace(e.Site)) + "\x00" + strings.ToLower(strings.TrimSpace(e.User)) + "\x00" + e.Pw
+	}
 	for _, e := range vaultItems {
 		if e.Pw != "" {
 			seen[e.Pw]++
 		}
+		doppie[chiaveDoppia(e)]++
 	}
 	list := []map[string]interface{}{}
 	for _, e := range vaultItems {
 		list = append(list, map[string]interface{}{
 			"id": e.ID, "site": e.Site, "user": e.User, "note": e.Note, "changed": e.Changed,
 			"strength": pwStrength(e.Pw), "reused": seen[e.Pw] > 1, "len": len([]rune(e.Pw)),
-			"web": e.Web, "win": e.Win, "seq": e.Seq, "keys": e.Keys,
+			"web": e.Web, "win": e.Win, "seq": e.Seq, "keys": e.Keys, "dup": doppie[chiaveDoppia(e)] > 1,
 		})
 	}
 	vtMetaDa(vaultItems)
@@ -530,7 +572,41 @@ func vaultFind(id string) int {
 	return -1
 }
 
+// P69: il nome utente che sembra un'email e finisce con "." o ",": la prima volta Tasso lo dice e non
+// salva; se premi di nuovo Salva con lo stesso nome lo tiene così (solo dalla pagina del Portachiavi).
+var (
+	vaultPuntoMu       sync.Mutex
+	vaultPuntoAvvisato string
+)
+
+const msgPuntoInPiu = "Il nome utente finisce con un punto o una virgola: forse è in più. Toglilo, oppure premi di nuovo Salva per tenerlo così."
+
+// utentePuntoInPiu: sembra un'email e finisce con "." o "," (un'email vera non finisce mai così).
+func utentePuntoInPiu(u string) bool {
+	u = strings.TrimSpace(u)
+	return strings.Contains(u, "@") && (strings.HasSuffix(u, ".") || strings.HasSuffix(u, ","))
+}
+
+// vaultSave: il salvataggio dalla pagina del Portachiavi (con la domanda del punto in più, P69).
 func vaultSave(e vaultEntry) string {
+	if utentePuntoInPiu(e.User) {
+		k := e.ID + "\x00" + strings.TrimSpace(e.Site) + "\x00" + strings.TrimSpace(e.User)
+		vaultPuntoMu.Lock()
+		gia := vaultPuntoAvvisato == k
+		vaultPuntoAvvisato = k
+		if gia {
+			vaultPuntoAvvisato = ""
+		}
+		vaultPuntoMu.Unlock()
+		if !gia {
+			return msgPuntoInPiu
+		}
+	}
+	return vaultSalva(e)
+}
+
+// vaultSalva: il salvataggio vero (anche dalla finestrella "Salva questo account" e da "Crea password").
+func vaultSalva(e vaultEntry) string {
 	e.Site, e.User, e.Note = strings.TrimSpace(e.Site), strings.TrimSpace(e.User), strings.TrimSpace(e.Note)
 	e.Web, e.Win, e.Seq = strings.TrimSpace(e.Web), strings.TrimSpace(e.Win), strings.TrimSpace(e.Seq)
 	if e.Site == "" {
@@ -770,7 +846,11 @@ func pwnedCount(pw string) map[string]interface{} {
 	if resp.StatusCode != 200 {
 		return map[string]interface{}{"ok": false, "error": fmt.Sprintf(trGo("Il servizio di controllo ha risposto con un errore (%d)."), resp.StatusCode)}
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	// G8-N2: scaricamento interrotto (o risposta vuota: con "Add-Padding" non lo è mai): non è "non trovata"
+	if err != nil || len(bytes.TrimSpace(body)) == 0 {
+		return map[string]interface{}{"ok": false, "error": "Il servizio di controllo non risponde: riprova tra poco."}
+	}
 	count := 0
 	for _, line := range strings.Split(string(body), "\n") {
 		parts := strings.SplitN(strings.TrimSpace(line), ":", 2)

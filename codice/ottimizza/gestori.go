@@ -252,7 +252,10 @@ func rimettiValori(a *Ambiente, p Precedente) (Rimesso, bool, error) {
 			continue
 		}
 		if !cur.Uguale(m) {
-			esito = RimessoLascia // l'hai cambiato tu (o un'altra parte di Tasso): resta com'è
+			// 3.3.3: se c'è già il valore di prima (giro interrotto prima di scriverlo) non è "cambiato da te"
+			if !cur.Uguale(p.Valori[i]) {
+				esito = RimessoLascia // l'hai cambiato tu (o un'altra parte di Tasso): resta com'è
+			}
 			continue
 		}
 		if err := scriviValore(r, p.Valori[i]); err != nil {
@@ -500,6 +503,10 @@ func (g *spiGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 		return RimessoTutto, err
 	}
 	if b01(v) != p.Extra["messo"] {
+		// 3.3.3: c'è già il valore di prima (giro interrotto prima di cambiarlo): non è "cambiata da te"
+		if b01(v) == p.Extra["prima"] {
+			return RimessoTutto, nil
+		}
 		return RimessoLascia, nil
 	}
 	return RimessoTutto, a.Sis.ScriviSPI(g.id, p.Extra["prima"] == "1")
@@ -683,12 +690,10 @@ func (g *pianoGest) APosto(a *Ambiente) (bool, error) {
 		return false, err
 	}
 	if RyzenX3DDoppio(a.PC.CPU) {
-		// giro 9 (G9-01): sui Ryzen X3D "a posto" è Bilanciato con "Prestazioni ottimali"
-		if att != PianoBilanciato {
-			return false, nil
-		}
-		ov, err := a.En.Overlay()
-		return err == nil && ov == OverlayMigliori, err
+		// giro 9 (G9-01) e G4-7 (3.3.3): sui Ryzen X3D "a posto" è Bilanciato, come consiglia AMD (senza
+		// chiedere anche la modalità: chi partiva da Prestazioni elevate restava a metà e risultava "già
+		// sistemata", chi partiva da Bilanciato riceveva un cambio in più; ora due PC uguali finiscono uguali)
+		return att == PianoBilanciato, nil
 	}
 	if pianoGiaAlto(att) {
 		return true, nil
@@ -763,6 +768,10 @@ func (g *pianoGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 		return RimessoTutto, err
 	}
 	if v != p.Extra["messo"] {
+		// 3.3.3: c'è già il valore di prima (giro interrotto prima di cambiarlo): non è "cambiata da te"
+		if v == p.Extra["prima"] {
+			return RimessoTutto, nil
+		}
 		return RimessoLascia, nil
 	}
 	if modoOverlay(p.Extra["modo"]) {
@@ -912,6 +921,10 @@ func (g *enGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 		return RimessoTutto, err
 	}
 	if v != m {
+		// 3.3.3: c'è già il valore di prima (giro interrotto prima di cambiarlo): non è "cambiata da te"
+		if v == pr {
+			return RimessoTutto, nil
+		}
 		return RimessoLascia, nil
 	}
 	return RimessoTutto, g.scrivi(a, p.Extra["piano"], pr)
@@ -996,7 +1009,19 @@ func (g *gpuGest) daCambiare(a *Ambiente) ([]Valore, error) {
 			continue // scelta già fatta (da te o da Tasso): non la tocco
 		}
 		v.Radice, v.Chiave, v.Nome = HKCU, ChiaveGPU, exe
+		// G4-4 (3.3.3): gli stessi limiti di Valida, così il com'era scritto si può sempre rileggere
+		// (prima un solo gioco "strano" o più di 500 giochi facevano buttare TUTTO il com'era)
+		old := ""
+		if v.Esiste && v.Tipo == TipoSz {
+			old = v.Testo
+		}
+		if !testoSicuro(GPUConPotente(old), 260) || !valoreSicuro(v) {
+			continue
+		}
 		out = append(out, v)
+		if len(out) >= 500 {
+			break
+		}
 	}
 	return out, nil
 }

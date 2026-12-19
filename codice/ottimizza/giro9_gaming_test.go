@@ -22,17 +22,19 @@ func TestG9RyzenX3D(t *testing.T) {
 	}
 	m, _ := Trova("piano")
 
-	// 1) X3D su Bilanciato: modalità "Prestazioni ottimali" con la frase giusta, piano invariato
+	// 1) X3D su Bilanciato. 3.3.3 (G4-7, test aggiornato apposta dal lotto B): è già a posto (Bilanciato,
+	// come consiglia AMD): niente cambia, né piano né modalità
 	a, _, e, _ := ambienteFinto()
 	a.PC.CPU = "AMD Ryzen 9 7950X3D 16-Core Processor"
 	st, n := &Stato{}, 0
 	es := Esegui(m, a, st, salvaFinto(&n))
-	if es.Stato != VoceFatta || es.Motivo != msgPianoX3D || e.attivo != PianoBilanciato || e.overlay != OverlayMigliori {
+	if es.Stato != VoceAPosto || e.attivo != PianoBilanciato || e.overlay != OverlayNessuno {
 		t.Fatalf("X3D su Bilanciato: %+v piano=%s overlay=%s", es, e.attivo, e.overlay)
 	}
-	if ok, err := (&pianoGest{}).APosto(a); !ok || err != nil {
-		t.Fatalf("dopo: non risulta a posto (%v)", err)
-	}
+	// una voce "x3d" di una versione di prima (modalità messa) si rimette ancora com'era
+	st = &Stato{}
+	st.Metti(Voce{ID: "piano", Stato: VoceFatta, Prima: Precedente{Extra: map[string]string{"modo": "x3d", "prima": OverlayNessuno, "messo": OverlayMigliori}}})
+	e.overlay = OverlayMigliori
 	if es := Rimetti("piano", a, st, salvaFinto(&n)); es.Stato != VoceRimessa || e.overlay != OverlayNessuno || e.attivo != PianoBilanciato {
 		t.Fatalf("rimetti: %+v %s %s", es, e.attivo, e.overlay)
 	}
@@ -59,7 +61,7 @@ func TestG9RyzenX3D(t *testing.T) {
 	}
 }
 
-// Giro 9 (G9-02): le soglie della scena di prova sono quelle del Test Boost (5% medi, 10% più bassi).
+// Giro 9 (G9-02): soglie della scena di prova 5% medi; più bassi 20% dalla 3.3.3 (prima 10%, come il Test Boost).
 // Sul PC di Sergio tre misure dello stesso PC: 1868 / 1827 / 1842 FPS. 1827 -> 1886 (+3,2%) è rumore.
 func TestG9SoglieScena(t *testing.T) {
 	casi := []struct {
@@ -68,10 +70,11 @@ func TestG9SoglieScena(t *testing.T) {
 		meglioB        bool
 	}{
 		{1827, 1886, 900, 920, false, false}, // rumore (+3,2% / +2,2%)
-		{1827, 1919, 900, 985, true, false},  // +5,0% medi; +9,4% bassi no
-		{1827, 1910, 900, 990, false, true},  // +4,5% no; +10% bassi sì
+		{1827, 1919, 900, 985, true, false},  // +5,0% medi; i bassi mai "meglio" (3.3.3)
+		{1827, 1910, 900, 1080, false, false}, // +4,5% no; +20% bassi: mai "meglio" (3.3.3)
+		{1827, 1910, 900, 990, false, false}, // +10% bassi: ora rumore (3.3.3)
 		{100, 104.9, 50, 54.9, false, false}, // appena sotto
-		{100, 105, 50, 55, true, true},       // proprio sulle soglie
+		{100, 105, 50, 60, true, false},      // medi sulla soglia del 5%; bassi mai "meglio"
 	}
 	for _, c := range casi {
 		r := Risultato{Modo: ModoGioco, Prima: Misura{FPSOk: true, FPSMedi: c.pm, FPSBassi: c.pb}, Dopo: &Misura{FPSOk: true, FPSMedi: c.dm, FPSBassi: c.db}}
@@ -80,8 +83,8 @@ func TestG9SoglieScena(t *testing.T) {
 			t.Errorf("%v -> %v / %v -> %v: meglio %v/%v, attesi %v/%v", c.pm, c.dm, c.pb, c.db, righe[0].Meglio, righe[1].Meglio, c.meglioM, c.meglioB)
 		}
 	}
-	if SogliaFPS != 5 || SogliaFPSBassi != 10 {
-		t.Fatal("soglie diverse dal Test Boost")
+	if SogliaFPS != 5 || SogliaFPSBassi != 20 {
+		t.Fatal("soglie della scena di prova cambiate (3.3.3: FPS più bassi 20%, ballano più del Test Boost)")
 	}
 }
 

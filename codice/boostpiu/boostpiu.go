@@ -65,7 +65,11 @@ var Sottofondo = map[string]bool{
 //   - Windows Update: NO, metterlo in pausa vuol dire cambiare una tua impostazione, e fermarlo mentre
 //     installa può rovinare un aggiornamento. La Modalità Gioco di Windows (accesa dalla modalità
 //     Gaming) già rimanda installazioni e riavvii mentre giochi.
-var ServiziPausa = []string{"WSearch"}
+//   - DoSvc (Ottimizzazione recapito, 3.3.3 punto 93): sì, ma solo se Windows Update non sta lavorando.
+//     È il servizio che SCARICA aggiornamenti e app dello Store: fermato, i download si mettono in pausa
+//     e riprendono da dove erano quando il Boost si spegne (lo riaccendo sempre). Il servizio Windows
+//     Update e le sue impostazioni non si toccano mai; il tipo di avvio nemmeno.
+var ServiziPausa = []string{"WSearch", "DoSvc"}
 
 // Priorita: un processo a cui il Boost ha cambiato la priorità.
 type Priorita struct {

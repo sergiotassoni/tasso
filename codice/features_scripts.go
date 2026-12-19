@@ -108,8 +108,11 @@ foreach ($k in $keys) {
     $uninst = Get-RegText $p.UninstallString
     if (-not $uninst) { $uninst = Get-RegText $p.QuietUninstallString }
     if (-not $uninst) { return }
-    if ($seen.ContainsKey($name)) { return }
-    $seen[$name] = $true
+    # G3-14: lo stesso nome installato due volte (per tutti e solo per te, 32 e 64 bit) sono due voci,
+    # come in Windows: la chiave è nome + versione + voce del registro.
+    $kSeen = $name + '|' + (Get-RegText $p.DisplayVersion) + '|' + [string]$_.Name
+    if ($seen.ContainsKey($kSeen)) { return }
+    $seen[$kSeen] = $true
     $size = [long]0; try { if ($p.EstimatedSize) { $size = [long]$p.EstimatedSize * 1024 } } catch {}
     # Icona: DisplayIcon, poi l'icona del pacchetto MSI, poi la cartella del programma, poi il disinstallatore.
     $ico = Get-RegText $p.DisplayIcon
@@ -117,7 +120,13 @@ foreach ($k in $keys) {
       $pg = Get-PackedGuid $_.PSChildName
       if ($pg) { try { $ico = Get-RegText (Get-ItemProperty -LiteralPath ('HKLM:\SOFTWARE\Classes\Installer\Products\' + $pg) -Name ProductIcon -ErrorAction Stop).ProductIcon } catch {} }
     }
-    [void]$out.Add([ordered]@{ key = $_.Name; name = $name; publisher = (Get-RegText $p.Publisher); version = (Get-RegText $p.DisplayVersion); size = $size; date = (Get-RegText $p.InstallDate); icon = $ico; loc = (Get-RegText $p.InstallLocation); uninst = $uninst })
+    # P77: le app web installate da Chrome o Edge (es. "Amazon Luna") hanno come produttore "Google\Chrome":
+    # si dice cosa sono davvero.
+    $pubT = Get-RegText $p.Publisher
+    if ($uninst -match '(?i)--uninstall-app-id' -or $pubT -match '(?i)^(Google\\Chrome|Microsoft\\Edge)') {
+      if ($pubT -match '(?i)edge' -or $uninst -match '(?i)msedge') { $pubT = 'App web (da Edge)' } else { $pubT = 'App web (da Chrome)' }
+    }
+    [void]$out.Add([ordered]@{ key = $_.Name; name = $name; publisher = $pubT; version = (Get-RegText $p.DisplayVersion); size = $size; date = (Get-RegText $p.InstallDate); icon = $ico; loc = (Get-RegText $p.InstallLocation); uninst = $uninst })
   }
 }
 $sorted = @($out | Sort-Object { $_.name })
@@ -370,7 +379,8 @@ $tokens = New-Object System.Collections.ArrayList
 # Solo dal nome del programma: le parole del produttore (es. "Epic Games") prenderebbero le cartelle di altri programmi.
 foreach ($src in @($name)) {
   foreach ($w in ([regex]::Split([string]$src, '[^A-Za-z0-9]+'))) {
-    if ($w.Length -ge 4 -and $stop -notcontains $w.ToLower() -and -not $tokens.Contains($w)) { [void]$tokens.Add($w) }
+    # G3-4: niente parole di sole cifre (anni e versioni: "2022" prendeva Camtasia 2022, F1 2022...)
+    if ($w.Length -ge 4 -and $w -notmatch '^\d+$' -and $stop -notcontains $w.ToLower() -and -not $tokens.Contains($w)) { [void]$tokens.Add($w) }
   }
 }
 $cands = New-Object System.Collections.ArrayList
@@ -547,7 +557,8 @@ foreach ($sg in ($files | Where-Object { $_.Length -ge 1MB -or ($_.Length -ge 50
     $ids = @{}
     $veri = @($hg.Group | ForEach-Object { $_.F } | Where-Object { $id = Get-IdFile $_.FullName; if (-not $id) { $true } elseif ($ids.ContainsKey($id)) { $false } else { $ids[$id] = 1; $true } })
     if ($veri.Count -lt 2) { continue }
-    $ord = @($veri | Sort-Object @{ Expression = { $_.FullName.StartsWith($dl) } }, CreationTime)
+    # S05 (3.3.3): Windows non distingue maiuscole e minuscole nei percorsi (prima "c:\users\..." non era Download)
+    $ord = @($veri | Sort-Object @{ Expression = { [bool]$dl -and $_.FullName.StartsWith($dl.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase) } }, CreationTime)
     $items = @($ord | ForEach-Object { [ordered]@{ path = $_.FullName; size = $_.Length; date = $_.LastWriteTime.ToString('dd/MM/yyyy'); od = (Test-InOneDrive $_.FullName) } })
     [void]$groups.Add($items)
   }
@@ -624,7 +635,25 @@ function Get-BinLimit([string]$path) {
   $binCache[$dl] = $lim
   return $lim
 }
-$n = 0; $b = [long]0; $big = 0; $nobin = 0
+# C2B-3: il conto è per disco, non per file: quando il Cestino è pieno Windows butta via per sempre le
+# cose più vecchie per fare posto. Quanto c'è già nel Cestino di questo utente su quel disco + quello che
+# sposto non deve superare il limite.
+$usato = @{}
+$sid = ''; try { $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value } catch {}
+function Test-BinPosto([string]$path, [long]$len, [long]$lim) {
+  if ($path -notmatch '^([A-Za-z]):\\') { return $false }
+  $dl = $Matches[1].ToUpper() + ':'
+  if (-not $script:usato.ContainsKey($dl)) {
+    $u = [long]0
+    if ($script:sid) { $u = Get-FolderSizeQuick (Join-Path (Join-Path ($dl + '\') '$Recycle.Bin') $script:sid) 30 }
+    if ($u -lt 0) { $u = $lim } # non misurato in tempo: per sicurezza come pieno
+    $script:usato[$dl] = $u
+  }
+  if ($script:usato[$dl] + $len -gt $lim) { return $false }
+  $script:usato[$dl] += $len
+  return $true
+}
+$n = 0; $b = [long]0; $big = 0; $nobin = 0; $pieno = 0
 $spostati = New-Object System.Collections.ArrayList  # solo quelli finiti davvero nel Cestino
 foreach ($p in @($A)) {
   $p = [string]$p
@@ -635,6 +664,7 @@ foreach ($p in @($A)) {
       $lim = Get-BinLimit $p
       if ($lim -eq 0) { $nobin++; Say ('Qui il Cestino non c''è o è spento (verrebbe cancellato per sempre), non lo tocco: ' + $p); continue }
       if ($len -gt $lim) { $big++; Say ('Troppo grande per il Cestino (verrebbe cancellato per sempre), non lo tocco: ' + $p); continue }
+      if (-not (Test-BinPosto $p $len $lim)) { $pieno++; Say ('Il Cestino si riempirebbe (le cose più vecchie verrebbero cancellate per sempre): non lo sposto: ' + $p); continue }
       [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
       if (-not (Test-Path -LiteralPath $p)) { $n++; $b += $len; [void]$spostati.Add($p) } else { Say ('Non spostato: ' + $p) }
     } elseif (Test-Path -LiteralPath $p -PathType Container) {
@@ -642,12 +672,14 @@ foreach ($p in @($A)) {
       $lim = Get-BinLimit $p
       if ($lim -eq 0) { $nobin++; Say ('Qui il Cestino non c''è o è spento (verrebbe cancellata per sempre), non la tocco: ' + $p); continue }
       if ($len -gt $lim) { $big++; Say ('Troppo grande per il Cestino (verrebbe cancellato per sempre), non la tocco: ' + $p); continue }
+      if (-not (Test-BinPosto $p $len $lim)) { $pieno++; Say ('Il Cestino si riempirebbe (le cose più vecchie verrebbero cancellate per sempre): non la sposto: ' + $p); continue }
       [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($p, 'OnlyErrorDialogs', 'SendToRecycleBin')
       if (-not (Test-Path -LiteralPath $p)) { $n++; $b += $len; [void]$spostati.Add($p) } else { Say ('Non spostato: ' + $p) }
     }
   } catch { Say ('Non spostato: ' + $p) }
 }
-Say ('Spostati nel Cestino: ' + $n + ' elementi (' + (Fmt $b) + '). Puoi sempre recuperarli dal Cestino.')
+Say ('Spostati nel Cestino: ' + $n + ' elementi (' + (Fmt $b) + '). Puoi recuperarli dal Cestino.')
+if ($pieno) { Say ('Non spostati perché il Cestino si riempirebbe: ' + $pieno + '. Svuota prima il Cestino (o cancellali tu da Esplora file sapendo che non si recuperano), poi riprova.') }
 if ($nobin) { Say ('Non toccati perché qui il Cestino non c''è o è spento: ' + $nobin) }
 if ($big) { Say ('Non toccati perché troppo grandi per il Cestino: ' + $big + '. Se vuoi davvero toglierli, cancellali tu da Esplora file sapendo che non si recuperano.') }
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ n = $n; bytes = $b; moved = @($spostati) }) -Compress))

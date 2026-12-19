@@ -10,11 +10,17 @@ import (
 )
 
 func main() {
+	// G7-18: senza argomenti spiega come si usa invece di fermarsi con un errore di Go
+	if len(os.Args) < 2 {
+		fmt.Println("uso: esplora-pak <file.pak> [filtro]")
+		os.Exit(2)
+	}
 	p, err := unreal.ApriPak(os.Args[1])
 	if err != nil {
 		fmt.Println("ERRORE", err)
 		return
 	}
+	defer p.Chiudi()
 	filtro := ""
 	if len(os.Args) > 2 {
 		filtro = strings.ToLower(os.Args[2])

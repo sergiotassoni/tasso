@@ -14,6 +14,8 @@ else {
   $u = Save-Undo $k @('MouseSpeed', 'MouseThreshold1', 'MouseThreshold2') 'mouse-accelerazione'
   if (-not $u -or -not (Use-Input)) { Say 'Windows non mi ha lasciato cambiarla: Impostazioni > Mouse > Impostazioni aggiuntive > Opzioni puntatore > togli "Aumenta precisione puntatore".'; Open-User 'ms-settings:mousetouchpad'; return }
   [TassoInput]::Accel($false)
+  # 3.3.3: "fatto" solo se Windows l'ha spenta davvero (rileggo il valore)
+  if ([string](Get-RegValue $k 'MouseSpeed') -ne '0') { Remove-Safe $u; Say 'Windows non mi ha lasciato cambiarla: Impostazioni > Mouse > Impostazioni aggiuntive > Opzioni puntatore > togli "Aumenta precisione puntatore".'; Open-User 'ms-settings:mousetouchpad'; return }
   Say 'Fatto: spenta la "precisione del puntatore". Ora muovere il mouse di 5 cm sposta la mira sempre della stessa quantità, piano o veloce.'
   Say 'All''inizio può sembrarti diverso: dopo qualche partita la mira diventa più costante. Regola la sensibilità nel gioco o nel programma del mouse (DPI).'
   Say-Undo $u
@@ -26,10 +28,11 @@ $k = 'HKCU\Control Panel\Desktop'
 $v = Get-RegValue $k 'ForegroundLockTimeout'
 if ($v -ne $null -and [long]$v -lt 200000) {
   $u = Save-Undo $k @('ForegroundLockTimeout') 'finestra-in-primo-piano'
-  Set-RegValue $k 'ForegroundLockTimeout' 200000 'DWord'
+  # 3.3.3: senza copia di prima non cambio; "rimessa" solo se Windows l'ha scritta davvero
+  if (-not $u -or -not (Set-RegValue $k 'ForegroundLockTimeout' 200000 'DWord')) { if ($u) { Remove-Safe $u; $u = '' }; Say 'Un programma ha tolto a Windows la protezione che impedisce di "rubare" la finestra in primo piano, ma non sono riuscito a rimetterla.' } else {
   try { Add-Type -Namespace TassoFg -Name F -MemberDefinition '[DllImport("user32.dll")] public static extern bool SystemParametersInfoW(uint a, uint b, IntPtr c, uint d);' -ErrorAction Stop; [void][TassoFg.F]::SystemParametersInfoW(0x2001, 0, [IntPtr]200000, 3) } catch {}
   Say 'Trovata la causa: un programma aveva tolto a Windows la protezione che impedisce di "rubare" la finestra in primo piano. L''ho rimessa come di fabbrica, vale da subito.'
-  Say-Undo $u
+  Say-Undo $u }
 } else { Say 'La protezione di Windows contro chi "ruba" la finestra è a posto.' }
 $known = [ordered]@{ 'Razer Synapse' = 'Razer Synapse.*|RazerCentral|RazerAppEngine'; 'Armoury Crate' = 'ArmouryCrate|ArmourySocketServer'; 'iCUE' = 'iCUE'; 'Logitech G HUB' = 'lghub'; 'MSI Center / Dragon Center' = 'MSI.CentralServer|DCv2|MSI_Center'; 'NVIDIA overlay' = 'NVIDIA Overlay'; 'Overwolf' = 'Overwolf'; 'Wallpaper Engine' = 'wallpaper32|wallpaper64'; 'Programma della stampante HP' = 'HPPrintScanDoctor|HPSmart|HP\.Smart'; 'Aggiornamenti Java / Adobe' = 'jusched|AdobeARM' }
 $names = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName })
@@ -49,7 +52,8 @@ if ($steam -and (Test-Path -LiteralPath $steam)) {
   else { Reset-Rimasti; $f = Clear-Folder (Join-Path $steam 'appcache\httpcache'); Freed $f; if (Test-Rimasti) { Say ('Svuotata solo in parte la memoria web di Steam (' + (Fmt $f) + '): giochi installati e salvataggi restano.'); Say-Rimasti } else { Say ('Svuotata la memoria web di Steam (' + (Fmt $f) + '): giochi installati e salvataggi restano.') }; Say 'Se il download resta lento, svuota anche la "cache dei download" da Steam > Impostazioni > Download (Steam ti chiederà di rientrare).' }
   Say 'Su Steam aiuta anche cambiare "Area di download" (Impostazioni > Download) con la città più vicina a te.'
 }
-if (Get-Process -Name TiWorker, MoUsoCoreWorker -ErrorAction SilentlyContinue) { Say 'Windows Update sta scaricando o installando: in questo momento i giochi scaricano più piano.' }
+# 3.3.3 (C1A-8-F): la regola unica di Tasso ($TassoWUOccupato, wu_occupato_windows.go): TiWorker resta acceso anche quando non fa niente
+if ($TassoWUOccupato -eq 'lavora') { Say 'Windows Update sta scaricando o installando: in questo momento i giochi scaricano più piano.' }
 $c = Get-PSDrive -Name ($env:SystemDrive.Trim(':')) -ErrorAction SilentlyContinue
 if ($c -and $c.Free -lt 30GB) { Say ('Sul disco C: ci sono solo ' + (Fmt $c.Free) + ' liberi: con poco spazio download e installazioni rallentano o si fermano.') }
 Say 'Se il download resta lento: fai il test di velocità nella pagina Internet. Se lì va bene e solo il gioco è lento, spesso è il server del gioco (il giorno di uscita di un gioco o di un aggiornamento grosso è normale).'

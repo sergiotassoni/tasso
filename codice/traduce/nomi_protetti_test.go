@@ -34,7 +34,7 @@ func TestDividiProtetti(t *testing.T) {
 		"Hytale Launcher":                "[Hytale Launcher]",
 		"Release date — Steam 9.2 GB":    "Release date — [Steam] [9.2 GB]",
 		"Lando94 joined":                 "[Lando94] joined",
-		"1LMess1a":                       "[1LMess1a]",
+		"Lupo77x":                       "[Lupo77x]",
 		"Let off steam":                  "Let off steam", // parola normale, non il negozio
 		"Crack the safe":                 "Crack the safe",
 		"Go to the forest":               "Go to the forest",

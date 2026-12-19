@@ -77,6 +77,10 @@ func (g *modoACGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 		return RimessoTutto, err
 	}
 	if v != p.Extra["messo"] {
+		// 3.3.3: c'è già il valore di prima (giro interrotto prima di cambiarlo): non è "cambiata da te"
+		if v == p.Extra["modoac"] {
+			return RimessoTutto, nil
+		}
 		return RimessoLascia, nil
 	}
 	if err := a.En.ImpostaModoAC(p.Extra["modoac"]); err != nil {
@@ -163,6 +167,10 @@ func (g *tastoGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 		return RimessoTutto, err
 	}
 	if f != m {
+		// 3.3.3: c'è già il valore di prima (giro interrotto prima di cambiarlo): non è "cambiata da te"
+		if f == pr {
+			return RimessoTutto, nil
+		}
 		return RimessoLascia, nil // l'hai cambiata tu (o l'hai accesa): resta com'è
 	}
 	return RimessoTutto, a.Sis.ScriviTasti(g.id, pr)
@@ -320,11 +328,15 @@ func (g *finestraGest) Rimetti(a *Ambiente, p Precedente) (Rimesso, error) {
 	if err != nil {
 		return RimessoTutto, err
 	}
-	if x, ok := DXParte(cur.Testo, DXFinestra); !cur.Esiste || !ok || x != "1" {
-		return RimessoLascia, nil // l'hai cambiata tu in Impostazioni: resta com'è
-	}
 	prima := p.Valori[0]
 	vecchio, cera := DXParte(prima.Testo, DXFinestra)
+	if x, ok := DXParte(cur.Testo, DXFinestra); !cur.Esiste || !ok || x != "1" {
+		// 3.3.3: c'è già il valore di prima (giro interrotto prima di cambiarlo): non è "cambiata da te"
+		if (!cera && (!cur.Esiste || !ok)) || (cera && cur.Esiste && ok && x == vecchio) {
+			return RimessoTutto, nil
+		}
+		return RimessoLascia, nil // l'hai cambiata tu in Impostazioni: resta com'è
+	}
 	nuova := DXSenzaParte(cur.Testo, DXFinestra)
 	if prima.Esiste && cera {
 		nuova = DXConParte(cur.Testo, DXFinestra, vecchio)
@@ -555,7 +567,10 @@ func PianoVero(st *Stato, attivo, modoAC string) (string, string) {
 		switch {
 		case x["modo"] == "piano" && norm(attivo) == x["messo"] && GUIDValido(x["prima"]):
 			attivo = x["prima"]
-		case x["modo"] == "overlay" && norm(modoAC) == x["messo"] && GUIDValido(x["prima"]):
+		// 3.3.3: anche i modi dei Ryzen X3D (x3dpiano cambia il piano, x3d la modalità)
+		case x["modo"] == "x3dpiano" && norm(attivo) == x["messo"] && GUIDValido(x["prima"]):
+			attivo = x["prima"]
+		case (x["modo"] == "overlay" || x["modo"] == "x3d") && norm(modoAC) == x["messo"] && GUIDValido(x["prima"]):
 			modoAC = x["prima"]
 		}
 	}

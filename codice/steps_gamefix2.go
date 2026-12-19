@@ -47,6 +47,8 @@ if ($wifi -and -not $wired) { Say 'Sei collegato in Wi-Fi: per giocare online il
 Say 'Fatto. Per vedere quale server di gioco ti risponde più veloce usa Internet > Ping ai server dei giochi. Se il ping resta alto anche con il cavo, spegni il modem, aspetta 30 secondi e riaccendilo.'
 `},
 	{ID: "fix_game_launcher", Name: "Steam, Epic o altri launcher non si aprono", Desc: "Chiude i launcher bloccati (Steam, Epic, EA, Battle.net, Riot, Ubisoft, GOG) e svuota le loro pagine salvate, la causa più comune delle schermate bianche o nere. Giochi, account e salvataggi non vengono toccati.", Level: 0, Minutes: 0.4, Timeout: 5 * time.Minute, Script: `
+# 3.3.3: chiudere Steam o Epic con il gioco aperto chiude (o blocca) anche il gioco: prima lo chiudi tu.
+if ($TassoGiocoAperto) { Say 'C''è un gioco aperto: chiudi prima il gioco, poi rifai questo passaggio (chiudendo il launcher si chiuderebbe anche lui).'; [Console]::Out.WriteLine('SKIPPED'); return }
 $names = 'steam','steamwebhelper','EpicGamesLauncher','EpicWebHelper','EADesktop','EABackgroundService','Battle.net','RiotClientServices','RiotClientUx','UbisoftConnect','upc','GalaxyClient'
 $open = @(Get-MyProcess $names)
 if ($open.Count) { Say 'Chiudo i launcher aperti o bloccati...'; $open | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
@@ -116,7 +118,7 @@ if ($os -and $os.TotalVisibleMemorySize) {
 }
 $top = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -notmatch '^(Idle|System|Tasso|dwm|csrss|explorer|Registry|MemCompression|svchost)$' } | Sort-Object WorkingSet64 -Descending | Select-Object -First 3)
 if ($top.Count) { Say ('I programmi che usano più memoria adesso: ' + (($top | ForEach-Object { $_.ProcessName + ' (' + [math]::Round($_.WorkingSet64 / 1MB) + ' MB)' }) -join ', ') + '.') }
-Say 'Fatto. Altri consigli: nel gioco abbassa "Ombre" e "Risoluzione di rendering" (sono le opzioni che pesano di più) e usa "Prepara a passi" nella pagina del gioco in Giochi. Per avere la potenza massima solo mentre giochi, usa il Boost nella pagina Giochi.'
+Say 'Fatto. Altri consigli: nel gioco abbassa "Ombre" e "Risoluzione di rendering" (sono le opzioni che pesano di più) e usa "Prepara a passi" nella pagina del gioco in Giochi. Per avere la potenza massima solo mentre giochi, usa il BOOST nella Home.'
 `},
 	{ID: "fix_game_xbox", Name: "App Xbox e Game Pass non funzionano", Desc: "Riavvia i servizi Xbox di Windows e ripara l'app Xbox e lo Store. Utile quando i giochi Game Pass non si installano, non partono o chiedono sempre l'accesso.", Level: 0, Minutes: 1, Timeout: 10 * time.Minute, Script: undoCmdPS + `
 Say 'Chiudo l''app Xbox e lo Store...'
@@ -145,7 +147,10 @@ foreach ($s in $xs) {
     elseif ($s -like 'GamingServices*') { Say 'Gaming Services è spento e Windows non mi lascia riaccenderlo: reinstallalo dallo Store (ti apro la pagina).'; Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList '"ms-windows-store://pdp/?ProductId=9MWPM2CQNLHN"' }
     else { Say ('Non sono riuscito a riaccendere il servizio ' + $s + '.') }
   }
-  Restart-Service -Name $s -Force -ErrorAction SilentlyContinue
+  # 3.3.3 (G6-7): con un tempo massimo (Restart-Service può restare appeso su un servizio bloccato);
+  # un servizio disattivato apposta non si riaccende
+  [void](Stop-ServiceLimited @($s) 30)
+  if ([string](Get-Service -Name $s -ErrorAction SilentlyContinue).StartType -ne 'Disabled') { Start-ServiceQuick @($s) }
 }
 Say-UndoCmd $u
 if (-not (Get-Service -Name GamingServices -ErrorAction SilentlyContinue)) {
@@ -173,10 +178,13 @@ foreach ($a in $list) {
   $s = Get-Service -Name $a[0] -ErrorAction SilentlyContinue
   if (-not $s) { continue }
   $found++
-  # Riot dice che Vanguard (vgc) deve partire in automatico; gli altri partono quando il gioco li chiama.
+  # V1 (3.3.3): solo "Disattivato" è rotto. Vanguard (vgc): se è spento lo rimetto in automatico come dice
+  # la guida di Riot; "Manuale" è normale con Vanguard Pre-Check (parte quando serve) e non lo cambio.
+  # Gli altri partono quando il gioco li chiama (Manuale).
   $want = 'Manual'; if ($a[0] -eq 'vgc') { $want = 'Automatic' }
   $st = [string]$s.StartType
-  $bad = ($st -eq 'Disabled') -or ($a[0] -eq 'vgc' -and $st -ne 'Automatic')
+  $bad = ($st -eq 'Disabled')
+  if ($a[0] -eq 'vgc' -and $st -eq 'Manual') { Say ($a[1] + ': parte quando serve ("Manuale"). Con Vanguard Pre-Check è normale: non lo cambio.'); continue }
   # Prima di cambiarlo salvo com'era (c'è chi spegne Vanguard apposta quando non gioca): doppio clic e torna così.
   $u = ''; if ($bad) { $sc = Get-ScStart $st; if ($sc) { $u = New-UndoCmd @('sc.exe config ' + $a[0] + ' start= ' + $sc) ('anti-cheat-' + $a[0]) ($a[1] + ': rimesso come prima. Riavvia il PC.') } }
   if ($bad -and -not $u) { Say ($a[1] + ': non parte come deve, ma non sono riuscito a salvare com''era, quindi non lo cambio. Reinstallalo dal launcher del gioco.') }

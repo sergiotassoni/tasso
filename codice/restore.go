@@ -48,7 +48,8 @@ func ensureSnapshotDa(ott bool) bool {
 			return false
 		}
 	}
-	updateSettings(func(s *Settings) {
+	messa := false
+	ok := updateSettings(func(s *Settings) {
 		if len(s.Snapshot) > 0 {
 			return // c'è già quella vera (per esempio dal file ricaricato): non la sostituisco
 		}
@@ -56,7 +57,17 @@ func ensureSnapshotDa(ott bool) bool {
 		s.Snapshot = json.RawMessage(fotoConPrimaVera(r.JSON))
 		s.SnapshotAt = time.Now().Format("2006-01-02 15:04")
 		s.SnapshotDaOtt = ott
+		messa = true
 	})
+	if !ok {
+		// P11 (3.3.3, E5-1): settings.json non si è scritto (disco pieno, file bloccato). La foto vivrebbe
+		// solo in memoria: se Tasso si chiude, al giro dopo se ne farebbe una di un Windows già cambiato.
+		// Tolgo quella appena messa e rispondo false: chi chiama non cambia niente.
+		if messa {
+			rimettiInMemoria(func(s *Settings) { s.Snapshot, s.SnapshotAt, s.SnapshotDaOtt = nil, "", false })
+		}
+		return false
+	}
 	return true
 }
 
@@ -89,17 +100,49 @@ func togliFotoSoloOtt() bool {
 	return tolta
 }
 
+// rimettiIniHWiNFOHook (C1A-13): rimettiIniHWiNFOUtente del lotto F (hwinfo_ini_windows.go). Finché i
+// rami non sono uniti la funzione qui non c'è: dopo l'unione basta una riga in un file qualsiasi,
+//
+//	func init() { rimettiIniHWiNFOHook = rimettiIniHWiNFOUtente }
+//
+// (o chiamarla direttamente in rimettiHWiNFOMsgs). nil = niente da fare.
+var rimettiIniHWiNFOHook func() (rimessi, rimasti int)
+
+// rimettiHWiNFOMsgs: le frasi di "Rimetti tutto com'era" per le impostazioni di HWiNFO.
+func rimettiHWiNFOMsgs() []string {
+	if rimettiIniHWiNFOHook == nil {
+		return nil
+	}
+	rimessi, rimasti := rimettiIniHWiNFOHook()
+	var m []string
+	if rimessi > 0 {
+		m = append(m, "Impostazioni di HWiNFO rimesse com'erano.")
+	}
+	if rimasti > 0 {
+		m = append(m, "HWiNFO è aperto: le sue impostazioni le rimetto dopo che lo chiudi (premi di nuovo \"Rimetti tutto com'era\").")
+	}
+	return m
+}
+
 // rememberStartup ricorda com'era un programma all'avvio prima del primo cambio fatto da Tasso.
-func rememberStartup(scope, name string, newState bool) {
+// P11 (3.3.3, E5-2): false = com'era non si è salvato su disco (chi chiama non deve cambiare niente);
+// in memoria si toglie quello appena messo.
+func rememberStartup(scope, name string, newState bool) bool {
 	id := scope + "|" + name
-	updateSettings(func(s *Settings) {
+	messo := false
+	ok := updateSettings(func(s *Settings) {
 		if s.StartupOrig == nil {
 			s.StartupOrig = map[string]bool{}
 		}
 		if _, ok := s.StartupOrig[id]; !ok {
 			s.StartupOrig[id] = !newState
+			messo = true
 		}
 	})
+	if !ok && messo {
+		rimettiInMemoria(func(s *Settings) { delete(s.StartupOrig, id) })
+	}
+	return ok
 }
 
 // restoreOriginal rimette le impostazioni di Windows com'erano prima di Tasso.
@@ -163,6 +206,10 @@ func giaDettoRimasto(msgs []string, m string) bool {
 // era già contato in ok (valoriDiPrimaRimasti più il Boost che chiede di premere di nuovo).
 func restoQualcosaDaRimettere(msgs []string) []string {
 	r := valoriDiPrimaRimasti()
+	// 3.3.3: le regolazioni per giocare non spente da gamingResetAll (anche senza copia di com'era)
+	if hasStr(msgs, msgGiocoRimasto) && !hasStr(r, msgGiocoRimasto) {
+		r = append(r, msgGiocoRimasto)
+	}
 	for _, m := range msgs {
 		if strings.HasPrefix(m, "Qualcosa non si è potuto rimettere") {
 			r = append(r, msgBoostRimasto)
@@ -207,11 +254,27 @@ func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool,
 	// Prima del modeMu (ordine dei blocchi: bOpMu poi modeMu): se il Boost ha cambiato qualcosa
 	// (programmi chiusi, scheda video, mouse, modalità) lo rimetto anche qui.
 	provaFermaPerRimettiTutto() // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
+	msgs = append(msgs, rimettiHWiNFOMsgs()...) // C1A-13 (lotto F): impostazioni di HWiNFO dell'utente
 	if boostDaRimettere() {
 		msgs = append(msgs, boostOff(true)...)
 	}
 	modeMu.Lock()
 	defer modeMu.Unlock()
+	// 3.3.3: prima la Modalità riunione (rimette com'era prima della riunione), poi la foto: se restava accesa,
+	// a fine chiamata rimetteva le notifiche e il piano della modalità di Tasso appena tolta.
+	// 3.3.3 (RIC1): e lo dico (prima si spegneva senza dirlo); se non si spegne, non conta come riuscito
+	riunNo := 0
+	if accesa, spenta, nota := riunioneSpegniSeAccesa("Rimetti tutto"); accesa {
+		switch {
+		case !spenta:
+			riunNo = 1
+			msgs = append(msgs, msgRiunioneNonSpenta)
+		case nota != "":
+			msgs = append(msgs, nota)
+		default:
+			msgs = append(msgs, msgRiunioneSpenta)
+		}
+	}
 	msgs = append(msgs, silenziosaRimetti()...) // 3.3.2: turbo e ricerca di Windows (silenziosa.go)
 	setMu.Lock()
 	snap := append(json.RawMessage(nil), settings.Snapshot...)
@@ -234,7 +297,11 @@ func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool,
 	hasCmds := len(settings.GamingCmds) > 0
 	setMu.Unlock()
 	if hasCmds {
-		msgs = append(msgs, gamingResetAll()...)
+		gm, gok := gamingResetAll()
+		msgs = append(msgs, gm...)
+		if !gok { // 3.3.3: anche un comando senza copia di com'era (versioni di prima) che non si spegne
+			msgs = append(msgs, msgGiocoRimasto)
+		}
 	}
 	msgs = append(msgs, restoreUsbAudio()...)
 	// Ottimizza tutto (3.2): anche le sue modifiche. Se qualcuna non torna lo dico, ma non blocca
@@ -246,16 +313,28 @@ func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool,
 	}
 	// poi il passo Privacy (i valori che tiene lui Ottimizza li ha lasciati), prima della foto
 	msgs = append(msgs, privacyRimettiTutto()...)
-	busy := 0
+	busy, iniNo, regNo := 0, 0, 0
 	for _, id := range tuned {
 		if gameTuneBusy(id) {
 			busy++
 			continue
 		}
-		gameTuneUndoQuiet(id, false)
+		// 3.3.3: file della grafica o valori del registro non rimessi: lo dico, e non conta come riuscito
+		switch gameTuneUndoQuiet(id, false) {
+		case "!ini":
+			iniNo++
+		case "!reg":
+			regNo++
+		}
 	}
-	if len(tuned) > busy {
+	if len(tuned) > busy+iniNo+regNo {
 		msgs = append(msgs, "Regolazioni dei giochi tolte.")
+	}
+	if iniNo > 0 {
+		msgs = append(msgs, msgIniNonRimesso)
+	}
+	if regNo > 0 {
+		msgs = append(msgs, msgRegGiocoNonRimesso)
 	}
 	if busy > 0 {
 		msgs = append(msgs, "Un gioco regolato è aperto: chiudilo e premi di nuovo per togliere anche la sua regolazione.")
@@ -265,7 +344,7 @@ func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool,
 			msgs = append(msgs, ottMsgs...)
 		}
 		if len(msgs) > 0 {
-			return msgs, busy == 0, nil
+			return msgs, busy+iniNo+regNo+riunNo == 0, nil // 3.3.3: ok solo se tutte le regolazioni sono tornate davvero (e la Modalità riunione)
 		}
 		*nulla = true
 		return []string{"Tasso non ha ancora cambiato impostazioni di Windows: non c'è niente da rimettere."}, true, nil
@@ -323,7 +402,7 @@ func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool,
 		}
 		msgs = append(msgs, ottMsgs...)
 	}
-	return msgs, snapOK && busy == 0, falliti
+	return msgs, snapOK && busy+iniNo+regNo+riunNo == 0, falliti // 3.3.3: anche ini e registro dei giochi, e la Modalità riunione
 }
 
 // togliPianoCreato (F20-15): il piano "Prestazioni elevate" che Tasso ha aggiunto quando mancava
@@ -357,6 +436,13 @@ func togliPianoCreato() []string {
 	_ = k.DeleteValue("PianoCreato")
 	return []string{"Piano energetico \"Prestazioni elevate\" aggiunto da Tasso: tolto."}
 }
+
+// 3.3.3 (RIC1): "Rimetti tutto com'era" e Torna indietro > Impostazioni di Windows con la Modalità riunione
+// accesa (riunioneSpegniSeAccesa, steps_office3.go). Testi nuovi: TESTI-NUOVI-G1.
+const (
+	msgRiunioneSpenta    = "Modalità riunione spenta: rimesso com'era prima della chiamata."
+	msgRiunioneNonSpenta = "Non sono riuscito a spegnere la Modalità riunione: passa alla modalità Ufficio e, in Risolvi un problema, premi di nuovo \"Modalità riunione\"."
+)
 
 // Risparmio energetico delle porte USB cambiato da "L'audio gracchia": il valore di prima sta in
 // HKCU\Software\Tasso\AudioUSB (nome = GUID del piano energetico, valore = numero di prima).
@@ -414,6 +500,7 @@ func runRestoreScript(snap json.RawMessage, onMsg func(string)) bool {
 	if args == nil {
 		return false
 	}
+	args["aBatteria"] = onBattery() // P13: quale modalità rimettere (caricatore o batteria)
 	ok := false
 	r := runPSArgs(restoreScript, args, 3*time.Minute, func(m string) {
 		if m == "RESTORE_OK" {
@@ -522,7 +609,10 @@ if ($A.active) {
   powercfg /query ([string]$A.active) 2>$null | Out-Null
   if ($LASTEXITCODE -eq 0) { PC @('/setactive', [string]$A.active) }
 }
+# P13 (3.3.3): la modalità si ricorda separata per caricatore e batteria; powercfg cambia quella della
+# fonte di adesso, quindi rimetto quella della fonte di adesso (l'altra resta com'è)
 $ov = [string]$A.overlayAc
+if ($A.aBatteria) { $ov = [string]$A.overlayDc }
 if (-not $ov) { $ov = '00000000-0000-0000-0000-000000000000' }
 powercfg /overlaysetactive $ov 2>$null | Out-Null
 if ($bad.p -eq 0) { Say 'Piano energetico, processore, schermo e sospensione: rimessi com''erano.' }

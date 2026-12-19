@@ -62,7 +62,9 @@ func scriviRimetti(cosa string, ok bool, msgs []string) {
 		return
 	}
 	defer f.Close()
-	_, _ = f.WriteString(righeRegistroRimetti(time.Now(), cosa, ok, msgs))
+	// V1 (3.3.3): come aggiornamenti.txt e sensori.txt, niente cartella e nome dell'utente (la copia va
+	// in Documenti con "Togli Tasso")
+	_, _ = f.WriteString(senzaDatiUtente(righeRegistroRimetti(time.Now(), cosa, ok, msgs)))
 }
 
 // ---------------- fin331-17 (10): le cartelle backup e backup-registro non crescono per sempre ----------------

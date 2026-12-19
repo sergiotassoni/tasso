@@ -99,7 +99,7 @@ if (-not $found) { Say 'Non vedo blocchi da parte di Windows. Altre cause: il gi
 $since = (Get-Date).AddDays(-14)
 $tdr = @(); try { $tdr = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 4101; StartTime = $since } -ErrorAction Stop) } catch {}
 $lkd = @(); try { $lkd = @(Get-ChildItem -LiteralPath (Join-Path $env:SystemRoot 'LiveKernelReports\WATCHDOG') -Filter *.dmp -ErrorAction Stop | Where-Object { $_.LastWriteTime -gt $since }) } catch {}
-if ($tdr.Count -or $lkd.Count) { Say ('Negli ultimi 14 giorni il driver della scheda video si è bloccato e ripreso ' + [math]::Max($tdr.Count, $lkd.Count) + ' volte. È la causa dell''errore del gioco.') }
+if ($tdr.Count -or $lkd.Count) { Say ('Negli ultimi 14 giorni il driver della scheda video si è bloccato e ripreso ' + [math]::Max($tdr.Count, $lkd.Count) + ' volte. Può essere la causa dell''errore del gioco.') }
 else { Say 'Negli ultimi 14 giorni Windows non ha registrato blocchi del driver video: l''errore viene probabilmente dal gioco stesso (prova "Verifica integrità dei file" in Steam o "Ripara" in Epic).' }
 $v = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Basic Display|Microsoft Remote|Virtual|Parsec|Meta' })
 foreach ($g in $v) {
@@ -112,9 +112,11 @@ $oc = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessNam
 if ($oc.Count) { Say ('È aperto un programma per spingere la scheda video (overclock): ' + ($oc -join ', ') + '. Rimetti i valori di fabbrica ("Reset"): è la causa più comune di DEVICE_REMOVED.') }
 Say 'Cosa fare, in ordine: 1) aggiorna il driver video da Risolvi un problema > "Driver di tutto il PC" o dal sito di NVIDIA/AMD/Intel; 2) togli overclock e "profili OC" dai programmi della scheda video; 3) nel gioco abbassa un po'' la grafica o metti un limite agli FPS; 4) se succede in tutti i giochi, controlla che i cavi di alimentazione della scheda video siano infilati bene.'
 `)},
+	// 3.3.3 (C1A-15): soglie e frasi del caldo del processore uguali al Controllo FPS (cpuCaldoC, cpuLimiteC,
+	// fraseCpuCaldo, fraseCpuLimite in fpscheck.go): 95 °C caldo ma può essere normale, 98 °C al limite.
 	{ID: "fix_game_heat", Name: "Il PC si scalda troppo quando gioco", Desc: "Legge le temperature di processore e scheda video, controlla se il PC sta già rallentando per il caldo e ti dice cosa fare. Non tocca le ventole.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(cpuTempPS + gpuTempPS + `
 $any = $false
-if ($ct) { $any = $true; $r = [math]::Round($ct); $fx = ' (fonte: ' + $ctNome + ')'; if ($ct -gt 90) { Say ('Processore: ' + $r + '°C adesso. Troppo caldo: oltre 90°C rallenta da solo per proteggersi.' + $fx) } elseif ($ct -gt 80) { if ($TassoUfficio) { Say ('Processore: ' + $r + '°C adesso. Caldo: succede con programmi pesanti o tante schede aperte; a PC fermo dovrebbe stare sotto i 60°C.' + $fx) } else { Say ('Processore: ' + $r + '°C adesso. Caldo, ma è normale se stai giocando; a PC fermo dovrebbe stare sotto i 60°C.' + $fx) } } else { Say ('Processore: ' + $r + '°C adesso: va bene.' + $fx) } }
+if ($ct) { $any = $true; $r = [math]::Round($ct); $fx = ' (fonte: ' + $ctNome + ')'; if ($ct -ge 98) { Say ('Processore: ' + $r + '°C adesso. Al limite di temperatura. A questa temperatura il processore abbassa la sua velocità per proteggersi. Su molti processori recenti succede ogni tanto ed è normale.' + $fx) } elseif ($ct -ge 95) { Say ('Processore: ' + $r + '°C adesso. Caldo, ma può essere normale: molti processori recenti lavorano fino a 95 °C.' + $fx) } elseif ($ct -gt 80) { if ($TassoUfficio) { Say ('Processore: ' + $r + '°C adesso. Caldo: succede con programmi pesanti o tante schede aperte; a PC fermo dovrebbe stare sotto i 60°C.' + $fx) } else { Say ('Processore: ' + $r + '°C adesso. Caldo, ma è normale se stai giocando; a PC fermo dovrebbe stare sotto i 60°C.' + $fx) } } else { Say ('Processore: ' + $r + '°C adesso: va bene.' + $fx) } }
 else { Say 'Per vedere la temperatura del processore apri HWiNFO (con Memoria condivisa attiva) o LibreHardwareMonitor: Tasso la legge da lì, senza installare niente.' }
 if ($gt) { $any = $true; if ($gt -ge 87) { Say ('Scheda video: ' + $gt + '°C adesso. Troppo calda: oltre 85-90°C rallenta.') } elseif ($gt -ge 75) { if ($TassoUfficio) { Say ('Scheda video: ' + $gt + '°C adesso. Calda: per il lavoro d''ufficio è tanto, guarda se un programma la sta usando molto.') } else { Say ('Scheda video: ' + $gt + '°C adesso. Calda, normale mentre giochi.') } } else { Say ('Scheda video: ' + $gt + '°C adesso: va bene.') } }
 try { $thr = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Kernel-Processor-Power'; Id = 37; StartTime = (Get-Date).AddDays(-7) } -ErrorAction Stop); if ($thr.Count) { Say ('Negli ultimi 7 giorni il processore è stato rallentato dal sistema ' + $thr.Count + ' volte (di solito per il caldo o per il caricatore).') } } catch {}
@@ -151,8 +153,7 @@ public static class TassoHz {
   }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplayDevices(string dev, uint i, ref DISPLAY_DEVICE dd, uint flags);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string dev, int mode, ref DEVMODE dm);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettingsEx(string dev, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr lParam);
-  // Una riga per schermo: "numero|larghezza x altezza|Hz adesso|Hz massimi|esito" (esito: ok, alzato, errore).
+  // Una riga per schermo: "numero|larghezza x altezza|Hz adesso|Hz massimi|esito" (esito: ok, puo).
   public static string Fix() {
     string outp = ""; int n = 0;
     for (uint i = 0; i < 16; i++) {
@@ -169,7 +170,7 @@ public static class TassoHz {
         if (x.dmPelsWidth == cur.dmPelsWidth && x.dmPelsHeight == cur.dmPelsHeight && x.dmBitsPerPel == cur.dmBitsPerPel && (x.dmDisplayFlags & 2) == 0 && x.dmDisplayFrequency > best && x.dmDisplayFrequency <= 1000) best = x.dmDisplayFrequency;
       }
       string res = "ok";
-      if (best > cur.dmDisplayFrequency) res = "puo";
+      if (best - cur.dmDisplayFrequency >= 5) res = "puo"; // V1 (3.3.3): 59/60, 143/144 sono lo stesso schermo
       outp += n + "|" + cur.dmPelsWidth + " x " + cur.dmPelsHeight + "|" + cur.dmDisplayFrequency + "|" + best + "|" + res + "\n";
     }
     return outp;
@@ -204,7 +205,7 @@ $saving = @(); if ($k) { foreach ($n in $k.GetValueNames()) { if ($n -ne 'Direct
 if ($saving.Count) { Say ('Questi programmi sono impostati sulla scheda "a risparmio energetico": ' + (($saving | Select-Object -First 8) -join ', ') + '. Se sono giochi, cambiali in Impostazioni > Schermo > Grafica.') }
 if ($TassoPortatile -and (Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue | Where-Object { $_.BatteryStatus -eq 1 })) { Say 'Stai andando a batteria: molti portatili spengono la scheda potente senza il caricatore. Gioca con il caricatore attaccato.' }
 Say 'Come fissare la scheda potente: apri Giochi, tocca il gioco > "Prepara a passi" > impostazioni consigliate e scegli la scheda video ad alte prestazioni. Oppure Impostazioni > Schermo > Grafica > scegli il gioco > "Prestazioni elevate".'
-Say 'Se il portatile ha la modalità "MUX" o "solo scheda dedicata" (nel programma del produttore: Armoury Crate, Legion Vantage, Omen, Alienware, MSI Center…), attivala per avere più FPS.'
+Say 'Se il portatile ha la modalità "MUX" o "solo scheda dedicata" (nel programma del produttore: Armoury Crate, Legion Vantage, Omen, Alienware, MSI Center…), attivala: il gioco va più fluido e con meno ritardo, dipende dal gioco.'
 Open-User 'ms-settings:display-advancedgraphics'
 `)},
 	{ID: "fix_game_overlays", Name: "Programmi sopra al gioco che lo rallentano", Desc: "Trova i programmi che si disegnano sopra al gioco o lo registrano di nascosto (registrazione in sottofondo di Xbox, overlay di NVIDIA, Overwolf, Medal e simili) e spegne la registrazione in sottofondo di Windows. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
@@ -214,9 +215,10 @@ if ($rec -and $TassoClipIsola) {
   Say 'La registrazione in sottofondo di Windows resta accesa: serve alla clip dell''isola di Tasso. Se non la usi, spegni la clip nell''isola e rifai questo passaggio.'
 } elseif ($rec) {
   $u = Save-Undo $k2 @('HistoricalCaptureEnabled') 'registrazione-in-sottofondo'
-  Set-RegValue $k2 'HistoricalCaptureEnabled' 0 'DWord'
+  # 3.3.3: senza copia di prima non cambio; "fatto" solo se Windows l'ha scritta davvero
+  if (-not $u -or -not (Set-RegValue $k2 'HistoricalCaptureEnabled' 0 'DWord')) { if ($u) { Remove-Safe $u }; Say 'Non sono riuscito a spegnere la "registrazione in sottofondo" di Xbox Game Bar: spegnila tu in Impostazioni > Giochi > Acquisizioni.' } else {
   Say 'Fatto: spenta la "registrazione in sottofondo" di Xbox Game Bar. Registrava sempre gli ultimi minuti di gioco e costava qualche FPS. Puoi ancora registrare a mano con Win + Alt + R.'
-  Say-Undo $u
+  Say-Undo $u }
 } else { Say 'La registrazione in sottofondo di Windows è già spenta.' }
 $known = [ordered]@{ 'Overlay di NVIDIA (GeForce Experience / App NVIDIA)' = 'NVIDIA Overlay|NVIDIA Share'; 'Overwolf' = 'Overwolf|OverwolfBrowser'; 'Medal' = 'Medal'; 'Outplayed' = 'Outplayed'; 'RivaTuner (con MSI Afterburner)' = 'RTSS|RTSSHooksLoader64'; 'Razer Cortex' = 'RazerCortex'; 'AMD Adrenalin (registrazione e overlay)' = 'AMDRSServ|RadeonSoftware'; 'Steelseries Moments' = 'SteelSeriesMoments'; 'Nahimic' = 'Nahimic3|NahimicSvc64'; 'Wallpaper Engine' = 'wallpaper32|wallpaper64'; 'Blitz / Porofessor / Mobalytics' = 'Blitz|Porofessor|Mobalytics' }
 $names = @(Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName })
@@ -292,7 +294,10 @@ Say 'Se il gioco dice ancora "NAT rigido" o "moderato": nel router accendi UPnP 
 	{ID: "fix_game_crackle", Name: "L'audio gracchia o va a scatti mentre giochi", Desc: "Riavvia l'audio di Windows, spegne il risparmio energetico delle porte USB (causa comune con cuffie e DAC USB) e controlla le cuffie Bluetooth in modalità \"chiamata\". Puoi tornare indietro.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs2(`
 if ($TassoAdmin) {
   Say 'Riavvio l''audio di Windows (si sente un attimo di silenzio)...'
-  Restart-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+  # 3.3.3 (G6-7): con un tempo massimo, poi rileggo lo stato
+  [void](Restart-ServiceLimited @('Audiosrv') 30)
+  $au = Get-Service -Name Audiosrv -ErrorAction SilentlyContinue
+  if ($au -and [string]$au.Status -eq 'Running') { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.' }
 } else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
 $usb = Get-PowerValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
 if ($usb.Count -eq 2 -and $usb[0] -ne 0) {
@@ -329,7 +334,10 @@ if ($usb.Count -eq 2 -and $usb[0] -ne 0) {
   [void](Run-Hidden 'powercfg.exe' '/setactive SCHEME_CURRENT')
   $usb2 = Get-PowerValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
   if ($usb2.Count -eq 2 -and $usb2[0] -ne 0) { Remove-Safe $u; Say 'Non sono riuscito a spegnere il risparmio energetico delle porte USB: fallo da Pannello di controllo > Opzioni risparmio energia > Modifica impostazioni combinazione > Cambia impostazioni avanzate risparmio energia > Impostazioni USB.' } else {
-  Say 'Fatto: con il caricatore attaccato Windows non spegne più le porte USB per risparmiare. Era la causa più comune di scatti nell''audio di cuffie USB.'; Say-Undo $u }
+  Say 'Fatto: con il caricatore attaccato Windows non spegne più le porte USB per risparmiare. Era la causa più comune di scatti nell''audio di cuffie USB.'; Say-Undo $u
+  # 3.3.3: la regolazione è del piano di adesso: se una modalità di Tasso l'ha cambiato, il piano di prima resta com'era.
+  $pp = ''; try { $pp = [string](Get-ItemProperty -LiteralPath 'HKCU:\Software\Tasso\PrimaDelleModalita' -Name Plan -ErrorAction Stop).Plan } catch {}
+  if ($pp -match '^[0-9a-fA-F-]{36}$' -and $pp -ne $plan) { Say 'Vale per il piano energetico di adesso: se torni alla modalità Normale e l''audio gracchia di nuovo, rifai questo passaggio.' } }
   }
 } else { Say 'Il risparmio energetico delle porte USB è già spento (o non c''è su questo PC).' }
 $bt = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { [string]$_.PNPDeviceID -match '^BTHHFENUM\\|^BTHENUM\\\{0000111E' -and $_.Status -eq 'OK' })
@@ -340,7 +348,10 @@ Say 'Altri consigli: collega le cuffie USB a una porta dietro il PC (non a un hu
 `)},
 	{ID: "fix_game_inputlag", Name: "C'è ritardo tra il mouse e il gioco (input lag)", Desc: "Controlla le impostazioni di Windows che aggiungono ritardo (Modalità Gioco, frequenza dello schermo, accelerazione del mouse, batteria) e accende quelle che lo riducono. Ti dice cosa cambiare nel gioco.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $gm = 'HKCU\Software\Microsoft\GameBar'
-if ((Get-RegValue $gm 'AutoGameModeEnabled') -eq 0) { $u = Save-Undo $gm @('AutoGameModeEnabled') 'modalita-gioco'; Set-RegValue $gm 'AutoGameModeEnabled' 1 'DWord'; Say 'Accesa la Modalità Gioco di Windows: mentre giochi Windows non fa partire aggiornamenti e lavori in sottofondo.'; Say-Undo $u }
+# 3.3.3: senza copia di prima non cambio; "accesa" solo se Windows l'ha scritta davvero
+if ((Get-RegValue $gm 'AutoGameModeEnabled') -eq 0) { $u = Save-Undo $gm @('AutoGameModeEnabled') 'modalita-gioco'
+  if (-not $u -or -not (Set-RegValue $gm 'AutoGameModeEnabled' 1 'DWord')) { if ($u) { Remove-Safe $u }; Say 'Non sono riuscito ad accendere la Modalità Gioco di Windows: accendila tu in Impostazioni > Giochi > Modalità gioco.' }
+  else { Say 'Accesa la Modalità Gioco di Windows: mentre giochi Windows non fa partire aggiornamenti e lavori in sottofondo.'; Say-Undo $u } }
 else { Say 'La Modalità Gioco di Windows è accesa.' }
 $hz = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentRefreshRate -gt 0 } | ForEach-Object { [int]$_.CurrentRefreshRate })
 if ($hz.Count -and ($hz | Measure-Object -Maximum).Maximum -le 60) { Say 'Lo schermo va a 60 Hz: se il tuo schermo può andare più veloce usa "Lo schermo va a 60 Hz invece di 144": più Hz = meno ritardo.' }
@@ -355,11 +366,13 @@ $letters = @()
 foreach ($l in $libs) { if ($l -match '^([A-Za-z]):') { $letters += $Matches[1].ToUpper() } }
 foreach ($b in @('Epic Games', 'XboxGames', 'Riot Games', 'EA Games', 'Ubisoft')) { foreach ($d in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) { if (Test-Path -LiteralPath ($d.Root + $b)) { $letters += $d.Name.ToUpper() } } }
 $letters = @($letters | Select-Object -Unique)
-if (-not $letters.Count) { $letters = @($env:SystemDrive.Trim(':')) }
+$nessuno = -not $letters.Count  # V1 (3.3.3): nessun gioco trovato: guardo il disco di Windows, senza dire "con i giochi"
+if ($nessuno) { $letters = @($env:SystemDrive.Trim(':')) }
 $ssd = @(); $hdd = @()
 foreach ($x in $letters) { $k = Get-DiskKind $x; if ($k -eq 'HDD') { $hdd += $x } elseif ($k -eq 'SSD') { $ssd += $x } }
-foreach ($x in $ssd) { Say ('Disco ' + $x + ': (con i giochi) è un SSD, veloce.') }
-foreach ($x in $hdd) { Say ('Disco ' + $x + ': (con i giochi) è un disco meccanico (HDD): carica 5-10 volte più piano di un SSD. È la causa più comune dei caricamenti lunghi e delle texture che compaiono tardi.') }
+if ($nessuno) { Say 'Non ho trovato giochi installati: guardo il disco di Windows.' }
+foreach ($x in $ssd) { if ($nessuno) { Say ('Disco ' + $x + ': è un SSD, veloce.') } else { Say ('Disco ' + $x + ': (con i giochi) è un SSD, veloce.') } }
+foreach ($x in $hdd) { if ($nessuno) { Say ('Disco ' + $x + ': è un disco meccanico (HDD): carica 5-10 volte più piano di un SSD.'); continue }; Say ('Disco ' + $x + ': (con i giochi) è un disco meccanico (HDD): carica 5-10 volte più piano di un SSD. È la causa più comune dei caricamenti lunghi e delle texture che compaiono tardi.') }
 $allSsd = @(); foreach ($d in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) { if ((Get-DiskKind $d.Name) -eq 'SSD' -and $d.Free -gt 30GB) { $allSsd += ($d.Name + ': (' + (Fmt $d.Free) + ' liberi)') } }
 if ($hdd.Count -and $allSsd.Count) { Say ('Hai un SSD con spazio: ' + ($allSsd -join ', ') + '. Sposta lì i giochi che usi di più: in Steam tasto destro sul gioco > Proprietà > File installati > Sposta cartella. Non serve riscaricarli.') }
 elseif ($hdd.Count) { Say 'Un SSD costa poco ed è il miglioramento più grande per i caricamenti.' }
@@ -381,7 +394,8 @@ Say 'Se il gioco esce dallo schermo intero da solo: usa "Il gioco si riduce a ic
 	{ID: "fix_game_controller", Name: "Il controller non viene riconosciuto nel gioco", Desc: "Per controller Xbox, PlayStation e altri che Windows vede ma il gioco no (o che non si collegano): riavvia i controller bloccati e il Bluetooth, controlla i programmi che li \"rubano\" e ti dice come attivare Steam Input.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs2(`
 $n = Restart-BadDevices 'HIDClass|XnaComposite|XboxComposite|Bluetooth|USB'
 if ($n -gt 0) { Say ('Riavviati ' + $n + ' dispositivi bloccati. Stacca e riattacca il controller.') }
-$pads = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Xbox|Controller|Gamepad|DualSense|DualShock|Wireless Controller|8BitDo|Joy-Con|Pro Controller' -and $_.Name -notmatch 'Host|SATA|AHCI|Audio|NVM|Storage|PCI|SMBus|USB|Bluetooth|RAID|Ethernet|Network|Wi-?Fi|Thunderbolt' -and $_.Status -eq 'OK' } | ForEach-Object { $_.Name } | Select-Object -Unique)
+# V1 (3.3.3): fuori i "controller" della scheda madre (Embedded Controller dei portatili, SM Bus, GPIO...)
+$pads = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.Name -match 'Xbox|Controller|Gamepad|DualSense|DualShock|Wireless Controller|8BitDo|Joy-Con|Pro Controller' -and $_.Name -notmatch 'Host|SATA|AHCI|Audio|NVM|Storage|PCI|SM ?Bus|USB|Bluetooth|RAID|Ethernet|Network|Wi-?Fi|Thunderbolt|Embedded|Management|ACPI|GPIO|Serial IO|Memory|Thermal' -and [string]$_.PNPClass -notmatch '^(System|Processor|Firmware|SecurityDevices|HDC|SCSIAdapter|Net|Display|Monitor|MEDIA|DiskDrive|Battery)$' -and $_.Status -eq 'OK' } | ForEach-Object { $_.Name } | Select-Object -Unique)
 if ($pads.Count) { Say ('Windows vede: ' + (($pads | Select-Object -First 4) -join ', ') + '.') } else { Say 'Windows non vede nessun controller acceso. Prova un altro cavo (molti cavi servono solo a caricare e non portano i dati) o un''altra porta USB.' }
 $bt = Get-Service -Name bthserv -ErrorAction SilentlyContinue
 if ($bt -and $bt.Status -ne 'Running' -and $bt.StartType -ne 'Disabled') { Start-Service -Name bthserv -ErrorAction SilentlyContinue
@@ -392,7 +406,8 @@ if ($bt -and $bt.Status -ne 'Running' -and $bt.StartType -ne 'Disabled') { Start
 }
 $ds = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^(DS4Windows|DSX|InputMapper|x360ce|reWASD.*|JoyToKey)$' } | ForEach-Object { $_.ProcessName } | Select-Object -Unique)
 if ($ds.Count) { Say ('È aperto ' + ($ds -join ', ') + ': trasforma il controller in un altro. Insieme a Steam Input il gioco può vedere due controller o nessuno: chiudilo o spegni Steam Input per quel gioco.') }
-$isPs = @($pads | Where-Object { $_ -match 'DualSense|DualShock|Wireless Controller' }).Count -gt 0
+# 3.3.3 (G6-4): "Xbox Wireless Controller" non è un controller PlayStation (il DualShock 4 si chiama proprio "Wireless Controller")
+$isPs = @($pads | Where-Object { $_ -match 'DualSense|DualShock|^Wireless Controller$' }).Count -gt 0
 if ($isPs) { Say 'Controller PlayStation: molti giochi su PC capiscono solo quelli Xbox. Aprili da Steam e attiva Steam Input: Steam > Impostazioni > Controller > "Supporto per la configurazione PlayStation".' }
 Say 'Per i giochi di Steam: tasto destro sul gioco > Proprietà > Controller > prova "Attiva Steam Input" (o disattivalo se il controller fa cose strane). Molti giochi riconoscono il controller solo se è acceso PRIMA di aprire il gioco.'
 `)},

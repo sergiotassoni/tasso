@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- P21-D: l'isola carica solo cose sue (stili e script nella pagina, immagini e caratteri "data:") -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:">
 <title>Tasso Island</title>
 <style>
 /*FONTS*/
@@ -351,7 +353,12 @@ body.chiaro .live .tag{color:#C21F33}
 /* i pannelli: il pezzo grande cresce e riempie lo spazio, niente vuoti (Sergio, 1 dic) */
 #grande .corpo.vista-scheda{min-height:0}
 body:not(.vert) #grande .corpo.vista-scheda{height:var(--maxhub,360px)}
-body.vert #grande .corpo.vista-scheda{flex:1 1 0;max-height:none}
+body.vert #grande .corpo.vista-scheda{flex:1 1 auto;max-height:none}
+/* C5B-12: di lato l'isola aperta cresce con il pannello (fino a --altV) prima di far scorrere la colonna; se scorre ancora, una barra sottile lo fa capire */
+/* V5 (Sergio 17/12, "trema tutto" nell'Audio): qui c'era una barra sottile solo con .scorre (C5B-12). Ma .scorre dipende da
+   dove sei arrivato con la rotella: in fondo la barra spariva, il pannello si allargava di 8 px, il testo si ridisponeva, non eri
+   più in fondo, la barra tornava... a ogni fotogramma (misurato: 107 cambi di larghezza in 166 fotogrammi). Mai più regole che
+   cambiano le misure in base allo scorrimento: le barre sono spente per tutta l'isola (in fondo allo stile). */
 .vista-scheda > .cresce{flex:1 1 auto;display:flex;flex-direction:column;gap:8px;min-height:min-content}
 .cresce > :last-child{flex:1 1 auto}
 .cresce > .live{display:flex;flex-direction:column}
@@ -686,7 +693,7 @@ body.chiaro .tasto{background:#fff;border-color:rgba(20,30,60,.12)}
 @keyframes onda{0%,100%{height:5px}50%{height:18px}}
 .vent{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid rgba(127,127,127,.16)}
 .vent:last-child{border-bottom:0}
-.vent .elicaG{display:inline-flex;flex:none;animation:gira var(--vel,2s) linear infinite} /* gira lo span (sulla scheda video), non l'svg: niente ricalcolo a ogni fotogramma */
+.vent .elicaG{display:inline-flex;flex:none;animation:gira var(--vel,2s) linear infinite} .vent.ferma .elicaG{animation:none;opacity:.45} .vent.ferma .g{color:var(--muted,#8a8f98)} /* gira lo span (sulla scheda video), non l'svg: niente ricalcolo a ogni fotogramma */
 .vent .elica{width:26px;height:26px;stroke:var(--a1);fill:none;stroke-width:1.8}
 @keyframes gira{to{transform:rotate(360deg)}}
 .vent .t1{flex:1 1 auto;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -992,6 +999,7 @@ body.vert .vista[data-k="vlibgioco"] .ultimo.grandeG{align-content:flex-end;row-
 .libC b{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.2;overflow-wrap:anywhere}
 body.vert.colBassa .colonna .musV,body.vert.colBassa .colonna .musV + .sep{display:none}
 .vista-scheda > .cresce:has(> .live){min-height:0;flex:1 1 0}
+body:not(.vert) #grande .vista-scheda > .cresce:has(> .live){min-height:min-content} /* V5: isola in alto, Salute e Ottimizza che scorrono: il grafico non si schiaccia a 0 px (riquadro tagliato a metà e vuoto sotto), si scorre fino a vederlo intero */
 .cresce > .live{min-height:0}
 .cresce > .live svg{min-height:20px}
 #grande .corpo.stretto .cartaT{padding:9px 14px}
@@ -1058,8 +1066,6 @@ html[lang="it"] body.vert .schede b{hyphens:manual}
 .sw:not(:disabled):hover{filter:brightness(1.12)}
 .sez button:hover{opacity:1;text-decoration:underline}
 .btn:not(:disabled):active,.ultimo .gioca:active,.ultimo .tonde:active,.tasti3 button:not(:disabled):active,.testa .indietro:active{transform:scale(.96)}
-/* barre di scorrimento di Note e Traduzione intonate all'isola */
-textarea.note,.appunto .tr{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--text) 35%,transparent) transparent}
 textarea.note{resize:none}
 body:not(.chiaro) textarea.note,body:not(.chiaro) .appunto .tr{color-scheme:dark}
 /* anello del fuoco dentro il pulsante dove la parte scorre (prima era tagliato) */
@@ -1124,6 +1130,11 @@ body.chiaro .tv .tvx,body.chiaro .tv .tvbx{stroke:#C92A2A}
 .tv.f-musica .tvp{animation:tvNota 2s ease-out infinite}
 /* fin331-07 A3: a isola chiusa la faccia "Balla" e le onde si muovono per circa 8 s (quando arriva o cambia il brano), poi stanno ferme */
 #piccola .tv.f-musica{animation-iteration-count:8}#piccola .tv.f-musica .tvp{animation-iteration-count:4}#piccola .ondem i{animation-iteration-count:8}
+/* P30 (A3-01): a isola APERTA il Tasso balla "a colpi": 3 dondolii e una nota, poi riparte dal timer giro() ogni 4-7 s
+   (classe balla su #grande). Prima ballava senza fine: la pagina rifaceva stile e impaginazione a ogni fotogramma */
+#grande .tv.f-musica,#grande .tv.f-musica .tvp{animation:none}
+#grande.balla .tv.f-musica{animation:tvDondola 1s ease-in-out 3}
+#grande.balla .tv.f-musica .tvp{animation:tvNota 2s ease-out 1}
 .tv.f-scarica .tve{transform:translateY(5px)}
 .tv.f-scarica .tvp{animation:tvScende 1.3s ease-in infinite}
 .tv.f-mattina .tvp{animation:tvSorge 1.6s ease-out both}
@@ -1216,6 +1227,11 @@ body.vert .testaTv .tvGrande{width:50px;height:46px}
 #piccola.batti .tv.f-base .tvo{animation:tvBatti1 .35s ease-in-out 1}
 #piccola.guarda .tv.f-base .tvo{animation:tvGuarda1 1.2s steps(1,end) 1} /* fin331-07 A1: gli occhi "scattano" come in un cartone: 4 cambi, non 180 fotogrammi */
 #piccola.batti.guarda .tv.f-base .tvo{animation:tvBatti1 .35s ease-in-out 1,tvGuarda1 1.2s steps(1,end) 1}
+/* D1-1: il Tasso vivo sbatte gli occhi anche con le Feste (24/12-1/1), nei giorni di festa e col microfono spento (prima restava fermo per ore) */
+#piccola.batti .tv:is(.f-natale,.f-muto,.f-festa):not(.fermo) .tvo,#grande.batti .tv:is(.f-natale,.f-muto,.f-festa):not(.fermo) .tvo{animation:tvBatti1 .35s ease-in-out 1}
+#piccola.batti .tv:is(.f-festa,.f-musica):not(.fermo) .tvl,#grande.batti .tv:is(.f-festa,.f-musica):not(.fermo) .tvl{animation:tvBatti1 .35s ease-in-out 1}
+/* D1-6: il salto di festa resta dentro l'isola chiusa */
+.tv.f-festa{animation:tvSaltino 1.1s ease-out 3}
 @keyframes tvBatti1{0%,100%{transform:scaleY(1)}50%{transform:scaleY(.1)}}
 @keyframes tvGuarda1{0%,100%{translate:0 0}20%,40%{translate:-16px 0}60%,80%{translate:16px 0}}
 /* sui temi chiari i pezzi e gli occhi colorati più scuri, così si vedono (gra331-08, gra331-31) */
@@ -1309,6 +1325,16 @@ body.chiaro .btnrosso{color:#9E0F28}
 body.vert .riga.giochi.fila{gap:3px}
 /* gra331-39: di lato il grafico che non ha spazio non lascia solo la sua testata (classe messa da misuraGrande) */
 .live.bassa{visibility:hidden}
+/* V4 (Sergio 17/12, spazio vuoto dopo "Modalità del PC" scorrendo): il grafico nascosto occupava ancora ~73 px di scorrimento sotto l'ultimo blocco; il contenitore ora lo taglia, il grafico torna da solo se c'è posto */
+#grande .cresce:has(> .live.bassa){overflow:hidden}
+body.vert #grande .corpo > .cresce:has(> .live.bassa){margin-top:-10px} /* V5: il grafico nascosto non lascia nemmeno lo spazio fra i blocchi (10 px vuoti in fondo a Salute) */
+/* V5 (Sergio 17/12): nessuna barra di scorrimento nell'isola, né verticale né orizzontale, in nessuna sezione. Si scorre lo stesso
+   con la rotella, il trascinamento e le frecce; la sfumatura in fondo dice che c'è altro. Tutte e due le regole: scrollbar-width
+   per Chromium/WebView2 recenti, ::-webkit-scrollbar per quelli più vecchi. Niente scroll anchoring: lo scorrimento lo rimette
+   disegnaGrande (se no, col ridisegno ogni 5 s dei volumi, la rotella poteva saltare). */
+#isola,#isola *{scrollbar-width:none}
+#isola::-webkit-scrollbar,#isola *::-webkit-scrollbar{display:none;width:0;height:0}
+#grande .corpo{overflow-anchor:none}
 /* gra331-33: un percorso lungo senza spazi resta dentro il messaggio */
 .msg{overflow-wrap:anywhere}
 /* gra331-22: di lato l'anello del fuoco sta dentro i tasti della colonna (la colonna taglia quello fuori) */
@@ -1366,6 +1392,14 @@ body.vert #grande .colonna .colScorre{overflow-x:hidden}
   <div id="grande" class="strato" role="dialog" aria-label="Tasso Island" inert></div>
 </div>
 <div class="msg via" id="msg" role="status" aria-live="polite"></div>
+<script>
+// P41-D: un errore interno della pagina dell'isola non resta muto: una riga in logs\avvio.txt (goDockJsErrore)
+(function(){
+  const manda = (t) => { try { if (typeof window.goDockJsErrore === 'function') Promise.resolve(window.goDockJsErrore(String(t).slice(0, 400))).catch(() => {}); } catch (e) {} };
+  window.addEventListener('error', (e) => { manda('errore JS: ' + (e && e.message) + ' (riga ' + (e && e.lineno) + ':' + (e && e.colno) + ')'); });
+  window.addEventListener('unhandledrejection', (e) => { const r = e && e.reason; manda('promessa rifiutata: ' + ((r && (r.stack || r.message)) || r)); });
+})();
+</script>
 <script>
 (function(){
 'use strict';
@@ -1752,7 +1786,8 @@ const avvisiFermi = () => avvisiTolti() ? _t('Notifiche spente') : AV.stato === 
 // la riga del permesso o dell'errore (la stessa della vista Notifiche), '' se si leggono
 function avvisiFermiNota(){
   if (AV.stato === 'negato') return '<div class="riga"><span style="opacity:.85">' + lin('campana', 'ico') + '</span><div class="tt"><div class="t1">' + esc(_t('Serve il permesso di Windows')) + '</div><div class="t2" style="white-space:normal">' + esc(_t('Per vedere qui WhatsApp, Telegram, Discord e le altre app, permetti a Tasso di leggere le notifiche nelle Impostazioni di Windows.')) + '</div></div></div><button class="btn" data-az2="permesso">' + esc(_t('Apri le Impostazioni di Windows')) + '</button>';
-  if (AV.stato === 'errore') return '<div class="nota">' + esc(/^script bloccati/.test(AV.errore || '') ? _t('Su questo PC l\'ufficio blocca gli script di Windows: chiedi all\'assistenza (IT).') : _t('Su questo PC Windows non lascia leggere le notifiche a Tasso. Le altre funzioni dell\'isola vanno lo stesso.')) + '</div>';
+  /* 3.3.3: Go ora manda anche AV.errore; la lettura caduta 3 volte non è un divieto di Windows */
+  if (AV.stato === 'errore') return '<div class="nota">' + esc(/^script bloccati/.test(AV.errore || '') ? _t('Su questo PC l\'ufficio blocca gli script di Windows: chiedi all\'assistenza (IT).') : /^(la )?lettura/.test(AV.errore || '') ? _t('Windows al momento non dà le notifiche: riprovo da solo.') : _t('Su questo PC Windows non lascia leggere le notifiche a Tasso. Le altre funzioni dell\'isola vanno lo stesso.')) + '</div>';
   return '';
 }
 // il testo dei messaggi solo con "Mostra il testo dei messaggi" acceso (spento di base): se no chi
@@ -1823,7 +1858,7 @@ function pezzoChiuso(k, x){
     case 'cpu': return x.cpu != null ? n(Math.round(x.cpu) + PCT, 'CPU', '', _t('Uso del processore')) : '';
     case 'gpu': return x.gpu != null ? n(Math.round(x.gpu) + PCT, 'GPU', '', _t('Uso della scheda video')) : '';
     case 'ram': return x.ram != null ? n(Math.round(x.ram) + PCT, 'RAM', Math.round(x.ram) >= 90 ? 'giallo' : '', _t('Memoria')) : '';
-    case 'disco': { const b = Number(x.discoLibero); if (!(b > 0)) return n('—', _t('Disco C:').replace('C:', (D.discoLettera || 'C:').toUpperCase()), '', _t('Spazio libero sul disco')); const dl = discoLib(b); /* disco non letto (Go manda vuoto): "—", mai 0 */ return n(dl[0], dl[1], b / 1073741824 < 9.95 ? 'giallo' : '', _t('Spazio libero sul disco')); }
+    case 'disco': { const b = Number(x.discoLibero); if (!(b > 0)) return n('—', _t('Disco C:').replace('C:', (D.discoLettera || 'C:').toUpperCase()), '', _t('Spazio libero sul disco')); const dl = discoLib(b); /* disco non letto (Go manda vuoto): "—", mai 0 */ return n(dl[0], vert() ? String(dl[1]).split(' ')[0] : dl[1], /* 3.3.3: di lato solo l'unità (GB, TB, MB): "GB liberi" non ci stava */ b / 1073741824 < 9.95 ? 'giallo' : '', _t('Spazio libero sul disco')); }
     case 'ora': return '<span class="t" data-k="ora">' + ora() + '</span><span class="giorno" data-k="gio">' + esc(new Date().toLocaleDateString(LOC, {weekday:'short', day:'numeric'})) + '</span>';
     case 'batteria': { const bt = FZ.batteria; return bt ? n(bt.perc + PCT, bt.carica ? '⚡' : _t('BAT'), !bt.rete && bt.perc <= 20 ? 'rosso' : '', _t('Batteria')) : ''; }
   }
@@ -1901,7 +1936,7 @@ function facciaTasso(){
   // 3.3.1 (sw331-01): conta il gioco vero, non la modalità: passare a Ufficio con il gioco aperto non fa esultare
   if (pg && TV_GIOCO.nome !== pg) TV_GIOCO = {nome: pg, da: ora};
   if (!pg && TV_GIOCO.nome) { if (!UFF && ora - TV_GIOCO.da > 30 * 60000) TV_VINCE = ora + 6000; TV_GIOCO = {nome: '', da: 0}; }
-  const g = new Date(), oggi = g.toDateString(), h = g.getHours();
+  const g = new Date(), oggi = new Date(g.getTime() - 5 * 3600000).toDateString(), h = g.getHours(); // D1-7: la giornata comincia alle 5
   if (TV_GIORNO !== oggi) { const prima = TV_GIORNO || tvGiornoSalvato(); if (prima !== oggi && h >= 5 && h < 12) TV_MATT = ora + 6000; TV_GIORNO = oggi; tvGiornoSalva(oggi); }
   const ev = EV && COSA === 'ev' && STATO === 'avviso' ? EV : null, dv = (ev && ev.dati) || {};
   // 3.3.1 (sw331-01, gra331-25): a isola chiusa i numeri freschi sono quelli della piccola (P), non quelli
@@ -1931,7 +1966,7 @@ function facciaTasso(){
   else if (ora < TV_MSG) f = TV_MSG_CH ? 'chiama' : 'msg';
   else if (ora < TV_USB_FINO) f = 'sorpreso';
   else if (ora < TV_VINCE) f = 'vince';
-  else if (V.gpuTemp >= CALDO_GPU) f = 'caldo';
+  else if (Math.round(V.gpuTemp || 0) >= CALDO_GPU) f = 'caldo'; /* 3.3.3: sul numero che si vede, come statoGenerale (84,6 °C scritto "85°") */
   else if (batBassa) f = 'batteria';
   else if (V.discoLibero > 0 && V.discoLibero < 5e9) f = 'disco';
   else if (tvd.bloccato) f = 'arrabbiato';
@@ -2116,7 +2151,7 @@ function sbirciaEvento(ev){
     case 'caldo': return riga(ico('term', 'caldo'), d.cosa === 'gpu' ? _t('Scheda video molto calda') : _t('Processore molto caldo'), Math.round(d.gradi) + ' °C ' + _t('da più di 10 secondi'));
     case 'pomodoro': return d.fase === 'pausa' ? riga(ico('pausa', 'blu'), _t('Pausa di 5 minuti'), _t('Hai lavorato 25 minuti')) : riga(ico('timer', 'verde'), _t('Si torna al lavoro'), _t('25 minuti di concentrazione'));
     case 'pulizia':
-      if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>', true);
+      if (d.errore) return riga(ico('pulisci', 'caldo'), _t('Pulizia interrotta da un errore'), _t('Apri Tasso per vedere cosa è successo'), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Apri')) + '</button>'); /* 3.3.3: senza "lungo": il titolo su due righe tagliava la frase sotto */
       if (d.annullata) return riga(ico('pulisci', 'caldo'), _t('Pulizia fermata'), d.liberato > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : '');
       return riga(ico('pulisci', d.problemi > 0 ? 'caldo' : 'verde'), _t('Pulizia finita'), (d.liberato > 0 || d.problemi > 0 ? _t('Liberati') + ' ' + fmtByte(d.liberato) : _t('Niente da liberare')) + (d.problemi > 0 ? ' · ' + d.problemi + ' ' + _t(d.problemi === 1 ? 'passaggio saltato o non riuscito' : 'passaggi saltati o non riusciti') : d.secondi > 0 ? ' · ' + oreMin(d.secondi) : ''), '<button class="btn" data-az="paginaPulizia">' + esc(_t('Dettagli')) + '</button>');
     case 'promemoria': return riga(ico('campanella', 'oro'), d.testo, _t('Promemoria delle') + ' ' + oraDi(d.ora), '', true); // tutto il testo: dopo l'avviso il promemoria non c'è più
@@ -2309,7 +2344,8 @@ function disegnaGrande(){
   sfumaApps(); giroPuntini();
   // lo scorrimento resta solo se la vista è la stessa: una vista nuova parte dall'alto
   const c = g.querySelector('.corpo'), v1 = g.querySelector('.vista');
-  if (c) c.scrollTop = (v1 ? v1.dataset.k : '') === k0 ? sc : (k0 === 'vlibgioco' && VISTA === 'lib' ? LIB_SC : 0);
+  // V5: si rimette solo se è cambiato (rimettere lo stesso numero ferma a metà lo scorrimento morbido della rotella in WebView2)
+  if (c) { const st = (v1 ? v1.dataset.k : '') === k0 ? sc : (k0 === 'vlibgioco' && VISTA === 'lib' ? LIB_SC : 0); if (Math.abs(c.scrollTop - st) >= 1) c.scrollTop = st; }
   const r = $('#trRange');
   if (r) r.oninput = () => { $('#trVal').textContent = r.value + PCT; const b = barra(); b.trasparenza = Number(r.value); applicaTema(); clearTimeout(trT); trT = setTimeout(() => azione('trasparenza', r.value), 250); };
   const cc = $('#coloreMio');
@@ -2341,6 +2377,8 @@ document.addEventListener('pointerleave', () => { magX = null; if (!magRaf) magR
 // pochi secondi di dati non si stirano su tutta la larghezza e dove manca il dato la linea si interrompe.
 // lo/hi: scala fissa (percentuali 0-100, FPS da 0); minSp: escursione minima (61↔60 °C non riempie tutta l'altezza)
 // gra331-09: la velocità delle eliche a gradini fissi: cambia solo quando la ventola cambia davvero (se no l'elica salta)
+let VENT_VISTE = new Set(); try { VENT_VISTE = new Set(JSON.parse(localStorage.getItem('tasso.ventoleViste') || '[]')); } catch (e) {}
+function ventolaVista(n){ if (!n || VENT_VISTE.has(n) || VENT_VISTE.size > 40) return; VENT_VISTE.add(n); try { localStorage.setItem('tasso.ventoleViste', JSON.stringify([...VENT_VISTE])); } catch (e) {} }
 const velElica = g => g < 700 ? 2 : g < 1100 ? 1.4 : g < 1600 ? 1 : g < 2300 ? 0.7 : 0.5;
 const sparkPath = (arr, w, h, lo, hi, minSp, posti) => {
   const a = arr.filter(x => typeof x === 'number' && isFinite(x)); if (a.length < 2) return '';
@@ -2628,8 +2666,10 @@ const STRUMENTI = {
     return h + '</div>';
   },
   ventole: () => {
-    const v = D.ventole || [];
-    return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice(0, 4).map(f => '<div class="vent"><span class="elicaG" style="--vel:' + velElica(f.giri) + 's"><svg class="elica" viewBox="0 0 24 24">' + L.elica + '</svg></span><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri).toLocaleString(LOC) + '<small>' + esc(_t('giri/min')) + '</small></span></div>').join('')
+    // 3.3.3: le ferme si mostrano solo se le ho viste girare almeno una volta (su questo PC): così non escono
+    // le prese della scheda madre senza ventola. La lista dei nomi resta tra un'apertura e l'altra.
+    const v = (D.ventole || []).filter(f => { if (f.giri > 0) { ventolaVista(f.nome); return true; } return VENT_VISTE.has(f.nome); });
+    return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice().sort((a, b) => (b.giri > 0) - (a.giri > 0)).slice(0, 6).map(f => f.giri > 0 ? '<div class="vent"><span class="elicaG" style="--vel:' + velElica(f.giri) + 's"><svg class="elica" viewBox="0 0 24 24">' + L.elica + '</svg></span><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri).toLocaleString(LOC) + '<small>' + esc(_t('giri/min')) + '</small></span></div>' : /* 3.3.3: ferma (0 giri), si vede lo stesso */ '<div class="vent ferma"><span class="elicaG"><svg class="elica" viewBox="0 0 24 24">' + L.elica + '</svg></span><span class="t1">' + esc(f.nome) + '</span><span class="g">' + esc(_t('ferma')) + '</span></div>').join('')
       : '<div class="nota">' + esc(D.ventoleFerme ? _t('Nessuna ventola in movimento') : D.hwinfoAperto ? _t('In HWiNFO apri le Impostazioni (l\'ingranaggio) e spunta "Shared Memory Support".') : _t('Windows non dà la velocità delle ventole.')) + (!D.ventoleFerme && !D.hwinfoAperto ? ' <button class="link" data-az="tempCpu" title="' + esc(_t(HW_LICENZA)) + '">' + esc(_t('Tocca qui per aprire HWiNFO e vedere le ventole.')) + '</button>' : '') + '</div>') + '</div>';
   }
 };
@@ -2644,24 +2684,39 @@ function clipNome(){
   return s >= 60 && s % 60 === 0 ? _t('Ultimi {0} min').replace('{0}', s / 60) : _t('Ultimi {0} s').replace('{0}', s);
 }
 function fraQuanto(unix){ const m = Math.round((unix - Date.now() / 1000) / 60); return m < 60 ? _t('tra') + ' ' + Math.max(1, m) + ' min' : oraDi(unix); }
-let USCITE = null, USCERR = '', USCCARICA = false, USCT = 0; // le uscite audio (Cuffie o casse)
+let USCITE = null, USCERR = '', USCCARICA = false, USCT = 0, USCERR_N = 0; // le uscite audio (Cuffie o casse)
 async function caricaUscite(){
   if (USCCARICA) return; USCCARICA = true; USCT = Date.now();
   const prima = JSON.stringify([USCITE, USCERR]);
   try {
     const r = await call('goDockUscite');
-    if (r && Array.isArray(r.lista)) { USCITE = r.lista; USCERR = ''; } else { USCITE = []; USCERR = (r && r.errore) || 'errore'; }
+    // V5 (Sergio 17/12): una lettura andata male (Windows lento, l'audio occupato dai volumi) non toglie l'elenco
+    // che c'è già: l'errore si mostra solo se non c'è niente da mostrare o dopo 3 letture sbagliate di fila
+    if (r && Array.isArray(r.lista)) { USCITE = r.lista; USCERR = ''; USCERR_N = 0; }
+    else if (USCITE && USCITE.length && ++USCERR_N < 3) { /* si tiene l'elenco di prima */ }
+    else { USCITE = []; USCERR = (r && r.errore) || 'errore'; }
   } finally { USCCARICA = false; }
   if (JSON.stringify([USCITE, USCERR]) === prima) return; // rilettura ogni 5 s: si ridisegna solo se è cambiato
   disegnaTutto(); misura();
 }
-let VOLCARICA = false; // una sola richiesta dei volumi alla volta
+let VOLCARICA = false, VOLERR_N = 0; // una sola richiesta dei volumi alla volta
+const senzaVia = (k, v) => k === 'via' ? undefined : v; // H05 (3.3.3): il conto delle letture mancate non è un cambiamento da ridisegnare
 async function caricaVolumi(){
   if (VOLCARICA) return; VOLCARICA = true;
   try {
+    const prima = JSON.stringify([VOLUMI, VOLERR], senzaVia);
     VOLUMI = VOLUMI || null; VOLERR = '';
     const r = await call('goDockVolumi');
-    if (r && Array.isArray(r.lista)) VOLUMI = r.lista; else { VOLUMI = []; VOLERR = (r && r.errore) || 'errore'; }
+    // V5 (Sergio 17/12): come le uscite. Un programma che sparisce per una lettura sola (sessione audio che
+    // si chiude e si riapre) resta ancora 2 letture al suo posto; un errore isolato non toglie la lista.
+    if (r && Array.isArray(r.lista)) {
+      const ora = r.lista.map(v => Object.assign({}, v, {via: 0})), k = (v) => v.exe || v.nome;
+      const ci = new Set(ora.map(k));
+      (VOLUMI || []).forEach((v, i) => { if (!ci.has(k(v)) && (v.via || 0) < 2) ora.splice(Math.min(i, ora.length), 0, Object.assign({}, v, {via: (v.via || 0) + 1})); });
+      VOLUMI = ora; VOLERR_N = 0;
+    } else if (VOLUMI && VOLUMI.length && ++VOLERR_N < 3) { /* si tiene la lista di prima */ }
+    else { VOLUMI = []; VOLERR = (r && r.errore) || 'errore'; }
+    if (JSON.stringify([VOLUMI, VOLERR], senzaVia) === prima) return; // niente di nuovo: niente ridisegno (V5); H05: "via" non conta
   } finally { VOLCARICA = false; }
   disegnaTutto(); misura();
 }
@@ -3096,8 +3151,12 @@ async function cambiaEnergia(voce, rete, min){
   if (r !== 'ok') msg(r && r !== 'no' ? r : 'Non riuscito, riprova.');
   await caricaEnergia(true); // si rilegge da Windows: si vede sempre il valore vero
 }
-const serveEnergia = () => pannelli().indexOf('energia') >= 0 || PEZZI_ORA.indexOf('energia') >= 0 || PEZZI_ORA.indexOf('tempi') >= 0 || PEZZI_ORA.indexOf('eroeEnergia') >= 0;
-setInterval(() => { if (STATO === 'aperto' && serveEnergia()) caricaEnergia(); }, 10000);
+// P29: ogni 10 s solo se il pannello APERTO mostra l'energia; se Energia è solo fra i quadrati (la scritta
+// "80 % · 12 W" sotto il quadrato) ogni 30 s. Prima ogni 10 s con qualsiasi pannello aperto.
+const serveEnergia = () => PEZZI_ORA.indexOf('energia') >= 0 || PEZZI_ORA.indexOf('tempi') >= 0 || PEZZI_ORA.indexOf('eroeEnergia') >= 0;
+const quadratoEnergia = () => pannelli().indexOf('energia') >= 0;
+let ENE_GIRO = 0;
+setInterval(() => { if (STATO !== 'aperto') return; ENE_GIRO++; if (serveEnergia() || (quadratoEnergia() && ENE_GIRO % 3 === 0)) caricaEnergia(); }, 10000);
 
 function cartaTasso(id, nome, sotto, tasto, c){
   if (!haApp(id)) return '';
@@ -3219,7 +3278,7 @@ const PEZZI = {
     const a = FZ.agenda, u = FZ.uso || {}, ok = a && !a.perche && !a.vuota && a.inizio;
     // gra331-36: microfono e webcam dello stesso programma scritti una volta sola; la riunione in corso nella riga in alto
     const sotto = u.mic && u.cam && u.micDa && u.micDa === u.camDa ? _t('Microfono e webcam') + DUE + u.micDa : [u.cam ? _t('Webcam') + DUE + (u.camDa || _t('In uso')) : '', u.mic ? _t('Microfono') + DUE + (u.micDa || _t('In uso')) : ''].filter(Boolean).join(' · ');
-    const inR = FZ.riunione ? _t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione') + ' · ' + _t('da {0}').replace('{0}', oreMin(Date.now() / 1000 - FZ.riunione.da)) : '';
+    const inR = FZ.riunione ? _t(FZ.riunione.app === 'browser' ? 'In chiamata' : 'In riunione') + ' · ' + oreMin(Date.now() / 1000 - FZ.riunione.da) : ''; /* 3.3.3: solo la durata (senza "da"): "In riunione · da 1 h 2 min" veniva tagliato */
     return eroe({c: COL_E.riunione, ico: 'cam', sopra: inR || (ok ? (a.adesso ? _t('ADESSO') : fraQuanto(a.inizio)) : _t('Riunioni')), titolo: ok ? (a.titolo || _t('Appuntamento')) : MIC === true ? _t('Microfono spento') : MIC === false ? _t('Microfono acceso') : MIC === 'errore' ? _t(MICERR || 'Windows non risponde') : '—', // c24: senza microfono mai "acceso"
       sotto: ok ? oraDi(a.inizio) + '–' + oraDi(a.fine) + (sotto ? ' · ' + sotto : '') : sotto,
       tasto: typeof MIC === 'boolean' ? tastoE('data-mic="1"', MIC ? _t('Accendi il microfono') : _t('Spegni il microfono'), MIC ? 'rosso' : 'bianco') : ''});
@@ -3631,7 +3690,7 @@ $('#isola').addEventListener('click', (e) => {
   // (il secondo tocco vale solo dopo 0,8 s: un doppio clic non salta la conferma)
   const dtPul = Date.now() - pulConferma;
   if (d.az === 'pulisci' && livello() >= 4 && !(pulConferma && dtPul > 800 && dtPul < 6000)) {
-    if (!pulConferma || dtPul >= 6000) { pulConferma = Date.now(); msg([_t(NOMI_LIVELLI[livello() - 1]), durataLivello(livello())].filter(Boolean).join(DUE) + '. ' + _t('Premi di nuovo Pulisci per partire.')); }
+    if (!pulConferma || dtPul >= 6000) { pulConferma = Date.now(); msg([_t(NOMI_LIVELLI[livello() - 1]), durataLivello(livello())].filter(Boolean).join(DUE) + '. ' + (((P && P.gioco) || D.gioco) ? _t('Hai un gioco aperto: meglio farla dopo la partita.') + ' ' : '') + _t('Premi di nuovo Pulisci per partire.')); } // P89
     return;
   }
   if (d.az === 'pulisci') pulConferma = 0;
@@ -3670,7 +3729,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.offerta) { azione('offerta', d.offerta); return; }
   // cuffie o casse dalla colonna: passa all'uscita dopo quella di adesso (giro)
   if (d.sordo) { sordoDiscord(); return; }
-  if (d.usccicla) { (async () => { if (!USCITE) { await caricaUscite(); } const l = USCITE || []; if (l.length < 2) { msg(l.length ? _t('C\'è una sola uscita audio accesa.') : _t('Windows non ha dato le uscite audio.')); return; }
+  if (d.usccicla) { (async () => { if (!USCITE) { await caricaUscite(); } const l = (USCITE || []).filter(u => !u.assente); /* H05: senza le uscite che Windows non dà più */ if (l.length < 2) { msg(l.length ? _t('C\'è una sola uscita audio accesa.') : _t('Windows non ha dato le uscite audio.')); return; }
     const i = l.findIndex(u => u.pred), u = l[(i + 1) % l.length];
     const r = await azione('uscita', u.id); if (r === 'ok') { l.forEach(x => { x.pred = x.id === u.id; }); msg(_t('Audio su') + ' ' + u.nome); disegnaTutto(); } setTimeout(caricaUscite, 400); })(); return; }
   if (d.uscita !== undefined) { const u = (USCITE || [])[+d.uscita]; if (!u || u.pred) return;
@@ -3842,8 +3901,8 @@ function lasciaStrumento(e){
   t.righe.forEach(r => { r.style.transform = ''; r.classList.remove('preso', 'sposta'); });
   if (t.a !== t.da) spostaPannello(da, a); else disegnaGrande();
 }
-$('#isola').addEventListener('pointerup', lasciaStrumento);
-$('#isola').addEventListener('pointercancel', lasciaStrumento);
+window.addEventListener('pointerup', lasciaStrumento); // D1-4: il rilascio conta anche fuori dall'isola
+window.addEventListener('pointercancel', lasciaStrumento);
 $('#isola').addEventListener('keydown', (e) => {
   const h = e.target.closest && e.target.closest('.presa'); if (!h || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
   e.preventDefault();
@@ -3885,8 +3944,8 @@ function lasciaQuadro(e){
   const da = +q.b.dataset.pi;
   if (q.a !== da) spostaPannello(da, q.a); else disegnaGrande();
 }
-$('#isola').addEventListener('pointerup', lasciaQuadro);
-$('#isola').addEventListener('pointercancel', lasciaQuadro);
+window.addEventListener('pointerup', lasciaQuadro); // D1-4
+window.addEventListener('pointercancel', lasciaQuadro);
 // col dito: dopo la tenuta il gesto è nostro, la fila non deve scorrere (se no arriva pointercancel)
 document.addEventListener('touchmove', (e) => { if (QUADRO && QUADRO.on) e.preventDefault(); }, {passive: false});
 
@@ -4290,6 +4349,8 @@ window.dock = {
     const posto = s.posto || 'su';
     if (posto !== POSTO) { document.body.classList.remove('p-' + POSTO); POSTO = posto; MIS_RESET(); ALTEZZA_HUB = 0; /* gra331-06: l'altezza dell'altro verso non resta */ }
     if (prima === 'aperto' && STATO !== 'aperto') TV_CHIUSA_DA = Date.now(); // Tasso vivo: da quando il microfono non si rilegge
+    // D1-4: isola chiusa con un quadrato o una riga "tenuti" senza il rilascio: niente blocco dei numeri alla riapertura
+    if (prima === 'aperto' && STATO !== 'aperto') { if (QUADRO) clearTimeout(QUADRO.t); QUADRO = null; TRASC = null; }
     document.body.classList.add('p-' + POSTO);
     document.body.classList.toggle('vert', POSTO === 'sx' || POSTO === 'dx');
     if (s.ufficio !== undefined && !!s.ufficio !== UFF) { UFF = !!s.ufficio; VISTA = ''; }
@@ -4312,7 +4373,7 @@ window.dock = {
     { const ap = STATO === 'aperto'; $('#grande').inert = !ap; $('#piccola').inert = ap; $('#grande').setAttribute('aria-modal', ap ? 'true' : 'false'); }
     disegnaTutto(); misura();
     // appena si apre, batteria e consumo si rileggono: il quadrato Energia ha subito il numero vero
-    if (prima !== 'aperto' && STATO === 'aperto') { if (serveEnergia()) caricaEnergia(); setTimeout(() => { if (STATO === 'aperto') grandezzaAlMassimo(); }, 450); }
+    if (prima !== 'aperto' && STATO === 'aperto') { if (serveEnergia() || quadratoEnergia()) caricaEnergia(); setTimeout(() => { if (STATO === 'aperto') grandezzaAlMassimo(); }, 450); }
   },
   dati(d){
     if (!T_DATI) T_DATI = Date.now();
@@ -4321,9 +4382,10 @@ window.dock = {
     if (d.tv) TVD = d.tv; // 3.3.2: facce nuove
     if ('festa' in d) FESTA = d.festa || '';
     if (d.iconeSiti) ICO_SITI = d.iconeSiti;
-    BROWSER = Array.isArray(d.browser) ? d.browser : [];
-    NEGOZIO = Array.isArray(d.negozio) ? d.negozio : [];
-    DISCORD = d.discord || null;
+    // D1-3: si aggiornano solo se il pacchetto li porta (da chiusa non ci sono: prima tornavano vuoti a ogni pacchetto)
+    if ('browser' in d) BROWSER = Array.isArray(d.browser) ? d.browser : [];
+    if ('negozio' in d) NEGOZIO = Array.isArray(d.negozio) ? d.negozio : [];
+    if ('discord' in d) DISCORD = d.discord || null;
     if (d.piccola) { P = d.piccola; rgbSeServe(); } /* sw331-19: il gioco parte o finisce a isola chiusa: il timer RGB si ferma o riparte */
     if ('pulizia' in d) PUL = d.pulizia || null;
     if (d.modo && typeof d.modo === 'object') { MODO.modo = d.modo.modo || MODO.modo; if (!MODO_CHIESTO || d.modo.inCorso) MODO.inCorso = d.modo.inCorso || ''; }
@@ -4332,7 +4394,7 @@ window.dock = {
     if (d.cpu !== undefined) {
       // correzioni-7: il ping non ancora tornato dopo l'apertura non cancella quello di un attimo fa
       if (!(d.ping > 0) && D.ping > 0 && Date.now() - APERTA_AT < 5000 && STATO === 'aperto') d.ping = D.ping;
-      D = d; D_AT = Date.now(); P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco, gpu: d.gpu, ram: d.ram, discoLibero: d.discoLibero, cpuTemp: d.cpuTemp}; rgbSeServe();
+      D = d; D_AT = Date.now(); P = {fps: d.fps, gpuTemp: d.gpuTemp, cpu: d.cpu, gioco: d.gioco, gpu: d.gpu, ram: d.ram, discoLibero: d.discoLibero, cpuTemp: d.cpuTemp, boost: d.boost}; rgbSeServe();
       spingi('fps', d.fps); spingi('cpuTemp', d.cpuTemp); spingi('gpuTemp', d.gpuTemp); spingi('ping', d.ping);
       spingi('cpu', d.cpu); spingi('gpu', d.gpu); spingi('ram', d.ram);
     }
@@ -4421,6 +4483,8 @@ setInterval(() => {
     call('goDockMicro', 'stato').then(r => {
       const ok = r && r.errore === undefined && r.muto !== undefined;
       if (ok && (MIC === 'errore' || (typeof MIC === 'boolean' && !!r.muto !== MIC))) { MIC = !!r.muto; disegnaTutto(); }
+      /* 3.3.3: microfono staccato mentre l'isola è aperta: Go risponde con un errore, non resta l'ultimo stato letto */
+      else if (!ok && r && r.errore !== undefined && typeof MIC === 'boolean') { MIC = 'errore'; MICERR = r.nonTrovato ? 'Non trovo il microfono' : 'Windows non risponde'; disegnaTutto(); }
     }).finally(() => { MICCARICA = false; });
   }
 }, 5000);
@@ -4437,17 +4501,18 @@ window.addEventListener('contextmenu', (e) => e.preventDefault());
 // ogni 4-7 s, invece di un'animazione infinita che faceva lavorare la pagina a ogni fotogramma
 (function(){
   let n = 0;
-  const giro = () => {
+  const giro = () => { try { // D1-1: un errore qui dentro non deve fermare il timer (il Tasso resterebbe fermo fino al riavvio)
     const pc = $('#piccola'), gr = $('#grande');
-    if (pc && STATO === 'filo' && document.visibilityState !== 'hidden' && !pocoMoto() && !(P && P.gioco) && !FZ.riunione && pc.querySelector('.tv.f-base')) {
+    if (pc && STATO === 'filo' && document.visibilityState !== 'hidden' && !pocoMoto() && !(!UFF && P && P.gioco) && !FZ.riunione && pc.querySelector('.tv:is(.f-base,.f-natale,.f-muto,.f-festa,.f-musica):not(.fermo)')) {
       n++; pc.classList.add('batti'); if (n % 10 === 0) pc.classList.add('guarda'); // fin331-07 A1: lo sguardo circa una volta al minuto
       setTimeout(() => pc.classList.remove('batti', 'guarda'), 3200);
-    } else if (gr && STATO === 'aperto' && document.visibilityState !== 'hidden' && !pocoMoto() && gr.querySelector('.tv.f-coccole:not(.fermo)')) {
+    } else if (gr && STATO === 'aperto' && document.visibilityState !== 'hidden' && !pocoMoto() && gr.querySelector('.tv:is(.f-coccole,.f-natale,.f-muto,.f-festa,.f-musica):not(.fermo)')) {
       // fin331-03: la testa dell'isola aperta (coccole): battito ogni 4-7 s, sguardo, occhiolino e saltino ogni tanto
       n++; const c = ['batti']; if (n % 10 === 0) c.push('guarda'); else if (n % 10 === 4) c.push('saltino'); else if (n % 10 === 7) c.push('occhiolino');
+      if (gr.querySelector('.tv.f-musica:not(.fermo)')) { gr.classList.add('balla'); setTimeout(() => gr.classList.remove('balla'), 3200); } // P30
       gr.classList.add(...c); setTimeout(() => gr.classList.remove('batti', 'guarda', 'saltino', 'occhiolino'), 1500);
     }
-    setTimeout(giro, 4000 + Math.random() * 3000);
+    } finally { setTimeout(giro, 4000 + Math.random() * 3000); }
   };
   setTimeout(giro, 3000);
 })();

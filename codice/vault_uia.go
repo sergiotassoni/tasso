@@ -248,28 +248,43 @@ func elSetValue(e comObj, u16 []uint16) bool {
 
 // insideDocument: il campo sta dentro la pagina (Document) e non nella barra del browser.
 func (u *uia) insideDocument(e comObj) bool {
+	return u.documenti(e, 1) >= 1
+}
+
+// inRiquadro (C3B-N3, punto 3): il campo sta dentro un riquadro (iframe) della pagina, cioè ha sopra di sé
+// due o più documenti. Un riquadro può essere di un altro sito (una pubblicità): lì la proposta non parte
+// da sola (dalla pagina del Portachiavi si può sempre usare Compila).
+func (u *uia) inRiquadro(e comObj) bool {
+	return u.documenti(e, 2) >= 2
+}
+
+// documenti: quanti "Document" ci sono sopra l'elemento (lui compreso), fermandosi a quanti.
+func (u *uia) documenti(e comObj, quanti int) int {
 	w := u.rawWalker()
 	if w == 0 {
-		return false
+		return 0
 	}
 	defer w.release()
+	n := 0
 	cur := e
 	cur.addRef()
 	for i := 0; i < 60 && cur != 0; i++ {
 		if elType(cur) == uiaControlDocument {
-			cur.release()
-			return true
+			if n++; n >= quanti {
+				cur.release()
+				return n
+			}
 		}
 		var p comObj
 		ok := hrOK(w.call(3, uintptr(cur), uintptr(unsafe.Pointer(&p))))
 		cur.release()
 		if !ok {
-			return false
+			return n
 		}
 		cur = p
 	}
 	cur.release()
-	return false
+	return n
 }
 
 // findPassword: il primo campo password visibile dentro la finestra (0 se non c'è).

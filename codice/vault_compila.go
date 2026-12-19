@@ -393,7 +393,9 @@ func vtContesto(u *uia, h uintptr) autotipo.Contesto {
 	_, exe := vtExe(vtPid(h))
 	c := autotipo.Contesto{Exe: exe, Title: vtTitle(h)}
 	if autotipo.Browser[exe] && u != nil {
-		c.Host = autotipo.NormHost(u.browserURL(h))
+		if url := u.browserURL(h); !autotipo.NonProtetta(url) { // C3A-N2: pagina http:// = nessun sito
+			c.Host = autotipo.NormHost(url)
+		}
 	}
 	return c
 }
@@ -422,8 +424,16 @@ type vtVoce struct {
 }
 
 // vtAperto: il portachiavi è aperto? Non fa ripartire i 5 minuti (guardare non è usare).
+// Da usare solo con vaultMu già preso; fuori dal lucchetto c'è vtApertoSicuro.
 func vtAperto() bool {
 	return vaultKey != nil && time.Since(vaultTouched) <= vaultIdle
+}
+
+// vtApertoSicuro (G8-N8): vtAperto con il lucchetto (vaultKey e vaultTouched li cambiano altri fili).
+func vtApertoSicuro() bool {
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	return vtAperto()
 }
 
 func vtMetaDa(items []vaultEntry) {
@@ -796,6 +806,8 @@ func vtLavoro() {
 	runtime.LockOSThread()
 	u, ok := newUIA()
 	if !ok {
+		vtUIAko.Store(true) // G8-N9: "Compila" lo dice, invece di non fare niente
+		scriviAvvio("portachiavi: UI Automation non disponibile, la proposta e Compila non funzionano")
 		return
 	}
 	st := &vtStato{u: u}
@@ -860,6 +872,14 @@ func (st *vtStato) focus() {
 		vtNascondi()
 		return
 	}
+	// G8-N1: prima di chiedere qualunque cosa con UI Automation (che lavora dentro il programma
+	// davanti), il controllo "è un gioco / ha l'anti-cheat": nei giochi Tasso non fa niente.
+	top := vtFg()
+	if top == 0 || vtVietata(top) != "" {
+		st.lascia()
+		vtNascondi()
+		return
+	}
 	e := st.u.focused()
 	if e == 0 {
 		return
@@ -874,16 +894,22 @@ func (st *vtStato) focus() {
 	if elType(e) != uiaControlEdit || !elEnabled(e) || elOffscreen(e) {
 		return
 	}
-	top := vtFg()
-	if top == 0 || !vtStessoProgramma(elPid(e), top) || vtVietata(top) != "" {
-		return
+	if top2 := vtFg(); top2 != top || !vtStessoProgramma(elPid(e), top) {
+		return // la finestra davanti è cambiata nel frattempo, o il campo è di un altro programma
 	}
 	ctx := vtContesto(nil, top)
 	if autotipo.Browser[ctx.Exe] {
 		if !st.u.insideDocument(e) {
 			return // barra degli indirizzi o della ricerca del browser
 		}
-		ctx.Host = autotipo.NormHost(st.u.browserURL(top))
+		if st.u.inRiquadro(e) {
+			return // C3B-N3 (3): campo dentro un riquadro (iframe), forse di un altro sito: niente proposta
+		}
+		url := st.u.browserURL(top)
+		ctx.Host = autotipo.NormHost(url)
+		if autotipo.NonProtetta(url) { // C3A-N2: pagina non protetta (http://): niente proposta
+			ctx.Host = ""
+		}
 		if ctx.Host == "" {
 			return
 		}
@@ -1007,7 +1033,7 @@ func (st *vtStato) salva() {
 		vtFatto(m)
 		return
 	}
-	if !vtAperto() {
+	if !vtApertoSicuro() {
 		vtMostraTasso("onVaultShow", map[string]interface{}{})
 		return
 	}
@@ -1067,7 +1093,7 @@ func (st *vtStato) genera(pw []uint16) {
 		vtFatto(m)
 		return
 	}
-	if !vtAperto() {
+	if !vtApertoSicuro() {
 		vtMostraTasso("onVaultShow", map[string]interface{}{})
 		return
 	}
@@ -1096,7 +1122,7 @@ func (st *vtStato) genera(pw []uint16) {
 		}
 	}
 	e := vaultEntry{Site: nome, User: st.u.findUser(st.top), Pw: windows.UTF16ToString(pw), Web: web}
-	r := vaultSave(e)
+	r := vaultSalva(e)
 	e.Pw = ""
 	switch r {
 	case "ok":
@@ -1111,7 +1137,7 @@ func (st *vtStato) genera(pw []uint16) {
 // riempiPw: la password creata nella finestra Salva va anche nei campi password del sito.
 func (st *vtStato) riempiPw(pw []uint16, top uintptr) {
 	defer clear(pw)
-	if !st.valido || top == 0 || top != st.top || len(pw) < 2 || pw[0] == 0 || vtVietata(top) != "" || !vtAperto() {
+	if !st.valido || top == 0 || top != st.top || len(pw) < 2 || pw[0] == 0 || vtVietata(top) != "" || !vtApertoSicuro() {
 		return
 	}
 	if !vtPortaDavanti(top) || !st.stessoSito(top) {
@@ -1288,12 +1314,25 @@ func (st *vtStato) chiedi(id string, voce autotipo.Voce, ultima uintptr) {
 
 // ---------------- avvio e collegamenti con la pagina ----------------
 
-func vtInvia(r vtRichiesta) {
-	select {
-	case vtReq <- r:
-	default: // coda piena: un evento di fuoco in meno non fa danni
+// vtUIAko (G8-N9): UI Automation non è partita, il filo del Portachiavi non c'è: nessuno legge la coda.
+var vtUIAko atomic.Bool
+
+// vtInvia: false se la richiesta non è entrata (coda piena o filo del Portachiavi fermo). Un evento di
+// fuoco in meno non fa danni; per "Compila" la pagina lo dice. La password dentro una richiesta
+// buttata si azzera subito (G8-N9).
+func vtInvia(r vtRichiesta) bool {
+	if !vtUIAko.Load() {
+		select {
+		case vtReq <- r:
+			return true
+		default:
+		}
 	}
+	clear(r.pw)
+	return false
 }
+
+const msgNonCompilo = "Adesso non riesco a compilare: riprova tra un attimo."
 
 // startVaultFill accende la parte "proposta/compila" del portachiavi (finestrella e ascolto del campo
 // attivo). Parte solo se il portachiavi esiste (all'avvio) o appena viene creato: chi non lo usa non ha
@@ -1314,11 +1353,15 @@ func bindVaultFill(w webview2.WebView) {
 	_ = w.Bind("goVaultFillAccept", func() string { return vaultFillAccept() })
 	_ = w.Bind("goVaultFillKey", func(c uint32) string { return vaultFillKey(c) })
 	_ = w.Bind("goVaultFill", func(id string) string {
-		vtInvia(vtRichiesta{tipo: vrCompila, id: id})
+		if !vtInvia(vtRichiesta{tipo: vrCompila, id: id}) {
+			return msgNonCompilo // G8-N9
+		}
 		return "ok"
 	})
 	_ = w.Bind("goVaultFillTo", func(id, token string) string {
-		vtInvia(vtRichiesta{tipo: vrCompilaA, id: id, token: token})
+		if !vtInvia(vtRichiesta{tipo: vrCompilaA, id: id, token: token}) {
+			return msgNonCompilo // G8-N9
+		}
 		return "ok"
 	})
 }

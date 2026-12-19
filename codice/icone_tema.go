@@ -199,7 +199,8 @@ func aggiornaCollegamenti(id uint16) {
 	defer collegamMu.Unlock()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil {
+	// G4-8: anche con S_FALSE (già aperto su questo filo) la chiusura va fatta
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil || err == windows.Errno(1) {
 		defer windows.CoUninitialize()
 	}
 	visti := map[string]bool{}

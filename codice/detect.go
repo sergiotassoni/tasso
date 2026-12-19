@@ -62,7 +62,8 @@ try {
     if ($off.Count) { F 'of_print_offline' 'p' ('Stampante "offline": ' + (($off | Select-Object -First 3 | ForEach-Object { $_.Name }) -join ', ') + '.') }
     if ($pr.Count -and -not @($pr | Where-Object { $_.Name -match 'Microsoft Print to PDF' }).Count) { F 'of_print_pdf' 'c' 'Manca la stampante "Microsoft Print to PDF" (serve per salvare in PDF da qualsiasi programma).' }
     $stuck = @($pr | ForEach-Object { Get-PrintJob -PrinterName $_.Name -ErrorAction SilentlyContinue } | Where-Object { $_.SubmittedTime -lt (Get-Date).AddHours(-2) })
-    if ($stuck.Count) { F 'of_print_offline' 'p' ('Ci sono ' + $stuck.Count + ' stampe bloccate in coda da più di 2 ore.') }
+    # V1 (3.3.3): le stampe bloccate le toglie fix_print (svuota la coda); of_print_offline riavvia solo lo spooler
+    if ($stuck.Count) { F 'fix_print' 'p' ('Ci sono ' + $stuck.Count + ' stampe bloccate in coda da più di 2 ore.') }
   }
 } catch { Salta }
 }
@@ -107,7 +108,8 @@ try {
 try {
   [void][Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime]
   $cp = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile()
-  if ($cp -and [string]$cp.GetConnectionCost().NetworkCostType -match 'Fixed|Variable') { if ([string]$A.profile -eq 'ufficio') { F 'of_metered' 'p' ('La rete "' + $cp.ProfileName + '" è segnata "a consumo": aggiornamenti e OneDrive restano fermi.') } else { F 'of_metered' 'p' ('La rete "' + $cp.ProfileName + '" è segnata "a consumo": aggiornamenti e download (anche dei giochi) restano fermi.') } }
+  # V1 (3.3.3): l'hotspot del telefono non è un problema (of_metered lo lascia a consumo apposta): stesso filtro del passo
+  if ($cp -and [string]$cp.GetConnectionCost().NetworkCostType -match 'Fixed|Variable' -and [string]$cp.ProfileName -notmatch '^(iPhone|Android|Galaxy|Redmi|Xiaomi|POCO|Huawei|Pixel|OnePlus|Oppo|Motorola|moto|Honor|Realme)|\b(Hotspot|Tethering|AndroidAP)\b') { if ([string]$A.profile -eq 'ufficio') { F 'of_metered' 'p' ('La rete "' + $cp.ProfileName + '" è segnata "a consumo": aggiornamenti e OneDrive restano fermi.') } else { F 'of_metered' 'p' ('La rete "' + $cp.ProfileName + '" è segnata "a consumo": aggiornamenti e download (anche dei giochi) restano fermi.') } }
 } catch { Salta }
 try {
   foreach ($m in @(Get-ChildItem -LiteralPath 'HKCU:\Network' -ErrorAction SilentlyContinue)) {

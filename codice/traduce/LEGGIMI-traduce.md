@@ -120,7 +120,7 @@ codice). Le librerie di frasi sono in `dati\` (vedi `dati\libreria-giochi-liberi
 
 ## Versione 0.15 (22/11/2026): schermo nero corretto
 
-- Sul PC di Sergio la cattura veloce di Windows (duplicazione del desktop) restituisce
+- Sul PC di prova la cattura veloce di Windows (duplicazione del desktop) restituisce
   un'immagine tutta nera quando i monitor sono accesi; la cattura classica invece vede tutto.
   Ora, se la cattura veloce dà nero e quella classica no, uso la classica. Ignoro anche i
   fotogrammi "solo mouse" che non contengono l'immagine.
@@ -128,10 +128,10 @@ codice). Le librerie di frasi sono in `dati\` (vedi `dati\libreria-giochi-liberi
   (6 cambi, scritte giuste).
 - Giochi Unity molto recenti (6.6, come Moon Sweepers): si traducono sullo schermo, e la
   procedura lo dice in una riga. La traduzione dentro il gioco per loro non c'è (gli strumenti
-  liberi non li leggono ancora: BepInEx issue 1428, Il2CppInterop issue 295); scelta di Sergio:
+  liberi non li leggono ancora: BepInEx issue 1428, Il2CppInterop issue 295); scelta del progetto:
   basta lo schermo.
 
-## Versione 0.14 (22/11/2026): correzioni dopo la prova di Sergio su Moon Sweepers
+## Versione 0.14 (22/11/2026): correzioni dopo la prova su Moon Sweepers
 
 - **Cosa era successo**: Moon Sweepers è fatto con Unity 6.6 (dati IL2CPP versione 108). Gli
   strumenti liberi (BepInEx) leggono fino alla 106: la traduzione dentro il gioco non è partita
@@ -243,7 +243,7 @@ anti-cheat. Traduzione e velocità uguali alla 0.7.
 
 ## Versione 0.7 (22/11/2026): traduzione migliore
 
-| 1000 frasi, dal vivo sul PC di Sergio | 0.6 | 0.7 |
+| 1000 frasi, dal vivo sul PC di prova | 0.6 | 0.7 |
 |---|---|---|
 | Traduttore veloce (Mozilla) | 69,1 · 11 ms | **70,3** · 20 ms (modello 2.1 di Firefox) |
 | Veloce + correttore IA tutto sulla scheda | 70,7 (Qwen3-8B) | **73,0** (EuroLLM-9B) · 0,37 s · 5,2 GB |
@@ -260,7 +260,7 @@ anti-cheat. Traduzione e velocità uguali alla 0.7.
 
 ## Versione 0.6 (22/11/2026, sera): sotto mezzo secondo
 
-Misure dal vivo sul PC di Sergio (exe di collaudo, stesso codice dell'exe 0.6):
+Misure dal vivo sul PC di prova (exe di collaudo, stesso codice dell'exe 0.6):
 
 | Cosa | Prima | Adesso |
 |---|---|---|
@@ -285,7 +285,7 @@ funziona davvero: va verificata con il monitor acceso e un gioco vero.
 ## Versione 0.5 (22/11/2026, pomeriggio)
 
 - Voci più veloci: whisper con contesto audio di 10 s invece di 30 (`-ac 512`): 1,1 s → 0,45 s a
-  battuta sul Ryzen 7 3800XT, stessa precisione. Sottotitolo finale **0,8-0,9 s dopo la fine della
+  battuta sul PC di prova, stessa precisione. Sottotitolo finale **0,8-0,9 s dopo la fine della
   voce** (prima 1,5 s); sottotitolo **provvisorio** mentre il personaggio parla ancora (circa 2 s
   dopo l'inizio della frase, con "…"). Collaudo: 66 parole su 67 con musica sotto a -10 dB.
 - Trovati con le 10 foto del programma vero e corretti: parte del gioco non tradotta se la finestra
@@ -303,7 +303,7 @@ giochi, non manda dati, scarica solo file con impronta dopo il sì. In più: chi
 motore IA, file dei motori controllati prima dell'avvio, modalità di prova solo nell'exe di collaudo
 (`go build -tags collaudo`).
 
-Numeri dal vivo sul PC di Sergio (exe 0.4, misura corretta):
+Numeri dal vivo sul PC di prova (exe 0.4, misura corretta):
 
 | Prova | Risultato |
 |---|---|
@@ -336,7 +336,7 @@ OpenAI Whisper base inglese, MIT, con rilevatore di voce Silero, MIT), le traduc
 il correttore IA, se c'è) e mostra il sottotitolo italiano in basso sulla finestra in primo piano.
 Funziona anche con filmati e video. Si scarica una volta sola, dopo il sì (circa 150 MB).
 
-Collaudo dal vivo sul PC di Sergio: 5 frasi fatte uscire dalle casse, **67 parole su 67 capite**,
+Collaudo dal vivo sul PC di prova: 5 frasi fatte uscire dalle casse, **67 parole su 67 capite**,
 sottotitolo italiano circa **1 s** dopo la chiusura della battuta (più 0,45 s di pausa che serve per
 capire che la frase è finita). Provato con una voce sintetica di Windows, non ancora con un gioco vero
 con musica ed effetti sopra.
@@ -348,7 +348,7 @@ negli appunti, **Ctrl+V** e invii. Oppure scrivi nella casella "Chat del gioco i
 Mozilla italiano→inglese (MPL-2.0, 22 MB, impronte dal registro ufficiale Bergamot). Collaudo: 8
 frasi da chat tradotte in 11-24 ms, appunti con accenti giusti, tasto provato.
 
-## Collaudo dal vivo del 22/11/2026 (PC di Sergio: Ryzen 7 3800XT, 48 GB, RX 6700 XT 12 GB)
+## Collaudo dal vivo del 22/11/2026 (PC di prova)
 
 Fatto con `TassoTraduce.exe --collaudo "C:\cartella" [--anche-meta 200]`: il programma vero, Mozilla
 dentro WebView2, IA con llama.cpp Vulkan, senza toccare memoria e librerie dell'utente.

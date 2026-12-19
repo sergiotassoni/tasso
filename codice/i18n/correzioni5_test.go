@@ -83,10 +83,15 @@ func TestCorrezioni5GuardiaRiunioneFine(t *testing.T) {
 	if !strings.Contains(s, "func() {\n\t\t\t\tdefer riunioneModo.RiunioneFine()") {
 		t.Error("guardia a fine chiamata: RiunioneFine in defer")
 	}
-	ot := corpo4(t, s, "func officeSpegniTutto(")
-	a, b := strings.Index(ot, "riunioneModo.RiunioneInizia()"), strings.Index(ot, "Fine-Riunione 'Tasso tolto dal PC'")
-	if a < 0 || b < a || !strings.Contains(ot, "defer riunioneModo.RiunioneFine()") {
+	// 3.3.3: lo spegnimento con la guardia è in riunioneSpegniSeAccesa (lo usano anche "Rimetti tutto
+	// com'era" e Torna indietro); officeSpegniTutto la chiama con il motivo "Tasso tolto dal PC".
+	rs := corpo4(t, s, "func riunioneSpegniSeAccesa(")
+	a, b := strings.Index(rs, "riunioneModo.RiunioneInizia()"), strings.Index(rs, "Fine-Riunione '")
+	if a < 0 || b < a || !strings.Contains(rs, "defer riunioneModo.RiunioneFine()") {
 		t.Error("Togli Tasso: Fine-Riunione solo con la guardia presa")
+	}
+	if ot := corpo4(t, s, "func officeSpegniTutto("); !strings.Contains(ot, `riunioneSpegniSeAccesa("Tasso tolto dal PC")`) {
+		t.Error("Togli Tasso: deve spegnere la riunione con riunioneSpegniSeAccesa")
 	}
 }
 

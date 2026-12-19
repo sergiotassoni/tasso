@@ -67,14 +67,15 @@ func TestPulizia332Script(t *testing.T) {
 	}
 }
 
-// Test Boost (decisione con Sergio): 60 s senza e 60 s con il Boost, 10 s di riscaldamento scartati
-// dopo l'accensione; in tutto circa 2 minuti e mezzo.
+// Test Boost: 3.3.3 (P24, E7 M1, test aggiornato apposta dal lotto B): 4 giri da 45 s (senza, con,
+// senza, con), 15 s scartati dopo l'accensione, 30 s dopo lo spegnimento, 10 s per tornare nel gioco
+// (45 s se il Boost era acceso); in tutto circa 4 minuti.
 func TestProvaBoostTempi(t *testing.T) {
-	if provaSecondi != 60 || provaRiscaldamento != 10 || provaAttesa != 10 {
+	if provaSecondi != 45 || provaRiscaldamento != 15 || provaAttesa != 10 || provaCalmaGiro != 30 || provaCalma != 45 {
 		t.Errorf("tempi del Test Boost: misura %d s, riscaldamento %d s, attesa %d s", provaSecondi, provaRiscaldamento, provaAttesa)
 	}
-	if tot := provaAttesa + provaSecondi + provaRiscaldamento + provaSecondi; tot < 130 || tot > 160 {
-		t.Errorf("durata totale %d s: i testi dicono circa 2 minuti e mezzo", tot)
+	if m := provaMinuti(provaAttesa); m != 4 {
+		t.Errorf("durata %d minuti: i testi dicono circa 4 minuti", m)
 	}
 	if !strings.HasPrefix(provaAnnullata, "Test annullato: ") {
 		t.Error("la frase del test annullato deve iniziare con \"Test annullato: \"")

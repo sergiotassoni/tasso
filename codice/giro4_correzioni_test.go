@@ -105,7 +105,7 @@ func TestG4DiceSvuotataSoloSeVero(t *testing.T) {
 // giro 4 (fratello di G4-07): la copia di Tasso in Programmi vuole il CN esatto del certificato di
 // Sergio (prima bastava che il soggetto contenesse "Sergio Tassoni").
 func TestG4SoggettoDiTasso(t *testing.T) {
-	si := []string{"CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Arcola, S=Liguria, C=IT",
+	si := []string{"CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Roma, S=RM, C=IT",
 		"CN=Open Source Developer Sergio Tassoni", `CN="Open Source Developer Sergio Tassoni", O=Open Source Developer`}
 	no := []string{"", "CN=Sergio Tassoni", "CN=Sergio Tassoni Fake, O=Evil", "CN=Open Source Developer Sergio Tassoni Fake, O=x",
 		"O=Open Source Developer Sergio Tassoni", "CN=Evil, O=Open Source Developer Sergio Tassoni", "CN=open source developer sergio tassoni"}

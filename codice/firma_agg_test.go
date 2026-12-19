@@ -10,7 +10,7 @@ func TestAssemblaggioFirmaCertificatoRinnovato(t *testing.T) {
 	certum := []string{"CN=Certum Code Signing 2021 CA", "O=Asseco Data Systems S.A.", "C=PL"}
 	altraCA := []string{"CN=Sectigo Public Code Signing CA R36", "O=Sectigo Limited", "C=GB"}
 	finta := []string{"CN=Certum Code Signing 2021 CA", "O=Asseco Data Systems S.A.", "C=PL"} // nome uguale, ma la firma non è valida (sotto)
-	vero := "CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Arcola, S=Liguria, C=IT"
+	vero := "CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Roma, S=RM, C=IT"
 	cur := sigFull{sigInfo{Status: "Valid", Subject: vero}, certum}
 	f := func(stato, soggetto string, emittente []string) sigFull {
 		return sigFull{sigInfo{Status: stato, Subject: soggetto}, emittente}
@@ -21,10 +21,10 @@ func TestAssemblaggioFirmaCertificatoRinnovato(t *testing.T) {
 		ok   bool
 	}{
 		{"stesso certificato", f("Valid", vero, certum), true},
-		{"rinnovato: altra città e provincia", f("Valid", "CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Genova, S=Liguria, C=IT", certum), true},
-		{"rinnovato: un campo in più", f("Valid", "E=x@y.it, CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Arcola, S=Liguria, C=IT", certum), true},
-		{"…Tassoni Fake", f("Valid", "CN=Open Source Developer Sergio Tassoni Fake, O=Open Source Developer, L=Arcola, S=Liguria, C=IT", certum), false},
-		{"maiuscole diverse", f("Valid", "CN=OPEN SOURCE DEVELOPER SERGIO TASSONI, O=Open Source Developer, L=Arcola, S=Liguria, C=IT", certum), false},
+		{"rinnovato: altra città e provincia", f("Valid", "CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Milano, S=MI, C=IT", certum), true},
+		{"rinnovato: un campo in più", f("Valid", "E=x@y.it, CN=Open Source Developer Sergio Tassoni, O=Open Source Developer, L=Roma, S=RM, C=IT", certum), true},
+		{"…Tassoni Fake", f("Valid", "CN=Open Source Developer Sergio Tassoni Fake, O=Open Source Developer, L=Roma, S=RM, C=IT", certum), false},
+		{"maiuscole diverse", f("Valid", "CN=OPEN SOURCE DEVELOPER SERGIO TASSONI, O=Open Source Developer, L=Roma, S=RM, C=IT", certum), false},
 		{"nome con virgola tra virgolette", f("Valid", `CN="Open Source Developer Sergio Tassoni, Fake", O=Open Source Developer, C=IT`, certum), false},
 		{"due CN", f("Valid", "CN=Open Source Developer Sergio Tassoni, CN=Altro, C=IT", certum), false},
 		{"CN con un altro attributo (+)", f("Valid", "CN=Open Source Developer Sergio Tassoni + OU=Altro, C=IT", certum), false},

@@ -156,8 +156,10 @@ func askRunningInstance(level string) bool {
 // listenAutoRequests: la copia aperta aspetta le richieste e avvia la pulizia nella sua finestra.
 func listenAutoRequests() {
 	name, _ := windows.UTF16PtrFromString("Local\\TassoAutoRun")
-	ev, err := windows.CreateEvent(nil, 0, 0, name)
-	if err != nil {
+	// P38-E2: con ERROR_ALREADY_EXISTS CreateEvent restituisce lo stesso una maniglia buona (e un errore):
+	// prima la copia aperta smetteva di ascoltare. Conta solo la maniglia.
+	ev, _ := windows.CreateEvent(nil, 0, 0, name)
+	if ev == 0 {
 		return
 	}
 	go func() {
@@ -311,7 +313,8 @@ func maybeAutoExit() {
 // occupatoPerPulizia: c'è un gioco aperto o una chiamata in corso (Modalità riunione accesa o un
 // programma che usa il microfono): la pulizia programmata aspetta.
 func occupatoPerPulizia() bool {
-	if runningGame() != "" {
+	// C1A-5-E2: anche un programma a schermo intero davanti (gioco non riconosciuto, film, presentazione)
+	if runningGame() != "" || primoPianoSchermoIntero() {
 		return true
 	}
 	if _, err := os.Stat(fileUfficio("riunione")); err == nil {

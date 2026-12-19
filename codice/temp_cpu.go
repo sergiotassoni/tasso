@@ -45,7 +45,9 @@ func leggiHWiNFO() (tempcpu.Lettura, bool) {
 // leggiMemoriaHWiNFO: una copia della memoria condivisa di HWiNFO (intestazione, sensori e letture),
 // se HWiNFO è aperto con "Shared Memory Support". Serve alla temperatura e alle ventole di Tasso Dock.
 func leggiMemoriaHWiNFO() ([]byte, bool) {
-	for _, nome := range []string{`Global\HWiNFO_SENS_SM2`, `HWiNFO_SENS_SM2`} {
+	// 3.3.3 (C1B-14): solo il nome Global\, che crea HWiNFO (da amministratore). Quello senza Global\
+	// lo può creare qualunque programma dell'utente e dare a Tasso una temperatura finta.
+	for _, nome := range []string{`Global\HWiNFO_SENS_SM2`} {
 		p, err := windows.UTF16PtrFromString(nome)
 		if err != nil {
 			continue
@@ -60,6 +62,10 @@ func leggiMemoriaHWiNFO() ([]byte, bool) {
 	}
 	return nil, false
 }
+
+// maxMemoriaHWiNFO (3.3.3, C1B-14): al massimo 4 MB copiati per lettura (migliaia di sensori): prima
+// un'intestazione falsa poteva far copiare 64 MB ogni pochi secondi.
+const maxMemoriaHWiNFO = 4 << 20
 
 func leggiVistaHWiNFO(h windows.Handle) (b []byte, ok bool) {
 	// Un errore di accesso alla memoria (non dovrebbe succedere: non leggo mai oltre RegionSize e
@@ -89,7 +95,7 @@ func leggiVistaHWiNFO(h windows.Handle) (b []byte, ok bool) {
 		return nil, false
 	}
 	n := hdr.Dimensione()
-	if n > size {
+	if n > size || n > maxMemoriaHWiNFO {
 		return nil, false
 	}
 	return copiaDa(addr, n), true

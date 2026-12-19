@@ -133,3 +133,104 @@ func PreparaINI(b []byte, chiavi [][2]string) (nuovo []byte, cambiato, ok bool) 
 	}
 	return []byte(t), true, true
 }
+
+// ---- 3.3.3 (C1A-13): "com'era" delle impostazioni dell'HWiNFO dell'utente ----
+// Quando Tasso scrive le sue chiavi nell'HWiNFO64.INI di un HWiNFO che è dell'utente (non la copia di
+// Tasso), prima si segna i valori di prima; "Rimetti tutto com'era" e "Togli Tasso" li rimettono.
+
+// ValoriPrima: per ogni chiave, "1"+valore se c'è nella sezione [Settings], "0" se non c'è.
+func ValoriPrima(testo string, chiavi [][2]string) map[string]string {
+	righe := strings.Split(strings.ReplaceAll(strings.TrimPrefix(testo, string(bomUTF8)), "\r\n", "\n"), "\n")
+	out := map[string]string{}
+	for _, kv := range chiavi {
+		out[kv[0]] = "0"
+	}
+	dentro := false
+	for _, r := range righe {
+		t := strings.TrimSpace(r)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			dentro = strings.EqualFold(t, "[Settings]")
+			continue
+		}
+		if !dentro {
+			continue
+		}
+		k, v, ok := strings.Cut(r, "=")
+		if !ok {
+			continue
+		}
+		for _, kv := range chiavi {
+			if strings.EqualFold(strings.TrimSpace(k), kv[0]) {
+				if _, gia := out[kv[0]]; gia && out[kv[0]] == "0" {
+					out[kv[0]] = "1" + strings.TrimSpace(v)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// IniRimetti: il testo con le chiavi rimesse com'erano (prima: "1"+valore = rimetti quel valore,
+// "0" = la chiave non c'era: si toglie). Le altre righe restano identiche. Vero se è cambiato qualcosa.
+func IniRimetti(testo string, prima map[string]string) (string, bool) {
+	var metti [][2]string
+	togli := map[string]bool{}
+	for k, v := range prima {
+		switch {
+		case strings.HasPrefix(v, "1"):
+			metti = append(metti, [2]string{k, v[1:]})
+		case v == "0":
+			togli[strings.ToLower(k)] = true
+		}
+	}
+	cambiato := false
+	if len(metti) > 0 {
+		testo, cambiato = IniConChiavi(testo, metti)
+	}
+	if len(togli) == 0 {
+		return testo, cambiato
+	}
+	nl := "\r\n"
+	if !strings.Contains(testo, "\r\n") && strings.Contains(testo, "\n") {
+		nl = "\n"
+	}
+	righe := strings.Split(strings.ReplaceAll(testo, "\r\n", "\n"), "\n")
+	if len(righe) > 0 && righe[len(righe)-1] == "" {
+		righe = righe[:len(righe)-1]
+	}
+	var out []string
+	dentro := false
+	for _, r := range righe {
+		t := strings.TrimSpace(r)
+		if strings.HasPrefix(t, "[") && strings.HasSuffix(t, "]") {
+			dentro = strings.EqualFold(t, "[Settings]")
+		} else if dentro {
+			if k, _, ok := strings.Cut(r, "="); ok && togli[strings.ToLower(strings.TrimSpace(k))] {
+				cambiato = true
+				continue
+			}
+		}
+		out = append(out, r)
+	}
+	return strings.Join(out, nl) + nl, cambiato
+}
+
+// RimettiINI: come IniRimetti, sui byte del file vero (stesse regole di PreparaINI: BOM che resta,
+// UTF-16 mai toccato).
+func RimettiINI(b []byte, prima map[string]string) (nuovo []byte, cambiato, ok bool) {
+	if bytes.HasPrefix(b, []byte{0xFF, 0xFE}) || bytes.HasPrefix(b, []byte{0xFE, 0xFF}) || bytes.IndexByte(b, 0) >= 0 {
+		return nil, false, false
+	}
+	bom := bytes.HasPrefix(b, bomUTF8)
+	if bom {
+		b = b[len(bomUTF8):]
+	}
+	t, cambiato := IniRimetti(string(b), prima)
+	if !cambiato {
+		return nil, false, true
+	}
+	if bom {
+		return append(append([]byte(nil), bomUTF8...), t...), true, true
+	}
+	return []byte(t), true, true
+}

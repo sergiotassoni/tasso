@@ -234,7 +234,7 @@ func percorsoFinale(h windows.Handle) string {
 // apriCartellaPerNome: apre una cartella partendo dal suo nome completo (qui le giunzioni SOPRA e
 // sulla cartella stessa si seguono: per questo dopo si controlla dove porta davvero).
 func apriCartellaPerNome(p string) (windows.Handle, error) {
-	u, err := windows.UTF16PtrFromString(p)
+	u, err := windows.UTF16PtrFromString(percorsoLungo(p)) // P37: anche oltre i 260 caratteri
 	if err != nil {
 		return 0, err
 	}
@@ -796,7 +796,9 @@ func elencoAmmessi() cartelleAmmesse {
 	}
 	if w := c.Win; w != "" {
 		for _, s := range []string{"Temp", `SoftwareDistribution\Download`, "Minidump", "LiveKernelReports",
-			`ServiceProfiles\LocalService\AppData\Local\Temp`, `ServiceProfiles\NetworkService\AppData\Local\Temp`} {
+			`ServiceProfiles\LocalService\AppData\Local\Temp`, `ServiceProfiles\NetworkService\AppData\Local\Temp`,
+			// C2B-6-E2 (richiesta del lotto E1): le copie .old lasciate dalla riparazione di Windows Update
+			`SoftwareDistribution.old`, `System32\catroot2.old`} {
 			add(&a.intere, filepath.Join(w, s))
 		}
 		if sd := filepath.VolumeName(w); sd != "" {
@@ -833,6 +835,8 @@ func elencoAmmessi() cartelleAmmesse {
 	add(&a.intere, filepath.Join(cartellaTasso(), "lavoro"))
 	add(&a.mai, filepath.Join(cartellaTasso(), "lavoro", "copie-giochi")) // traduce/copie_protette.go
 	add(&a.mai, filepath.Join(cartellaTasso(), "lavoro", "mod"))
+	// T1-N14: i file del Telecomando (telefoni collegati, deposito) non si cancellano mai
+	add(&a.mai, filepath.Join(cartellaTasso(), "lavoro", "telecomando"))
 	if c.TempTasso != "" {
 		add(&a.intere, c.TempTasso)
 	}

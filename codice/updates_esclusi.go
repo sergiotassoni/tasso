@@ -12,9 +12,60 @@ package main
 // "n:" e "x:" (nome senza numeri) restano solo per toglierle, se c'erano dalla 3.3.2 di prova.
 
 import (
+	"regexp"
 	"strings"
+	"sync"
 	"unicode/utf8"
 )
+
+// P76 (3.3.3): il programma per la firma digitale (proCertum SmartSign, SimplySign Desktop) è escluso di
+// base: aggiornarlo mentre si firma interrompe la firma. Non si scrive niente in settings.json (gli
+// aggiornamenti non cambiano le scelte degli utenti): l'esclusione è "virtuale", aggiunta all'elenco
+// che va alla pagina. Se l'utente rimette la spunta si ricorda "+:" + id e da lì vale la sua scelta.
+var updFirmaRe = regexp.MustCompile(`(?i)procertum|simply\s*sign|\bcertum\b`)
+
+const updInclusoPre = "+:" // "+:id": l'utente ha rimesso la spunta a un programma escluso di base
+
+var (
+	updFirmaMu  sync.Mutex
+	updFirmaIds []string // id (minuscoli) dei programmi per la firma nell'ultimo elenco letto
+)
+
+// updFirma: il programma (nome e id di winget) è quello per la firma digitale?
+func updFirma(nome, id string) bool { return updFirmaRe.MatchString(nome + " " + id) }
+
+// updFirmaRicorda: dall'ultimo elenco (updatesList) gli id dei programmi per la firma.
+func updFirmaRicorda(ids []string) {
+	updFirmaMu.Lock()
+	updFirmaIds = append([]string{}, ids...)
+	updFirmaMu.Unlock()
+}
+
+// updEsclusoDiBase: id di un programma per la firma che l'utente non ha rimesso fra quelli da aggiornare.
+func updEsclusoDiBase(elenco []string, id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if id == "" {
+		return false
+	}
+	updFirmaMu.Lock()
+	trovato := false
+	for _, f := range updFirmaIds {
+		if f == id {
+			trovato = true
+			break
+		}
+	}
+	updFirmaMu.Unlock()
+	if !trovato {
+		return false
+	}
+	for _, e := range elenco {
+		if strings.EqualFold(e, updInclusoPre+id) {
+			return false
+		}
+	}
+	return true
+}
 
 const updEsclusiMax = 500
 
@@ -88,17 +139,69 @@ func updEsclusiSalva(chiavi []string, fuori bool) string {
 	if len(chiavi) > 4 {
 		chiavi = chiavi[:4] // un programma: id, nome esatto (e le due chiavi vecchie da togliere), niente di più
 	}
-	if updateSettings(func(s *Settings) { s.UpdEsclusi = updEsclusiCambia(s.UpdEsclusi, chiavi, fuori) }) {
+	// P76: per un programma escluso di base la scelta dell'utente si ricorda con "+:" + id (rimesso) o
+	// togliendo "+:" + id (tolto di nuovo).
+	var piu []string
+	for _, k := range chiavi {
+		k = strings.ToLower(strings.TrimSpace(k))
+		if k != "" && !strings.Contains(k, ":") && updFirmaNota(k) {
+			piu = append(piu, updInclusoPre+k)
+		}
+	}
+	if updateSettings(func(s *Settings) {
+		s.UpdEsclusi = updEsclusiCambia(s.UpdEsclusi, chiavi, fuori)
+		if len(piu) > 0 {
+			s.UpdEsclusi = updEsclusiCambia(s.UpdEsclusi, piu, !fuori)
+		}
+	}) {
 		return "ok"
 	}
 	return trGo(msgSalvaImpossibile)
 }
 
 // updEsclusiElenco: una copia dell'elenco per la pagina.
+// P76: senza le chiavi "+:" e con gli id dei programmi per la firma esclusi di base.
 func updEsclusiElenco() []string {
 	setMu.Lock()
-	defer setMu.Unlock()
-	return append([]string{}, settings.UpdEsclusi...)
+	el := append([]string{}, settings.UpdEsclusi...)
+	setMu.Unlock()
+	out := make([]string, 0, len(el)+2)
+	for _, e := range el {
+		if !strings.HasPrefix(e, updInclusoPre) {
+			out = append(out, e)
+		}
+	}
+	updFirmaMu.Lock()
+	firma := append([]string{}, updFirmaIds...)
+	updFirmaMu.Unlock()
+	for _, id := range firma {
+		if !updEsclusoDiBase(el, id) {
+			continue
+		}
+		gia := false
+		for _, e := range out {
+			if strings.EqualFold(e, id) {
+				gia = true
+				break
+			}
+		}
+		if !gia {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// updFirmaNota: l'id è di un programma per la firma visto nell'ultimo elenco.
+func updFirmaNota(id string) bool {
+	updFirmaMu.Lock()
+	defer updFirmaMu.Unlock()
+	for _, f := range updFirmaIds {
+		if f == id {
+			return true
+		}
+	}
+	return false
 }
 
 // srcTesto (correzioni-5): la fonte di winget ("winget", "msstore") come testo. Se PowerShell la passa come

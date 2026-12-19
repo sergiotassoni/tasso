@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"tasso/tempcpu"
@@ -136,16 +137,95 @@ func startDiscordReporter() {
 				// 3.3.1 (fin331-07 B4, fin331-09): in partita il report aspetta. Salute e sensori sono
 				// PowerShell pesanti (disco e processore occupati: scatti nel gioco). Riprova al giro dopo,
 				// tra 10 minuti, come la pulizia programmata.
-				if (err != nil || time.Since(t) >= every || t.After(time.Now())) && !discordInPartita() {
+				// P35: dopo un invio non riuscito si aspetta (1 h, poi 3 h, poi l'intervallo scelto; con il 429
+				// quanto chiede Discord): prima riprovava ogni 10 minuti, con un PowerShell pesante ogni volta.
+				if (err != nil || time.Since(t) >= every || t.After(time.Now())) && !discordInPartita() && discordPuoRiprovare() {
 					if e := sendDiscordStatus(""); e == errWebhookGone {
 						// Il webhook è stato cancellato su Discord: spengo l'invio automatico.
 						updateSettings(func(s *Settings) { s.DiscordOn = false })
+					} else if e != nil {
+						discordFallito(e, every)
 					}
 				}
 			}
 			time.Sleep(10 * time.Minute)
 		}
 	}()
+}
+
+// P35: invii automatici non riusciti di fila e quando si può riprovare (solo in memoria).
+var (
+	discordErrMu    sync.Mutex
+	discordErrN     int
+	discordProssimo time.Time
+)
+
+// errDiscordAspetta: Discord ha risposto 429 e chiede di aspettare d.
+type errDiscordAspetta struct{ d time.Duration }
+
+func (e errDiscordAspetta) Error() string {
+	return "Discord chiede di aspettare un po': riprova tra qualche minuto"
+}
+
+// discordAttesa: quanto aspettare dopo l'n-esimo errore di fila (1 h, 3 h, poi l'intervallo scelto).
+// Con il 429 vale il Retry-After di Discord (da 1 minuto a 24 ore).
+func discordAttesa(n int, every time.Duration, e error) time.Duration {
+	var a errDiscordAspetta
+	if errors.As(e, &a) && a.d > 0 {
+		return min(max(a.d, time.Minute), 24*time.Hour)
+	}
+	switch n {
+	case 1:
+		return time.Hour
+	case 2:
+		return 3 * time.Hour
+	}
+	return every
+}
+
+func discordPuoRiprovare() bool {
+	discordErrMu.Lock()
+	defer discordErrMu.Unlock()
+	return !time.Now().Before(discordProssimo)
+}
+
+func discordFallito(e error, every time.Duration) {
+	discordErrMu.Lock()
+	discordErrN++
+	n := discordErrN
+	discordProssimo = time.Now().Add(discordAttesa(n, every, e))
+	discordErrMu.Unlock()
+	if n == 5 {
+		// Detto una volta (P35): la pagina Impostazioni lo mostra con onDiscordStato (lotto M).
+		emit("onDiscordStato", map[string]interface{}{"errori": n, "error": trGo(e.Error())})
+		trayAvviso("Tasso", "Il report su Discord non parte da 5 volte di fila: controlla la connessione o il webhook in Impostazioni.", false)
+	}
+}
+
+func discordRiuscito() {
+	discordErrMu.Lock()
+	n := discordErrN
+	discordErrN, discordProssimo = 0, time.Time{}
+	discordErrMu.Unlock()
+	if n >= 5 {
+		emit("onDiscordStato", map[string]interface{}{"errori": 0})
+	}
+}
+
+// discordRaggiungibile (P35): una prova veloce (5 s) prima di preparare il report, che chiede salute e
+// sensori a PowerShell: senza rete non si fa lavorare il PC per niente. Conta solo che risponda.
+func discordRaggiungibile(url string) bool {
+	req, err := http.NewRequest(http.MethodHead, url, nil)
+	if err != nil {
+		return false
+	}
+	c := &http.Client{Timeout: 5 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.Do(req)
+	if err != nil {
+		return false
+	}
+	resp.Body.Close()
+	return true
 }
 
 // discordInPartita: si sta giocando (gioco riconosciuto o programma a schermo intero davanti)?
@@ -211,6 +291,17 @@ type hwDisco struct {
 	Health string   `json:"health"`
 	Temp   *float64 `json:"temp"`
 	Wear   *float64 `json:"wear"`
+	Bus    string   `json:"bus"`
+}
+
+// discoEsterno (C1A-14 + C2A-3): chiavette e schede (USB, SD, MMC: numeri 7, 12, 13) non dicono a Windows
+// quanto sono consumate e rispondono 0: "usura 0%" sarebbe un numero finto.
+func discoEsterno(bus string) bool {
+	switch strings.ToUpper(strings.TrimSpace(bus)) {
+	case "USB", "SD", "MMC", "7", "12", "13":
+		return true
+	}
+	return false
 }
 
 func loadHwCache() {
@@ -462,8 +553,10 @@ func buildReport(note string) map[string]interface{} {
 	if sens.Board != nil {
 		boardLine = fmt.Sprintf("%.0f °C", *sens.Board)
 		boardIcon = tempIcon(*sens.Board, 65, 80)
-	} else if !sens.LHM {
-		boardLine = "funziona (temperatura: apri LibreHardwareMonitor)"
+	} else if !sens.LHM && cpuSrc != tempcpu.FonteHWiNFO {
+		// 3.3.3: con HWiNFO aperto (temperatura del processore già letta da lì) non dico di aprire anche
+		// LibreHardwareMonitor: resta "temperatura non disponibile". E la frase ora passa dal dizionario.
+		boardLine = trGo("funziona (temperatura: apri LibreHardwareMonitor)")
 		boardIcon = "✅"
 	}
 
@@ -510,7 +603,7 @@ func buildReport(note string) map[string]interface{} {
 		if d.Temp != nil && *d.Temp > 0 {
 			line += fmt.Sprintf(" · %.0f °C", *d.Temp)
 		}
-		if d.Wear != nil {
+		if d.Wear != nil && !discoEsterno(d.Bus) {
 			line += fmt.Sprintf(trGo(" · usura %.0f%%"), *d.Wear)
 		}
 		dl = append(dl, line)
@@ -531,6 +624,13 @@ func buildReport(note string) map[string]interface{} {
 		lastTxt = lc.Date + " · " + fmtBytes(lc.Freed)
 	}
 
+	// V1 (3.3.3): con l'invio automatico spento nessun report arriverà: "Spento" invece di "tra N ore"
+	prossimoReport := fmt.Sprintf(trGo("tra %d ore"), discordEvery())
+	setMu.Lock()
+	if !settings.DiscordOn {
+		prossimoReport = trGo("Spento")
+	}
+	setMu.Unlock()
 	field := func(name, value string) map[string]interface{} {
 		return map[string]interface{}{"name": name, "value": value, "inline": true}
 	}
@@ -545,7 +645,7 @@ func buildReport(note string) map[string]interface{} {
 		field("⚙️ Modalità", modeName(mode)),
 		field("⏱️ Acceso da", uptimeText()),
 		field("🧹 Ultima pulizia", lastTxt),
-		field("🔁 Prossimo report", fmt.Sprintf(trGo("tra %d ore"), discordEvery())),
+		field("🔁 Prossimo report", prossimoReport),
 	}
 	if len(dl) > 0 {
 		fields = append(fields, map[string]interface{}{"name": "💾 Dischi", "value": strings.Join(dl, "\n"), "inline": false})
@@ -610,6 +710,9 @@ func sendDiscordStatus(note string) error {
 	if !webhookRe.MatchString(url) {
 		return fmt.Errorf("l'indirizzo salvato non è un webhook di Discord: incollalo di nuovo")
 	}
+	if !discordRaggiungibile(url) {
+		return fmt.Errorf("Discord non risponde: controlla la connessione")
+	}
 	b, _ := json.Marshal(trAnyGo(buildReport(note)))
 	client := &http.Client{Timeout: 20 * time.Second, Transport: trasportoInternet(), CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Post(url, "application/json", bytes.NewReader(b))
@@ -621,12 +724,17 @@ func sendDiscordStatus(note string) error {
 		return errWebhookGone
 	}
 	if resp.StatusCode == 429 {
-		return fmt.Errorf("Discord chiede di aspettare un po': riprova tra qualche minuto")
+		ra, _ := strconv.ParseFloat(strings.TrimSpace(resp.Header.Get("Retry-After")), 64)
+		if ra <= 0 || ra > 86400 {
+			ra = 3600
+		}
+		return errDiscordAspetta{d: time.Duration(ra * float64(time.Second))}
 	}
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf(trGo("Discord ha rifiutato il messaggio (codice %d)"), resp.StatusCode)
 	}
 	updateSettings(func(s *Settings) { s.DiscordLast = time.Now().Format(time.RFC3339) })
+	discordRiuscito()
 	return nil
 }
 

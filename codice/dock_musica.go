@@ -610,7 +610,8 @@ func dockFilmSoloFinestra(film, nome string) map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"titolo": tit, "artista": "", "da": film, "loghi": dockChiaviLogo(dock.Riconosci(film, "", "").ID, ""),
-		"suona": true, "cop": "", "pos": 0, "dur": 0, "film": true,
+		// 3.3.3: senza titolo è solo la finestra del servizio aperta (catalogo, menu): non dico "suona"
+		"suona": nome != "", "cop": "", "pos": 0, "dur": 0, "film": true,
 	}
 }
 

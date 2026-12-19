@@ -1,5 +1,8 @@
 package main
 
+// G1-N10: SPENTO dalla 3.3.1 (vedi selfupdate.go, commento fin331-19: avviaGuardiaAgg non si chiama): serve solo a
+// tenere Tasso.old.exe. Il resto di questo commento descrive come funzionava.
+//
 // fin331-17 (punto 14): aggiornamento solo-Tasso (Tasso.zip) con ritorno da solo alla versione di prima.
 // Il Tasso vecchio, finita la sostituzione, apre il nuovo e una piccola guardia: è il file vecchio
 // stesso (Tasso.old.exe --guarda-agg=PID), senza finestra. La guardia aspetta che la pagina del

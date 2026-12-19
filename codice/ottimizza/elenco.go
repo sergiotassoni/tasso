@@ -41,7 +41,11 @@ type Modifica struct {
 	// Ritirata: non si fa più (non è in nessun Elenco). Resta solo per rimettere com'era chi l'aveva
 	// già (Trova la trova ancora); non si riaccende.
 	Ritirata bool
-	G        Gestore
+	// AScelta (3.3.3, C1A-2, MAI MENO FPS): può aiutare o peggiorare a seconda del PC. Ottimizza tutto
+	// non la fa da sola (resta spenta, con la frase MsgAScelta): la accende solo l'utente, con il suo
+	// interruttore (Ambiente.AScelta = true).
+	AScelta bool
+	G       Gestore
 }
 
 // Categoria: una riga a sinistra nella finestra. Chiedi = l'utente decide (programmi all'avvio):
@@ -302,7 +306,7 @@ func Elenco(modo string) []Modifica {
 		{ID: "gamemode", Categoria: "cpu", Utente: true, Modo: true, G: nuovaGamemode()},
 		{ID: "primopiano", Categoria: "cpu", G: nuovaPrimoPiano()},
 		{ID: "riapertura", Categoria: "ram", Utente: true, G: nuovaRiapertura()},
-		{ID: "hags", Categoria: "gpu", Riavvio: true, G: nuovaHAGS()},
+		{ID: "hags", Categoria: "gpu", Riavvio: true, AScelta: true, G: nuovaHAGS()},
 		{ID: "gpupref", Categoria: "gpu", Utente: true, G: &gpuGest{}},
 		{ID: "finestra", Categoria: "gpu", Utente: true, Boost: true, LivelloB: true, AlGioco: true, G: &finestraGest{}},
 		{ID: "recapito", Categoria: "net", G: nuovoRecapito()},

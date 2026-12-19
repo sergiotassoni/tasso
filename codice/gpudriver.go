@@ -31,6 +31,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"tasso/promemoria"
+	"tasso/wuocc"
 )
 
 const gpuDrvMax = 3 << 30 // un pacchetto NVIDIA pesa ~700 MB-1 GB: oltre 3 GB qualcosa non va
@@ -42,7 +43,6 @@ type nvGpu struct {
 	Ver    string `json:"ver"`    // versione NVIDIA, es. 561.24
 	Laptop bool   `json:"laptop"`
 	reboot bool   // Windows aspetta un riavvio
-	wu     bool   // Windows Update sta installando qualcosa
 }
 
 type nvOffer struct {
@@ -94,6 +94,11 @@ func nvVersion(win string) string {
 	// Il driver "Scheda video di base Microsoft" ha versioni tipo 10.0.19041.1: non è NVIDIA.
 	if maj, err := strconv.Atoi(p[0]); err != nil || maj < 20 {
 		return ""
+	}
+	// 3.3.3: l'ultimo pezzo ha 4 cifre con gli zeri davanti tolti da Windows (32.0.16.12 = 600.12):
+	// senza rimetterli la versione dei driver 600 e successivi non si leggeva.
+	for len(p[3]) > 0 && len(p[3]) < 4 {
+		p[3] = "0" + p[3]
 	}
 	d := p[2] + p[3]
 	if len(d) < 5 {
@@ -200,8 +205,7 @@ $g = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Whe
 # che alcuni BIOS economici scrivono a caso sui fissi)
 $lap = [bool]($TassoPortatile -and -not $TassoPortatileDubbio)
 $rb = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
-$wu = [bool](Get-Process -Name TiWorker, TrustedInstaller -ErrorAction SilentlyContinue)
-if ($g.Count) { [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ name = [string]$g[0].Name; pnp = [string]$g[0].PNPDeviceID; ver = [string]$g[0].DriverVersion; laptop = $lap; reboot = $rb; wu = $wu }))) }
+if ($g.Count) { [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -Compress -InputObject ([ordered]@{ name = [string]$g[0].Name; pnp = [string]$g[0].PNPDeviceID; ver = [string]$g[0].DriverVersion; laptop = $lap; reboot = $rb }))) }
 else { [Console]::Out.WriteLine('JSON {}') }
 `
 
@@ -213,7 +217,6 @@ func nvDetect() (*nvGpu, error) {
 		Ver    string `json:"ver"`
 		Laptop bool   `json:"laptop"`
 		Reboot bool   `json:"reboot"`
-		WU     bool   `json:"wu"`
 	}
 	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &raw) != nil {
 		return nil, errors.New("Non riesco a leggere la scheda video.")
@@ -222,7 +225,7 @@ func nvDetect() (*nvGpu, error) {
 	if m == nil {
 		return nil, errNoNvidia
 	}
-	g := &nvGpu{Name: strings.TrimSpace(raw.Name), DevID: strings.ToUpper(m[1]), WinVer: raw.Ver, Ver: nvVersion(raw.Ver), Laptop: raw.Laptop, reboot: raw.Reboot, wu: raw.WU}
+	g := &nvGpu{Name: strings.TrimSpace(raw.Name), DevID: strings.ToUpper(m[1]), WinVer: raw.Ver, Ver: nvVersion(raw.Ver), Laptop: raw.Laptop, reboot: raw.Reboot}
 	if g.Ver == "" {
 		return nil, errors.New("Non riesco a leggere la versione del driver NVIDIA (forse il driver NVIDIA non è installato: usa NVIDIA App o il sito NVIDIA).")
 	}
@@ -234,7 +237,7 @@ func nvHTTP(timeout time.Duration) *http.Client {
 	// proxy senza non si scaricava niente. Il proxy lo può scegliere l'utente, ma non può leggere né
 	// cambiare la connessione (HTTPS verso nvidia.com con certificato controllato) e il driver si
 	// installa solo con la firma di NVIDIA (gdLockVerify).
-	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: proxyTasso, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 20 * time.Second},
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{Proxy: proxyTasso, ResponseHeaderTimeout: 30 * time.Second, TLSHandshakeTimeout: 20 * time.Second, DisableKeepAlives: true}, // G3-12: niente connessioni lasciate aperte
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) > 3 || req.URL.Scheme != "https" || !strings.HasSuffix(strings.ToLower(req.URL.Hostname()), ".nvidia.com") {
 				return errors.New("redirect non sicuro")
@@ -442,7 +445,12 @@ func gdDownload(ctx context.Context, u, ver string) (string, error) {
 		need = uint64(total)*3 + 2<<30 // file + estrazione + installazione
 	}
 	if fr := freeBytes(dir); fr > 0 && fr < need {
-		return "", fmt.Errorf("Spazio libero insufficiente: servono circa %d GB liberi sul disco C:.", need>>30+1)
+		// G3-11: il disco vero della cartella (Tasso può stare su D:), non sempre "C:"
+		disco := filepath.VolumeName(dir)
+		if disco == "" {
+			disco = "C:"
+		}
+		return "", fmt.Errorf("Spazio libero insufficiente: servono circa %d GB liberi sul disco %s.", need>>30+1, disco)
 	}
 	tmp := filepath.Join(dir, "nvidia-"+ver+".exe.part")
 	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
@@ -673,12 +681,19 @@ func gpuDrvInstall(undo, noBackup bool) {
 		return
 	}
 	defer releaseRun()
+	// P23: sul PC dell'ufficio i driver li decide l'assistenza.
+	if !undo && pcGestito() {
+		fail("I driver di questo PC li gestisce l'ufficio: chiedi all'assistenza.")
+		return
+	}
 	g, err := nvDetect()
 	if err != nil {
 		fail(err.Error())
 		return
 	}
-	if b := gdBlocker(onBattery(), safeName(runningGame()), g.reboot, g.wu); b != "" {
+	// C1A-8-E2: "Windows Update lavora" solo se TiWorker/MoUsoCoreWorker lavorano davvero (wuocc): prima
+	// bastava che TrustedInstaller fosse aperto, e resta aperto anche quando non fa niente.
+	if b := gdBlocker(onBattery(), safeName(runningGame()), g.reboot, windowsUpdateOccupato() == wuocc.Lavora); b != "" {
 		fail(b)
 		return
 	}

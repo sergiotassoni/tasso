@@ -139,6 +139,10 @@ func aperturaAllAvvio() {
 			scriviAvvio("attività Apri Tasso: " + m) // logs\avvio.txt, per capire perché chiede i permessi
 		}
 	default:
+		// V1 (3.3.3): senza permessi non c'è niente da togliere: niente riga in avvio.txt a ogni apertura
+		if !elevato() {
+			break
+		}
 		if m := togliAttivitaApri(); m != "" {
 			scriviAvvio("attività Apri Tasso non tolta: " + m)
 		}
@@ -169,13 +173,32 @@ func bindApriSenzaUAC(w webview2.WebView) {
 				scriviAvvio("attività Apri Tasso: " + m)
 				return "Non sono riuscito a preparare l'apertura senza domanda: Windows continuerà a chiedere il permesso."
 			}
-			updateSettings(func(s *Settings) { v := true; s.ApriSenzaUAC = &v })
+			// 3.3.3: se settings.json non si salva, in memoria torna com'era; e l'attività appena creata
+			// si toglie (se prima non c'era già il Sì): la scelta non è salvata, il PC resta com'era.
+			var prima *bool
+			if !updateSettings(func(s *Settings) { v := true; prima, s.ApriSenzaUAC = s.ApriSenzaUAC, &v }) {
+				rimettiInMemoria(func(s *Settings) { s.ApriSenzaUAC = prima })
+				if prima == nil || !*prima {
+					if m := togliAttivitaApri(); m != "" {
+						scriviAvvio("attività Apri Tasso non tolta: " + m)
+					}
+				}
+				return trGo(msgSalvaImpossibile)
+			}
 			return "ok"
 		}
-		updateSettings(func(s *Settings) { v := false; s.ApriSenzaUAC = &v })
+		var prima *bool
+		salvato := updateSettings(func(s *Settings) { v := false; prima, s.ApriSenzaUAC = s.ApriSenzaUAC, &v })
+		if !salvato {
+			rimettiInMemoria(func(s *Settings) { s.ApriSenzaUAC = prima }) // 3.3.3: come le altre scelte
+		}
+		// No: l'attività si toglie comunque (meno permessi è sempre la scelta sicura)
 		if m := togliAttivitaApri(); m != "" {
 			scriviAvvio("attività Apri Tasso non tolta: " + m)
 			return "Non sono riuscito a togliere l'attività di Windows: riprova."
+		}
+		if !salvato {
+			return trGo(msgSalvaImpossibile)
 		}
 		return "ok"
 	})

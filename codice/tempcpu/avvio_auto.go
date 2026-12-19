@@ -202,11 +202,13 @@ func (g *Guardiano) Esegui(c CasoAuto, p PassiAuto, ora func() time.Time) string
 		return AutoFirma
 	}
 	if riavvia {
-		g.SegnaChiusoDaTasso(ora())
+		// 3.3.3 (G7-20): "chiuso da Tasso" solo se la chiusura è riuscita (chi chiude davvero lo segna
+		// anche subito prima di chiudere: chiudiProcessoHwinfoDiTasso)
 		if !p.Chiudi() {
 			libera()
 			return AutoNonChiuso
 		}
+		g.SegnaChiusoDaTasso(ora())
 		g.mu.Lock()
 		g.visto, g.daTasso = false, false
 		g.mu.Unlock()

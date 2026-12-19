@@ -161,7 +161,7 @@ func amdPick(items []wuDrv, gpus []amdGpu) *amdOffer {
 			o.Ver = m[1]
 		}
 		for _, g := range gpus {
-			if !strings.HasPrefix(strings.ToUpper(g.PNP), hw) {
+			if !amdIDCombacia(g.PNP, hw) {
 				continue
 			}
 			newer, ok := winVerNewer(o.Ver, g.Ver)
@@ -274,6 +274,11 @@ func amdInstall(noBackup bool) {
 		return
 	}
 	defer releaseRun()
+	// P23: sul PC dell'ufficio i driver li decide l'assistenza (niente Microsoft Update scavalcando WSUS).
+	if pcGestito() {
+		fail("I driver di questo PC li gestisce l'ufficio: chiedi all'assistenza.")
+		return
+	}
 	// Windows Update mette in coda da solo le sue installazioni: qui blocco solo batteria e gioco.
 	if b := gdBlocker(onBattery(), safeName(runningGame()), false, false); b != "" {
 		fail(b)
@@ -342,4 +347,39 @@ func amdInstall(noBackup bool) {
 		// Non so com'è andata (Windows Update occupato, tempo scaduto, risposta strana).
 		fail("Non sono sicuro di com'è andata. Riavvia il PC e poi premi di nuovo \"Aggiorna con Tasso\" per controllare.")
 	}
+}
+
+// amdIDCombacia (G1-N5): il codice hardware offerto da Windows Update (hw) è per questa scheda (pnp)?
+// Si confrontano i pezzi (VEN_, DEV_, SUBSYS_, REV_), non l'inizio del testo: "PCI\VEN_1002&DEV_73BF&REV_C1"
+// (senza SUBSYS) non è l'inizio di "PCI\VEN_1002&DEV_73BF&SUBSYS_...&REV_C1\...", ma è la stessa scheda.
+// VEN e DEV devono esserci e combaciare; SUBSYS e REV contano solo se l'offerta li ha.
+func amdIDCombacia(pnp, hw string) bool {
+	pezzi := func(id string) map[string]string {
+		id = strings.ToUpper(strings.TrimSpace(id))
+		if i := strings.IndexByte(id, '\\'); i >= 0 {
+			id = id[i+1:]
+		}
+		if i := strings.IndexByte(id, '\\'); i >= 0 {
+			id = id[:i] // dopo il secondo "\" c'è il numero dell'istanza
+		}
+		m := map[string]string{}
+		for _, p := range strings.Split(id, "&") {
+			if k, v, ok := strings.Cut(p, "_"); ok && v != "" {
+				m[k] = v
+			}
+		}
+		return m
+	}
+	a, b := pezzi(pnp), pezzi(hw)
+	for _, k := range []string{"VEN", "DEV"} {
+		if b[k] == "" || a[k] != b[k] {
+			return false
+		}
+	}
+	for _, k := range []string{"SUBSYS", "REV"} {
+		if b[k] != "" && a[k] != b[k] {
+			return false
+		}
+	}
+	return true
 }

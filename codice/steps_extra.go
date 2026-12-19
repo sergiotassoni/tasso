@@ -46,7 +46,8 @@ foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) {
   foreach ($r in $drvRoots) { if ($pp -and $pp.StartsWith($r, [StringComparison]::OrdinalIgnoreCase)) { $busy = $true } }
   if ($busy) { break }
 }
-if ($busy) { Say 'Un programma di installazione dei driver è aperto: salto questo passaggio.'; return }
+if ($busy) { Say 'Un programma di installazione dei driver è aperto: salto questo passaggio.'; [Console]::Out.WriteLine('SKIPPED'); return }
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $sd = $TassoSysDrive + '\'
 $f = [long]0
 $list = @(
@@ -66,6 +67,9 @@ foreach ($it in $list) {
 }
 if (-not $any) { Say 'Nessun resto di installazione dei driver trovato.' }
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "game_cache", Name: "Cache di launcher e app", Desc: "Battle.net, EA app, Ubisoft Connect, GOG, Riot, Steam (registri e dump) e Spotify: solo cache e registri vecchi. Giochi, salvataggi e accessi restano.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
 $steam = $TassoSteam # la cartella di Steam che la cancellazione ammette (HKLM), la stessa dell'analisi
@@ -100,6 +104,7 @@ if (-not $any) { Say 'Nessuno di questi launcher trovato.' }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
 	{ID: "extra_junk", Name: "Altri file inutili di Windows", Desc: "Rapporti di blocco del kernel, temporanei dei servizi di Windows, vecchia cache internet e registri vecchi degli aggiornamenti e di winget.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $f = [long]0
 $list = @(
   @{ Label = 'Rapporti di blocco (LiveKernelReports)'; Path = (Join-Path $TassoWin 'LiveKernelReports'); Age = 72 },
@@ -127,17 +132,20 @@ if (Test-Path -LiteralPath $old) {
   else { Say ('C''è una copia della versione precedente di Windows (Windows.old, ' + (Fmt $s) + '). Se Windows funziona bene da più di 10 giorni puoi toglierla da Impostazioni > Sistema > Archiviazione > File temporanei > "Installazione precedente di Windows".') }
 }
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "old_drivers", Name: "Driver video vecchi", Desc: "Toglie dall'archivio di Windows le versioni vecchie dei driver della scheda video che non sono più in uso (spesso 1-3 GB). Restano sempre quello in uso e le due versioni più nuove.", Level: 3, Minutes: 1.5, Timeout: 15 * time.Minute, Script: `
-if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { Say 'Windows aspetta un riavvio (forse per un driver nuovo): salto, così non tolgo niente che serve. Rifallo dopo il riavvio.'; return }
+if ((Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')) { Say 'Windows aspetta un riavvio (forse per un driver nuovo): salto, così non tolgo niente che serve. Rifallo dopo il riavvio.'; [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Leggo i driver salvati in Windows...'
 # Su alcuni PC la lettura dei driver resta appesa: al massimo 4 minuti, poi salto (senza togliere niente).
 $drv = Invoke-Limited { try { @(Get-WindowsDriver -Online -ErrorAction Stop | Where-Object { [string]$_.ClassName -eq 'Display' }) } catch { 'ERR' } } 240 'Lettura dei driver'
-if ($TassoLento -or $null -eq $drv -or (@($drv) -contains 'ERR')) { Say 'Non riesco a leggere i driver: salto.'; return }
+if ($TassoLento -or $null -eq $drv -or (@($drv) -contains 'ERR')) { Say 'Non riesco a leggere i driver: salto.'; [Console]::Out.WriteLine('SKIPPED'); return }
 $drv = @($drv | Where-Object { $_ })
 $used = Invoke-Limited { @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.InfName }) } 120
 # Senza l'elenco dei driver in uso non so cosa è sicuro togliere: salto.
-if ($TassoLento -or $null -eq $used -or @($used | Where-Object { $_ }).Count -eq 0) { Say 'Non riesco a leggere i driver in uso: salto, senza togliere niente.'; return }
+if ($TassoLento -or $null -eq $used -or @($used | Where-Object { $_ }).Count -eq 0) { Say 'Non riesco a leggere i driver in uso: salto, senza togliere niente.'; [Console]::Out.WriteLine('SKIPPED'); return }
 $inUse = @{}
 foreach ($d in @($used)) { if ($d) { $inUse[([string]$d).ToLower()] = $true } }
 # Per ogni marca (AMD, NVIDIA, Intel) restano sempre le 2 versioni più nuove (per poter tornare indietro), più tutte quelle in uso.
@@ -181,8 +189,16 @@ try {
   else { Ok 'Controllo account utente attivo' }
 } catch {}
 try { $ss = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer' -ErrorAction Stop).SmartScreenEnabled; if ($ss -eq 'Off') { Warn 'SmartScreen spento: Windows non ti avvisa dei programmi pericolosi scaricati.' } else { Ok 'SmartScreen attivo' } } catch { Ok 'SmartScreen attivo' }
-try { if (Confirm-SecureBootUEFI -ErrorAction Stop) { Ok 'Avvio protetto (Secure Boot) acceso' } else { Warn 'Avvio protetto (Secure Boot) spento: si accende dal BIOS. Alcuni giochi con anti-cheat (Valorant, Battlefield 6) lo richiedono.' } } catch { Say 'INFO  Avvio protetto: non disponibile su questo PC (BIOS vecchio stile).' }
-try { $t = Get-Tpm -ErrorAction Stop; if ($t.TpmPresent -and $t.TpmReady) { Ok 'Chip di sicurezza TPM pronto' } elseif ($t.TpmPresent) { Warn 'Il chip TPM c''è ma non è pronto: attivalo dal BIOS (fTPM per AMD, PTT per Intel).' } else { Warn 'Chip TPM non trovato o spento nel BIOS.' } } catch {}
+# C2B-7: Confirm-SecureBootUEFI e Get-Tpm vogliono i permessi da amministratore: senza, l'errore faceva
+# dire "BIOS vecchio stile". Il Secure Boot lo leggo dal registro (si legge anche senza permessi).
+$sbv = $null; $sbKey = $false
+try { $sbs = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -ErrorAction Stop; $sbKey = $true; $sbv = $sbs.UEFISecureBootEnabled } catch {}
+if ($null -ne $sbv -and [int]$sbv -eq 1) { Ok 'Avvio protetto (Secure Boot) acceso' }
+elseif ($null -ne $sbv) { Warn 'Avvio protetto (Secure Boot) spento: si accende dal BIOS. Alcuni giochi con anti-cheat (Valorant, Battlefield 6) lo richiedono.' }
+elseif (-not $sbKey) { Say 'INFO  Avvio protetto: non disponibile su questo PC (BIOS vecchio stile).' }
+else { Say 'INFO  Avvio protetto: Windows non dice se è acceso.' }
+$isAdm = $false; try { $isAdm = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
+try { $t = Get-Tpm -ErrorAction Stop; if ($t.TpmPresent -and $t.TpmReady) { Ok 'Chip di sicurezza TPM pronto' } elseif ($t.TpmPresent) { Warn 'Il chip TPM c''è ma non è pronto: attivalo dal BIOS (fTPM per AMD, PTT per Intel).' } else { Warn 'Chip TPM non trovato o spento nel BIOS.' } } catch { if (-not $isAdm) { Say 'INFO  TPM: lo può controllare solo un amministratore.' } else { Say 'INFO  TPM: Windows non risponde, non riesco a controllarlo.' } }
 try { $rd = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -ErrorAction Stop).fDenyTSConnections; if ($rd -eq 0) { Warn 'Desktop remoto acceso: se non lo usi spegnilo da Impostazioni > Sistema > Desktop remoto.' } else { Ok 'Desktop remoto spento' } } catch {}
 try { $smb = @(Invoke-Limited { Get-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -ErrorAction Stop } 90)[0]; if (-not $smb) { throw 'lento' }; if ([string]$smb.State -eq 'Enabled') { Warn 'Il vecchio protocollo di rete SMBv1 è acceso: è insicuro (lo usava WannaCry). Spegnilo da "Attiva o disattiva funzionalità di Windows".' } else { Ok 'Protocollo insicuro SMBv1 spento' } } catch {}
 try { $g = Get-LocalUser -ErrorAction Stop | Where-Object { [string]$_.SID -match '-501$' } | Select-Object -First 1; if ($g -and $g.Enabled) { Warn 'L''account Guest (ospite) è attivo: chiunque può entrare senza password.' } else { Ok 'Account Guest spento' } } catch {}
@@ -204,7 +220,18 @@ if ($e.Count -gt 0) { $bad++; Say ('DA GUARDARE  Schermate blu: ' + $e.Count + '
 # Solo gli errori veri: gli avvisi "corretti" (es. PCIe, evento 17) sono comuni e innocui.
 $e = @(Count-Ev 'System' 'Microsoft-Windows-WHEA-Logger' $null | Where-Object { $_.Level -le 2 })
 if ($e.Count -gt 0) { $bad++; Say ('DA GUARDARE  Errori hardware segnalati dal processore: ' + $e.Count + '. Di solito è RAM o overclock/undervolt troppo spinto: riporta le impostazioni del BIOS a un passo più tranquillo.') } else { Say 'OK  Nessun errore hardware' }
-$e = @(Count-Ev 'System' 'disk' @(7, 51, 153)) + @(Count-Ev 'System' 'Ntfs' @(55))
+# G6-9: gli errori "disk" contano solo per i dischi interni: chiavette e schede SD tolte male (o
+# difettose) scrivono gli stessi eventi, ma il disco del PC è sano.
+$busDisco = @{}
+function Disco-Interno($ev) {
+  $m = [regex]::Match([string]$ev.Message, 'Harddisk(\d+)')
+  if (-not $m.Success) { return $true }
+  $nd = [int]$m.Groups[1].Value
+  if (-not $busDisco.ContainsKey($nd)) { $bt = ''; try { $bt = [string](Get-Disk -Number $nd -ErrorAction Stop).BusType } catch { $bt = '?' }; $busDisco[$nd] = $bt }
+  # disco che adesso non c'è (una chiavetta staccata) o esterno: non conta
+  return ($busDisco[$nd] -ne '?' -and $busDisco[$nd] -notmatch '^(USB|SD|MMC|7|12|13)$')
+}
+$e = @(Count-Ev 'System' 'disk' @(7, 51, 153) | Where-Object { Disco-Interno $_ }) + @(Count-Ev 'System' 'Ntfs' @(55))
 if ($e.Count -gt 0) { $bad++; Say ('DA GUARDARE  Errori del disco: ' + $e.Count + '. Fai un backup e lancia "Controllo errori del disco".') } else { Say 'OK  Nessun errore del disco' }
 $e = Count-Ev 'System' 'Display' @(4101)
 if ($e.Count -gt 0) { $bad++; Say ('DA GUARDARE  Il driver video si è bloccato e ripreso ' + $e.Count + ' volte. Aggiorna il driver dal sito AMD/NVIDIA; se hai fatto overclock della scheda video, abbassalo.') } else { Say 'OK  Driver video stabile' }

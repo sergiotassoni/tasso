@@ -198,6 +198,9 @@ func exeFromCmd(cmd string) string {
 
 // dirExe: il programma principale in una cartella (il più grande, escluse le disinstallazioni).
 func dirExe(dir string) string {
+	if !percorsoDiscoLocale(dir) { // G4-2: niente cartelle di rete (un server che non risponde ferma tutte le icone)
+		return ""
+	}
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return ""
@@ -247,6 +250,11 @@ func iconFrom(src string) string {
 	}
 	low := strings.ToLower(path)
 	if strings.HasSuffix(low, "msiexec.exe") || strings.HasSuffix(low, "rundll32.exe") || strings.HasSuffix(low, "explorer.exe") && idx == 0 {
+		return ""
+	}
+	// G4-2: niente percorsi di rete (\\server\...): os.Stat resta fermo se il server non risponde e
+	// Tasso, da amministratore, si collegherebbe a un server scelto da una chiave che chiunque può scrivere.
+	if !percorsoDiscoLocale(path) {
 		return ""
 	}
 	st, err := os.Stat(path)
@@ -339,8 +347,10 @@ func iconsFor(req map[string][]string) {
 	defer runtime.UnlockOSThread()
 	defer func() { _ = recover() }()
 	// SHGetFileInfo vuole COM inizializzato sul thread.
-	_ = windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED)
-	defer windows.CoUninitialize()
+	// G4-8: COM chiuso solo se l'apertura è riuscita (S_OK o S_FALSE), come hwinfo_admin_windows.go
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil || err == windows.Errno(1) {
+		defer windows.CoUninitialize()
+	}
 	out := map[string]string{}
 	n := 0
 	flush := func() {

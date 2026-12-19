@@ -5,6 +5,8 @@ package main
 // o riavviare il PC non cambia niente.
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -138,6 +140,7 @@ func fileDaRimettere() []map[string]interface{} {
 	type fileUndo struct {
 		nome, quando, file string
 		t                  time.Time
+		cambiato           bool
 	}
 	var l []fileUndo
 	for _, v := range voci {
@@ -153,16 +156,65 @@ func fileDaRimettere() []map[string]interface{} {
 				t = fi.ModTime()
 			}
 		}
-		l = append(l, fileUndo{nome: titoloFileUndo(nome), quando: t.Format("02/01/2006 15:04"), file: n, t: t})
+		f := fileUndo{nome: titoloFileUndo(nome), quando: t.Format("02/01/2006 15:04"), file: n, t: t}
+		if ext == ".cmd" { // C3B-N5: il .cmd non è più quello scritto da Tasso: lo dico, non lo propongo come buono
+			f.cambiato = statoImprontaCmd(n) == improntaDiversa
+			if f.cambiato {
+				f.nome += " – " + trGo(msgCmdCambiato)
+			}
+		}
+		l = append(l, f)
 	}
 	sort.Slice(l, func(i, j int) bool { return l[i].t.After(l[j].t) })
 	if len(l) > 50 {
 		l = l[:50]
 	}
 	for _, f := range l {
-		out = append(out, map[string]interface{}{"name": f.nome, "when": f.quando, "file": f.file})
+		m := map[string]interface{}{"name": f.nome, "when": f.quando, "file": f.file}
+		if f.cambiato {
+			m["cambiato"] = true // per la pagina (lotto M): niente pulsante, solo l'avviso
+		}
+		out = append(out, m)
 	}
 	return out
+}
+
+// C3B-N5 (3.3.3): i file .cmd "per tornare come prima" stanno nella cartella dell'utente, dove un
+// programma qualsiasi li può cambiare, e chiedono il permesso di amministratore. New-UndoCmd
+// (undo_cmd_ps.go) scrive la loro impronta SHA-256 in Programmi\Tasso\lavoro\undo\<nome>.sha256
+// (solo amministratori): qui la confronto.
+const msgCmdCambiato = "Questo file è stato cambiato: non lo uso. Non aprirlo."
+
+const (
+	improntaUguale  = "uguale"
+	improntaDiversa = "diversa"
+	improntaManca   = "manca" // file di una versione di prima, senza impronta
+)
+
+// confrontaImpronta (pura): i byte del file contro l'impronta salvata (esadecimale, "" = non c'è).
+func confrontaImpronta(dati []byte, salvata string) string {
+	salvata = strings.ToLower(strings.TrimSpace(salvata))
+	if salvata == "" {
+		return improntaManca
+	}
+	h := sha256.Sum256(dati)
+	if hex.EncodeToString(h[:]) == salvata {
+		return improntaUguale
+	}
+	return improntaDiversa
+}
+
+// statoImprontaCmd: il .cmd n di backup-registro contro la sua impronta.
+func statoImprontaCmd(n string) string {
+	b, err := os.ReadFile(filepath.Join(cartellaTasso(), "lavoro", "undo", n+".sha256"))
+	if err != nil || len(b) > 200 {
+		return improntaManca
+	}
+	dati, err := leggiFileApp(filepath.Join(appDir, "backup-registro", n))
+	if err != nil {
+		return improntaDiversa // c'è l'impronta ma il file non si legge (o è un collegamento): non è sicuro
+	}
+	return confrontaImpronta(dati, string(b))
 }
 
 // titoliFileUndo: il nome dei file delle riparazioni (Save-Undo e Backup-Reg in steps_*.go) in
@@ -176,10 +228,13 @@ var titoliFileUndo = map[string]string{
 	"cronologia appunti":          "Cronologia degli appunti",
 	"esplora file apertura":       "Apertura di Esplora file",
 	"file nascosti":               "File nascosti",
+	"estensioni file":             "Estensioni dei nomi dei file", // H04 (3.3.3): of_ext
 	"finestra in primo piano":     "Finestre in primo piano",
 	"formati regionali":           "Formati di data e numeri",
 	"icone desktop":               "Icone del desktop",
 	"icone sistema desktop":       "Icone di sistema del desktop",
+	"individuazione rete":         "Individuazione della rete",
+	"luminosita automatica":       "Luminosità automatica",
 	"menu tasto destro":           "Menu del tasto destro",
 	"modalita gioco":              "Modalità Gioco",
 	"mouse":                       "Mouse",
@@ -197,6 +252,7 @@ var titoliFileUndo = map[string]string{
 	"posta predefinita utente":    "Programma di posta predefinito",
 	"proxy":                       "Proxy di internet",
 	"registrazione in sottofondo": "Registrazione in sottofondo dei giochi",
+	"rete a consumo":              "Connessione a consumo",
 	"rete chat giochi":            "Rete per la chat dei giochi",
 	"rete giochi":                 "Rete per i giochi",
 	"ricerca windows":             "Ricerca di Windows",
@@ -207,6 +263,7 @@ var titoliFileUndo = map[string]string{
 	"servizio ricerca":            "Servizio di ricerca di Windows",
 	"servizio scanner":            "Servizio dello scanner",
 	"spegnimento schermo":         "Spegnimento dello schermo",
+	"stampante predefinita":       "Stampante predefinita",
 	"tasti accessibilita":         "Tasti di accessibilità",
 	"tastiera predefinita":        "Tastiera predefinita",
 	"tastiera scorciatoie":        "Scorciatoie della tastiera",
@@ -214,9 +271,11 @@ var titoliFileUndo = map[string]string{
 	"tasto windows":               "Tasto Windows",
 	"tasto windows tastiera":      "Tasto Windows della tastiera",
 	"usb audio":                   "Risparmio energetico delle porte USB",
+	"usb risparmio":               "Risparmio energetico delle porte USB",
 	"viste cartelle":              "Viste delle cartelle",
 	"viste cartelle elenco":       "Elenco delle viste delle cartelle",
 	"volume chiamate":             "Volume durante le chiamate",
+	"wifi risparmio":              "Risparmio energetico del Wi-Fi",
 	"zip windows":                 "File zip di Windows",
 }
 
@@ -261,11 +320,30 @@ func undoChange(kind, id string) {
 			msg, riuscito = "Non c'è niente da rimettere.", false
 			break
 		}
+		// V1 (3.3.3): come "Rimetti tutto com'era" (restore.go): una foto fatta dopo Ottimizza tutto o la
+		// Privacy non deve rimettere i valori di Tasso al posto di quelli di prima
+		snap = json.RawMessage(fotoConPrimaVera(string(snap)))
+		// C1B-9 (3.3.3): come "Rimetti tutto com'era" (restore.go): prima ferma il Test Boost e spegne il
+		// Boost (programmi riaperti, ricerca riaccesa), poi la foto. Prima del modeMu (ordine dei blocchi).
+		provaFermaPerRimettiTutto()
+		if boostDaRimettere() {
+			boostOff(true)
+		}
 		if !claimRun() {
 			msg, riuscito = "Sta girando una pulizia: aspetta che finisca, poi riprova.", false
 			break
 		}
 		modeMu.Lock()
+		// 3.3.3: come "Rimetti tutto com'era" (restore.go): prima la Modalità riunione, poi la Silenziosa
+		// (turbo e ricerca di Windows), poi la foto. Se la Silenziosa non torna lo dico (colore degli avvisi).
+		// 3.3.3 (RIC1): com'è andata la Modalità riunione si dice (prima si spegneva senza dirlo)
+		riunAccesa, riunSpenta, riunNota := riunioneSpegniSeAccesa("Rimetti tutto")
+		var silNo string
+		for _, m := range silenziosaRimetti() {
+			if strings.Contains(m, "non ha lasciato") {
+				silNo = m
+			}
+		}
 		ok := runRestoreScript(snap, nil)
 		modeMu.Unlock()
 		releaseRun()
@@ -276,6 +354,20 @@ func undoChange(kind, id string) {
 		profileForget()
 		updateSettings(func(s *Settings) { s.Snapshot, s.SnapshotAt, s.Mode = nil, "", "originale" })
 		msg = "Impostazioni di Windows rimesse com'erano prima di Tasso."
+		if silNo != "" {
+			msg, riuscito = silNo, false // 3.3.3: la foto è tornata, il turbo della Silenziosa no
+		}
+		// 3.3.3 (RIC1): la Modalità riunione: se non si è spenta lo dico (colore degli avvisi), se si è
+		// spenta lo dico prima della frase della foto (tradotte una per una: la pagina non trova la frase unita)
+		if riunAccesa {
+			r := msgRiunioneSpenta
+			if !riunSpenta {
+				r, riuscito = msgRiunioneNonSpenta, false
+			} else if riunNota != "" {
+				r, riuscito = riunNota, false
+			}
+			msg = trGo(r) + " " + trGo(msg)
+		}
 	case "startup":
 		setMu.Lock()
 		was, ok := settings.StartupOrig[id]
@@ -313,6 +405,8 @@ func undoChange(kind, id string) {
 			msg, riuscito = "Questo gioco non era regolato.", false
 		} else if r == "!ini" {
 			msg, riuscito = msgIniNonRimesso, false
+		} else if r == "!reg" { // 3.3.3: Windows non ha lasciato rimettere tutto: la regolazione resta
+			msg, riuscito = msgRegGiocoNonRimesso, false
 		}
 	case "ottimizza":
 		if es, ok := rimettiTuttoOtt(false); ok {

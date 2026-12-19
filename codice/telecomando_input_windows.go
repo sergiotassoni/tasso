@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf16"
 	"unsafe"
@@ -123,8 +124,151 @@ func telMuovi(nx, ny float64) error {
 	return telManda([]telMouse{{dx: ax, dy: ay, flags: mfMove | mfAssoluto | mfVirtualDesk}})
 }
 
+// ---------------------------------------------------------------- 3.3.3 (P17): finestre da amministratore
+// Tasso gira da amministratore, quindi i suoi clic e tasti arriverebbero anche a un PowerShell o a un
+// Prompt "Amministratore", all'Editor del Registro... Dal telefono no: si usano dal PC.
+
+var (
+	telWinFromPt  = user32.NewProc("WindowFromPoint")
+	telCursorPos  = user32.NewProc("GetCursorPos")
+	telPaginaTelV atomic.Int64 // ultima volta che la pagina Telecomando di Tasso si vedeva (goTelVisibile)
+)
+
+var errTelFinAdmin = errors.New("Questa finestra è da amministratore: dal telefono non la comando. Usala dal PC.")
+
+// Tipo di elevazione di un token (TokenElevationType): 1 = Default (UAC spento, account Administrator
+// integrato, utente normale: un token solo, nessun confine da proteggere), 2 = Full (alzato con la
+// richiesta UAC: "Amministratore"), 3 = Limited (il programma normale di un amministratore con UAC).
+const (
+	telElevDefault = 1
+	telElevFull    = 2
+)
+
+// telTipoElevazione: il tipo del token tok; 0 se Windows non lo dice.
+func telTipoElevazione(tok windows.Token) uint32 {
+	var tipo, n uint32
+	if windows.GetTokenInformation(tok, windows.TokenElevationType,
+		(*byte)(unsafe.Pointer(&tipo)), uint32(unsafe.Sizeof(tipo)), &n) != nil {
+		return 0
+	}
+	return tipo
+}
+
+var (
+	telMioTipoOnce sync.Once
+	telMioTipo     uint32
+)
+
+// telTassoSenzaConfine (F1-N1): Tasso ha un token "Default". Succede con il Controllo account utente
+// spento o con l'account Administrator integrato: lì Windows segna come "da amministratore" TUTTI i
+// programmi (Esplora file, browser, giochi), quindi non c'è nessuna finestra "più alta" da proteggere
+// e il blocco fermerebbe ogni clic dal telefono. Allora non si blocca niente.
+func telTassoSenzaConfine() bool {
+	telMioTipoOnce.Do(func() { telMioTipo = telTipoElevazione(windows.GetCurrentProcessToken()) })
+	return telMioTipo == telElevDefault
+}
+
+// telProcessoAdmin: il programma pid è stato alzato "da amministratore" con la richiesta UAC (token
+// Full). Se Windows non lo dice (processi protetti), nel dubbio sì.
+func telProcessoAdmin(pid uint32) bool {
+	if pid == 0 {
+		return true
+	}
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return true
+	}
+	defer windows.CloseHandle(h)
+	var tok windows.Token
+	if windows.OpenProcessToken(h, windows.TOKEN_QUERY, &tok) != nil {
+		return true
+	}
+	defer tok.Close()
+	switch telTipoElevazione(tok) {
+	case telElevFull:
+		return true
+	case 0:
+		return tok.IsElevated() // Windows non dice il tipo: come prima
+	}
+	return false // Default o Limited: non è una finestra "Amministratore"
+}
+
+// telFinestraVietata: la finestra h (o quella che la contiene) non si comanda dal telefono: è di un
+// programma da amministratore che non è Tasso, o è una finestra di Tasso che non è la principale. La
+// finestra principale sì, ma non mentre il Portachiavi è aperto o si vede la pagina Telecomando (lì si
+// staccano i telefoni).
+func telFinestraVietata(h uintptr) bool {
+	if h == 0 {
+		return false // nessuna finestra (desktop vuoto, schermata di blocco): Windows decide da solo
+	}
+
+	// V1 (3.3.3, V06-1): delle finestre del processo di Tasso (che gira da amministratore) si comanda
+	// solo la finestra principale. La finestra "Scegli file" di Windows, le altre finestre di dialogo e
+	// l'isola sono di Tasso: dal telefono un "Apri" o "Esegui" lì partirebbe da amministratore senza
+	// richiesta UAC. GA_ROOT (la finestra in cima, non quella che la possiede) dice di chi è davvero.
+	if r, _, _ := telGetAncestor.Call(h, 2); r != 0 { // GA_ROOT
+		if telPidDi(r) == windows.GetCurrentProcessId() {
+			if wv == nil || r != uintptr(wv.Window()) {
+				return true
+			}
+			vista := telPaginaTelV.Load()
+			return vaultAperto() || (vista != 0 && time.Since(time.Unix(0, vista)) < 20*time.Second)
+		}
+	}
+	if r, _, _ := telGetAncestor.Call(h, 3); r != 0 { // GA_ROOTOWNER
+		h = r
+	}
+	pid := telPidDi(h)
+	if pid == windows.GetCurrentProcessId() {
+		return true // una finestra di un altro programma posseduta da Tasso: come sopra, solo da PC
+	}
+	if telTassoSenzaConfine() {
+		return false // UAC spento / account Administrator: nessun confine da proteggere (F1-N1)
+	}
+	return telProcessoAdmin(pid)
+}
+
+// telSottoIlMouse: la finestra sotto il puntatore adesso.
+func telSottoIlMouse() uintptr {
+	var p struct{ x, y int32 }
+	if r, _, _ := telCursorPos.Call(uintptr(unsafe.Pointer(&p))); r == 0 {
+		return 0
+	}
+	h, _, _ := telWinFromPt.Call(uintptr(uint64(uint32(p.x)) | uint64(uint32(p.y))<<32))
+	return h
+}
+
+// telControllaAdmin (P17): prima di tasti, testo, clic, destro e rotella.
+func telControllaAdmin(t telecomando.Tocco) error {
+	switch t.Tipo {
+	case "testo", "tasto":
+		fg, _, _ := telGetFg.Call()
+		if telFinestraVietata(fg) {
+			return errTelFinAdmin
+		}
+	case "clic", "destro", "rotella":
+		fg, _, _ := telGetFg.Call()
+		if telFinestraVietata(fg) || telFinestraVietata(telSottoIlMouse()) {
+			return errTelFinAdmin
+		}
+	}
+	return nil
+}
+
 // telTocco: quello che il telefono ha chiesto (già controllato da Tocco.Valida).
 func telTocco(t telecomando.Tocco) error {
+	// P17: per clic e rotella su un punto, prima il mouse ci arriva (muoverlo non fa niente), poi si
+	// guarda la finestra sotto
+	if (t.Tipo == "clic" || t.Tipo == "destro" || t.Tipo == "rotella") && !t.Qui {
+		if err := telMuovi(t.X, t.Y); err != nil {
+			return err
+		}
+		t.Qui = true
+		time.Sleep(12 * time.Millisecond)
+	}
+	if err := telControllaAdmin(t); err != nil {
+		return err
+	}
 	switch t.Tipo {
 	case "muovi":
 		return telMuovi(t.X, t.Y)
@@ -148,7 +292,19 @@ func telTocco(t telecomando.Tocco) error {
 			return err
 		}
 		time.Sleep(25 * time.Millisecond)
-		return telManda([]telMouse{{flags: su}})
+		if err := telManda([]telMouse{{flags: su}}); err != nil {
+			return err
+		}
+		// 3.3.3 (T1-N3): doppio clic vero, nello stesso punto e in tempo per Windows
+		if t.Tipo == "clic" && t.Due {
+			time.Sleep(60 * time.Millisecond)
+			if err := telManda([]telMouse{{flags: giu}}); err != nil {
+				return err
+			}
+			time.Sleep(25 * time.Millisecond)
+			return telManda([]telMouse{{flags: su}})
+		}
+		return nil
 	case "rotella":
 		if !t.Qui {
 			if err := telMuovi(t.X, t.Y); err != nil {
@@ -385,9 +541,25 @@ func telFinestraVideo() (uintptr, bool) {
 			return h, false
 		}
 	}
-	// niente sessione di Windows: va bene la finestra davanti, se è un browser o un lettore
+	// niente sessione di Windows: va bene la finestra davanti, se è un browser o un lettore.
+	// 3.3.3 (T1-N5): ma se un altro lettore sta suonando (Spotify nascosto...), la finestra davanti vale
+	// solo se è proprio di quel lettore: mai frecce, F o Esc in un browser che non c'entra
+	altro := fresco && m.Stato == "Playing" && dock.FamigliaBrowser(m.App) == ""
+	var suoi []string
+	if altro {
+		suoi = telExePerApp(m.App)
+	}
 	for _, f := range fin {
 		if f.h == fg && telBrowserOLettore[f.exe] {
+			if altro {
+				mio := false
+				for _, e := range suoi {
+					mio = mio || e == f.exe
+				}
+				if !mio {
+					break
+				}
+			}
 			// 3.3.2 (controllo): ApplicationFrameHost ospita tutte le app dello Store (Impostazioni,
 			// Calcolatrice...): vale solo se la finestra è di uno dei servizi (Netflix, Prime Video...)
 			if f.exe == "applicationframehost.exe" && !telTitoloServizio(f.titolo) {

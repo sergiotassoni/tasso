@@ -7,7 +7,7 @@ package main
 //     la priorità alta andava uguale o peggio). Le priorità alte di una versione di prima rimaste in
 //     boost.json si rimettono ancora (boostPiuRipristina, invariato);
 //   - priorità "inferiore al normale" ai programmi in sottofondo noti (boostpiu.Sottofondo), solo se
-//     era normale, e memoria non usata tolta a quei programmi (EmptyWorkingSet, misurata prima/dopo);
+//     era normale (dalla 3.3.3 niente più memoria tolta con EmptyWorkingSet: non aiutava gli FPS);
 //   - indicizzazione della ricerca (WSearch) fermata finché il Boost è acceso, mai il tipo di avvio;
 //   - timer a 1 ms solo dove aiuta davvero il gioco (boostpiu.TimerUtile).
 // Ogni cambio si scrive in boost.json PRIMA di farlo (boostState.Piu) e si rimette con "Rimetti
@@ -25,11 +25,10 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"tasso/boostpiu"
+	"tasso/wuocc"
 )
 
 var (
-	pEmptyWorkingSet  = kernel32.NewProc("K32EmptyWorkingSet")
-	pProcessMemInfo   = kernel32.NewProc("K32GetProcessMemoryInfo")
 	winmmDLL          = windows.NewLazySystemDLL("winmm.dll")
 	pTimeBeginPeriod  = winmmDLL.NewProc("timeBeginPeriod")
 	pTimeEndPeriod    = winmmDLL.NewProc("timeEndPeriod")
@@ -60,23 +59,6 @@ func processoAperto(pid uint32, accesso uint32) (windows.Handle, uint64, uint32,
 	return h, uint64(c.HighDateTime)<<32 | uint64(c.LowDateTime), cl, true
 }
 
-// memoriaUsata: quanta memoria il processo tiene adesso (working set), 0 se non si sa.
-func memoriaUsata(h windows.Handle) int64 {
-	var pmc struct {
-		Cb                                                 uint32
-		PageFaultCount                                     uint32
-		PeakWorkingSetSize, WorkingSetSize                 uintptr
-		QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage       uintptr
-		QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage uintptr
-		PagefileUsage, PeakPagefileUsage                   uintptr
-	}
-	pmc.Cb = uint32(unsafe.Sizeof(pmc))
-	if r, _, _ := pProcessMemInfo.Call(uintptr(h), uintptr(unsafe.Pointer(&pmc)), uintptr(pmc.Cb)); r == 0 {
-		return 0
-	}
-	return int64(pmc.WorkingSetSize)
-}
-
 // boostPiuSegna: scrive in boost.json il cambio di priorità PRIMA di farlo. false = il Boost nel
 // frattempo è stato spento (o c'è già quel processo): non cambio niente.
 func boostPiuSegna(p boostpiu.Priorita) bool {
@@ -93,8 +75,13 @@ func boostPiuSegna(p boostpiu.Priorita) bool {
 	if !ok {
 		return false
 	}
+	prima := s.Piu.Priorita
 	s.Piu.Priorita = l
-	saveBoost()
+	// V1 (3.3.3, V04-5): se boost.json non si salva, il com'era non c'è: non cambio la priorità
+	if !saveBoost() {
+		s.Piu.Priorita = prima
+		return false
+	}
 	return true
 }
 
@@ -129,22 +116,18 @@ func processiDellaSessione() map[uint32]string {
 	return out
 }
 
-// boostPiuSottofondo: i programmi in sottofondo noti vanno a priorità più bassa e lasciano la memoria
-// che non usano. Restituisce i nomi abbassati e la memoria liberata (misurata prima e dopo).
-func boostPiuSottofondo(gioco string) ([]string, int64) {
+// boostPiuSottofondo: i programmi in sottofondo noti vanno a priorità più bassa. Restituisce i nomi
+// abbassati.
+func boostPiuSottofondo(gioco string) []string {
 	var nomi []string
-	var liberati int64
 	for pid, exe := range processiDellaSessione() {
 		mia := stessaSessione(pid)
 		if !boostpiu.DaSvuotare(exe, mia, gioco) {
 			continue
 		}
-		h, creato, classe, ok := processoAperto(pid, boostPiuAccessoPr|windows.PROCESS_SET_QUOTA)
-		svuota := ok
-		if !ok { // senza il permesso per la memoria: almeno la priorità
-			if h, creato, classe, ok = processoAperto(pid, boostPiuAccessoPr); !ok {
-				continue
-			}
+		h, creato, classe, ok := processoAperto(pid, boostPiuAccessoPr)
+		if !ok {
+			continue
 		}
 		if boostpiu.DaAbbassare(exe, classe, mia, gioco) {
 			p := boostpiu.Priorita{Pid: pid, Creato: creato, Exe: exe, Prima: classe, Messa: boostpiu.Inferiore}
@@ -158,18 +141,11 @@ func boostPiuSottofondo(gioco string) ([]string, int64) {
 				}
 			}
 		}
-		// Memoria non usata: Windows la ridà al programma appena gli serve (non è un'impostazione).
-		if svuota {
-			prima := memoriaUsata(h)
-			if r, _, _ := pEmptyWorkingSet.Call(uintptr(h)); r != 0 {
-				if d := prima - memoriaUsata(h); d > 0 {
-					liberati += d
-				}
-			}
-		}
+		// 3.3.3: niente più "memoria tolta" ai programmi in sottofondo (EmptyWorkingSet). Windows la
+		// ridava subito e non cambiava gli FPS: ai giocatori esperti sembrava un "RAM cleaner".
 		windows.CloseHandle(h)
 	}
-	return nomi, liberati
+	return nomi
 }
 
 // baseNome: il nome del file di un percorso di Windows.
@@ -253,8 +229,22 @@ func servizioComanda(nome string, stop bool) bool {
 
 // boostPiuFermaRicerca: indicizzazione della ricerca in pausa (solo se gira e parte da sola con
 // Windows). Scritto in boost.json PRIMA di fermarla.
-func boostPiuFermaRicerca() bool {
-	const nome = "WSearch"
+func boostPiuFermaRicerca() bool { return boostPiuFermaServizio("WSearch") }
+
+// boostPiuFermaDownload (3.3.3, punto 93): download di aggiornamenti e app dello Store in pausa mentre
+// giochi (Ottimizzazione recapito, DoSvc), solo se Windows Update NON sta lavorando adesso (mai a metà
+// di un'installazione). Si riaccende sempre allo spegnimento del Boost, come la ricerca. Il servizio
+// Windows Update e le tue impostazioni degli aggiornamenti non si toccano.
+func boostPiuFermaDownload() bool {
+	if windowsUpdateOccupato() != wuocc.Libero {
+		return false
+	}
+	return boostPiuFermaServizio("DoSvc")
+}
+
+// boostPiuFermaServizio: un servizio di boostpiu.ServiziPausa fermato (solo se gira e parte da solo
+// con Windows). Scritto in boost.json PRIMA di fermarlo (se non si scrive, non lo fermo).
+func boostPiuFermaServizio(nome string) bool {
 	gira, _, avvio, ok := servizioStato(nome)
 	if !ok || !boostpiu.ServizioDaFermare(nome, gira, avvio) {
 		return false
@@ -268,10 +258,20 @@ func boostPiuFermaRicerca() bool {
 	if s.Piu == nil {
 		s.Piu = &boostpiu.Stato{}
 	}
-	if !hasStr(s.Piu.Servizi, nome) {
+	nuovo := !hasStr(s.Piu.Servizi, nome)
+	if nuovo {
 		s.Piu.Servizi = append(s.Piu.Servizi, nome)
 	}
-	saveBoost()
+	if !saveBoost() { // P11: com'era non scritto su disco: non lo fermo
+		if nuovo {
+			s.Piu.Servizi = removeStr(s.Piu.Servizi, nome)
+		}
+		if s.Piu.Vuoto() {
+			s.Piu = nil
+		}
+		bMu.Unlock()
+		return false
+	}
 	bMu.Unlock()
 	if servizioComanda(nome, true) {
 		return true
@@ -317,16 +317,16 @@ func boostPiuTimer() bool {
 func boostPiuAccendi() []string {
 	var msgs []string
 	gioco := safeName(runningGame())
-	nomi, lib := boostPiuSottofondo(gioco)
+	nomi := boostPiuSottofondo(gioco)
 	if len(nomi) > 0 {
 		msgs = append(msgs, "Programmi in sottofondo con priorità più bassa: "+strings.Join(nomi, ", ")+".")
-	}
-	if lib >= 50<<20 { // sotto i 50 MB non vale la pena dirlo
-		msgs = append(msgs, "Memoria liberata dai programmi in sottofondo: "+fmtBytes(lib)+".")
 	}
 	ricerca := boostPiuFermaRicerca()
 	if ricerca {
 		msgs = append(msgs, "Indicizzazione della ricerca di Windows in pausa: riparte quando spegni il Boost.")
+	}
+	if boostPiuFermaDownload() { // punto 93
+		msgs = append(msgs, "Download degli aggiornamenti di Windows e dello Store in pausa: riprendono da soli quando spegni il Boost.")
 	}
 	timer := boostPiuTimer()
 	if timer {
@@ -334,7 +334,6 @@ func boostPiuAccendi() []string {
 	}
 	boostSessione(func(s *boostpiu.Sessione) {
 		s.Rallentati = boostpiu.AggiungiNomi(s.Rallentati, nomi...)
-		s.MemoriaMB += int(lib >> 20)
 		s.Ricerca = s.Ricerca || ricerca
 		s.Timer = s.Timer || timer
 	})
@@ -345,13 +344,12 @@ func boostPiuAccendi() []string {
 // (quelli partiti nel frattempo). La priorità del gioco non si tocca. Chiamare con bOpMu preso.
 func boostPiuPartita(gioco string) []string {
 	var msgs []string
-	nomi, lib := boostPiuSottofondo(gioco)
+	nomi := boostPiuSottofondo(gioco)
 	if len(nomi) > 0 {
 		msgs = append(msgs, "Programmi in sottofondo con priorità più bassa: "+strings.Join(nomi, ", ")+".")
 	}
 	boostSessione(func(s *boostpiu.Sessione) {
 		s.Rallentati = boostpiu.AggiungiNomi(s.Rallentati, nomi...)
-		s.MemoriaMB += int(lib >> 20)
 	})
 	return msgs
 }
@@ -406,7 +404,7 @@ func boostPiuRipristina() (msgs []string, restano bool) {
 		windows.CloseHandle(h)
 	}
 	var servizi []string
-	riaccesa := false
+	riaccesa, download := false, false
 	for _, n := range st.Servizi {
 		// giro 2 (N-02): se si sta ancora fermando aspetto (al massimo boostpiu.AttesaArresto) e poi lo
 		// riaccendo. Se non basta resta in boost.json: "Rimetti com'era" e il prossimo avvio di Tasso ci riprovano.
@@ -424,7 +422,11 @@ func boostPiuRipristina() (msgs []string, restano bool) {
 			switch az {
 			case boostpiu.ServizioAvvia:
 				if servizioComanda(n, false) {
-					riaccesa = true
+					if strings.EqualFold(n, "DoSvc") {
+						download = true
+					} else {
+						riaccesa = true
+					}
 				} else {
 					servizi = append(servizi, n)
 				}
@@ -452,6 +454,9 @@ func boostPiuRipristina() (msgs []string, restano bool) {
 	bMu.Unlock()
 	if rimesse > 0 {
 		msgs = append(msgs, "Priorità dei programmi rimesse come prima.")
+	}
+	if download { // punto 93
+		msgs = append(msgs, "Download degli aggiornamenti ripartiti.")
 	}
 	if riaccesa {
 		msgs = append(msgs, "Indicizzazione della ricerca di Windows riaccesa.")

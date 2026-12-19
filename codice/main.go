@@ -27,7 +27,7 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
-const appVersion = "3.3.2"
+const appVersion = "3.3.3"
 
 var (
 	wv       webview2.WebView
@@ -92,7 +92,16 @@ func main() {
 	mname, _ := windows.UTF16PtrFromString("Local\\TassoSingleInstance")
 	// La copia aperta tiene il mutex per tutta la sua vita (initialOwner = true).
 	h, err := windows.CreateMutex(nil, true, mname)
+	// 3.3.3 (AZ8): con --min (la voce RunOnce di rimettiAlProssimoAccesso) Tasso già aperto fa da sé:
+	// non lo porto davanti (prima la finestra saltava fuori all'accesso a Windows)
+	soloMin := false
+	for _, a := range os.Args[1:] {
+		soloMin = soloMin || a == "--min"
+	}
 	if err == windows.ERROR_ACCESS_DENIED && !elevato() {
+		if soloMin {
+			return
+		}
 		// Il mutex c'è ma è del Tasso aperto da amministratore (permessi Amministratori/SYSTEM,
 		// livello alto): questa copia senza permessi non lo può aprire. Tasso è già aperto: lo
 		// porto davanti (se si sta ancora aprendo riprovo per qualche secondo) e non ne apro un altro.
@@ -124,6 +133,13 @@ func main() {
 			if autoArg != "" {
 				// Pulizia programmata: la copia aperta forse si sta ancora avviando, riprovo a passargliela.
 				if askRunningInstance(autoArg) {
+					return
+				}
+			} else if !afterUpd && soloMin {
+				// 3.3.3 (AZ8): la finestra di Tasso c'è già (la cerco come bringToFront, senza portarla davanti)
+				c, _ := windows.UTF16PtrFromString("webview")
+				t, _ := windows.UTF16PtrFromString("Tasso")
+				if hw, _, _ := pFindWin.Call(uintptr(unsafe.Pointer(c)), uintptr(unsafe.Pointer(t))); hw != 0 {
 					return
 				}
 			} else if !afterUpd && bringToFront() {
@@ -385,7 +401,7 @@ func main() {
 	}())
 	b, _ := json.Marshal(boot)
 	w.Init("window.__TASSO_BOOT__ = " + string(b) + "; window.__TASSO_I18N__ = " + uiDictJSON() + ";")
-	w.SetHtml(indexHTML)
+	caricaIndex(w)
 	scriviAvvio("pagina caricata nella finestra")
 	if minimized {
 		pShowWin.Call(uintptr(w.Window()), 6) // SW_MINIMIZE
@@ -418,7 +434,8 @@ func scriviAvvio(cosa string) {
 		return
 	}
 	defer f.Close()
-	_, _ = fmt.Fprintf(f, "%s  %5.2f s  %s\r\n", time.Now().Format("02/01 15:04:05"), time.Since(avvioT0).Seconds(), cosa)
+	// C3A-N12: il nome dell'utente e la sua cartella non finiscono nel registro
+	_, _ = fmt.Fprintf(f, "%s  %5.2f s  %s\r\n", time.Now().Format("02/01 15:04:05"), time.Since(avvioT0).Seconds(), senzaDatiUtente(cosa))
 }
 
 func newWindow() webview2.WebView {
@@ -482,7 +499,17 @@ func logPanic(where string, r interface{}, stack []byte) {
 		_, _ = fmt.Fprintf(f, "--- Altri errori in %s dal %s: non li scrivo fino alla prossima apertura di Tasso\r\n", where, ora)
 		return
 	}
-	_, _ = fmt.Fprintf(f, "--- Errore fermato (Tasso resta aperto) il %s in %s: %v\r\n%s\r\n", ora, where, r, stack)
+	// C3A-N12: il nome dell'utente e la sua cartella non finiscono nel registro
+	// F1-N2: pulito riga per riga (senzaDatiUtente toglie gli "a capo": tutto il blocco finiva su una
+	// riga sola, lo stack non si leggeva e stats.go contava un errore solo)
+	testo := fmt.Sprintf("--- Errore fermato (Tasso resta aperto) il %s in %s: %v\n%s", ora, where, r, stack)
+	var b strings.Builder
+	for _, riga := range strings.Split(strings.TrimRight(testo, "\r\n"), "\n") {
+		b.WriteString(senzaDatiUtente(strings.TrimRight(riga, "\r")))
+		b.WriteString("\r\n")
+	}
+	b.WriteString("\r\n")
+	_, _ = f.WriteString(b.String())
 }
 
 var crashConta erroriregistro.Conta
@@ -690,7 +717,10 @@ func rimettiAlProssimoAccesso() {
 	setMu.Lock()
 	auto, back := settings.Autostart, settings.ModeBeforeGame
 	setMu.Unlock()
-	if auto || (back == "" && !boostDaRimettereAlRiavvio()) {
+	// 3.3.3 (AZ8): anche con la Modalità riunione ancora accesa (chiamata in corso chiudendo Tasso, o PC
+	// spento): al prossimo accesso Tasso riparte e la spegne a fine chiamata (officeGuardia)
+	_, errRiun := os.Stat(fileUfficio("riunione"))
+	if auto || (back == "" && !boostDaRimettereAlRiavvio() && errRiun != nil) {
 		togliRimettiAlProssimoAccesso() // niente da rimettere: nessun avvio in più al prossimo accesso
 		return
 	}
@@ -717,8 +747,15 @@ func togliRimettiAlProssimoAccesso() {
 	_ = k.DeleteValue("TassoRimettiBoost")
 }
 
+// chiusuraPartita (3.3.3, AZ8): la chiusura vera è già partita. Con la X che adesso passa di qui
+// (trayChiusuraX), due richieste insieme (X due volte, X e menu) non rimettono le cose due volte.
+var chiusuraPartita atomic.Bool
+
 // chiudiTasso: la chiusura vera, da "Chiudi Tasso" delle Impostazioni e dall'icona vicino all'orologio.
 func chiudiTasso() {
+	if chiusuraPartita.Swap(true) {
+		return
+	}
 	go func() {
 		defer guard("main.go:320")
 		time.Sleep(150 * time.Millisecond)
@@ -728,6 +765,12 @@ func chiudiTasso() {
 		// Anche la modalità messa per una partita in corso e la frequenza dello schermo in prova
 		// (non ancora confermata) tornano com'erano: senza Tasso aperto nessuno le rimetterebbe.
 		modalitaGiocoPerUscita()
+		// 3.3.3 (AZ8): la Modalità riunione accesa: senza Tasso aperto nessuno la spegne a fine chiamata.
+		// Se il microfono è libero la chiamata è finita: la spengo adesso. Se è in chiamata resta accesa (non
+		// tolgo il "non disturbare" a metà chiamata) e rimettiAlProssimoAccesso fa ripartire Tasso.
+		if !micInUso() {
+			riunioneSpegniSeAccesa("Chiudi Tasso")
+		}
 		ottNotificheFine() // Ottimizza tutto: notifiche in pausa per una partita in corso
 		screenHzUndo(false)
 		rimettiAlProssimoAccesso() // dopo aver rimesso: scrive la voce solo se qualcosa è rimasto da rimettere, se no la toglie
@@ -739,6 +782,11 @@ func chiudiTasso() {
 	go func() {
 		defer guard("main.go:chiudi-scadenza")
 		time.Sleep(15 * time.Second)
+		// 3.3.3 (AZ8): non a metà dello script di una modalità (per la partita, o quella di prima che
+		// modalitaGiocoPerUscita sta rimettendo) o della Modalità riunione: aspetto al massimo 2 minuti e mezzo
+		for fine := time.Now().Add(150 * time.Second); (modoGiocoAvvii.Load() > 0 || riunioneModo.Occupata()) && time.Now().Before(fine); {
+			time.Sleep(200 * time.Millisecond)
+		}
 		scriviAvvio("Chiudi Tasso: un passo della chiusura non ha risposto in 15 s, chiudo lo stesso")
 		// Prima di uscire: la voce per rimettere tutto al prossimo accesso (se no il Boost resterebbe acceso).
 		fatto := make(chan struct{})
@@ -753,6 +801,36 @@ func chiudiTasso() {
 
 // jsErroriScritti: quante righe "pagina: …" sono già in avvio.txt in questa apertura.
 var jsErroriScritti atomic.Int32
+
+// G7-1 (richiesta del lotto D): la pagina della finestra di Tasso si carica con SetHtml
+// (NavigateToString). Se WebView2 la rifiuta (per esempio oltre i 2 MB) la finestra restava bianca e
+// muta. caricaIndex segna che la pagina in arrivo è quella della finestra principale: il gancio di
+// webview2.SuErroreNavigazione (dock_finestra.go, lotto D) chiama avvisaFinestraNonAperta mentre
+// paginaPrincipale è vera. SetHtml è sincrona, quindi il segno vale solo per questa chiamata.
+var paginaPrincipale atomic.Bool
+
+// avvisoFinestraDato: l'avviso si mostra una volta sola per apertura di Tasso.
+var avvisoFinestraDato atomic.Bool
+
+func caricaIndex(w webview2.WebView) {
+	paginaPrincipale.Store(true)
+	defer paginaPrincipale.Store(false)
+	w.SetHtml(indexHTML)
+}
+
+// avvisaFinestraNonAperta: da chiamare dal gancio degli errori di navigazione (hr = HRESULT).
+// Non fa niente se la pagina rifiutata non è quella della finestra principale (per esempio l'isola).
+func avvisaFinestraNonAperta(hr uint32) {
+	if !paginaPrincipale.Load() || !avvisoFinestraDato.CompareAndSwap(false, true) {
+		return
+	}
+	scriviAvvio(fmt.Sprintf("finestra di Tasso: pagina rifiutata da WebView2 (%08x)", hr))
+	// in un altro filo: il messaggio non blocca la finestra (che intanto è bianca)
+	go func() {
+		defer guard("avvisaFinestraNonAperta")
+		messageBox("La finestra di Tasso non si è aperta: Windows non è riuscito a caricare la pagina. Chiudi Tasso e riaprilo. Se succede ancora, riavvia il PC o scrivici.", "Tasso")
+	}()
+}
 
 func messageBox(text, title string) {
 	t, _ := windows.UTF16PtrFromString(trGo(text))
@@ -780,18 +858,10 @@ func openURL(u string) {
 	if strings.ContainsAny(u, "\"\r\n") {
 		return
 	}
-	if isWebURL(u) && openPath(explorerExe(), "\""+u+"\"") {
-		return // aperto come utente normale, non da amministratore
-	}
-	if i := strings.Index(u, ":"); i > 1 {
-		// un indirizzo con protocollo (ms-settings:, windowsdefender:…) mai da amministratore: il
-		// programma che lo apre si può cambiare senza privilegi (HKCU\Software\Classes)
-		openPath(explorerExe(), "\""+u+"\"")
-		return
-	}
-	// Tutto il resto (un percorso, un nome di file): anche questo mai da amministratore. Con
-	// ShellExecute qui dentro Windows sceglierebbe il programma da HKCU\Software\Classes, che un
-	// programma qualsiasi può cambiare.
+	// G4-11: siti, indirizzi con protocollo (ms-settings:, windowsdefender:…) e percorsi si aprono
+	// tutti con explorer.exe, cioè come utente normale e mai da amministratore: con ShellExecute qui
+	// dentro Windows sceglierebbe il programma da HKCU\Software\Classes, che un programma qualsiasi
+	// può cambiare.
 	openPath(explorerExe(), "\""+u+"\"")
 }
 
@@ -1276,17 +1346,19 @@ func openGpuPanel(vendor string) string {
 	switch {
 	case strings.Contains(v, "nvidia"):
 		app := filepath.Join(pf, "NVIDIA Corporation", "NVIDIA app", "CEF", "NVIDIA app.exe")
-		if fileExists(app) && openPath(app, "") {
+		if fileExists(app) && openUser(app, "") { // V1 (3.3.3): come utente normale, non da amministratore
 			return "ok"
 		}
-		if openPath(explorerExe(), "shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jk4w8tv9wjp!NVIDIACorp.NVIDIAControlPanel") {
+		// G4-3: il Pannello di controllo NVIDIA solo se è installato (se no explorer mostra un errore)
+		if len(pacchettiPerID("NVIDIACorp.NVIDIAControlPanel", leggiPacchettiAppx())) > 0 &&
+			openPath(explorerExe(), "shell:AppsFolder\\NVIDIACorp.NVIDIAControlPanel_56jk4w8tv9wjp!NVIDIACorp.NVIDIAControlPanel") {
 			return "ok"
 		}
 		openURL(sitoInLingua("https://www.nvidia.com/it-it/software/nvidia-app/"))
 		return "web"
 	case strings.Contains(v, "amd") || strings.Contains(v, "radeon"):
 		app := filepath.Join(pf, "AMD", "CNext", "CNext", "RadeonSoftware.exe")
-		if fileExists(app) && openPath(app, "") {
+		if fileExists(app) && openUser(app, "") { // V1 (3.3.3): come utente normale, non da amministratore
 			return "ok"
 		}
 		openURL(sitoInLingua("https://www.amd.com/it/support/download/drivers.html"))
@@ -1470,7 +1542,7 @@ func finestraSuCaduta(w webview2.WebView) {
 				return
 			}
 			w.Init(scriptPagina(linguaGen.Add(1), "dopoCaduta"))
-			w.SetHtml(indexHTML)
+			caricaIndex(w)
 		case 0:
 			go riapriDopoCaduta()
 		}

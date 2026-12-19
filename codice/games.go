@@ -132,10 +132,31 @@ func scanSteam() []gameEntry {
 			}
 			ids, names := vdfValues(b, "appid"), vdfValues(b, "name")
 			gdir := ""
-			if inst := vdfValues(b, "installdir"); len(inst) > 0 {
+			// H03 (3.3.3): installdir vuoto vale come mancante (altrimenti sarebbe la cartella "common" intera)
+			if inst := vdfValues(b, "installdir"); len(inst) > 0 && strings.TrimSpace(inst[0]) != "" {
 				gdir = filepath.Join(dir, "common", inst[0])
 			}
 			if len(ids) == 0 || len(names) == 0 || steamNotGames[ids[0]] {
+				continue
+			}
+			// V1 (3.3.3, V05-3): solo i giochi installati davvero. Un gioco in coda o a metà del primo
+			// download non ha il segno "installato" (StateFlags 4) né la sua cartella: il tasto Gioca
+			// farebbe partire il download invece del gioco.
+			if gdir != "" && !dirExists(gdir) {
+				continue
+			}
+			// V7 (G1-3): mentre Steam AGGIORNA un gioco il segno 4 può mancare (1026, 1030...): il gioco
+			// resta. Sparisce solo se non è mai stato installato del tutto.
+			sf, bid := "", ""
+			if v := vdfValues(b, "StateFlags"); len(v) > 0 {
+				sf = v[0]
+			}
+			if v := vdfValues(b, "buildid"); len(v) > 0 {
+				bid = v[0]
+			}
+			// H03 (3.3.3): senza installdir la cartella non si può controllare: decide solo buildid (prima
+			// un gioco installato con il manifest senza installdir e senza il segno 4 spariva)
+			if steamMaiInstallato(sf, bid, gdir == "" || dirConFile(gdir)) {
 				continue
 			}
 			n := names[0]
@@ -178,6 +199,7 @@ func scanEpic() []gameEntry {
 			DisplayName, AppName, CatalogNamespace, CatalogItemId, InstallLocation string
 			InstallSize                                                            int64
 			AppCategories                                                          []string
+			BIsIncompleteInstall                                                   bool `json:"bIsIncompleteInstall"`
 		}
 		if json.Unmarshal(b, &m) != nil || m.AppName == "" || m.DisplayName == "" {
 			continue
@@ -188,7 +210,8 @@ func scanEpic() []gameEntry {
 				isGame = true
 			}
 		}
-		if !isGame || (m.InstallLocation != "" && !dirExists(m.InstallLocation)) {
+		// V1 (3.3.3, V05-3): un gioco Epic a metà installazione non è ancora giocabile
+		if !isGame || m.BIsIncompleteInstall || (m.InstallLocation != "" && !dirExists(m.InstallLocation)) {
 			continue
 		}
 		id := url.PathEscape(m.CatalogNamespace + ":" + m.CatalogItemId + ":" + m.AppName)
@@ -303,6 +326,31 @@ func fileDataURI(path, mime string, max int64) string {
 		return ""
 	}
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b)
+}
+
+// steamMaiInstallato (pura): un gioco Steam da non mostrare perché non è mai stato installato del
+// tutto. Con il segno "installato" (StateFlags 4), o senza StateFlags leggibile, il gioco c'è. Senza il
+// segno lo nascondo solo se è al primo download o in coda: nessuna versione installata (buildid 0 o
+// mancante) oppure la cartella del gioco senza file. Un aggiornamento (buildid già presente e file
+// nella cartella) non lo fa sparire.
+func steamMaiInstallato(stateFlags, buildid string, cartellaConFile bool) bool {
+	v, err := strconv.ParseUint(strings.TrimSpace(stateFlags), 10, 32)
+	if err != nil || v&4 != 0 {
+		return false
+	}
+	b := strings.TrimSpace(buildid)
+	return !cartellaConFile || b == "" || strings.Trim(b, "0") == ""
+}
+
+// dirConFile: la cartella esiste e dentro c'è almeno un file o una cartella.
+func dirConFile(p string) bool {
+	f, err := os.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	n, _ := f.Readdirnames(1)
+	return len(n) > 0
 }
 
 func dirExists(p string) bool {
@@ -432,7 +480,7 @@ func collectLibrary() []gameEntry {
 			uniq = append(uniq, g)
 		}
 	}
-	all = uniq
+	all = togliDoppioniTrovati(uniq)
 	for i := range all {
 		if isBroadDir(all[i].dir) {
 			all[i].dir = ""
@@ -446,6 +494,39 @@ func collectLibrary() []gameEntry {
 	}
 	sort.Slice(all, func(i, j int) bool { return strings.ToLower(all[i].Name) < strings.ToLower(all[j].Name) })
 	return all
+}
+
+// togliDoppioniTrovati (3.3.3, P81): un gioco di un negozio (Xbox, Steam, Epic...) trovato anche come
+// "Trovato sul PC" (Schedule I) compare una volta sola: tolgo quello "Altro" con lo stesso nome
+// (solo lettere e cifre) o con la stessa cartella. I giochi aggiunti a mano restano sempre.
+func togliDoppioniTrovati(all []gameEntry) []gameEntry {
+	nomi := map[string]bool{}
+	cartelle := map[string]bool{}
+	for _, g := range all {
+		if g.Store == "Altro" || g.Store == "Mano" || strings.HasPrefix(g.ID, "man:") {
+			continue
+		}
+		if n := normTitle(g.Name); len(n) >= 3 {
+			nomi[n] = true
+		}
+		if g.dir != "" {
+			cartelle[strings.ToLower(strings.TrimRight(filepath.Clean(g.dir), `\`))] = true
+		}
+	}
+	out := all[:0]
+	for _, g := range all {
+		if g.Store == "Altro" && !strings.HasPrefix(g.ID, "man:") {
+			d := ""
+			if g.dir != "" {
+				d = strings.ToLower(strings.TrimRight(filepath.Clean(g.dir), `\`))
+			}
+			if nomi[normTitle(g.Name)] || (d != "" && cartelle[d]) {
+				continue
+			}
+		}
+		out = append(out, g)
+	}
+	return out
 }
 
 var libGen atomic.Int64
@@ -518,9 +599,53 @@ func launchGame(id string) string {
 	if g.launch == "" {
 		return "Non so come avviare " + g.Name + "."
 	}
+	// V1 (3.3.3, V05-2): se il launcher (steam://, com.epicgames.launcher://...) non è più registrato in
+	// Windows non parte niente: lo dico invece di "Avvio..." e non lo segno tra i giocati
+	if !protocolloRegistrato(g.launch) {
+		return "Non riesco ad avviare " + g.Name + ": il suo launcher non risulta installato."
+	}
 	openURL(g.launch)
 	markPlayed(id)
 	return "ok"
+}
+
+// schemiInterniWindows: indirizzi che apre Windows stesso (Esplora file, Impostazioni, Store) e che non
+// hanno una voce shell\open\command in HKCR: ci sono sempre. V7 (G1-2): "shell:AppsFolder\..." dei
+// giochi Xbox/Game Pass prima risultava "launcher non installato".
+var schemiInterniWindows = map[string]bool{
+	"shell": true, "file": true, "ms-settings": true, "ms-windows-store": true, "ms-gamingoverlay": true,
+	"ms-gamebar": true, "xbox": true, "ms-xbl-multiplayer": true,
+}
+
+// schemaDaControllare (pura): lo schema del launcher esterno da cercare in HKCR, "" se l'indirizzo
+// non va controllato (http, percorsi "C:\...", schemi interni di Windows, niente ":").
+func schemaDaControllare(u string) string {
+	i := strings.Index(u, ":")
+	if i <= 0 {
+		return ""
+	}
+	schema := strings.ToLower(u[:i])
+	// una lettera sola = percorso con l'unità ("C:\..."), non un protocollo
+	if len(schema) == 1 || schema == "http" || schema == "https" || schemiInterniWindows[schema] || strings.ContainsAny(schema, `\/ `) {
+		return ""
+	}
+	return schema
+}
+
+// protocolloRegistrato: per un indirizzo "schema://..." (non http) Windows sa con cosa aprirlo. Gli
+// altri indirizzi (e uno schema che non si legge) contano come registrati: decide Windows.
+// Si controllano davvero solo i launcher esterni (steam, com.epicgames.launcher, uplay, amazon-games...).
+func protocolloRegistrato(u string) bool {
+	schema := schemaDaControllare(u)
+	if schema == "" {
+		return true
+	}
+	k, err := registry.OpenKey(registry.CLASSES_ROOT, schema+`\shell\open\command`, registry.QUERY_VALUE)
+	if err != nil {
+		return err != registry.ErrNotExist
+	}
+	k.Close()
+	return true
 }
 
 // uninstallGame (3.1): disinstalla un gioco della libreria con il programma ufficiale del suo launcher,
@@ -569,7 +694,9 @@ func uninstallGame(id string) string {
 		if async("uninstall", func() { uninstallProgram(g.uninstKey) }) == "busy" {
 			return "Aspetta che finisca la disinstallazione in corso."
 		}
-		return "ok:Si apre il programma di disinstallazione del gioco: segui le sue finestre."
+		// 3.3.3 (G3-3-F): qui il programma non è ancora partito (lo avvia uninstallProgram, che dice
+		// "non sono riuscito" se lo script non parte): niente "si apre" come cosa già fatta.
+		return "ok:Sto aprendo il programma di disinstallazione del gioco: segui le sue finestre. Se non si apre, te lo dico."
 	}
 	if !g.Uninst {
 		return "Questo gioco non ha un programma di disinstallazione: puoi toglierlo dalla libreria con \"Nascondi\"."
@@ -619,6 +746,32 @@ var neverClose = map[string]bool{
 	"voicemeeter.exe": true, "voicemeeterpro.exe": true, "voicemeeter8x64.exe": true, "voicemeeter8.exe": true, "nvidia broadcast.exe": true,
 	"amdrssrcext.exe": true, "radeonsoftwarecli.exe": true, "nvsphelper64.exe": true, "nvoawrappercache.exe": true,
 	"vlc.exe": true, "spotify.exe": true, "discordptb.exe": true, "discordcanary.exe": true, "teamspeak.exe": true, "ts3client_win64.exe": true,
+	// 3.3.3 (P28): chiusi romperebbero audio, controller, diretta o le temperature di Tasso
+	"steelseriesgg.exe": true, "steelseriessonar.exe": true, "wavelink.exe": true, "voicemod.exe": true, "voicemoddesktop.exe": true,
+	"nahimicsvc64.exe": true, "nahimicsvc32.exe": true, "ds4windows.exe": true, "rewasdengine.exe": true, "rewasdtray.exe": true,
+	"losslessscaling.exe": true, "sunshine.exe": true, "parsecd.exe": true, "trackir5.exe": true, "armourycrate.exe": true,
+	"armourycrate.service.exe": true, "hwinfo64.exe": true, "hwinfo32.exe": true,
+}
+
+// programmiInChiamata (3.3.3, P27-F): i programmi che stanno usando microfono o webcam adesso, con il
+// nome fatto solo di lettere e cifre ("ms-teams" e il pacchetto "MSTeams" diventano "msteams").
+// Una chiamata con la finestra nascosta non si chiude mai.
+func programmiInChiamata() map[string]bool {
+	out := map[string]bool{}
+	for _, cosa := range []string{"microphone", "webcam"} {
+		for _, v := range inUsoTutti(cosa) {
+			if n := normTitle(nomeProgramma(v.Nome)); n != "" {
+				out[n] = true
+			}
+		}
+	}
+	return out
+}
+
+// inChiamata: exe ("teams.exe") è fra quelli di programmiInChiamata.
+func inChiamata(exe string, chiamata map[string]bool) bool {
+	n := normTitle(strings.TrimSuffix(strings.ToLower(exe), ".exe"))
+	return n != "" && chiamata[n]
 }
 
 // Programmi in background che di solito si possono chiudere senza problemi mentre giochi.
@@ -657,6 +810,7 @@ func listHeavy() []heavyProc {
 	}
 	defer windows.CloseHandle(snap)
 	self := uint32(os.Getpid())
+	chiamata := programmiInChiamata() // P27-F: Teams/Zoom/Skype in chiamata non si spuntano
 	byName := map[string]*heavyProc{}
 	var pe windows.ProcessEntry32
 	pe.Size = uint32(unsafe.Sizeof(pe))
@@ -682,7 +836,7 @@ func listHeavy() []heavyProc {
 		mb := int64(pmc.WorkingSetSize / (1024 * 1024))
 		hp := byName[ln]
 		if hp == nil {
-			hp = &heavyProc{Pid: pe.ProcessID, Name: strings.TrimSuffix(name, ".exe"), path: path, Exe: path, Suggest: suggestClose[ln]}
+			hp = &heavyProc{Pid: pe.ProcessID, Name: strings.TrimSuffix(name, ".exe"), path: path, Exe: path, Suggest: suggestClose[ln] && !inChiamata(ln, chiamata)}
 			byName[ln] = hp
 		}
 		hp.MB += mb
@@ -726,12 +880,17 @@ func boostStart(names []string) {
 		return
 	}
 	var closed, msgs []string
+	chiamata := programmiInChiamata()
 	for _, n := range names {
 		ln := strings.TrimSuffix(strings.ToLower(n), ".exe")
 		boostMu.Lock()
 		path, ok := lastHeavy[ln]
 		boostMu.Unlock()
 		if !ok || neverClose[ln+".exe"] {
+			continue
+		}
+		if inChiamata(ln+".exe", chiamata) { // P27-F
+			msgs = append(msgs, n+" sta usando il microfono o la webcam: lo lascio aperto.")
 			continue
 		}
 		if closeGently(ln + ".exe") {
@@ -826,8 +985,9 @@ func closeGently(exe string) bool {
 			return true
 		}
 	}
-	// Senza finestre visibili (programmi solo in background): li chiudo davvero.
-	if len(wins) == 0 && forceOK[exe] {
+	// Senza finestre visibili (programmi solo in background): li chiudo davvero. 3.3.3 (C1B-15-F, P27):
+	// mai se stanno usando microfono o webcam (una chiamata con la finestra nascosta).
+	if len(wins) == 0 && forceOK[exe] && !inChiamata(exe, programmiInChiamata()) {
 		for _, pid := range pidsByExe(exe) {
 			_, _ = runHidden("taskkill.exe", "/PID", strconv.FormatUint(uint64(pid), 10), "/F")
 		}

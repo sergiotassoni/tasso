@@ -225,12 +225,13 @@ Say 'Faccio cercare a Windows i driver mancanti...'
 Start-Sleep -Seconds 3
 $ora = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue)
 $restano = @()
+$sparite = 0 # G5-N4: le periferiche che Windows non vede più non sono "sistemate"
 foreach ($d in $bad) {
   $id = [string]$d.PNPDeviceID
   $e = $ora | Where-Object { [string]$_.PNPDeviceID -eq $id } | Select-Object -First 1
   if ($e -and [int]$e.ConfigManagerErrorCode -eq 0) {
     if ($riavviata[$id]) { Say ('Sistemata: ' + $d.Name + ' (riavviata).') } else { Say ('Sistemata: ' + $d.Name + ' (Windows ha trovato il driver).') }
-  } elseif (-not $e) { Say ('Non vedo più ' + $d.Name + ': se va collegata, ricollegala.') }
+  } elseif (-not $e) { $sparite++; Say ('Non vedo più ' + $d.Name + ': se va collegata, ricollegala.') }
   else {
     $restano += $e
     $perche = ' (codice ' + $e.ConfigManagerErrorCode + '): ' + (Spiega-Codice ([int]$e.ConfigManagerErrorCode))
@@ -243,6 +244,49 @@ if ($restano.Count) {
   $aiuti = @(Get-AiutiDriver $restano)
   Say ('Per sistemarla: premi "Cerca il driver con Windows Update" qui sotto. Nella pagina che si apre guarda in "Aggiornamenti driver": se c''è la periferica, spuntala e premi "Scarica e installa".' + ' [driver:' + ($aiuti -join ',') + ']')
   Say 'Se Windows Update non ha il driver, premi "Guida passo passo": ti spiega con calma come prenderlo dal sito ufficiale.'
-} elseif ($bad.Count) { Say 'Tutte sistemate.' }
+} elseif ($bad.Count -and -not $sparite) { Say 'Tutte sistemate.' }
 if ($serveRiavvio) { Say 'Per finire serve un riavvio del PC.'; [Console]::Out.WriteLine('REBOOT') }
+`
+
+// FixScript (3.3.3): il passaggio "Ripara" di una periferica nel riquadro driver (drivers.go,
+// driverFix). Prima riavviava qualsiasi periferica con pnputil e, se non riusciva, la spegneva e
+// riaccendeva (anche tastiere e mouse USB in HIDClass, controller e hub). Ora vale la stessa regola di
+// "Una periferica non va": Test-PerifSicura prima di tutti e due i modi; pnputil /restart-device da
+// Windows 10 2004 (19041), spegni e riaccendi solo sui Windows più vecchi.
+func FixScript() string {
+	return "\n" + PSPerifSicura() + fixCorpo
+}
+
+const fixCorpo = `
+$id = [string]$A.id
+if ($id -and $id -notmatch '["\r\n]') {
+  $cl = ''; $nome = ''
+  $e0 = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { [string]$_.PNPDeviceID -eq $id } | Select-Object -First 1
+  if ($e0) { $cl = [string]$e0.PNPClass; $nome = [string]$e0.Name }
+  if (-not $cl) { $dev = Get-PnpDevice -InstanceId $id -ErrorAction SilentlyContinue; if ($dev) { $cl = [string]$dev.Class; if (-not $nome) { $nome = [string]$dev.FriendlyName } } }
+  if (-not (Test-PerifSicura $cl $id $nome)) {
+    # se non ripartisse resteresti senza disco, tastiera o mouse
+    Say 'Questa periferica (disco, controller, tastiera o mouse) Tasso non la riavvia da solo: riavvia il PC.'
+  } else {
+    Say 'Riavvio la periferica...'
+    $build = 0; try { $build = [int][Environment]::OSVersion.Version.Build } catch {}
+    if ($build -ge 19041) {
+      $code = Run-Hidden 'pnputil.exe' ('/restart-device "' + $id + '"')
+      if ($code -eq 3010) { Say 'Windows chiede di riavviare il PC per far ripartire questa periferica.'; [Console]::Out.WriteLine('REBOOT') }
+    } else {
+      # Windows vecchio senza /restart-device: la spengo e la riaccendo
+      try { Disable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop; Start-Sleep -Seconds 2 } catch {}
+      finally { try { Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop } catch { Say 'ATTENZIONE: non sono riuscito a riaccendere la periferica: riavvia il PC e tornerà a posto.'; [Console]::Out.WriteLine('REBOOT') } }
+    }
+  }
+}
+Say 'Faccio cercare a Windows i driver mancanti...'
+[void](Run-Hidden 'pnputil.exe' '/scan-devices')
+Start-Sleep -Seconds 3
+if ($id) {
+  $e = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.PNPDeviceID -eq $id } | Select-Object -First 1
+  if ($e -and [int]$e.ConfigManagerErrorCode -eq 0) { Say 'Fatto: ora la periferica funziona.' }
+  elseif ($e) { Say ('La periferica ha ancora un problema (codice ' + $e.ConfigManagerErrorCode + '). Prova "Cerca driver nuovi" qui sopra o il sito del produttore.') }
+  else { Say 'Fatto. Se la periferica è scollegata, ricollegala.' }
+} else { Say 'Fatto.' }
 `

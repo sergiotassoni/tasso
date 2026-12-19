@@ -47,9 +47,11 @@ import (
 
 	webview2 "github.com/jchv/go-webview2"
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 
 	"tasso/boostpiu"
 	"tasso/modipc"
+	"tasso/ottimizza"
 )
 
 //go:embed strumenti/PresentMon.exe
@@ -57,6 +59,20 @@ var presentMonExe []byte
 
 // SHA-256 di PresentMon 2.4.1 x64 (release ufficiale Intel su GitHub).
 const presentMonSHA = "d74183e7ae630f72cd3690be0373ecbfdc6cbb86578148aab8fa2a7166068f34"
+
+// boostInChiamata (P27): i programmi (nome .exe in minuscolo) che usano adesso il microfono o la
+// webcam, secondo Windows (inUsoTutti, dock_funzioni.go).
+func boostInChiamata() map[string]bool {
+	out := map[string]bool{}
+	for _, cosa := range []string{"microphone", "webcam"} {
+		for _, v := range inUsoTutti(cosa) {
+			if n := strings.ToLower(nomeProgramma(v.Nome)); n != "" {
+				out[n+".exe"] = true
+			}
+		}
+	}
+	return out
+}
 
 // Comandi gaming del Boost (accesi solo se erano spenti, rispenti con "Rimetti com'era").
 // Niente pianificazione GPU (vuole il riavvio e su alcuni PC peggiora). Niente "Priorità ai giochi"
@@ -110,6 +126,10 @@ type boostState struct {
 	Closed     []string                `json:"closed,omitempty"`   // programmi chiusi da riaprire (anche se Tasso si riavvia)
 	History    map[string][]*fpsResult `json:"history,omitempty"`  // per gioco, ultime misure
 	Piu        *boostpiu.Stato         `json:"piu,omitempty"`      // 3.3.2: priorità e servizi cambiati dal Boost (boost_piu.go)
+	// 3.3.3 (P91, MAI MENO FPS): giochi per cui il Test Boost ha detto che con il Boost va peggio
+	// (nome del gioco in minuscolo -> data). Con questi giochi il Boost non si accende e, se è acceso,
+	// si spegne quando il gioco si apre. Si toglie rifacendo il Test Boost.
+	NoBoost map[string]string `json:"noBoost,omitempty"`
 }
 
 var (
@@ -157,6 +177,20 @@ func boostSpentoTesto() string {
 	return "Boost spento da solo: nessun gioco aperto da " + strconv.Itoa(int(boostSpegniDopo/time.Minute)) + " minuti. Il PC è tornato com'era."
 }
 
+// boostSpentoTestoGPU (S02, 3.3.3): spento da solo, ma la scheda video scelta con "Sistemalo" resta
+// (boostOffOpt con explicit=false): "Il PC è tornato com'era" sarebbe falso.
+func boostSpentoTestoGPU() string {
+	return "Boost spento da solo: nessun gioco aperto da " + strconv.Itoa(int(boostSpegniDopo/time.Minute)) + " minuti. Il resto è tornato com'era; la scheda video scelta con \"Sistemalo\" resta: si rimette con \"Rimetti com'era\"."
+}
+
+// boostSpentoTestoBreve (S02, 3.3.3): spento da solo, ma qualcosa non è tornato (lo dice il messaggio dopo).
+func boostSpentoTestoBreve() string {
+	return "Boost spento da solo: nessun gioco aperto da " + strconv.Itoa(int(boostSpegniDopo/time.Minute)) + " minuti."
+}
+
+// boostMsgGPUResta: il messaggio di boostOffOpt quando resta solo la scheda video scelta per i giochi.
+const boostMsgGPUResta = "Il resto è com'era prima del Boost. La scheda video scelta per i giochi la rimette \"Rimetti com'era\"."
+
 // nomeGiocoSicuro: come safeName, ma per un gioco aperto con il nome tutto in caratteri non latini
 // (cinese, giapponese, cirillico) dà "gioco" invece di "": il gioco conta comunque come aperto.
 func nomeGiocoSicuro(s string) string {
@@ -191,6 +225,7 @@ func loadBoost() *boostState {
 	if bState != nil {
 		return bState
 	}
+	boostSegnaScrittoAllAvvio() // P12: prima di ogni saveBoost di questo avvio
 	raw := leggiBoostGrezzo(boostFile())
 	s := &boostState{On: raw.On, Auto: raw.Auto, PrevAG: raw.PrevAG, History: map[string][]*fpsResult{}}
 	s.Piu = boostpiu.Pulisci(raw.Piu) // solo valori ammessi (boost.json si modifica senza permessi)
@@ -227,6 +262,14 @@ func loadBoost() *boostState {
 	if len(bClosed) == 0 {
 		bClosed = append([]string(nil), s.Closed...)
 	}
+	for k, v := range raw.NoBoost { // P91: solo nomi di gioco puliti e date corte
+		if k != "" && k == strings.ToLower(safeName(k)) && len(v) < 40 && len(s.NoBoost) < maxNoBoost {
+			if s.NoBoost == nil {
+				s.NoBoost = map[string]string{}
+			}
+			s.NoBoost[k] = safeName(v)
+		}
+	}
 	for k, v := range raw.History {
 		if k == "" || k != strings.ToLower(safeName(k)) || len(v) > 10 {
 			continue
@@ -243,17 +286,142 @@ func loadBoost() *boostState {
 	return s
 }
 
-// boostSolaLettura: boost.json c'era ma non si è potuto controllare: non lo sovrascrivo.
-var boostSolaLettura atomic.Bool
+// P12 (3.3.3): quando è stato scritto boost.json l'ultima volta PRIMA che questo Tasso lo toccasse.
+// Si legge una volta sola, alla prima lettura di boost.json (loadBoost), cioè prima di ogni saveBoost.
+var (
+	boostScrittoOnce sync.Once
+	boostScritto     time.Time
+)
 
-func saveBoost() {
-	if bState == nil || boostSolaLettura.Load() {
+func boostSegnaScrittoAllAvvio() {
+	boostScrittoOnce.Do(func() {
+		if fi, err := os.Stat(boostFile()); err == nil {
+			boostScritto = fi.ModTime()
+		}
+	})
+}
+
+// boostDaPrimaDellAccesso (pura): boost.json è stato scritto l'ultima volta prima che il PC si
+// accendesse o prima che tu entrassi in Windows. Con il Boost acceso vuol dire che il PC si è spento
+// (o sei uscito da Windows) con il Boost ancora acceso: va rimesso tutto com'era. L'ora dell'accesso
+// serve con l'Avvio rapido di Windows, dove l'ora di accensione del PC non cambia allo spegnimento.
+func boostDaPrimaDellAccesso(scritto, accensionePC, accesso time.Time) bool {
+	if scritto.IsZero() {
+		return false
+	}
+	return (!accensionePC.IsZero() && accensionePC.After(scritto)) || (!accesso.IsZero() && accesso.After(scritto))
+}
+
+// oraAccessoDaWTSINFO (pura): l'ora in cui sei entrato in Windows, dai byte di WTSINFOW (x64).
+// Struttura: 8 numeri da 4 byte (32), WinStationName 32 WCHAR, Domain 17, UserName 21 (140 byte),
+// riempimento fino a 176, poi ConnectTime, DisconnectTime, LastInputTime, LogonTime (200),
+// CurrentTime (208), in FILETIME. Per sicurezza CurrentTime deve essere vicino all'ora di adesso
+// (struttura letta giusta), se no niente.
+func oraAccessoDaWTSINFO(b []byte, adesso time.Time) time.Time {
+	if len(b) < 216 {
+		return time.Time{}
+	}
+	ft := func(o int) time.Time {
+		var v uint64
+		for i := 7; i >= 0; i-- {
+			v = v<<8 | uint64(b[o+i])
+		}
+		if v == 0 {
+			return time.Time{}
+		}
+		const dal1601al1970 = 116444736000000000 // in unità da 100 ns
+		if v < dal1601al1970 {
+			return time.Time{}
+		}
+		return time.Unix(0, int64(v-dal1601al1970)*100)
+	}
+	cur, logon := ft(208), ft(200)
+	if cur.IsZero() || logon.IsZero() || logon.After(cur) {
+		return time.Time{}
+	}
+	if d := adesso.Sub(cur); d > 24*time.Hour || d < -24*time.Hour {
+		return time.Time{}
+	}
+	return logon
+}
+
+// oraAccessoWindows: quando sei entrato in Windows in questa sessione (zero se non si sa).
+func oraAccessoWindows() time.Time {
+	if pWTSQuerySession.Find() != nil {
+		return time.Time{}
+	}
+	const wtsSessionInfo = 24
+	var buf *byte
+	var n uint32
+	r, _, _ := pWTSQuerySession.Call(0, uintptr(0xFFFFFFFF), wtsSessionInfo, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || buf == nil {
+		return time.Time{}
+	}
+	defer pWTSFreeMemory.Call(uintptr(unsafe.Pointer(buf)))
+	if n < 216 {
+		return time.Time{}
+	}
+	return oraAccessoDaWTSINFO(unsafe.Slice(buf, 216), time.Now())
+}
+
+// maxNoBoost: quanti giochi "senza Boost" (P91) si ricordano al massimo.
+const maxNoBoost = 100
+
+// boostNoGioco (P91): con questo gioco il Test Boost ha detto che il Boost fa andare peggio.
+func boostNoGioco(gioco string) bool {
+	k := strings.ToLower(safeName(gioco))
+	if k == "" {
+		return false
+	}
+	bMu.Lock()
+	defer bMu.Unlock()
+	_, no := loadBoost().NoBoost[k]
+	return no
+}
+
+// boostSegnaNoGioco (P91): ricorda (no=true) o dimentica (no=false) che con questo gioco il Boost va peggio.
+func boostSegnaNoGioco(gioco string, no bool) {
+	k := strings.ToLower(safeName(gioco))
+	if k == "" {
 		return
 	}
-	bAutoFlag.Store(bState.Auto)
-	if b, err := json.MarshalIndent(bState, "", "  "); err == nil {
-		_ = scriviBoostSicuro(boostFile(), b)
+	bMu.Lock()
+	defer bMu.Unlock()
+	s := loadBoost()
+	_, ce := s.NoBoost[k]
+	switch {
+	case no && !ce && len(s.NoBoost) < maxNoBoost:
+		if s.NoBoost == nil {
+			s.NoBoost = map[string]string{}
+		}
+		s.NoBoost[k] = time.Now().Format("2006-01-02")
+		saveBoost()
+	case !no && ce:
+		delete(s.NoBoost, k)
+		saveBoost()
 	}
+}
+
+// boostNoGiocoTesto (P91): la frase quando il Boost non si accende (o si spegne) per un gioco.
+func boostNoGiocoTesto(gioco string) string {
+	return "Con " + gioco + " il Boost non aiuta (lo ha detto il Test Boost): lo lascio spento. Se vuoi riprovare, rifai il Test Boost."
+}
+
+// boostSolaLettura: boost.json cera ma non si è potuto controllare: non lo sovrascrivo.
+var boostSolaLettura atomic.Bool
+
+// saveBoost scrive boost.json. P11 (3.3.3, E5-2): false = non si è scritto (disco pieno, file che non
+// si è potuto controllare): chi sta per cambiare Windows si ferma prima.
+func saveBoost() bool {
+	if bState == nil || boostSolaLettura.Load() {
+		return false
+	}
+	bAutoFlag.Store(bState.Auto)
+	b, err := json.MarshalIndent(bState, "", "  ")
+	if err != nil {
+		return false
+	}
+	return scriviBoostSicuro(boostFile(), b) == nil
 }
 
 // scriviBoostSicuro: boost.json dice cosa rimettere dopo il Boost, quindi non deve mai restare a metà
@@ -337,6 +505,13 @@ func boostInfo() map[string]interface{} {
 	if r := boostRiepilogo(); r != nil {
 		out["sess"] = r
 	}
+	if len(s.NoBoost) > 0 { // F3-3: i giochi "senza Boost" (P91), così Massima + GIOCA non accende il Boost per niente
+		no := make([]string, 0, len(s.NoBoost))
+		for k := range s.NoBoost {
+			no = append(no, k)
+		}
+		out["noBoost"] = no
+	}
 	return out
 }
 
@@ -368,11 +543,16 @@ func boostRiepilogo() map[string]interface{} {
 // in italiano che l'isola traduce. Vuota se il Boost non ha cambiato niente. I programmi chiusi
 // li conta boostChiusi.
 func boostCambiAttivi() []string {
+	// 3.3.3: "Modalità Gaming accesa" solo se è ancora Gaming (scelta un'altra a mano, resta PrevMode).
+	// setMu letto prima e da solo: mai insieme a bMu.
+	setMu.Lock()
+	gaming := settings.Mode == "gaming"
+	setMu.Unlock()
 	bMu.Lock()
 	defer bMu.Unlock()
 	s := loadBoost()
 	var out []string
-	if s.PrevMode != "" && !s.PrevSempre { // PrevSempre: la modalità Gaming NON è riuscita (boostOnOK)
+	if s.PrevMode != "" && !s.PrevSempre && gaming { // PrevSempre: la modalità Gaming NON è riuscita (boostOnOK)
 		out = append(out, "Modalità Gaming accesa")
 	}
 	for _, c := range s.Cmds {
@@ -456,10 +636,17 @@ func boostCmdsOn() []string {
 			bMu.Unlock()
 			break
 		}
-		if !hasStr(s.Cmds, id) {
+		aggiunto := !hasStr(s.Cmds, id)
+		if aggiunto {
 			s.Cmds = append(s.Cmds, id)
 		}
-		saveBoost()
+		if !saveBoost() { // P11 (F2-8): se "com'era" non si salva, non cambio niente
+			if aggiunto {
+				s.Cmds = removeStr(s.Cmds, id)
+			}
+			bMu.Unlock()
+			break
+		}
 		bMu.Unlock()
 		if strings.HasPrefix(gamingSet(id, true), "ok:") {
 			done = append(done, id)
@@ -517,10 +704,14 @@ func boostCmdsOff() int {
 func closeBackground() []string {
 	withWin := pidsWithWindow(1, 1)
 	keep := boostKeepSet()
+	chiamata := boostInChiamata() // P27: mai chiudere chi sta usando microfono o webcam
 	var names []string
 	for exe := range boostClosable {
-		if keep[exe] {
-			continue // "Non chiudere mai anche": scelto da te
+		if keep[exe] || neverClose[exe] {
+			continue // "Non chiudere mai anche": scelto da te; P28-B: mai i programmi di neverClose (games.go)
+		}
+		if chiamata[exe] {
+			continue // P27 (3.3.3, A7-7): chiamata in corso (Teams, Zoom, Skype): non la interrompo
 		}
 		pids := pidsByExe(exe)
 		if len(pids) == 0 {
@@ -538,6 +729,25 @@ func closeBackground() []string {
 		if skip || path == "" || strings.Contains(strings.ToLower(path), `\windowsapps\`) {
 			continue
 		}
+		// G1-N4 (3.3.3): mi segno il programma PRIMA di chiedergli di chiudersi. Prima si segnava solo se
+		// si chiudeva entro 8 secondi: chi ci metteva di più non veniva più riaperto. reopenBackground
+		// salta quelli ancora aperti. P11: se non riesco a segnarlo su disco, non lo chiudo.
+		bMu.Lock()
+		nuovo := !hasStr(bClosed, path)
+		if nuovo {
+			bClosed = append(bClosed, path)
+		}
+		st := loadBoost()
+		st.Closed = append([]string(nil), bClosed...)
+		salvato := saveBoost()
+		if !salvato && nuovo {
+			bClosed = removeStr(bClosed, path)
+			st.Closed = append([]string(nil), bClosed...)
+		}
+		bMu.Unlock()
+		if !salvato {
+			continue
+		}
 		for _, p := range pids { // solo questa sessione (pidsByExe), mai /IM che prende anche gli altri utenti
 			_, _ = runHidden("taskkill.exe", "/PID", strconv.FormatUint(uint64(p), 10)) // senza /F: chiusura normale, finiscono di salvare
 		}
@@ -545,14 +755,6 @@ func closeBackground() []string {
 			time.Sleep(500 * time.Millisecond)
 		}
 		if len(pidsByExe(exe)) == 0 {
-			bMu.Lock()
-			if !hasStr(bClosed, path) {
-				bClosed = append(bClosed, path)
-			}
-			st := loadBoost()
-			st.Closed = append([]string(nil), bClosed...)
-			saveBoost()
-			bMu.Unlock()
 			names = append(names, strings.TrimSuffix(filepath.Base(path), filepath.Ext(path)))
 		}
 	}
@@ -570,7 +772,14 @@ var reopenMu sync.Mutex
 var (
 	riapriGiaAperto = func(p string) bool { return len(pidsByExe(filepath.Base(p))) > 0 }
 	riapriApri      = openPath
+	// C1A-9 (3.3.3): i programmi che hanno un'opzione "parti in sottofondo" si riaprono con quella, come
+	// all'avvio di Windows (niente finestra che salta fuori sopra un film o un gioco), come utente normale.
+	riapriSottofondo = func(p, args string) bool { return avviaDaUtente(p, args, filepath.Dir(p), false) == nil }
 )
+
+// riapriArgs (C1A-9): le opzioni "in sottofondo" che questi programmi usano loro stessi all'avvio di
+// Windows. Teams no: la sua voce d'avvio passa da un altro programma (Update.exe), si riapre come prima.
+var riapriArgs = map[string]string{"onedrive.exe": "/background", "dropbox.exe": "/systemstartup"}
 
 // reopenBackground riapre i programmi chiusi (se non sono già ripartiti da soli), come utente
 // normale tramite Esplora file.
@@ -590,7 +799,8 @@ func reopenBackground() []string {
 		if riapriGiaAperto(p) || !fileExists(p) {
 			continue // già ripartito da solo, o non c'è più: niente da riaprire
 		}
-		if riapriApri(explorer, "\""+p+"\"") {
+		args := riapriArgs[strings.ToLower(filepath.Base(p))]
+		if (args != "" && riapriSottofondo(p, args)) || riapriApri(explorer, "\""+p+"\"") {
 			names = append(names, strings.TrimSuffix(filepath.Base(p), filepath.Ext(p)))
 		} else {
 			restano = append(restano, p) // non si è riaperto: resta nell'elenco, "Rimetti com'era" ci riprova
@@ -628,7 +838,21 @@ func tieniDaRiaprire(adesso, provati, restano []string) []string {
 
 // boostOnOK: come boostOn, e dice anche se il Boost è stato acceso adesso (false = rifiutato:
 // Tasso spento, in Ufficio o Boost già acceso).
-func boostOnOK() ([]string, bool) {
+func boostOnOK() ([]string, bool) { return boostOnOpt(false) }
+
+// boostOnProva: l'accensione del Boost dentro il Test Boost (P24, E7-10): solo le parti che valgono
+// SUBITO (modalità e piano, programmi in sottofondo, ricerca, priorità). Le regolazioni che valgono dal
+// prossimo avvio del gioco e il mouse restano come sono; si mettono alla fine del test (boostProvaCompleta).
+func boostOnProva() ([]string, bool) { return boostOnOpt(true) }
+
+func boostOnOpt(prova bool) ([]string, bool) {
+	// P91: con un gioco per cui il Test Boost ha detto "va peggio" il Boost non si accende (il test sì: è
+	// proprio il modo per riprovare)
+	if !prova {
+		if g := nomeGiocoSicuro(runningGame()); g != "" && boostNoGioco(g) {
+			return []string{boostNoGiocoTesto(g)}, false
+		}
+	}
 	bOpMu.Lock()
 	defer bOpMu.Unlock()
 	setMu.Lock()
@@ -647,16 +871,27 @@ func boostOnOK() ([]string, bool) {
 		return []string{"Il Boost è già acceso."}, false
 	}
 	s.On = true
+	if !saveBoost() {
+		// P11 (3.3.3, E5-2): boost.json non si scrive: se Tasso si chiudesse non saprebbe cosa rimettere.
+		s.On = false
+		bMu.Unlock()
+		return []string{msgNonSalvoComEra}, false
+	}
 	bOnAt = time.Now()                           // da qui parte il conteggio dello spegnimento automatico
 	bSess = &boostpiu.Sessione{Da: bOnAt.Unix()} // giro 9: il riepilogo parte vuoto, si riempie con quello che riesce
-	saveBoost()
 	bMu.Unlock()
+	// C1B-1 (3.3.3): la voce che fa ripartire Tasso al prossimo accesso si scrive SUBITO, non solo
+	// quando Windows si spegne bene: così vale anche se Tasso cade, salta la corrente o finisce la
+	// batteria in partita. boostOffOpt la toglie quando non resta niente da rimettere.
+	go func() { defer guard("runonce-boost"); rimettiAlProssimoAccesso() }()
 	startBoostWatcher() // guarda i giochi aperti e spegne il Boost dopo boostSpegniDopo senza giochi
 
 	var msgs []string
-	if ids := boostCmdsOn(); len(ids) > 0 {
-		msgs = append(msgs, boostCmdsText(ids))
-		boostSessione(func(r *boostpiu.Sessione) { r.Regolazioni = boostpiu.AggiungiNomi(r.Regolazioni, ids...) })
+	if !prova {
+		if ids := boostCmdsOn(); len(ids) > 0 {
+			msgs = append(msgs, boostCmdsText(ids))
+			boostSessione(func(r *boostpiu.Sessione) { r.Regolazioni = boostpiu.AggiungiNomi(r.Regolazioni, ids...) })
+		}
 	}
 	if onBattery() {
 		msgs = append(msgs, "Sei a batteria: lascio il risparmio energetico. Collega il caricatore per avere tutta la potenza.")
@@ -666,11 +901,22 @@ func boostOnOK() ([]string, bool) {
 			prev = "normale"
 		}
 		bMu.Lock()
-		s.PrevMode = prev
-		saveBoost()
+		// 3.3.3: PrevSempre finché Gaming non è accesa davvero: se Tasso si chiude a metà dello script,
+		// "Rimetti com'era" rimette la modalità di prima anche se settings.Mode non dice ancora Gaming.
+		s.PrevMode, s.PrevSempre = prev, true
+		salvato := saveBoost()
+		if !salvato { // P11: senza la modalità di prima su disco non cambio la modalità
+			s.PrevMode, s.PrevSempre = "", false
+		}
 		bMu.Unlock()
 		pianoPrima, giocoSpento := pianoAttivoOra(), modoGiocoSpento()
-		if setMode("gaming") {
+		if !salvato {
+			msgs = append(msgs, msgNonSalvoComEra)
+		} else if setMode("gaming") {
+			bMu.Lock()
+			s.PrevSempre = false // 3.3.3: Gaming accesa davvero
+			saveBoost()
+			bMu.Unlock()
 			msgs = append(msgs, "Modalità Gaming accesa: notifiche in pausa.") // il piano vero lo dice lo script
 			// giro 9: nel riepilogo solo quello che è cambiato davvero (piano letto prima e dopo)
 			pianoDopo := pianoAttivoOra()
@@ -701,9 +947,11 @@ func boostOnOK() ([]string, bool) {
 		boostSessione(func(r *boostpiu.Sessione) { r.Chiusi = boostpiu.AggiungiNomi(r.Chiusi, names...) })
 	}
 	msgs = append(msgs, boostPiuAccendi()...) // 3.3.2: priorità, memoria, indicizzazione (boost_piu.go)
-	if m := mouseAccelOff(safeName(runningGame())); m != "" {
-		msgs = append(msgs, m) // il watcher rimette il mouse quando chiudi il gioco
-		boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
+	if !prova {
+		if m := mouseAccelOff(safeName(runningGame())); m != "" {
+			msgs = append(msgs, m) // il watcher rimette il mouse quando chiudi il gioco
+			boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
+		}
 	}
 	if len(msgs) == 0 {
 		msgs = append(msgs, "Il PC era già pronto per giocare: non c'era niente da cambiare.")
@@ -745,10 +993,9 @@ func setModeBoost(prev string) bool {
 		return false
 	}
 	updateSettings(func(st *Settings) { st.Mode = "originale" })
-	setMu.Lock()
-	s := settings
-	setMu.Unlock()
-	emit("onModeDone", map[string]interface{}{"id": "originale", "ok": true, "settings": s})
+	// C1B-5 (3.3.3): getSettings() come tutti gli altri (prima: la struttura vera, letta fuori dal
+	// lucchetto mentre un altro filo la poteva cambiare, e con campi che la pagina non deve vedere)
+	emit("onModeDone", map[string]interface{}{"id": "originale", "ok": true, "settings": getSettings()})
 	return true
 }
 
@@ -758,17 +1005,29 @@ func boostOff(explicit bool) []string { return boostOffOpt(explicit, false) }
 
 // boostOffOpt: con keepAuto (passaggio a Ufficio) annulla solo gli effetti del Boost e lascia la scelta
 // "Boost automatico" com'è, così tornando a Gaming riprende da solo.
-func boostOffOpt(explicit, keepAuto bool) []string {
+func boostOffOpt(explicit, keepAuto bool) []string { return boostOffCore(explicit, keepAuto, false) }
+
+// boostOffProva: lo spegnimento dentro il Test Boost (P24, E7-10): come boostOffOpt(false, true), ma le
+// regolazioni che valgono dal prossimo avvio del gioco e il mouse restano come sono (non cambiano la
+// misura e non si riscrive il registro a ogni giro).
+func boostOffProva() []string { return boostOffCore(false, true, true) }
+
+func boostOffCore(explicit, keepAuto, prova bool) []string {
+	fermaMisuraAuto() // P24: una misura automatica "con Boost" non vale più
 	bOpMu.Lock()
 	defer bOpMu.Unlock()
 	bMu.Lock()
 	s := loadBoost()
 	prev, prevSempre, auto, prevAG := s.PrevMode, s.PrevSempre, s.Auto, s.PrevAG
-	keepCmds := keepAuto && s.Auto // Ufficio col Boost automatico acceso: le regolazioni per giocare restano (come dice GIOCA)
+	keepCmds := (keepAuto && s.Auto) || prova // Ufficio col Boost automatico acceso: le regolazioni per giocare restano (come dice GIOCA)
 	var gpuPrev map[string]string
 	if explicit { // la scheda video per i giochi la rimette solo il pulsante "Rimetti com'era"
-		gpuPrev = s.GpuPrev
-		s.GpuPrev = nil
+		// C1B-7 (3.3.3): una copia; in boost.json resta tutto finché non è rimesso davvero (se Tasso cade
+		// a metà, com'era non si perde)
+		gpuPrev = make(map[string]string, len(s.GpuPrev))
+		for k, v := range s.GpuPrev {
+			gpuPrev[k] = v
+		}
 	}
 	if keepAuto {
 		s.On = false
@@ -788,9 +1047,30 @@ func boostOffOpt(explicit, keepAuto bool) []string {
 	if !keepCmds && boostCmdsOff() > 0 {
 		msgs = append(msgs, "Regolazioni per giocare rimesse come prima.")
 	}
+	gpuNo := false
 	if len(gpuPrev) > 0 {
-		gpuPrefRestore(gpuPrev)
-		msgs = append(msgs, "Scelta della scheda video per i giochi rimessa com'era.")
+		// 3.3.3: quelle che Windows non ha lasciato rimettere tornano in GpuPrev (si riprova), e la frase
+		// "rimessa com'era" solo se sono tornate tutte
+		resto := gpuPrefRestore(gpuPrev)
+		// C1B-7: dal file tolgo solo quelle rimesse; quelle che Windows non ha lasciato rimettere restano
+		// (si riprova), e così anche quelle aggiunte nel frattempo
+		bMu.Lock()
+		st := loadBoost()
+		for k := range gpuPrev {
+			if _, ancora := resto[k]; !ancora {
+				delete(st.GpuPrev, k)
+			}
+		}
+		if len(st.GpuPrev) == 0 {
+			st.GpuPrev = nil
+		}
+		saveBoost()
+		bMu.Unlock()
+		if len(resto) > 0 {
+			gpuNo = true
+		} else {
+			msgs = append(msgs, "Scelta della scheda video per i giochi rimessa com'era.")
+		}
 	}
 	// PrevMode resta in boost.json finché la modalità non è davvero rimessa: se setMode fallisce,
 	// "Rimetti com'era" (o lo spegnimento automatico) ci riprova la volta dopo.
@@ -817,22 +1097,31 @@ func boostOffOpt(explicit, keepAuto bool) []string {
 	if names := reopenBackground(); len(names) > 0 {
 		msgs = append(msgs, "Riaperti: "+strings.Join(names, ", ")+".")
 	}
-	if m := mouseAccelRestore(); m != "" {
-		msgs = append(msgs, m)
+	if !prova {
+		if m := mouseAccelRestore(); m != "" {
+			msgs = append(msgs, m)
+		}
 	}
 	bMu.Lock()
 	left, gpuLeft := len(loadBoost().Cmds), len(loadBoost().GpuPrev) > 0
+	// 3.3.3: anche programmi non riaperti o mouse non rimesso: niente "Tutto com'era"
+	altroResta := len(bClosed) > 0 || loadBoost().Mouse != nil
 	bMu.Unlock()
+	if prova { // Test Boost: regolazioni e mouse restano apposta, non sono "non rimessi"
+		left, altroResta = 0, len(bClosed) > 0
+	}
 	switch {
-	case left > 0 || modoFallito || piuResta:
+	case left > 0 || modoFallito || piuResta || altroResta || gpuNo:
 		msgs = append(msgs, "Qualcosa non si è potuto rimettere: premi di nuovo \"Rimetti com'era\".")
 	case gpuLeft: // Boost automatico spento: la scheda video scelta per i giochi resta
-		msgs = append(msgs, "Il resto è com'era prima del Boost. La scheda video scelta per i giochi la rimette \"Rimetti com'era\".")
+		msgs = append(msgs, boostMsgGPUResta)
 	case hzTenuto.Load():
 		msgs = append(msgs, "Tutto com'era prima del Boost, tranne la frequenza dello schermo che hai confermato con \"Tengo\": quella resta (la cambi dalle impostazioni dello schermo di Windows).")
 	default:
 		msgs = append(msgs, "Tutto com'era prima del Boost.")
 	}
+	// C1B-1: toglie la voce del prossimo accesso se non resta niente da rimettere (se resta, la tiene)
+	rimettiAlProssimoAccesso()
 	return msgs
 }
 
@@ -860,6 +1149,9 @@ func boostSpegniPerUscita() {
 	bMu.Lock()
 	s := loadBoost()
 	need := boostDaRimettereAllUscita(s.On, bGame != "", len(bClosed) > 0, s.PrevMode != "" || boostPiuDaRimettere(s))
+	// F2-3: Tasso chiuso a metà Test Boost (giro "senza"): Boost spento ma regolazioni e mouse ancora
+	// accesi apposta. Si rimettono anche loro (con il Boost automatico acceso le regolazioni restano).
+	need = need || (len(s.Cmds) > 0 && !s.Auto) || s.Mouse != nil
 	bMu.Unlock()
 	if need {
 		_ = boostOffOpt(false, true)
@@ -918,7 +1210,20 @@ func primoPianoSchermoIntero() bool {
 	if r, _, _ := pGetWindowRect.Call(h, uintptr(unsafe.Pointer(&wr))); r == 0 {
 		return false
 	}
+	// G1-N2 (3.3.3): una finestra normale ingrandita (Chrome, Word) esce di 8 pixel da ogni lato e, dove
+	// non c'è la barra delle applicazioni, copre tutto lo schermo: non è un gioco.
+	z, _, _ := dkIsZoomed.Call(h)
+	st, _, _ := pGetWindowLong.Call(h, ^uintptr(15)) // GWL_STYLE = -16
+	if ingranditaConCornice(z != 0, uint32(st)) {
+		return false
+	}
 	return copreSchermo(wr, mi.Monitor)
+}
+
+// ingranditaConCornice (G1-N2, pura): finestra ingrandita con la barra del titolo (WS_CAPTION).
+func ingranditaConCornice(ingrandita bool, stile uint32) bool {
+	const wsCaption = 0x00C00000
+	return ingrandita && stile&wsCaption == wsCaption
 }
 
 // copreSchermo: il rettangolo della finestra (sinistra, alto, destra, basso) copre tutto lo schermo.
@@ -929,7 +1234,67 @@ func copreSchermo(finestra, schermo [4]int32) bool {
 	return finestra[0] <= schermo[0] && finestra[1] <= schermo[1] && finestra[2] >= schermo[2] && finestra[3] >= schermo[3]
 }
 
+// boostBatteria (C1B-4, 3.3.3): il Boost acceso con il caricatore ha messo il piano energetico per
+// giocare; se stacchi la spina, quel piano scaricherebbe il portatile in fretta. Il giro del Boost
+// guarda la corrente ogni 10 secondi: a batteria rimette il piano di prima delle modalità (o Bilanciato),
+// con il caricatore di nuovo rimette quello per giocare. Un avviso per ogni cambio.
+type boostBatteria struct {
+	letta, batteria bool
+	pianoGioco      string // il piano per giocare tolto andando a batteria ("" = niente da rimettere)
+	pianoMesso      string // il piano messo a batteria
+}
+
+// giro: da chiamare a ogni giro del Boost. acceso = Boost acceso a mano. Restituisce l'avviso ("" = niente).
+func (b *boostBatteria) giro(acceso bool) string {
+	batt := onBattery()
+	if !b.letta || batt == b.batteria {
+		b.letta, b.batteria = true, batt
+		if !acceso {
+			b.pianoGioco, b.pianoMesso = "", ""
+		}
+		return ""
+	}
+	b.batteria = batt
+	if !acceso {
+		b.pianoGioco, b.pianoMesso = "", ""
+		return ""
+	}
+	en := enVera{}
+	if batt {
+		bMu.Lock()
+		messo := bSess != nil && bSess.Piano // il piano per giocare l'ha messo questo Boost
+		bMu.Unlock()
+		att := pianoAttivoOra()
+		if !messo || att == "" {
+			return ""
+		}
+		prima, _ := regString(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`, "Plan")
+		prima = strings.ToLower(strings.Trim(strings.TrimSpace(prima), "{}"))
+		if !ottimizza.GUIDValido(prima) || prima == att || !en.PianoEsiste(prima) {
+			prima = ottimizza.PianoBilanciato
+		}
+		if prima == att || en.AttivaPiano(prima) != nil {
+			return ""
+		}
+		b.pianoGioco, b.pianoMesso = att, prima
+		return "Sei a batteria: ho rimesso il piano energetico di prima per non scaricare il portatile. Con il caricatore torna quello per giocare."
+	}
+	if b.pianoGioco == "" {
+		return ""
+	}
+	gioco, messo := b.pianoGioco, b.pianoMesso
+	b.pianoGioco, b.pianoMesso = "", ""
+	// solo se il piano è ancora quello messo da me (non l'hai cambiato tu nel frattempo)
+	if pianoAttivoOra() != messo || !en.PianoEsiste(gioco) || en.AttivaPiano(gioco) != nil {
+		return ""
+	}
+	return "Caricatore collegato: di nuovo il piano energetico per giocare."
+}
+
 // ---------------- Boost automatico ----------------
+// C1B-15: codice del Boost automatico SPENTO dalla 3.3.x (nessun pulsante lo accende più, boostAutoMigra
+// lo spegne all'avvio). Resta solo per rimettere com'era chi l'aveva acceso: non toglierlo adesso
+// (stabilità), non riaccenderlo.
 
 func setBoostAuto(on bool) string {
 	if !on {
@@ -976,12 +1341,18 @@ func setBoostAuto(on bool) string {
 	}
 	go func() {
 		defer guard("boost.go:autoon")
-		bOpMu.Lock()
-		boostCmdsOn() // una volta sola, restano accese: valgono dal prossimo avvio del gioco
-		bOpMu.Unlock()
+		conBoostOp(func() { boostCmdsOn() }) // una volta sola, restano accese: valgono dal prossimo avvio del gioco
 	}()
 	startBoostWatcher()
 	return "ok:Boost automatico acceso: quando apri un gioco Tasso prepara il PC da solo e misura gli FPS."
+}
+
+// conBoostOp: f con bOpMu preso, lasciato anche se f va in panic (3.3.3: prima un panic dentro
+// closeBackground o reopenBackground lasciava bOpMu preso e il Boost non si spegneva più da solo).
+func conBoostOp(f func()) {
+	bOpMu.Lock()
+	defer bOpMu.Unlock()
+	f()
 }
 
 // boostAutoMigra (3.1, scelta di Sergio): il "Boost automatico" non si vede più nella finestra. Chi
@@ -1014,213 +1385,275 @@ func boostAutoMigra() {
 // startBoostWatcher: guarda ogni 10 secondi se c'è un gioco aperto.
 func startBoostWatcher() {
 	bWatch.Do(func() {
+		// 3.3.3: se il giro del watcher va in panic (guard lo registra), riparte dopo 30 secondi:
+		// prima restava fermo fino al riavvio di Tasso e il Boost non si spegneva più da solo.
 		go func() {
-			defer guard("boost.go:watcher")
-			var missing int
-			var measured string
-			var since time.Time
-			var ultimoGioco time.Time // Boost a mano: l'ultima volta che ho visto un gioco aperto
-			var manGame string        // Boost a mano: gioco aperto adesso
-			t := time.NewTicker(10 * time.Second)
-			defer t.Stop()
-			for range t.C {
-				bMu.Lock()
-				st := loadBoost()
-				auto, game, skip, manual := st.Auto, bGame, bSkip, st.On
-				if manual && bOnAt.IsZero() { // acceso prima che Tasso ripartisse: conto da adesso
-					bOnAt = time.Now()
+			defer guard("boost.go:watcher-riavvio")
+			attesa := 30 * time.Second
+			for {
+				inizio := time.Now()
+				boostWatcherGiro()
+				if time.Since(inizio) > 10*time.Minute {
+					attesa = 30 * time.Second // ha girato a lungo: un panic isolato
 				}
-				onAt := bOnAt
-				bMu.Unlock()
-				setMu.Lock()
-				paused := settings.Paused || settings.Profile == "ufficio" // in Ufficio niente Boost automatico
-				setMu.Unlock()
-				cur := "" // gioco aperto adesso (lo cerco solo se serve)
-				if manual || (auto && !paused) || mouseAccelActive() {
-					cur = nomeGiocoSicuro(runningGame())
-				}
-				name := ""
-				if auto && !paused {
-					name = cur
-				}
-				// Boost acceso a mano: vale per qualunque gioco apri. Quando ne apri uno chiudo di nuovo i
-				// programmi in background (se nel frattempo sono ripartiti), tolgo l'accelerazione del
-				// mouse agli sparatutto e misuro gli FPS una volta, dopo 2 minuti.
-				if manual && game == "" {
-					if cur != "" {
-						ultimoGioco = time.Now()
-						if !strings.EqualFold(cur, manGame) {
-							manGame, measured, since = cur, "", time.Now()
-							var msgs []string
-							if bOpMu.TryLock() { // se sto accendendo o spegnendo il Boost, salto
-								// Ricontrollo dentro il lucchetto: "Rimetti com'era" può essere finito un attimo fa,
-								// e con Tasso in pausa il Boost non chiude niente.
-								bMu.Lock()
-								ancora := loadBoost().On
-								bMu.Unlock()
-								setMu.Lock()
-								inPausa := settings.Paused
-								setMu.Unlock()
-								if ancora && !inPausa {
-									if closed := closeBackground(); len(closed) > 0 {
-										msgs = append(msgs, "Chiusi in background: "+strings.Join(closed, ", ")+". Li riapro quando premi \"Rimetti com'era\".")
-										boostSessione(func(r *boostpiu.Sessione) { r.Chiusi = boostpiu.AggiungiNomi(r.Chiusi, closed...) })
-									}
-									if m := mouseAccelOff(cur); m != "" {
-										msgs = append(msgs, m)
-										boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
-									}
-									msgs = append(msgs, boostPiuPartita(cur)...) // 3.3.2: programmi in sottofondo partiti nel frattempo
-								}
-								bOpMu.Unlock()
-							}
-							if len(msgs) > 0 {
-								emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true})
-							}
-						}
-						if measured != cur && time.Since(since) > 2*time.Minute && !boostTestInCorso.Load() {
-							measured = cur
-							go func(g string) {
-								defer guard("boost.go:manmeasure")
-								if r, err := fpsMeasure(0, 60, true, false, g); err == nil {
-									emit("onFpsAuto", map[string]interface{}{"game": g, "result": r})
-									fpsAutoFix(false)
-								}
-							}(cur)
-						}
-					} else {
-						manGame = ""
-					}
-					// Spegnimento automatico: nessun gioco aperto da boostSpegniDopo, e niente pulizia o
-					// aggiornamento in corso. Fa "Rimetti com'era" (anche programmi riaperti e mouse).
-					// Un gioco che Tasso non riconosce (cartella strana, emulatore, Minecraft) di solito è a
-					// schermo intero: finché c'è un programma a schermo intero davanti il Boost resta acceso.
-					aperto := cur != ""
-					if !aperto && primoPianoSchermoIntero() {
-						aperto, ultimoGioco = true, time.Now()
-					}
-					if boostDaSpegnere(manual, aperto, isRunning() || updating.Load() || boostTestInCorso.Load(), onAt, ultimoGioco, time.Now()) {
-						if async("boostoff", func() {
-							bMu.Lock()
-							still := loadBoost().On && bOnAt.Equal(onAt) // nel frattempo non l'hai spento o riacceso tu
-							bMu.Unlock()
-							if !still {
-								return
-							}
-							msgs := []string{boostSpentoTesto()}
-							failed := ""
-							for _, m := range boostOff(true) {
-								if m == "Tutto com'era prima del Boost." {
-									continue // lo dice già l'avviso
-								}
-								if strings.HasPrefix(m, "Qualcosa non si è potuto rimettere") {
-									failed = m
-								}
-								msgs = append(msgs, m)
-							}
-							emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true, "autoOff": true})
-							if failed != "" { // finestra di Tasso (se aperta) + avviso vicino all'orologio
-								trayAvvisoMsgs("Boost", []string{boostSpentoTesto(), failed})
-							} else {
-								trayAvviso("Boost", boostSpentoTesto(), false)
-							}
-						}) == "ok" {
-							ultimoGioco, manGame = time.Time{}, ""
-						}
-					}
-				} else if !manual {
-					ultimoGioco, manGame = time.Time{}, ""
-				}
-				if name == "" && skip != "" {
-					bMu.Lock()
-					bSkip = ""
-					bMu.Unlock()
-				}
-				// Boost a mano (senza automatico): il mouse torna com'era appena chiudi lo sparatutto.
-				if game == "" && mouseAccelActive() && !competitiveGame(cur) {
-					if m := mouseAccelRestore(); m != "" {
-						emit("onBoost", map[string]interface{}{"msgs": []string{m}, "state": boostInfo(), "auto": true})
-					}
-				}
-				switch {
-				case name != "" && game == "" && !strings.EqualFold(name, skip):
-					missing, measured, since = 0, "", time.Now()
-					bOpMu.Lock()
-					bMu.Lock()
-					bGame = name
-					if bSess == nil { // giro 9: riepilogo del Boost automatico (se è già acceso a mano, tiene quello)
-						bSess = &boostpiu.Sessione{Da: time.Now().Unix()}
-					}
-					bMu.Unlock()
-					closed := closeBackground()
-					bOpMu.Unlock()
-					msgs := []string{"Boost automatico per " + name + "."}
-					if len(closed) > 0 {
-						msgs = append(msgs, "Chiusi in background: "+strings.Join(closed, ", ")+". Li riapro quando chiudi il gioco.")
-						boostSessione(func(r *boostpiu.Sessione) { r.Chiusi = boostpiu.AggiungiNomi(r.Chiusi, closed...) })
-					}
-					if m := mouseAccelOff(name); m != "" {
-						msgs = append(msgs, m)
-						boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
-					}
-					emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true})
-				case name != "" && game != "":
-					missing = 0
-					if !strings.EqualFold(name, game) {
-						bMu.Lock()
-						if bGame != "" {
-							bGame = name
-						}
-						bMu.Unlock()
-						measured, since = "", time.Now()
-						// Cambio gioco: mouse senza accelerazione solo se anche il nuovo è competitivo.
-						m := ""
-						if competitiveGame(name) {
-							m = mouseAccelOff(name)
-						} else {
-							m = mouseAccelRestore()
-						}
-						if m != "" {
-							emit("onBoost", map[string]interface{}{"msgs": []string{m}, "state": boostInfo(), "auto": true})
-						}
-					}
-					// Una misura per partita, dopo 2 minuti (così salto il caricamento), senza bip.
-					if measured != name && time.Since(since) > 2*time.Minute {
-						measured = name
-						go func(g string) {
-							defer guard("boost.go:automeasure")
-							if r, err := fpsMeasure(0, 60, true, false, g); err == nil {
-								emit("onFpsAuto", map[string]interface{}{"game": g, "result": r})
-								fpsAutoFix(false)
-							}
-						}(name)
-					}
-				case name == "" && game != "":
-					missing++
-					if missing >= 6 || !auto || paused { // un minuto senza giochi aperti
-						missing = 0
-						bOpMu.Lock()
-						bMu.Lock()
-						bGame = ""
-						if !loadBoost().On {
-							bSess = nil // giro 9: Boost automatico finito (quello a mano, se acceso, tiene il suo)
-						}
-						bMu.Unlock()
-						names := reopenBackground()
-						bOpMu.Unlock()
-						msgs := []string{"Gioco chiuso."}
-						if len(names) > 0 {
-							msgs = append(msgs, "Riaperti: "+strings.Join(names, ", ")+".")
-						}
-						if m := mouseAccelRestore(); m != "" {
-							msgs = append(msgs, m)
-						}
-						emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true})
-					}
+				time.Sleep(attesa)
+				if attesa < 30*time.Minute {
+					attesa *= 2 // panic che si ripete: riprovo sempre più di rado
 				}
 			}
 		}()
 	})
+}
+
+// boostWatcherGiro: il controllo ogni 10 secondi. Esce solo con un panic (recuperato da guard).
+func boostWatcherGiro() {
+	defer guard("boost.go:watcher")
+	var missing int
+	var measured string
+	var since time.Time
+	var ultimoGioco time.Time // Boost a mano: l'ultima volta che ho visto un gioco aperto
+	var manGame string        // Boost a mano: gioco aperto adesso
+	var batt boostBatteria    // C1B-4
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for range t.C {
+		bMu.Lock()
+		st := loadBoost()
+		auto, game, skip, manual := st.Auto, bGame, bSkip, st.On
+		bMu.Unlock()
+		if m := batt.giro(manual && !boostTestInCorso.Load()); m != "" {
+			emit("onBoost", map[string]interface{}{"msgs": []string{m}, "state": boostInfo(), "auto": true})
+		}
+		bMu.Lock()
+		if manual && bOnAt.IsZero() { // acceso prima che Tasso ripartisse: conto da adesso
+			bOnAt = time.Now()
+		}
+		onAt := bOnAt
+		bMu.Unlock()
+		setMu.Lock()
+		paused := settings.Paused || settings.Profile == "ufficio" // in Ufficio niente Boost automatico
+		setMu.Unlock()
+		cur := "" // gioco aperto adesso (lo cerco solo se serve)
+		if manual || (auto && !paused) || mouseAccelActive() {
+			cur = nomeGiocoSicuro(runningGame())
+		}
+		name := ""
+		if auto && !paused {
+			name = cur
+		}
+		// Boost acceso a mano: vale per qualunque gioco apri. Quando ne apri uno chiudo di nuovo i
+		// programmi in background (se nel frattempo sono ripartiti), tolgo l'accelerazione del
+		// mouse agli sparatutto e misuro gli FPS una volta, dopo 2 minuti.
+		if manual && game == "" {
+			if cur != "" {
+				ultimoGioco = time.Now()
+				if !strings.EqualFold(cur, manGame) {
+					manGame, measured, since = cur, "", time.Now()
+					var msgs []string
+					if boostNoGioco(cur) && !boostTestInCorso.Load() {
+						// P91 (MAI MENO FPS): con questo gioco il Test Boost ha detto che il Boost fa andare
+						// peggio: lo spengo (come "Rimetti com'era") e lo dico. Niente misura automatica.
+						measured = cur
+						g := cur
+						go func() {
+							defer guard("boost.go:noboost")
+							bMu.Lock()
+							ancora := loadBoost().On
+							bMu.Unlock()
+							if !ancora || boostTestInCorso.Load() {
+								return
+							}
+							// F2-2: come il Test Boost (ramo GiudizioNonAiuta): NON "explicit", così la scheda
+							// video scelta con "Sistemalo" per questo gioco resta (toglierla = meno FPS)
+							m := append([]string{boostNoGiocoTesto(g)}, boostOffOpt(false, true)...)
+							emit("onBoost", map[string]interface{}{"msgs": m, "state": boostInfo(), "auto": true})
+						}()
+					} else if bOpMu.TryLock() { // se sto accendendo o spegnendo il Boost, salto
+						func() {
+							defer bOpMu.Unlock() // 3.3.3: lasciato anche dopo un panic
+							// Ricontrollo dentro il lucchetto: "Rimetti com'era" può essere finito un attimo fa,
+							// e con Tasso in pausa il Boost non chiude niente.
+							bMu.Lock()
+							ancora := loadBoost().On
+							bMu.Unlock()
+							setMu.Lock()
+							inPausa := settings.Paused
+							setMu.Unlock()
+							if ancora && !inPausa {
+								if closed := closeBackground(); len(closed) > 0 {
+									msgs = append(msgs, "Chiusi in background: "+strings.Join(closed, ", ")+". Li riapro quando premi \"Rimetti com'era\".")
+									boostSessione(func(r *boostpiu.Sessione) { r.Chiusi = boostpiu.AggiungiNomi(r.Chiusi, closed...) })
+								}
+								if m := mouseAccelOff(cur); m != "" {
+									msgs = append(msgs, m)
+									boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
+								}
+								msgs = append(msgs, boostPiuPartita(cur)...) // 3.3.2: programmi in sottofondo partiti nel frattempo
+							}
+						}()
+					}
+					if len(msgs) > 0 {
+						emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true})
+					}
+				}
+				if measured != cur && time.Since(since) > 2*time.Minute && !boostTestInCorso.Load() {
+					measured = cur
+					go func(g string) {
+						defer guard("boost.go:manmeasure")
+						if r, err := fpsMisuraAuto(g); err == nil {
+							emit("onFpsAuto", map[string]interface{}{"game": g, "result": r})
+							fpsAutoFix(false)
+						}
+					}(cur)
+				}
+			} else {
+				manGame = ""
+			}
+			// Spegnimento automatico: nessun gioco aperto da boostSpegniDopo, e niente pulizia o
+			// aggiornamento in corso. Fa "Rimetti com'era" (anche programmi riaperti e mouse).
+			// Un gioco che Tasso non riconosce (cartella strana, emulatore, Minecraft) di solito è a
+			// schermo intero: finché c'è un programma a schermo intero davanti il Boost resta acceso.
+			aperto := cur != ""
+			if !aperto && primoPianoSchermoIntero() {
+				aperto, ultimoGioco = true, time.Now()
+			}
+			if boostDaSpegnere(manual, aperto, isRunning() || updating.Load() || boostTestInCorso.Load(), onAt, ultimoGioco, time.Now()) {
+				if async("boostoff", func() {
+					bMu.Lock()
+					still := loadBoost().On && bOnAt.Equal(onAt) // nel frattempo non l'hai spento o riacceso tu
+					bMu.Unlock()
+					if !still {
+						return
+					}
+					var msgs []string
+					failed, gpu := "", false
+					// V1 (3.3.3, V04-1): NON "explicit": la scheda video scelta con "Sistemalo" per un gioco resta
+					// (la rimette solo il pulsante "Rimetti com'era"; toglierla = meno FPS). keepAuto falso: il resto
+					// del Boost (anche la modalità gioco automatica) torna com'era come prima.
+					for _, m := range boostOffOpt(false, false) {
+						if m == "Tutto com'era prima del Boost." {
+							continue // lo dice già l'avviso
+						}
+						if strings.HasPrefix(m, "Qualcosa non si è potuto rimettere") {
+							failed = m
+						}
+						if m == boostMsgGPUResta {
+							gpu = true
+							continue // S02: lo dice già la prima frase
+						}
+						msgs = append(msgs, m)
+					}
+					// S02 (3.3.3): "Il PC è tornato com'era" solo se è vero
+					testa := boostSpentoTesto()
+					if failed != "" {
+						testa = boostSpentoTestoBreve()
+					} else if gpu {
+						testa = boostSpentoTestoGPU()
+					}
+					msgs = append([]string{testa}, msgs...)
+					emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true, "autoOff": true})
+					if failed != "" { // finestra di Tasso (se aperta) + avviso vicino all'orologio
+						trayAvvisoMsgs("Boost", []string{testa, failed})
+					} else {
+						trayAvviso("Boost", testa, false)
+					}
+				}) == "ok" {
+					ultimoGioco, manGame = time.Time{}, ""
+				}
+			}
+		} else if !manual {
+			ultimoGioco, manGame = time.Time{}, ""
+		}
+		if name == "" && skip != "" {
+			bMu.Lock()
+			bSkip = ""
+			bMu.Unlock()
+		}
+		// Boost a mano (senza automatico): il mouse torna com'era appena chiudi lo sparatutto.
+		if game == "" && mouseAccelActive() && !competitiveGame(cur) {
+			if m := mouseAccelRestore(); m != "" {
+				emit("onBoost", map[string]interface{}{"msgs": []string{m}, "state": boostInfo(), "auto": true})
+			}
+		}
+		switch {
+		case name != "" && game == "" && !strings.EqualFold(name, skip):
+			missing, measured, since = 0, "", time.Now()
+			var closed []string
+			conBoostOp(func() {
+				bMu.Lock()
+				bGame = name
+				if bSess == nil { // giro 9: riepilogo del Boost automatico (se è già acceso a mano, tiene quello)
+					bSess = &boostpiu.Sessione{Da: time.Now().Unix()}
+				}
+				bMu.Unlock()
+				closed = closeBackground()
+			})
+			msgs := []string{"Boost automatico per " + name + "."}
+			if len(closed) > 0 {
+				msgs = append(msgs, "Chiusi in background: "+strings.Join(closed, ", ")+". Li riapro quando chiudi il gioco.")
+				boostSessione(func(r *boostpiu.Sessione) { r.Chiusi = boostpiu.AggiungiNomi(r.Chiusi, closed...) })
+			}
+			if m := mouseAccelOff(name); m != "" {
+				msgs = append(msgs, m)
+				boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
+			}
+			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true})
+		case name != "" && game != "":
+			missing = 0
+			if !strings.EqualFold(name, game) {
+				bMu.Lock()
+				if bGame != "" {
+					bGame = name
+				}
+				bMu.Unlock()
+				measured, since = "", time.Now()
+				// Cambio gioco: mouse senza accelerazione solo se anche il nuovo è competitivo.
+				m := ""
+				if competitiveGame(name) {
+					m = mouseAccelOff(name)
+				} else {
+					m = mouseAccelRestore()
+				}
+				if m != "" {
+					emit("onBoost", map[string]interface{}{"msgs": []string{m}, "state": boostInfo(), "auto": true})
+				}
+			}
+			// Una misura per partita, dopo 2 minuti (così salto il caricamento), senza bip.
+			if measured != name && time.Since(since) > 2*time.Minute {
+				measured = name
+				go func(g string) {
+					defer guard("boost.go:automeasure")
+					if r, err := fpsMisuraAuto(g); err == nil {
+						emit("onFpsAuto", map[string]interface{}{"game": g, "result": r})
+						fpsAutoFix(false)
+					}
+				}(name)
+			}
+		case name == "" && game != "":
+			missing++
+			if missing >= 6 || !auto || paused { // un minuto senza giochi aperti
+				missing = 0
+				var names []string
+				conBoostOp(func() {
+					bMu.Lock()
+					bGame = ""
+					if !loadBoost().On {
+						bSess = nil // giro 9: Boost automatico finito (quello a mano, se acceso, tiene il suo)
+					}
+					bMu.Unlock()
+					names = reopenBackground()
+				})
+				msgs := []string{"Gioco chiuso."}
+				if len(names) > 0 {
+					msgs = append(msgs, "Riaperti: "+strings.Join(names, ", ")+".")
+				}
+				if m := mouseAccelRestore(); m != "" {
+					msgs = append(msgs, m)
+				}
+				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo(), "auto": true})
+			}
+		}
+	}
 }
 
 // ---------------- Misura FPS (PresentMon) ----------------
@@ -1342,6 +1775,43 @@ func foregroundPid() uint32 {
 // fpsMeasure misura per secs secondi dopo delay secondi, leggendo i dati da PresentMon senza file
 // intermedi. prefer = nome del gioco riconosciuto (se c'è), altrimenti vince la finestra con più
 // fotogrammi. Il gioco deve restare davanti: se non lo era, la misura non vale.
+// P24 (E7-3): la misura automatica del Boost (60 s, 2 minuti dopo l'apertura del gioco) si può fermare:
+// quando parte il Test Boost o quando il Boost si spegne. Fermata, non dà risultato e non entra nella
+// cronologia come "con Boost" (fpsMeasureCtx).
+var (
+	misuraAutoMu    sync.Mutex
+	misuraAutoN     int
+	misuraAutoFerma context.CancelFunc
+)
+
+func fpsMisuraAuto(g string) (*fpsResult, error) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	misuraAutoMu.Lock()
+	misuraAutoN++
+	n := misuraAutoN
+	misuraAutoFerma = cancel
+	misuraAutoMu.Unlock()
+	defer func() {
+		misuraAutoMu.Lock()
+		if misuraAutoN == n {
+			misuraAutoFerma = nil
+		}
+		misuraAutoMu.Unlock()
+	}()
+	return fpsMeasureCtx(ctx, 0, 60, true, false, g)
+}
+
+// fermaMisuraAuto: ferma la misura automatica in corso (se c'è).
+func fermaMisuraAuto() {
+	misuraAutoMu.Lock()
+	f := misuraAutoFerma
+	misuraAutoMu.Unlock()
+	if f != nil {
+		f()
+	}
+}
+
 func fpsMeasure(delay, secs int, boosted, beeps bool, prefer string) (*fpsResult, error) {
 	return fpsMeasureCtx(context.Background(), delay, secs, boosted, beeps, prefer)
 }
@@ -1541,6 +2011,12 @@ func parsePresentMon(r io.Reader, prefer string) (*fpsResult, error) {
 		if err == io.EOF {
 			break
 		}
+		// G1-N11 (3.3.3): una riga rovinata si salta, ma un errore di lettura (che si ripete per sempre)
+		// ferma il ciclo
+		var pe *csv.ParseError
+		if err != nil && !errors.As(err, &pe) {
+			break
+		}
 		if err != nil || len(rec) <= it || len(rec) <= ia || len(rec) <= ip {
 			continue
 		}
@@ -1630,8 +2106,8 @@ func fpsStats(app string, ft []float64) *fpsResult {
 }
 
 // fpsCompare: confronto onesto tra una misura senza Boost e una con. Una sola misura di gioco
-// libero varia facilmente del 5-10%: sotto queste soglie, o se FPS medi e cali vanno in direzioni
-// diverse, il risultato è "più o meno uguale". Guadagni e perdite sono trattati allo stesso modo.
+// libero varia facilmente del 5-10%: soglie larghe ma UGUALI nei due sensi (boostpiu.Giudizio,
+// FPS medi ±10%, cali ±15%). Tra le soglie: "nessuna differenza misurabile".
 func fpsCompare(a, b *fpsResult) map[string]interface{} {
 	out := map[string]interface{}{"sameGame": strings.EqualFold(a.Game, b.Game)}
 	if a.Avg <= 0 || b.Avg <= 0 || a.Low1 <= 0 {
@@ -1644,20 +2120,43 @@ func fpsCompare(a, b *fpsResult) map[string]interface{} {
 		out["verdict"] = "Le due misure sono di giochi diversi: non si possono confrontare."
 		return out
 	}
-	// giro 9 (misura vera di Sergio, LoL a 144 Hz: 188 FPS senza, 160 e 168 con): una frase sola, vera,
-	// con le soglie del rumore (-10% / +5%) e la frequenza dello schermo (boostpiu.Giudizio). I numeri
-	// veri restano, nei "Dettagli" che la finestra apre a richiesta.
+	// 3.3.3 (P24, P91): una frase sola, vera, con soglie uguali nei due sensi su FPS medi E cali
+	// (boostpiu.Giudizio): un calo è sempre "non aiuta", la frase positiva parla di stabilità, mai di
+	// "+X FPS". I numeri veri restano nei "Dettagli". Il tipo va in "esito" (P24-UI, lotto M): finché
+	// la pagina non lo legge, mostra "verdict" così com'è.
 	hz := b.Hz
 	if hz <= 0 {
 		hz = a.Hz
 	}
-	tipo, frase := boostpiu.Giudizio(a.Avg, b.Avg, hz)
-	out["tipo"], out["verdict"], out["hz"] = tipo, frase, hz
+	tipo, frase := boostpiu.Giudizio(misuraBoost(a), misuraBoost(b), hz)
+	// "tipo" e "rumore" come li legge la pagina (P24-UI, lotto M): con "rumore" la frase positiva è quella
+	// sulla stabilità, mai "+X% FPS"
+	out["esito"], out["tipo"], out["verdict"], out["hz"], out["rumore"] = tipo, tipo, frase, hz, nil
 	out["sopraHz"] = hz > 0 && b.Avg > float64(hz) // la finestra aggiunge "Lo schermo mostra al massimo…"
 	out["pct"] = boostpiu.Percentuale(a.Avg, b.Avg)
 	out["senzaFps"], out["conFps"] = math.Round(a.Avg), math.Round(b.Avg)
 	out["dettagli"] = boostpiu.Dettagli(a.Avg, b.Avg)
 	return out
+}
+
+// misuraBoost: i numeri di una misura per il giudizio (boostpiu).
+func misuraBoost(r *fpsResult) boostpiu.Misura {
+	return boostpiu.Misura{Avg: r.Avg, Low1: r.Low1, StutterPM: r.StutterPM}
+}
+
+// stessaSeduta (C1A-3): due misure si confrontano solo se fatte a meno di 30 minuti l'una dall'altra e
+// con la stessa frequenza dello schermo. Se no, solo i numeri: il giudizio vero lo dà il Test Boost.
+func stessaSeduta(a, b *fpsResult) bool {
+	if a == nil || b == nil || a.Hz != b.Hz {
+		return false
+	}
+	ta, e1 := time.Parse(time.RFC3339, a.When)
+	tb, e2 := time.Parse(time.RFC3339, b.When)
+	if e1 != nil || e2 != nil {
+		return false
+	}
+	d := ta.Sub(tb)
+	return d <= 30*time.Minute && d >= -30*time.Minute
 }
 
 // fpsSummary: per ogni gioco l'ultima misura senza Boost, l'ultima con Boost e il confronto.
@@ -1675,7 +2174,7 @@ func fpsSummary() map[string]interface{} {
 			}
 		}
 		e := map[string]interface{}{"without": off, "with": on, "list": list}
-		if off != nil && on != nil {
+		if off != nil && on != nil && stessaSeduta(off, on) { // C1A-3: misure di momenti diversi, solo i numeri
 			e["compare"] = fpsCompare(off, on)
 		}
 		out[k] = e
@@ -1703,7 +2202,10 @@ func bindBoost(w webview2.WebView) {
 			msgs, ok := boostOnOK()
 			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 			if ok { // niente sistemazioni se il Boost ha rifiutato (Tasso spento o già acceso)
-				fpsAutoFix(true)
+				// C1A-1 (3.3.3): false = il Boost NON cambia mai da solo la frequenza dello schermo (prima:
+				// schermo nero per un attimo a ogni Boost, anche sugli schermi dove non giochi). Resta il
+				// consiglio in "Cosa rallenta il gioco" con il pulsante "Sistemalo", che decidi tu.
+				fpsAutoFix(false)
 			}
 		})
 	})
@@ -1770,7 +2272,33 @@ func bindBoost(w webview2.WebView) {
 	auto, manual := st.Auto, st.On
 	daRiaprire := !manual && bGame == "" && len(bClosed) > 0
 	piuDaRimettere := !manual && bGame == "" && boostPiuDaRimettere(st)
+	modoDaRimettere := !manual && bGame == "" && st.PrevMode != ""
+	// P12 (3.3.3): il PC si è spento (o sei uscito da Windows) con il Boost acceso a mano: alla
+	// riaccensione si rimette tutto com'era subito, non dopo altri 30 minuti.
+	spentoConBoost := manual && bGame == "" && boostDaPrimaDellAccesso(boostScritto, time.Unix(avvioWindows(), 0), oraAccessoWindows())
+	// F2-3: Tasso (o il PC) si era fermato a metà Test Boost, in un giro "senza": Boost spento ma le
+	// regolazioni per giocare ancora accese. Le rimetto com'erano (se non c'è un gioco aperto).
+	cmdsRimasti := !manual && !auto && bGame == "" && len(st.Cmds) > 0
 	bMu.Unlock()
+	// 3.3.3: Tasso si era chiuso (crash) con il Boost già spento ma la modalità Gaming del Boost ancora
+	// accesa: rimetto tutto come "Rimetti com'era" (modalità, priorità, programmi chiusi), se non c'è un
+	// gioco aperto. boostOffOpt fa anche quello dei due casi qui sotto, che quindi non partono.
+	if (modoDaRimettere || spentoConBoost) && runningGame() == "" && !primoPianoSchermoIntero() {
+		piuDaRimettere, daRiaprire = false, false
+		go func() {
+			defer guard("boost.go:modo-avvio")
+			msgs := boostOffOpt(false, true) // keepAuto: la scelta "Boost automatico" resta com'è
+			if spentoConBoost {
+				msgs = append([]string{"Il PC si era spento con il Boost acceso: l'ho spento e ho rimesso com'era."}, msgs...)
+				emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+			}
+		}()
+	} else if cmdsRimasti && runningGame() == "" && !primoPianoSchermoIntero() {
+		go func() {
+			defer guard("boost.go:cmds-avvio")
+			conBoostOp(func() { boostCmdsOff() })
+		}()
+	}
 	// 3.3.2: Tasso si era chiuso (crash) con il Boost già spento ma priorità o indicizzazione ancora da
 	// rimettere: le rimetto subito (le priorità dei processi chiusi o dopo un riavvio non contano più).
 	if piuDaRimettere {

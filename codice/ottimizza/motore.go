@@ -23,6 +23,7 @@ const (
 	MsgLasciata      = "L'avevi già cambiata tu (o un'altra parte di Tasso): la lascio com'è."
 	MsgNonRimetto    = "Non sono riuscito a rimetterla com'era: riprova tra poco."
 	MsgNienteDa      = "Non c'è niente da rimettere."
+	MsgAScelta       = "A scelta, spenta di base: può aiutare o dare piccoli scatti. Provala e, se va peggio, rimettila."
 	MsgAltroUtente   = "Tasso è aperto con un altro account amministratore: questa impostazione è del tuo account e non la cambio. Apri Tasso dal tuo account."
 	MsgModoAcceso    = "Una modalità di Tasso (Gaming, FPS, Film o Silenziosa) è accesa e gestisce già questa impostazione: la lascio a lei."
 	MsgModoRimetti   = "Una modalità di Tasso (Gaming, FPS, Film o Silenziosa) è accesa: torna alla modalità Normale e poi rimetti com'era."
@@ -76,19 +77,32 @@ func Esegui(m Modifica, a *Ambiente, st *Stato, salva Salvatore) Esito {
 	if m.Utente && a.PC.AltroUtente {
 		return fine(VoceSaltata, MsgAltroUtente, Precedente{})
 	}
+	// 3.3.3: il piano acceso l'ha messo Ottimizza tutto (voce "piano" attiva): il piano dell'utente è
+	// quello di prima, così le voci che vanno nel suo piano (usb, batteria) non finiscono in quello di
+	// Tasso e restano valide dopo "Rimetti com'era" del piano.
+	if v := st.Voce("piano"); a.En != nil && a.PC.PianoUtente == "" && !a.PC.PianoTemporaneo && v != nil && v.Attiva() {
+		if x := v.Prima.Extra; (x["modo"] == "piano" || x["modo"] == "x3dpiano") && GUIDValido(x["prima"]) {
+			if att, err := a.En.PianoAttivo(); err == nil && att == x["messo"] {
+				b := *a
+				b.PC.PianoUtente = x["prima"]
+				a = &b
+			}
+		}
+	}
+	// Già messa da Tasso in un giro di prima e ancora così: è a posto, anche se adesso la voce non
+	// si farebbe più (es. la clip dell'isola vuole la registrazione accesa): dire "resta accesa"
+	// sarebbe falso, perché è spenta da prima. 3.3.3: anche con una modalità o il Boost accesi (prima
+	// diceva "la lascio a lei" per una voce che è già di Ottimizza tutto).
+	if old := st.Voce(m.ID); old != nil && old.Attiva() && !m.NonRimette && m.G.Verifica(a, old.Prima) {
+		old.Stato = VoceFatta
+		_ = salva(st)
+		return Esito{ID: m.ID, Stato: VoceAPosto, Motivo: MsgGiaFatta}
+	}
 	if m.Modo && a.PC.ModoTasso != "" {
 		return fine(VoceSaltata, MsgModoAcceso, Precedente{})
 	}
 	if m.Boost && a.PC.BoostFinestra {
 		return fine(VoceSaltata, MsgBoostAcceso, Precedente{})
-	}
-	// Già messa da Tasso in un giro di prima e ancora così: è a posto, anche se adesso la voce non
-	// si farebbe più (es. la clip dell'isola vuole la registrazione accesa): dire "resta accesa"
-	// sarebbe falso, perché è spenta da prima.
-	if old := st.Voce(m.ID); old != nil && old.Attiva() && !m.NonRimette && m.G.Verifica(a, old.Prima) {
-		old.Stato = VoceFatta
-		_ = salva(st)
-		return Esito{ID: m.ID, Stato: VoceAPosto, Motivo: MsgGiaFatta}
 	}
 	if ok, motivo := m.G.Disponibile(a); !ok {
 		if motivo == "" {
@@ -134,6 +148,11 @@ func Esegui(m Modifica, a *Ambiente, st *Stato, salva Salvatore) Esito {
 	if p.Vuoto && !m.NonRimette {
 		return fine(VoceAPosto, MsgAPosto, Precedente{})
 	}
+	// C1A-2 (MAI MENO FPS): una voce "a scelta" la accende solo l'utente (qui sopra: se è già a posto
+	// o non si può fare lo si dice lo stesso)
+	if m.AScelta && !a.AScelta {
+		return fine(VoceSaltata, MsgAScelta, Precedente{})
+	}
 	if m.NonRimette {
 		if err := m.G.Applica(a, p); err != nil {
 			return fine(VocePulita, MsgPuliziaErrore, Precedente{})
@@ -152,7 +171,9 @@ func Esegui(m Modifica, a *Ambiente, st *Stato, salva Salvatore) Esito {
 			// non sono riuscito a rimettere: la voce resta "in corso" con il suo com'era
 			st.Metti(Voce{ID: m.ID, Stato: VoceInCorso, Motivo: MsgNonRimetto, Quando: adesso(), Prima: p})
 			_ = salva(st)
-			return Esito{ID: m.ID, Stato: VoceErrore, Motivo: motivo}
+			// 3.3.3: non "è rimasta com'era" (falso: il valore di Tasso è ancora lì): lo dico e la voce si
+			// rimette da "Rimetti com'era"
+			return Esito{ID: m.ID, Stato: VoceErrore, Motivo: MsgNonRimetto}
 		}
 		stato := VoceErrore
 		if m.LivelloB && motivo == MsgNonResta {

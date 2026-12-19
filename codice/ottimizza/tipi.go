@@ -205,12 +205,15 @@ type Pulitore interface {
 
 // Ambiente: tutto quello che una modifica può usare.
 type Ambiente struct {
-	Reg  Registro
-	En   Energia
-	Sis  Sistema
-	Pref Preferenze
-	Pul  Pulitore
-	PC   PC
+	// AScelta (C1A-2): true solo quando l'utente accende lui una voce (interruttore della voce):
+	// allora si fanno anche le voci "a scelta" (Modifica.AScelta).
+	AScelta bool
+	Reg     Registro
+	En      Energia
+	Sis     Sistema
+	Pref    Preferenze
+	Pul     Pulitore
+	PC      PC
 	// Attendi: aspetta un po' prima di ricontrollare un cambio che Windows potrebbe rimettere
 	// (orari degli aggiornamenti). nil = non aspetta (prove).
 	Attendi func(d time.Duration)

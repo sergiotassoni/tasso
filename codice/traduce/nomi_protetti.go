@@ -2,7 +2,7 @@ package traduce
 
 // Nomi da non tradurre: negozi e launcher ("Steam" non è "Vapore"), marchi, i giochi della
 // libreria di Tasso con i loro launcher ("Hytale Launcher" non è "Lanciatore Hytale"), nomi
-// utente con numeri ("Lando94", "1LMess1a") e numeri con unità ("15,3 GB", "144 Hz").
+// utente con numeri ("Lando94", "Lupo77x") e numeri con unità ("15,3 GB", "144 Hz").
 //
 // Come: la scritta si divide nei pezzi protetti e nei pezzi da tradurre; si traducono solo
 // questi ultimi e i nomi tornano al loro posto così come erano. Se dopo i nomi non resta niente
@@ -122,7 +122,7 @@ func senzaLauncher(n string) string {
 var (
 	// numeri con unità di misura: "15,3 GB", "9.2 GB", "144 Hz", "60 FPS", "16 ms", "3,5 GHz"
 	reNumeroUnita = regexp.MustCompile(`(?i)\b\d+(?:[.,]\d+)?\s?(?:kb|mb|gb|tb|kib|mib|gib|tib|hz|khz|mhz|ghz|fps|ms|mbps|kbps|gbps|°c|°f|w|v|mah|px|dpi)\b`)
-	// nomi utente e sigle con lettere e numeri insieme: "Lando94", "1LMess1a", "xX_Pro_Xx"
+	// nomi utente e sigle con lettere e numeri insieme: "Lando94", "Lupo77x", "xX_Pro_Xx"
 	reNomeUtente = regexp.MustCompile(`\b(?:[A-Za-z][A-Za-z_]*\d[A-Za-z0-9_]*|\d+[A-Za-z][A-Za-z0-9_]*[A-Za-z][A-Za-z0-9_]*)\b`)
 )
 

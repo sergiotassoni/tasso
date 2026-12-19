@@ -986,6 +986,13 @@ and Australian word list.  It is under the following copyright:
   OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF
   SUCH DAMAGE.
 
+----- Public Suffix List (MPL-2.0) - Vault -----
+The Vault uses a copy of the Public Suffix List (copy of 28/12/2025) to recognize
+the real domain of a site (for example that "accounts.google.com" belongs to "google.com").
+Distributed under the Mozilla Public License 2.0.
+Source: https://publicsuffix.org/list/  (repository: https://github.com/publicsuffix/list)
+License text: https://www.mozilla.org/MPL/2.0/
+
 ----- Marchi / Trademarks -----
 Steam, Epic Games, Riot Games, GOG, Discord, WhatsApp, Telegram, NVIDIA, AMD, Intel, Microsoft e Windows sono marchi dei rispettivi proprietari. Tasso non è collegato a loro né approvato da loro. I loghi delle app si prendono dai programmi installati sul tuo PC.
 Steam, Epic Games, Riot Games, GOG, Discord, WhatsApp, Telegram, NVIDIA, AMD, Intel, Microsoft and Windows are trademarks of their respective owners. Tasso is not affiliated with or endorsed by them. App logos are taken from the programs installed on your PC.

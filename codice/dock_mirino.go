@@ -95,6 +95,7 @@ func mirWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 }
 
 var (
+	mirLento   bool // P72: il timer del mirino è a 4 s (funzione spenta); solo dal filo del mirino
 	mirX, mirY int32
 	mirPosAt   time.Time
 )
@@ -102,6 +103,16 @@ var (
 // mirControlla: il mirino si vede solo con la funzione accesa, in Gaming e con il gioco davanti.
 func mirControlla(hwnd uintptr) {
 	im := dockImp()
+	// P72 (A7-6): con la funzione mirino spenta il timer gira ogni 4 s invece che ogni 0,5 s (accendendola,
+	// il mirino compare al più dopo 4 s); accesa torna a 0,5 s.
+	if acceso := im.Fa("mirino"); acceso == mirLento {
+		ms := uintptr(4000)
+		if acceso {
+			ms = 500
+		}
+		pSetTimer.Call(hwnd, 1, ms, 0)
+		mirLento = !acceso
+	}
 	// a schermo intero esclusivo Windows non lascia disegnare sopra (come l'isola, che lì si nasconde)
 	vedi := im.Fa("mirino") && !officeMode() && gameInFront() && dkStatoNotifiche() != 3
 	if !vedi {

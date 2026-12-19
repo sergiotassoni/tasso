@@ -9,6 +9,7 @@ package autotipo
 import (
 	"crypto/rand"
 	"errors"
+	"math"
 	"net"
 	"strconv"
 	"strings"
@@ -139,7 +140,8 @@ func leggiDurata(a string) (time.Duration, error) {
 		a = strings.TrimSuffix(a, "s")
 	}
 	f, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(a), ",", "."), 64)
-	if err != nil || f <= 0 {
+	// G1-N8: NaN e infinito ({ATTESA 1e30}, {ATTESA inf}) si rifiutano prima di moltiplicare
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) || f <= 0 || f > 3600 {
 		return 0, errors.New("L'attesa va scritta così: {ATTESA 2s} (secondi) oppure {ATTESA 500ms}.")
 	}
 	d := time.Duration(f * float64(molt))
@@ -264,6 +266,10 @@ var Browser = map[string]bool{
 	// altri browser (Chromium e Firefox rifatti): anche per loro solo l'indirizzo, mai il titolo
 	"chromium.exe": true, "arc.exe": true, "waterfox.exe": true, "librewolf.exe": true, "floorp.exe": true,
 	"zen.exe": true, "thorium.exe": true, "yandex.exe": true, "opera_gx.exe": true, "duckduckgo.exe": true,
+	// C3A-N6: altri browser (dei programmi antivirus e di pulizia, e altri rifatti)
+	"avastbrowser.exe": true, "avgbrowser.exe": true, "ccleanerbrowser.exe": true, "nortonbrowser.exe": true,
+	"whale.exe": true, "comet.exe": true, "mullvadbrowser.exe": true, "palemoon.exe": true, "tor.exe": true,
+	"iridium.exe": true, "maxthon.exe": true, "sidekick.exe": true,
 }
 
 // Suffissi a due livelli più comuni (co.uk, com.br...): il dominio registrabile ha un pezzo in più.
@@ -288,6 +294,32 @@ var suffissiDoppi = map[string]bool{
 	"myshopify.com": true, "wixsite.com": true, "weebly.com": true, "altervista.org": true,
 	"duckdns.org": true, "no-ip.org": true, "000webhostapp.com": true, "sharepoint.com": true,
 	"s3.amazonaws.com": true, "azurestaticapps.net": true, "surge.sh": true, "neocities.org": true,
+	// C3A-N1 + C3B-N3: anche questi (non sono nell'elenco ufficiale, psl.go, che vale insieme a questo)
+	"itch.io": true, "tumblr.com": true, "googleusercontent.com": true, "webnode.it": true, "forumfree.it": true,
+	"forumcommunity.net": true, "jimdofree.com": true, "jimdosite.com": true, "godaddysites.com": true,
+	"webflow.io": true, "framer.app": true, "lovable.app": true, "amplifyapp.com": true, "trycloudflare.com": true,
+	"r2.dev": true, "github.dev": true, "pythonanywhere.com": true, "blogspot.it": true, "blogspot.de": true,
+	"blogspot.fr": true, "blogspot.es": true, "blogspot.co.uk": true, "blogspot.com.br": true,
+}
+
+// ospitiDiTutti (C3A-N1 + C3B-N3): indirizzi dentro un dominio famoso dove chiunque può pubblicare una
+// pagina sua (Google Sites, Apps Script, Moduli, spazi web personali...). Lì la voce "Google" o "Libero"
+// NON si propone: vale solo se nella voce c'è scritto proprio quell'indirizzo.
+var ospitiDiTutti = []string{
+	"sites.google.com", "script.google.com", "docs.google.com", "drive.google.com", "forms.gle",
+	"storage.googleapis.com", "googleusercontent.com", "customervoice.microsoft.com", "answers.microsoft.com",
+	"forms.office.com", "sway.office.com", "sway.cloud.microsoft", "1drv.ms",
+	"digilander.libero.it", "web.tiscali.it", "xoomer.virgilio.it", "spazioweb.libero.it",
+}
+
+// ospiteDiTutti: l'indirizzo (già normalizzato) è uno degli ospiti di tutti o sta sotto uno di loro.
+func ospiteDiTutti(h string) bool {
+	for _, o := range ospitiDiTutti {
+		if h == o || strings.HasSuffix(h, "."+o) {
+			return true
+		}
+	}
+	return false
 }
 
 // NormHost: dall'indirizzo (anche senza https://) al nome del sito in minuscolo, senza porta né www.
@@ -301,6 +333,10 @@ func NormHost(addr string) string {
 	// non amazon.it (altrimenti una pagina falsa potrebbe farsi passare per un'altra).
 	if i := strings.Index(a, "://"); i >= 0 {
 		if j := strings.IndexAny(a, "/?#\\"); j < 0 || i <= j {
+			// C3B-N3 (piccolo): solo https:// e http:// (view-source:, blob:, ftp://... non sono la pagina del sito)
+			if sch := a[:i]; sch != "https" && sch != "http" {
+				return ""
+			}
 			a = a[i+3:]
 		}
 	}
@@ -349,6 +385,27 @@ func NormHost(addr string) string {
 	return a
 }
 
+// NonProtetta (C3A-N2): l'indirizzo letto dice proprio "http://" (pagina non protetta: su un Wi-Fi non
+// fidato può essere una copia finta del sito vero). Il PC stesso e gli indirizzi della rete di casa
+// (router, NAS) restano validi. Chrome ed Edge spesso nascondono "http://": lì questo non basta.
+func NonProtetta(addr string) bool {
+	a := strings.ToLower(strings.TrimSpace(addr))
+	if !strings.HasPrefix(a, "http://") {
+		return false
+	}
+	h := NormHost(a)
+	if h == "" {
+		return true
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".local") || strings.HasSuffix(h, ".lan") || strings.HasSuffix(h, ".home.arpa") || h == "fritz.box" {
+		return false
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return !(ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast())
+	}
+	return true
+}
+
 // Registrabile: il dominio "vero" del sito (accounts.google.com -> google.com, www.bbc.co.uk -> bbc.co.uk).
 func Registrabile(host string) string {
 	h := NormHost(host)
@@ -362,6 +419,10 @@ func Registrabile(host string) string {
 			n = k + 1
 			break
 		}
+	}
+	// C3A-N1 + C3B-N3: l'elenco ufficiale dei suffissi (psl.go); vale il suffisso più lungo dei due
+	if p := suffissoPubblico(l) + 1; p > n {
+		n = p
 	}
 	if len(l) <= n {
 		return h
@@ -410,7 +471,9 @@ var alias = map[string][]string{
 	"ebay":      {"ebay.it", "ebay.com"},
 	"github":    {"github.com"},
 	"gog":       {"gog.com", "galaxyclient.exe"},
-	"rockstar":  {"rockstargames.com", "launcher.exe"},
+	// 3.3.3: niente "launcher.exe": è il nome di tanti launcher (Genshin, altri), la voce Rockstar
+	// si proponeva in giochi che non c'entrano. Resta il sito; il programma si riconosce dal titolo.
+	"rockstar": {"rockstargames.com"},
 	// altri siti molto usati (solo i loro indirizzi ufficiali)
 	"playstation":    {"playstation.com", "sonyentertainmentnetwork.com"},
 	"psn":            {"playstation.com", "sonyentertainmentnetwork.com"},
@@ -511,6 +574,15 @@ func Corrisponde(v Voce, c Contesto) bool {
 	if Browser[exe] || c.Host != "" {
 		h := Registrabile(c.Host)
 		if h == "" {
+			return false
+		}
+		// C3A-N1 + C3B-N3: pagina dove pubblica chiunque (sites.google.com...): solo l'indirizzo esatto della voce
+		if nh := NormHost(c.Host); ospiteDiTutti(nh) {
+			for _, w := range strings.FieldsFunc(v.Web+" "+v.Site, func(r rune) bool { return r == ' ' || r == ',' || r == ';' || r == '\n' || r == '\t' }) {
+				if !strings.HasSuffix(strings.ToLower(w), ".exe") && NormHost(w) == nh {
+					return true
+				}
+			}
 			return false
 		}
 		for _, s := range siti {

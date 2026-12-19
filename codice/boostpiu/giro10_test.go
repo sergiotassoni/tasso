@@ -77,8 +77,9 @@ func TestG10PulsantiBloccati(t *testing.T) {
 		t.Error("il telefono non passa più da dockBoostCambia")
 	}
 	pr := leggi("boost_prova.go")
-	if strings.Count(pr, "if provaToccata(false)") != 1 || strings.Count(pr, "if provaToccata(true)") != 1 {
-		t.Error("il Test Boost non ricontrolla il Boost dopo le due misure")
+	// 3.3.3 (P24): i 4 giri sono un ciclo: dopo ogni misura si ricontrolla il Boost (con o senza)
+	if strings.Count(pr, "if provaToccata(g.con)") != 1 {
+		t.Error("il Test Boost non ricontrolla il Boost dopo ogni misura")
 	}
 }
 
@@ -86,7 +87,7 @@ func TestG10PulsantiBloccati(t *testing.T) {
 func TestG10GiudizioMisureRovinate(t *testing.T) {
 	for _, v := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
 		for _, c := range [][2]float64{{100, v}, {v, 100}, {v, v}} {
-			if tipo, fr := Giudizio(c[0], c[1], 144); tipo != "" || fr != "" {
+			if tipo, fr := Giudizio(Misura{Avg: c[0]}, Misura{Avg: c[1]}, 144); tipo != "" || fr != "" {
 				t.Errorf("%v -> %v: %q %q", c[0], c[1], tipo, fr)
 			}
 			if p := Percentuale(c[0], c[1]); p != 0 {
@@ -94,7 +95,7 @@ func TestG10GiudizioMisureRovinate(t *testing.T) {
 			}
 		}
 	}
-	if tipo, _ := Giudizio(100, 107, 144); tipo != GiudizioAiuta { // controprova: una misura vera
+	if tipo, _ := Giudizio(Misura{Avg: 100}, Misura{Avg: 111}, 144); tipo != GiudizioAiuta { // controprova: una misura vera
 		t.Fatal("misura vera senza giudizio")
 	}
 }

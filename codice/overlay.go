@@ -108,12 +108,24 @@ var (
 	ovOnce                 sync.Once
 	ovTempStart            sync.Once
 	ovHotkey               bool // Ctrl+Maiusc+F12 registrato (solo sul thread del pannellino)
+	ovTimerAcceso          bool // giro di 1 secondo acceso (solo sul thread del pannellino)
 )
 
 func startOverlay() {
+	ovMu.Lock()
+	defer ovMu.Unlock()
 	ovOnce.Do(func() {
 		go func() { defer guard("overlay.go:overlayThread"); overlayThread() }()
 	})
+}
+
+// ovNonPartito (3.3.3, G5-N6): la finestra del pannellino non si è creata. Lo scrivo in avvio.txt e
+// rimetto ovOnce: la prossima volta che serve (Mostra ora, partita, autoclick) si riprova.
+func ovNonPartito(cosa string) {
+	scriviAvvio("pannellino: " + cosa + " non riuscito, riprovo alla prossima richiesta")
+	ovMu.Lock()
+	ovOnce = sync.Once{}
+	ovMu.Unlock()
 }
 
 func overlayThread() {
@@ -121,21 +133,22 @@ func overlayThread() {
 	cls, _ := windows.UTF16PtrFromString("TassoOverlay")
 	wc := ovClass{lpfnWndProc: windows.NewCallback(ovWndProc), lpszClassName: cls}
 	wc.cbSize = uint32(unsafe.Sizeof(wc))
-	if r, _, _ := pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+	if r, _, e := pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 && e != windows.Errno(1410) { // 1410 = classe già registrata (secondo tentativo)
+		ovNonPartito("RegisterClassEx")
 		return
 	}
 	exStyle := uintptr(0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000) // LAYERED|TRANSPARENT|TOPMOST|TOOLWINDOW|NOACTIVATE
 	h, _, _ := pCreateWindowEx.Call(exStyle, uintptr(unsafe.Pointer(cls)), 0, 0x80000000, 0, 0, ovW, ovH, 0, 0, 0, 0)
 	if h == 0 {
+		ovNonPartito("CreateWindowEx")
 		return
 	}
 	pSetLayeredAttr.Call(h, ovKey, 245, 1|2) // COLORKEY | ALPHA
 	// Niente "escluso dalle catture" (WDA_EXCLUDEFROMCAPTURE): il pannellino sta sopra i giochi ed è
 	// il segno che gli anti-cheat cercano negli overlay dei trucchi (come per il mirino e l'isola).
-	face, _ := windows.UTF16PtrFromString("Segoe UI")
-	ovFont, _, _ = pCreateFont.Call(19, 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 0, uintptr(unsafe.Pointer(face)))
+	ovRifaiFont(1)
 	ovKeyBrush, _, _ = pCreateBrush.Call(ovKey)
-	pSetTimer.Call(h, 1, 1000, 0)
+	// 3.3.3 (P72-F): il giro di 1 secondo parte solo quando serve (ovTimerServe, in ovApply)
 	// Ctrl+Maiusc+F12 si registra in ovApply solo in Gaming con il pannellino acceso (in Word è Stampa).
 	// Il tasto dell'autoclick si registra solo quando apri la pagina Giochi (acArm), così non
 	// "ruba" F6 alle altre app se l'autoclick non lo usi.
@@ -258,7 +271,19 @@ func ovApply(hwnd uintptr) {
 	}
 	show := ovManual || (auto && ovInGame && !ovSuppress && gameInFront())
 	ovShown = show
+	// 3.3.3 (P72-F): il giro di 1 secondo serve solo col pannellino visibile o durante una partita col
+	// pannellino automatico (per rimostrarlo quando torni al gioco). Spento, niente risvegli inutili.
+	timer := show || (auto && ovInGame && !ovSuppress)
 	ovMu.Unlock()
+	if timer != ovTimerAcceso {
+		if timer {
+			r, _, _ := pSetTimer.Call(hwnd, 1, 1000, 0)
+			ovTimerAcceso = r != 0
+		} else {
+			pKillTimer.Call(hwnd, 1)
+			ovTimerAcceso = false
+		}
+	}
 	if !show {
 		pShowWin.Call(hwnd, 0) // SW_HIDE
 		return
@@ -276,18 +301,68 @@ func ovApply(hwnd uintptr) {
 			area = mi.monitor
 		}
 	}
-	x := area.Right - ovW - 14
+	// 3.3.3 (C1B-13): misure e carattere secondo i DPI dello schermo (sui 4K al 150-200% era minuscolo)
+	mon := ovMon
+	if mon == 0 {
+		mon, _, _ = pMonFromWnd.Call(0, 1) // MONITOR_DEFAULTTOPRIMARY
+	}
+	sc := ovScalaSchermo(mon)
+	if sc != ovScala || ovFont == 0 {
+		ovRifaiFont(sc)
+	}
+	w, hh := int32(float64(ovW)*sc), int32(float64(ovH)*sc)
+	mx, my := int32(14*sc), int32(8*sc)
+	x := area.Right - w - mx
 	if ovLeft(pos) {
-		x = area.Left + 14
+		x = area.Left + mx
 	}
-	y := area.Top + 8
+	y := area.Top + my
 	if ovBottom(pos) {
-		y = area.Bottom - ovH - 8
+		y = area.Bottom - hh - my
 	}
-	pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), ovW, ovH, 0x10|0x40) // NOACTIVATE|SHOWWINDOW
-	pShowWin.Call(hwnd, 4)                                                             // SW_SHOWNOACTIVATE
+	pSetWindowPos.Call(hwnd, ^uintptr(0), uintptr(x), uintptr(y), uintptr(w), uintptr(hh), 0x10|0x40) // NOACTIVATE|SHOWWINDOW
+	pShowWin.Call(hwnd, 4)                                                                            // SW_SHOWNOACTIVATE
 	pInvalidateRect.Call(hwnd, 0, 1)
 	ovTempStart.Do(func() { go func() { defer guard("overlay.go:cpuTempLoop"); cpuTempLoop() }() })
+}
+
+var (
+	ovScala         float64 = 1 // scala del carattere di adesso (solo sul thread del pannellino)
+	ovShcore                = windows.NewLazySystemDLL("shcore.dll")
+	ovGetDpiForMon          = ovShcore.NewProc("GetDpiForMonitor")
+	pDeleteObjectOv         = gdi32.NewProc("DeleteObject")
+)
+
+// ovScalaSchermo: DPI dello schermo / 96 (1 se non si sa), tra 1 e 4.
+func ovScalaSchermo(mon uintptr) float64 {
+	if mon == 0 || ovGetDpiForMon.Find() != nil {
+		return 1
+	}
+	var dx, dy uint32
+	if r, _, _ := ovGetDpiForMon.Call(mon, 0, uintptr(unsafe.Pointer(&dx)), uintptr(unsafe.Pointer(&dy))); r != 0 || dx == 0 {
+		return 1
+	}
+	sc := float64(dx) / 96
+	if sc < 1 {
+		sc = 1
+	}
+	if sc > 4 {
+		sc = 4
+	}
+	return sc
+}
+
+// ovRifaiFont: il carattere del pannellino (19 pixel a 100%) per questa scala.
+func ovRifaiFont(sc float64) {
+	face, _ := windows.UTF16PtrFromString("Segoe UI")
+	f, _, _ := pCreateFont.Call(uintptr(int32(19*sc+0.5)), 0, 0, 0, 700, 0, 0, 0, 1, 0, 0, 3, 0, uintptr(unsafe.Pointer(face)))
+	if f == 0 {
+		return // resta il carattere di prima
+	}
+	if ovFont != 0 {
+		pDeleteObjectOv.Call(ovFont)
+	}
+	ovFont, ovScala = f, sc
 }
 
 // ovSchermoGioco: lo schermo (HMONITOR) della finestra del gioco davanti, 0 se il gioco non è davanti.
@@ -341,6 +416,9 @@ func ovSegments() []ovSeg {
 	if on["cpu"] || on["cputemp"] {
 		ovMu.Lock()
 		ct := ovCPUTemp
+		if time.Since(ovCPUTempAt) > 90*time.Second {
+			ct = -1 // 3.3.3 (G5-N1): lettura vecchia: non la mostro come se fosse di adesso
+		}
 		ovMu.Unlock()
 		if on["cpu"] || ct > 0 {
 			sep()
@@ -414,20 +492,21 @@ func ovPaintNow(hwnd uintptr) {
 	setMu.Lock()
 	left := ovLeft(settings.OverlayPos)
 	setMu.Unlock()
-	x := cr.Right - total - 6
+	x := cr.Right - total - int32(6*ovScala)
 	if left {
-		x = 6
+		x = int32(6 * ovScala)
 	}
+	top := int32(4 * ovScala)
 	for i, s := range segs {
 		u, _ := windows.UTF16FromString(s.text)
 		n := uintptr(len(u) - 1)
 		// Contorno scuro per leggerlo su qualsiasi sfondo del gioco.
 		pSetTextColor.Call(hdc, uintptr(rgb(0, 0, 0)))
 		for _, d := range [][2]int32{{-1, 0}, {1, 0}, {0, -1}, {0, 1}, {1, 1}} {
-			pTextOut.Call(hdc, uintptr(x+d[0]), uintptr(4+d[1]), uintptr(unsafe.Pointer(&u[0])), n)
+			pTextOut.Call(hdc, uintptr(x+d[0]), uintptr(top+d[1]), uintptr(unsafe.Pointer(&u[0])), n)
 		}
 		pSetTextColor.Call(hdc, uintptr(s.color))
-		pTextOut.Call(hdc, uintptr(x), 4, uintptr(unsafe.Pointer(&u[0])), n)
+		pTextOut.Call(hdc, uintptr(x), uintptr(top), uintptr(unsafe.Pointer(&u[0])), n)
 		x += widths[i]
 	}
 }
@@ -444,7 +523,11 @@ func ovPost() {
 func overlayGameStarted() {
 	ovMu.Lock()
 	ovInGame, ovSuppress = true, false
+	pronto := ovHwnd != 0
 	ovMu.Unlock()
+	if !pronto {
+		startOverlay() // G5-N6
+	}
 	ovPost()
 }
 
@@ -517,6 +600,7 @@ func overlayShow(show bool) string {
 		pronto := ovHwnd != 0
 		ovMu.Unlock()
 		if !pronto {
+			startOverlay() // G5-N6: se la finestra non si era creata, riprova adesso
 			return "Il pannellino non è ancora pronto: riprova tra poco."
 		}
 	}
@@ -542,172 +626,184 @@ func overlayShow(show bool) string {
 // cpuTempRiprova: chiesto da accendiTempCPU (un tocco su "Temp. CPU").
 var cpuTempRiprova atomic.Bool
 
+// statoTemp: quello che il giro della temperatura ricorda da un giro all'altro.
+type statoTemp struct {
+	last, lastH, procCheck, gameCheck time.Time
+	inGioco                           bool
+	acpiLast                          float64
+	acpiSame, empty                   int
+	stopped, progWas                  bool
+	src                               string
+	hOK                               bool
+}
+
+// cpuTempLoop: 3.3.3 (C1B-10) il corpo è in cpuTempGiro con la sua protezione: un errore in un giro
+// (memoria di HWiNFO, uscita di PowerShell) non ferma più per sempre la lettura della temperatura.
 func cpuTempLoop() {
-	var last, lastH, procCheck, gameCheck time.Time
-	inGioco := false
-	var acpiLast float64
-	acpiSame, empty := 0, 0
-	stopped := false
-	progWas := false
-	src := ""
-	hOK := false
-	metti := func(v float64, s string) {
-		ovMu.Lock()
-		ovCPUTemp, hwCPUTemp, hwCPUTempSrc = -1, -1, ""
-		if v > 0 {
-			hwCPUTemp, hwCPUTempSrc = v, s
-			if s != tempcpu.FonteZona {
-				ovCPUTemp = v // la stima della zona termica non va nel pannellino (non c'è posto per dirlo)
-			}
-		}
-		ovCPUTempAt = time.Now()
-		ovMu.Unlock()
-	}
+	var st statoTemp
 	for {
-		ovMu.Lock()
-		shown := ovShown
-		watch := time.Since(hwWatchAt) < 30*time.Second && !ovInGame
-		hwPage := hwWatchView == "hw"
-		inPartita := ovInGame
-		ovMu.Unlock()
-		// anche l'isola usa la temperatura del processore: aperta (Temp. CPU), o in partita per
-		// l'avviso di caldo e il riepilogo. Con LibreHardwareMonitor/OpenHardwareMonitor serve
-		// questa lettura (HWiNFO l'isola lo legge da sola)
-		isola := false
-		if !shown {
-			im := dockImp()
-			isola = dockGuarda() || (inPartita && !im.Nascosta && (im.Fa("caldo") || im.Fa("riepilogo")))
-			shown = isola
-		}
-		if watch && !shown {
-			// un gioco è aperto: niente letture per le pagine di Tasso (controllo ogni 15 secondi)
-			if time.Since(gameCheck) >= 15*time.Second {
-				gameCheck = time.Now()
-				bMu.Lock()
-				partita := bGame != ""
-				bMu.Unlock()
-				inGioco = partita || runningGame() != ""
-			}
-			if inGioco {
-				watch = false
-			}
-		}
-		if watch && wv != nil {
-			if fg, _, _ := pGetFgWindow.Call(); fg != uintptr(wv.Window()) {
-				watch = false // Tasso non è in primo piano: nessuno guarda la pagina
-			}
-		}
-		if !shown && !watch {
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		if shown && !watch && !isola && !ovItems()["cputemp"] {
-			time.Sleep(2 * time.Second) // il pannellino non mostra la temperatura
-			continue
-		}
-		// 1) HWiNFO: ogni 2 secondi con una pagina davanti, ogni 5 col pannellino
-		everyH := 5 * time.Second
-		if watch {
-			everyH = 2 * time.Second
-		}
-		if time.Since(lastH) >= everyH {
-			lastH = time.Now()
-			if l, ok := leggiHWiNFO(); ok {
-				hOK, src = true, tempcpu.FonteHWiNFO
-				ovMu.Lock()
-				cpuTempProvato = false
-				ovMu.Unlock()
-				metti(l.Gradi, src)
-				time.Sleep(2 * time.Second)
-				continue
-			}
-			if hOK { // HWiNFO chiuso adesso: provo subito le altre fonti
-				hOK, src, last = false, "", time.Time{}
-				metti(-1, "")
-			}
-		}
-		if hOK {
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		// 3.3.1 (fin331-07 B5): in partita la temperatura del processore viene solo da HWiNFO (memoria
-		// condivisa, letta in Go). Niente PowerShell ogni minuto: darebbe piccoli scatti nel gioco.
-		// L'avviso di caldo e il riepilogo usano la sola °GPU.
-		if inPartita {
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		// 2) e 3) con PowerShell: solo se l'utente ha scelto di vederla (un tocco su "Temp. CPU")
-		if !tempCPUScelta() {
-			time.Sleep(2 * time.Second)
-			continue
-		}
-		// un tocco su "Temp. CPU": si riprova subito. Prima, se PowerShell si era fermato, la tessera
-		// restava su "Sto leggendo…" per sempre (prova sul PC di Sergio 5/12, HWiNFO non installato).
-		if cpuTempRiprova.Swap(false) {
-			stopped, empty, acpiSame, acpiLast, src = false, 0, 0, 0, ""
-			last = time.Time{}
-		}
-		if stopped || src == tempcpu.FonteZona {
-			// niente letture inutili: controllo solo (ogni 10 secondi) se è comparso un programma di monitoraggio
-			if time.Since(procCheck) >= 10*time.Second {
-				procCheck = time.Now()
-				prog := exeRunning(programmiMonitor)
-				if prog && !progWas {
-					stopped, empty, acpiSame, acpiLast, src = false, 0, 0, 0, ""
-					last = time.Time{}
-				}
-				progWas = prog
-			}
-			if stopped {
-				time.Sleep(2 * time.Second)
-				continue
-			}
-		}
-		if shown && !watch && src == tempcpu.FonteZona {
-			time.Sleep(2 * time.Second) // solo la stima della zona termica, che il pannellino non mostra
-			continue
-		}
-		every := 60 * time.Second
-		if watch && hwPage {
-			every = 15 * time.Second // la pagina Hardware è davanti: lettura fresca anche col pannellino acceso
-		}
-		if time.Since(last) >= every {
-			last = time.Now()
-			r := runPS(cpuTempScript, 30*time.Second, nil)
-			v, s := cpuTempDaScript(r.JSON)
-			// la zona termica su molti PC dà sempre lo stesso numero: se resta identico per 3 letture
-			// di fila non è un sensore vero, non lo mostro
-			if s == tempcpu.FonteZona && v > 0 {
-				if v == acpiLast {
-					acpiSame++
-				} else {
-					acpiLast, acpiSame = v, 1
-				}
-				if acpiSame >= 3 {
-					v = -1
-				}
-			} else {
-				acpiLast, acpiSame = 0, 0
-			}
-			if v > 0 {
-				empty = 0
-				src = s
-			} else {
-				empty++
-				src, s = "", ""
-				if empty >= 3 || acpiSame >= 3 {
-					stopped = true // 3 letture vuote o ferme: per questa sessione basta PowerShell
-					progWas = exeRunning(programmiMonitor)
-					procCheck = time.Now()
-				}
-			}
-			ovMu.Lock()
-			cpuTempProvato = v <= 0
-			ovMu.Unlock()
-			metti(v, s)
-		}
+		cpuTempGiro(&st)
 		time.Sleep(2 * time.Second)
+	}
+}
+
+// cpuTempMetti: la temperatura letta (v <= 0 = nessuna) e da dove.
+func cpuTempMetti(v float64, s string) {
+	ovMu.Lock()
+	ovCPUTemp, hwCPUTemp, hwCPUTempSrc = -1, -1, ""
+	if v > 0 {
+		hwCPUTemp, hwCPUTempSrc = v, s
+		if s != tempcpu.FonteZona {
+			ovCPUTemp = v // la stima della zona termica non va nel pannellino (non c'è posto per dirlo)
+		}
+	}
+	ovCPUTempAt = time.Now()
+	ovMu.Unlock()
+}
+
+func cpuTempGiro(st *statoTemp) {
+	defer guard("overlay.go:cpuTempGiro")
+	metti := cpuTempMetti
+	ovMu.Lock()
+	shown := ovShown
+	watch := time.Since(hwWatchAt) < 30*time.Second && !ovInGame
+	hwPage := hwWatchView == "hw"
+	// 3.3.3 (A7-3): "in partita" anche quando il gioco lo vede l'isola (modalità gioco automatica
+	// spenta): mai PowerShell per la temperatura mentre giochi. MAI MENO FPS.
+	inPartita := ovInGame || gamePid.Load() != 0
+	vecchia := ovCPUTemp > 0 && time.Since(ovCPUTempAt) > 90*time.Second
+	ovMu.Unlock()
+	// anche l'isola usa la temperatura del processore: aperta (Temp. CPU), o in partita per
+	// l'avviso di caldo e il riepilogo. Con LibreHardwareMonitor/OpenHardwareMonitor serve
+	// questa lettura (HWiNFO l'isola lo legge da sola)
+	isola := false
+	if !shown {
+		im := dockImp()
+		isola = dockGuarda() || (inPartita && !im.Nascosta && (im.Fa("caldo") || im.Fa("riepilogo")))
+		shown = isola
+	}
+	if watch && !shown {
+		// un gioco è aperto: niente letture per le pagine di Tasso (controllo ogni 15 secondi)
+		if time.Since(st.gameCheck) >= 15*time.Second {
+			st.gameCheck = time.Now()
+			bMu.Lock()
+			partita := bGame != ""
+			bMu.Unlock()
+			st.inGioco = partita || runningGame() != ""
+		}
+		if st.inGioco {
+			watch = false
+		}
+	}
+	if watch && wv != nil {
+		if fg, _, _ := pGetFgWindow.Call(); fg != uintptr(wv.Window()) {
+			watch = false // Tasso non è in primo piano: nessuno guarda la pagina
+		}
+	}
+	if !shown && !watch {
+		return
+	}
+	if shown && !watch && !isola && !ovItems()["cputemp"] {
+		return // il pannellino non mostra la temperatura
+	}
+	// 1) HWiNFO: ogni 2 secondi con una pagina davanti, ogni 5 col pannellino
+	everyH := 5 * time.Second
+	if watch {
+		everyH = 2 * time.Second
+	}
+	if time.Since(st.lastH) >= everyH {
+		st.lastH = time.Now()
+		if l, ok := leggiHWiNFO(); ok {
+			st.hOK, st.src = true, tempcpu.FonteHWiNFO
+			ovMu.Lock()
+			cpuTempProvato = false
+			ovMu.Unlock()
+			metti(l.Gradi, st.src)
+			return
+		}
+		if st.hOK { // HWiNFO chiuso adesso: provo subito le altre fonti
+			st.hOK, st.src, st.last = false, "", time.Time{}
+			metti(-1, "")
+		}
+	}
+	if st.hOK {
+		return
+	}
+	// 3.3.1 (fin331-07 B5): in partita la temperatura del processore viene solo da HWiNFO (memoria
+	// condivisa, letta in Go). Niente PowerShell ogni minuto: darebbe piccoli scatti nel gioco.
+	// L'avviso di caldo e il riepilogo usano la sola °GPU.
+	if inPartita {
+		if vecchia { // G5-N1: una lettura di prima della partita non resta come se fosse di adesso
+			metti(-1, "")
+		}
+		return
+	}
+	// 2) e 3) con PowerShell: solo se l'utente ha scelto di vederla (un tocco su "Temp. CPU")
+	if !tempCPUScelta() {
+		return
+	}
+	// un tocco su "Temp. CPU": si riprova subito. Prima, se PowerShell si era fermato, la tessera
+	// restava su "Sto leggendo…" per sempre (prova sul PC di Sergio 5/12, HWiNFO non installato).
+	if cpuTempRiprova.Swap(false) {
+		st.stopped, st.empty, st.acpiSame, st.acpiLast, st.src = false, 0, 0, 0, ""
+		st.last = time.Time{}
+	}
+	if st.stopped || st.src == tempcpu.FonteZona {
+		// niente letture inutili: controllo solo (ogni 10 secondi) se è comparso un programma di monitoraggio
+		if time.Since(st.procCheck) >= 10*time.Second {
+			st.procCheck = time.Now()
+			prog := exeRunning(programmiMonitor)
+			if prog && !st.progWas {
+				st.stopped, st.empty, st.acpiSame, st.acpiLast, st.src = false, 0, 0, 0, ""
+				st.last = time.Time{}
+			}
+			st.progWas = prog
+		}
+		if st.stopped {
+			return
+		}
+	}
+	if shown && !watch && st.src == tempcpu.FonteZona {
+		return // solo la stima della zona termica, che il pannellino non mostra
+	}
+	every := 60 * time.Second
+	if watch && hwPage {
+		every = 15 * time.Second // la pagina Hardware è davanti: lettura fresca anche col pannellino acceso
+	}
+	if time.Since(st.last) >= every {
+		st.last = time.Now()
+		r := runPS(cpuTempScript, 30*time.Second, nil)
+		v, s := cpuTempDaScript(r.JSON)
+		// la zona termica su molti PC dà sempre lo stesso numero: se resta identico per 3 letture
+		// di fila non è un sensore vero, non lo mostro
+		if s == tempcpu.FonteZona && v > 0 {
+			if v == st.acpiLast {
+				st.acpiSame++
+			} else {
+				st.acpiLast, st.acpiSame = v, 1
+			}
+			if st.acpiSame >= 3 {
+				v = -1
+			}
+		} else {
+			st.acpiLast, st.acpiSame = 0, 0
+		}
+		if v > 0 {
+			st.empty = 0
+			st.src = s
+		} else {
+			st.empty++
+			st.src, s = "", ""
+			if st.empty >= 3 || st.acpiSame >= 3 {
+				st.stopped = true // 3 letture vuote o ferme: per questa sessione basta PowerShell
+				st.progWas = exeRunning(programmiMonitor)
+				st.procCheck = time.Now()
+			}
+		}
+		ovMu.Lock()
+		cpuTempProvato = v <= 0
+		ovMu.Unlock()
+		metti(v, s)
 	}
 }
 
@@ -817,12 +913,10 @@ if ($t) { [Console]::Out.WriteLine('JSON ' + $src + ([math]::Round($t, 1)).ToStr
 
 // acRegister registra il tasto scelto per l'autoclick (di base F6). Va chiamata sul thread del pannellino.
 func acRegister(hwnd uintptr) bool {
-	setMu.Lock()
-	vk, mods := settings.AcVK, settings.AcMods
-	setMu.Unlock()
-	if vk == 0 {
-		vk = 0x75 // F6
-	}
+	// 3.3.3 (P84): lo stesso codice di tasti_rapidi.go (acKeyCode): il tasto di base si cambia in un
+	// posto solo (acKeyBase), e la pagina, i controlli e la registrazione dicono la stessa cosa.
+	c := acKeyCode()
+	vk, mods := c&0xFFFF, c>>16
 	r, _, _ := pRegisterHotKey.Call(hwnd, 2, uintptr(mods&0xF|0x4000), uintptr(vk))
 	return r != 0
 }
@@ -839,7 +933,36 @@ func acArm() bool {
 		return false
 	}
 	r, _, _ := pSendMessage.Call(h, wmOvUpdate+1, 0, 0)
+	if r != 0 {
+		acRiarmaTimer()
+	}
 	return r != 0
+}
+
+// acTempoArmato (3.3.3, P39): il tasto dell'autoclick si libera da solo dopo 10 minuti senza usare
+// l'autoclick, così non resta "rubato" ai giochi (F6 è spesso il salvataggio rapido) e al browser.
+const acTempoArmato = 10 * time.Minute
+
+var acArmTimer *time.Timer // sotto acMu
+
+// acRiarmaTimer: l'autoclick è stato preparato o usato adesso: i 10 minuti ripartono da qui.
+func acRiarmaTimer() {
+	acMu.Lock()
+	defer acMu.Unlock()
+	if acArmTimer != nil {
+		acArmTimer.Stop()
+	}
+	acArmTimer = time.AfterFunc(acTempoArmato, func() {
+		defer guard("overlay.go:acTempoArmato")
+		acMu.Lock()
+		running := acRunning
+		acMu.Unlock()
+		if running { // sta cliccando: il tasto serve per fermarlo
+			acRiarmaTimer()
+			return
+		}
+		acDisarm()
+	})
 }
 
 func acDisarm() {
@@ -870,7 +993,11 @@ func setAutoClickKey(vk, mods uint32) string {
 	ovMu.Lock()
 	h := ovHwnd
 	ovMu.Unlock()
-	if h == 0 {
+	setMu.Lock()
+	fermo := settings.Paused || settings.Profile == "ufficio"
+	setMu.Unlock()
+	if h == 0 || fermo {
+		// 3.3.3: Tasso spento o in Ufficio: salvo il tasto ma non lo prendo (come acArm, resta alle altre app).
 		return "ok"
 	}
 	if r, _, _ := pSendMessage.Call(h, wmOvUpdate+1, 0, 0); r == 0 {

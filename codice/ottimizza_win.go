@@ -281,7 +281,13 @@ func (enVera) AttivaPiano(guid string) error {
 }
 
 func (enVera) Overlay() (string, error) {
-	s, ok := regGet(registry.LOCAL_MACHINE, chiavePianiOtt, "ActiveOverlayAcPowerScheme")
+	// P13 (3.3.3, E2-2): Windows ricorda la modalità separata per caricatore (AC) e batteria (DC), e
+	// powercfg /overlaysetactive cambia quella della fonte di adesso: leggo quella della fonte di adesso.
+	nome := "ActiveOverlayAcPowerScheme"
+	if onBattery() {
+		nome = "ActiveOverlayDcPowerScheme"
+	}
+	s, ok := regGet(registry.LOCAL_MACHINE, chiavePianiOtt, nome)
 	s = strings.ToLower(strings.Trim(strings.TrimSpace(s), "{}"))
 	if !ok || s == "" {
 		return ottimizza.OverlayNessuno, nil
@@ -856,6 +862,12 @@ func leggiStatoFile(p string, protetto, admin bool) (*ottimizza.Stato, bool, err
 		return leggiFileApp(f)
 	}
 	b, err := leggi(p)
+	// G5-N3 (3.3.3): un errore di lettura che non è "il file non c'è" (antivirus, file aperto da un
+	// attimo da un altro): riprovo 4 volte prima di arrendermi
+	for n := 0; n < 4 && err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink); n++ {
+		time.Sleep(200 * time.Millisecond)
+		b, err = leggi(p)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -884,7 +896,8 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 	st, scartate, err := leggiStatoFile(p, protetto, protetto)
 	if err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) && !scrivi {
 		ottRovinato.Store(true)
-	} else if err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) {
+	} else if err != nil && errors.Is(err, ottimizza.ErrStatoRovinato) {
+		// G5-N3: da parte SOLO un file davvero rovinato (non un file che per un attimo non si legge)
 		ottRovinato.Store(true)
 		via := filepath.Join(filepath.Dir(p), "stato-illeggibile-"+time.Now().Format("20060102-150405")+".json")
 		if protetto {
@@ -892,6 +905,12 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 		} else {
 			_ = rinominaApp(p, via)
 		}
+	}
+	if err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) && !errors.Is(err, ottimizza.ErrStatoRovinato) {
+		ottRovinato.Store(true) // G5-N3: non si legge (ma non lo sposto): l'avviso resta
+	}
+	if err == nil {
+		ottRovinato.Store(false) // G5-N7: letto bene: l'avviso "file rovinato" non resta acceso per sempre
 	}
 	if st == nil {
 		st = vuoto
@@ -972,7 +991,17 @@ func scriviSicuroOtt(p string, b []byte, protetto bool) error {
 	if err := scrivi(tmp, b); err != nil {
 		return err
 	}
-	return rinomina(tmp, p)
+	// G5-N2 (3.3.3): un antivirus o l'indicizzatore che tiene aperto il file per un attimo fa fallire il
+	// rinomino: riprovo fino a 6 volte, poi tolgo il file a metà (resta quello di prima, intero)
+	err := rinomina(tmp, p)
+	for n := 0; n < 6 && err != nil; n++ {
+		time.Sleep(50 * time.Millisecond)
+		err = rinomina(tmp, p)
+	}
+	if err != nil {
+		_ = togli(tmp)
+	}
+	return err
 }
 
 // leggiFileUnicoOtt: legge p solo se è un file normale con un nome solo: niente collegamenti,
@@ -1103,6 +1132,7 @@ func applicaUnaOtt(id string) ottimizza.Esito {
 	}
 	_ = ensureSnapshotOtt() // la foto di com'era prima del cambio (C-1)
 	a := ambienteOtt(context.Background(), nil)
+	a.AScelta = true // C1A-2: l'ha chiesta l'utente con l'interruttore della voce
 	ottMu.Lock()
 	defer ottMu.Unlock()
 	st := caricaOtt()
@@ -1574,24 +1604,32 @@ func ottGuardiaGiochi() {
 	senza := 0
 	for {
 		time.Sleep(10 * time.Second)
-		setMu.Lock()
-		on, modo, spento := settings.OttNotifGioco, settings.Mode, settings.Paused
-		setMu.Unlock()
-		if !on || spento {
-			ottNotificheFine()
-			continue
+		// V1 (3.3.3): ogni giro ha il suo guard: un panic in un giro non ferma più per sempre la guardia
+		// (con la pausa delle notifiche accesa, le notifiche restavano spente fino al riavvio di Tasso)
+		ottGuardiaGiro(&senza)
+	}
+}
+
+// ottGuardiaGiro: un giro di ottGuardiaGiochi (ogni 10 s).
+func ottGuardiaGiro(senza *int) {
+	defer guard("ottimizza:guardia-giochi-giro")
+	setMu.Lock()
+	on, modo, spento := settings.OttNotifGioco, settings.Mode, settings.Paused
+	setMu.Unlock()
+	if !on || spento {
+		ottNotificheFine()
+		return
+	}
+	if runningGame() != "" {
+		*senza = 0
+		if modo != "gaming" && modo != "fps" && modo != "film" {
+			ottNotificheInizio()
 		}
-		if runningGame() != "" {
-			senza = 0
-			if modo != "gaming" && modo != "fps" && modo != "film" {
-				ottNotificheInizio()
-			}
-			continue
-		}
-		senza++
-		if senza >= 6 { // un minuto senza giochi aperti
-			ottNotificheFine()
-		}
+		return
+	}
+	*senza++
+	if *senza >= 6 { // un minuto senza giochi aperti
+		ottNotificheFine()
 	}
 }
 

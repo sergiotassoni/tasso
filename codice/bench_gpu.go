@@ -25,6 +25,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"tasso/tempcpu"
 	"tasso/votopc"
 )
 
@@ -171,16 +172,21 @@ func leggiInfoPC() infoPC {
 	return in
 }
 
-// tempSottoCarico: solo se c'è LibreHardwareMonitor aperto (l'unico modo affidabile di leggere la
-// temperatura vera del processore, come nella pagina Hardware). Scalda tutti i core per circa 8
-// secondi e legge la temperatura mentre il carico è ancora acceso (in tutto 8-17 secondi, perché
-// PowerShell parte lento con i core occupati). 0 = non letta.
+// tempSottoCarico: solo se la temperatura vera del processore si legge (HWiNFO, oppure
+// LibreHardwareMonitor/OpenHardwareMonitor aperti, come nella pagina Hardware). Scalda tutti i core
+// per circa 8 secondi e legge la temperatura mentre il carico è ancora acceso. 0 = non letta.
+// 3.3.3: prima guardava solo LibreHardwareMonitor: con HWiNFO (la fonte principale di Tasso) il
+// raffreddamento non si misurava mai. Ora HWiNFO si legge dalla memoria condivisa ogni mezzo secondo
+// (niente PowerShell); senza HWiNFO si usa lo stesso script della pagina Hardware, ma solo con le
+// fonti vere (L/O): la zona termica ACPI è spesso la scheda madre e non va nel voto.
 func tempSottoCarico() float64 {
-	if !exeRunning([]string{"LibreHardwareMonitor.exe"}) {
+	_, hw := leggiHWiNFO()
+	if !hw && !exeRunning(programmiMonitor) {
 		return 0
 	}
 	emit("onBenchProgress", "Misuro il raffreddamento: scaldo il processore per 8 secondi…")
 	var stop atomic.Bool
+	defer stop.Store(true) // P36: i core si fermano anche se si esce prima (errore, panico)
 	done := make(chan struct{})
 	n := runtime.NumCPU() - 1 // un core resta libero per leggere il sensore
 	if n < 1 {
@@ -193,12 +199,23 @@ func tempSottoCarico() float64 {
 			cpuWork(&stop)
 		}()
 	}
-	time.Sleep(5 * time.Second)
 	best := 0.0
-	for k := 0; k < 2; k++ {
-		r := runPS(cpuTempLHMScript, 6*time.Second, nil)
-		if f, err := strconv.ParseFloat(strings.TrimSpace(r.JSON), 64); err == nil && f > 15 && f < 115 && f > best {
-			best = f
+	if hw {
+		// 3.3.3: HWiNFO, una lettura ogni 500 ms per 8 secondi: vale la più alta (plausibile).
+		for fine := time.Now().Add(8 * time.Second); time.Now().Before(fine); {
+			time.Sleep(500 * time.Millisecond)
+			if l, ok := leggiHWiNFO(); ok && l.Gradi > 15 && l.Gradi < 115 && l.Gradi > best {
+				best = l.Gradi
+			}
+		}
+	} else {
+		time.Sleep(5 * time.Second)
+		for k := 0; k < 2; k++ {
+			r := runPS(cpuTempScript, 8*time.Second, nil)
+			// 3.3.3: solo LibreHardwareMonitor o OpenHardwareMonitor, mai la stima della zona termica
+			if f, src := cpuTempDaScript(r.JSON); (src == tempcpu.FonteLHM || src == tempcpu.FonteOHM) && f > 15 && f < 115 && f > best {
+				best = f
+			}
 		}
 	}
 	stop.Store(true)

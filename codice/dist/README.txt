@@ -1,4 +1,4 @@
-TASSO 3.3.2
+TASSO 3.3.3
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
@@ -43,6 +43,16 @@ WHERE IT SAVES ITS STUFF
 The full manual, with step-by-step explanations, is in the file Manual_Tasso_EN.pdf.
 The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.3.3
+------------------------------------------------------------
+- A fixes release: safer "put it back as it was" (if Tasso cannot save
+  how things were, it changes nothing), more honest Boost and Test Boost,
+  a lighter island, and many small fixes to Remote, cleaning, games,
+  installer and translations.
+- Tasso Zip 1.3.6 and Tasso PDF 1.1.6 in the same installer.
+- More privacy: your Windows user name no longer ends up in Tasso's logs.
 
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3.2

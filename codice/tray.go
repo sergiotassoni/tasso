@@ -169,10 +169,17 @@ func setCloseToTray(on bool) string {
 	return "ok"
 }
 
-// trayChiusuraX: la X della finestra (gira nel filo della finestra, via ChiusuraHook). true = nascosta.
+// trayChiusuraX: la X della finestra (gira nel filo della finestra, via ChiusuraHook). true = ci pensa
+// Tasso (nascosta, o chiusura vera come "Chiudi Tasso"); false = la finestra si chiude subito.
 func trayChiusuraX() bool {
-	if wv == nil || !trayIcona.Load() || trayFermata.Load() {
-		return false // senza icona la X chiude davvero, se no Tasso resterebbe acceso senza modo di riaprirlo
+	if wv == nil {
+		return false
+	}
+	if trayFermata.Load() {
+		return false // l'icona è già tolta: Tasso si sta già chiudendo (Chiudi Tasso, aggiornamento, Togli Tasso)
+	}
+	if !trayIcona.Load() {
+		return xChiudeDavvero() // senza icona la X chiude davvero, se no Tasso resterebbe acceso senza modo di riaprirlo
 	}
 	// Gira nel filo della finestra: non deve mai aspettare un lucchetto (blocco al primo avvio: con
 	// setMu preso da un lavoro fermo la finestra diventava "Non risponde"). Se le impostazioni non
@@ -188,12 +195,12 @@ func trayChiusuraX() bool {
 			defer guard("tray.go:scriviAvvio")
 			scriviAvvio("X: impostazioni occupate da un lavoro fermo, chiudo Tasso invece di nasconderlo")
 		}()
-		return false
+		return xChiudeDavvero()
 	}
 	no, visto := settings.NoCloseToTray, settings.TrayTipShown
 	setMu.Unlock()
 	if no {
-		return false
+		return xChiudeDavvero()
 	}
 	// fin331-10: con la X il portachiavi si chiude subito (prima restava aperto per altri 5 minuti,
 	// riapribile dall'icona vicino all'orologio senza PIN). In un filo a parte: vaultMu non blocca la finestra.
@@ -206,6 +213,26 @@ func trayChiusuraX() bool {
 			trayAvviso("Tasso resta acceso qui", "Clic sull'icona per riaprirlo, clic destro per chiuderlo.", false)
 		}()
 	}
+	return true
+}
+
+// xChiudeDavvero (3.3.3, AZ8 🔴1): la X che chiude davvero passa dagli stessi controlli e dalla stessa
+// chiusura di "Chiudi Tasso" (tray.go, goQuit): prima chiudeva la finestra e basta, anche a metà di una
+// pulizia o di un aggiornamento, e lasciava acceso il Boost, la modalità della partita e la frequenza in
+// prova. Gira in un filo a parte: tassoNonSiChiude e chiudiTasso possono aspettare dei lucchetti.
+func xChiudeDavvero() bool {
+	go func() {
+		defer guard("tray.go:xChiudeDavvero")
+		if tassoNonSiChiude() {
+			trayApri()
+			trayAvviso("Tasso", fraseNonSiChiude(), false)
+			if !trayIcona.Load() { // senza icona l'avviso di Windows non si vede
+				messageBox(fraseNonSiChiude(), "Tasso")
+			}
+			return
+		}
+		chiudiTasso()
+	}()
 	return true
 }
 
@@ -558,19 +585,48 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 
 // ---------------- Menu del clic destro ----------------
 
+// trayStato (3.3.3, AZ8): le impostazioni che servono al menu, lette l'ultima volta che setMu era libero.
+type trayStato struct {
+	paused, office, dockNascosto bool
+	mode                         string
+}
+
+var trayUltimo atomic.Pointer[trayStato]
+
 func trayMenu(hwnd uintptr, x, y int32) {
 	if x == 0 && y == 0 {
 		var p struct{ X, Y int32 }
 		pGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
 		x, y = p.X, p.Y
 	}
-	setMu.Lock()
-	paused, mode := settings.Paused, settings.Mode
-	setMu.Unlock()
+	// 3.3.3 (AZ8): il menu gira nel filo dell'icona: non aspetta mai setMu più di 300 ms (con setMu preso
+	// da un lavoro fermo l'icona non rispondeva più). Se non si libera uso gli ultimi valori letti; mai
+	// letti = Boost e modalità in grigio (non so se Tasso è in pausa).
+	var st trayStato
+	preso := false
+	for t0 := time.Now(); time.Since(t0) < 300*time.Millisecond; time.Sleep(10 * time.Millisecond) {
+		if preso = setMu.TryLock(); preso {
+			break
+		}
+	}
+	if preso {
+		st = trayStato{paused: settings.Paused, mode: settings.Mode, office: settings.Profile == "ufficio"}
+		if settings.Dock == nil {
+			st.dockNascosto = dock.Normalizza(dock.Impostazioni{}, true).Nascosta
+		} else {
+			st.dockNascosto = dock.Normalizza(*settings.Dock, false).Nascosta
+		}
+		setMu.Unlock()
+		trayUltimo.Store(&st)
+	} else if u := trayUltimo.Load(); u != nil {
+		st = *u
+	} else {
+		st.paused = true
+	}
+	paused, mode, office := st.paused, st.mode, st.office
 	if mode == "" {
 		mode = "normale"
 	}
-	office := officeMode()
 
 	m, _, _ := pCreatePopupMenu.Call()
 	if m == 0 {
@@ -626,8 +682,11 @@ func trayMenu(hwnd uintptr, x, y int32) {
 	}
 	// 3.3: Tasso Dock, la barra laterale (spunta = sullo schermo). Da qui si riapre anche dopo "Nascondi".
 	fd := uintptr(0)
-	if !dockImp().Nascosta {
+	if !st.dockNascosto {
 		fd = mfChecked
+	}
+	if !dockAvviato.Load() { // 3.3.3 (AZ8): l'isola non è partita (pulizia programmata): la voce non farebbe niente
+		fd = mfGrayed
 	}
 	add(m, fd, tmDock, "Tasso Island")
 	pAppendMenu.Call(m, mfSeparator, 0, 0)

@@ -5,21 +5,23 @@ package main
 import "time"
 
 var gameFixSteps = []Step{
-	{ID: "fix_game_lag", Name: "Il gioco va a scatti", Desc: "Accende la Modalità Gioco di Windows, controlla se il PC sta risparmiando energia e ti dice cosa fare. Le cache della grafica non le cancella: servono proprio a non scattare.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
-$gb = 'HKCU:\Software\Microsoft\GameBar'
-if (-not (Test-Path $gb)) { New-Item -Path $gb -Force | Out-Null }
-New-ItemProperty -Path $gb -Name 'AutoGameModeEnabled' -Value 1 -PropertyType DWord -Force | Out-Null
-Say 'Modalità Gioco di Windows accesa: mentre giochi Windows non fa aggiornamenti pesanti.'
+	{ID: "fix_game_lag", Name: "Il gioco va a scatti", Desc: "Accende la Modalità Gioco di Windows, controlla se il PC sta risparmiando energia e ti dice cosa fare. Le cache della grafica non le cancella: servono proprio a non scattare.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: ofs2(`
+# 3.3.3: come "input lag": la cambio solo se era spenta, con la copia per tornare indietro, e "accesa" solo se è vero
+$gm = 'HKCU\Software\Microsoft\GameBar'
+if ((Get-RegValue $gm 'AutoGameModeEnabled') -eq 0) { $u = Save-Undo $gm @('AutoGameModeEnabled') 'modalita-gioco'
+  if (-not $u -or -not (Set-RegValue $gm 'AutoGameModeEnabled' 1 'DWord')) { if ($u) { Remove-Safe $u }; Say 'Non sono riuscito ad accendere la Modalità Gioco di Windows: accendila tu in Impostazioni > Giochi > Modalità gioco.' }
+  else { Say 'Modalità Gioco di Windows accesa: mentre giochi Windows non fa aggiornamenti pesanti.'; Say-Undo $u } }
+else { Say 'La Modalità Gioco di Windows è accesa.' }
 # "Limitazione dell'alimentazione": su alcuni PC Windows rallenta i programmi che pensa siano in secondo piano.
 $pt = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\PowerThrottling'
 $cur = $null; try { $cur = (Get-ItemProperty -LiteralPath $pt -Name PowerThrottlingOff -ErrorAction Stop).PowerThrottlingOff } catch {}
-if ($cur -ne 1) { Say 'Su questo PC Windows può rallentare i programmi in secondo piano per risparmiare: se giochi con il portatile, attaccalo alla corrente. Per avere la potenza massima solo mentre giochi, usa il Boost nella pagina Giochi.' }
+if ($cur -ne 1) { Say 'Su questo PC Windows può rallentare i programmi in secondo piano per risparmiare: se giochi con il portatile, attaccalo alla corrente. Per avere la potenza massima solo mentre giochi, usa il BOOST nella Home.' }
 $s = (powercfg /getactivescheme) -join ' '
 $ov = ''; try { $ov = [string](Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name ActiveOverlayAcPowerScheme -ErrorAction Stop).ActiveOverlayAcPowerScheme } catch {}
-if ($s -notmatch $TassoPianoMax -and $ov -notmatch 'ded574b5') { Say 'Il piano energetico ora non è al massimo. Per avere la potenza massima solo mentre giochi, usa il Boost nella pagina Giochi.' }
+if ($s -notmatch $TassoPianoMax -and $ov -notmatch 'ded574b5') { Say 'Il piano energetico ora non è al massimo. Per avere la potenza massima solo mentre giochi, usa il BOOST nella Home.' }
 Say 'Le cache della grafica le lascio: servono proprio a non scattare. Solo se gli scatti o gli errori grafici sono iniziati dopo un aggiornamento del driver, usa "Cache della scheda video" in Pulisci › Un passaggio alla volta (in Gaming accendi prima "Mostra tutte le funzioni" in Impostazioni).'
 Say 'Altre cause frequenti: il gioco installato su un disco meccanico (meglio un SSD), un programma che registra in sottofondo, o il portatile a batteria.'
-`},
+`)},
 	{ID: "fix_game_start", Name: "Il gioco non parte o si chiude da solo", Desc: "Installa o ripara i componenti che servono ai giochi (Visual C++, DirectX, .NET) dal sito ufficiale Microsoft.", Level: 0, Minutes: 4, Timeout: 30 * time.Minute, Script: `
 $wg = Get-Winget
 if (-not $wg) {
@@ -69,10 +71,15 @@ if ($TassoAdmin) {
   Say 'Faccio ricercare a Windows le periferiche collegate...'
   [void](Run-Hidden 'pnputil.exe' '/scan-devices')
   Say 'Riavvio l''audio di Windows (l''audio si ferma per un secondo)...'
-  Restart-Service -Name AudioEndpointBuilder -Force -ErrorAction SilentlyContinue
-  Start-Service -Name Audiosrv -ErrorAction SilentlyContinue
+  # 3.3.3 (G6-7): Restart-Service può restare appeso: fermo e riaccendo con un tempo massimo, poi rileggo
+  [void](Stop-ServiceLimited @('Audiosrv', 'AudioEndpointBuilder') 30)
+  Start-ServiceQuick @('AudioEndpointBuilder', 'Audiosrv')
+  Start-Sleep -Seconds 2
+  $au = @(Get-Service -Name AudioEndpointBuilder, Audiosrv -ErrorAction SilentlyContinue)
+  if ($au.Count -eq 2 -and -not @($au | Where-Object { $_.Status -ne 'Running' }).Count) { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.' }
   Say 'Riavvio anche il Bluetooth: cuffie e controller Bluetooth si staccano per qualche secondo e poi si ricollegano da soli.'
-  Restart-Service -Name bthserv -Force -ErrorAction SilentlyContinue
+  [void](Stop-ServiceLimited @('bthserv') 30)
+  Start-ServiceQuick @('bthserv')
 } else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
 # Microfono bloccato nelle impostazioni della privacy: è la causa più comune del "non mi sentono".
 $mk = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'

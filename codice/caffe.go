@@ -43,7 +43,8 @@ func caffeDaMostrare() bool {
 	if voto == promemoria.Oggi(time.Now()) { // 3.3.2: oggi si è già chiesto il voto (voto.go)
 		return false
 	}
-	if giocoAperto() || primoPianoSchermoIntero() || ottInCorso.Load() || lavoroCheBlocca() {
+	// 3.3.3: anche con il Boost acceso (senza partita in corso): stai per giocare, niente promemoria
+	if giocoAperto() || boostAccesoAdesso() || primoPianoSchermoIntero() || ottInCorso.Load() || lavoroCheBlocca() {
 		return false
 	}
 	if st := dkStatoNotifiche(); st == 3 || st == 4 { // gioco a schermo intero, presentazione

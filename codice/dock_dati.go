@@ -40,11 +40,14 @@ import (
 // per scegliere una cartella, che può restare aperta minuti. Si scrivono qui, all'avvio, prima di
 // ogni finestra: dopo la mappa si legge soltanto (scriverla mentre un'altra finestra la legge
 // chiuderebbe Tasso di colpo).
+// dkJsErrori: quante righe di errori della pagina dell'isola sono state scritte (P41-D)
+var dkJsErrori atomic.Int32
+
 func init() {
 	for _, n := range []string{"goDockPronta", "goDockMisura", "goDockChiudi", "goDockTrascina", "goDockDati",
 		"goDockVolumi", "goDockUscite", "goDockLibreria", "goDockMicro", "goDockTraduci", "goDockMeteo", "goDockCitta",
 		"goDockInfo", "goDockAggiungiCartella", "goDockAggiungiApp", "goDockAggiungiFile",
-		"goOttSalta", "goOttFerma", "goOttInfo"} {
+		"goOttSalta", "goOttFerma", "goOttInfo", "goDockJsErrore"} {
 		webview2.Subito[n] = true
 	}
 }
@@ -158,6 +161,18 @@ func dockBind(w webview2.WebView) {
 		dockMicRicorda(m) // fin331-12: la faccia "Bocca chiusa" a isola chiusa
 		return map[string]interface{}{"muto": m}
 	})
+	// P41-D: errori della pagina dell'isola (window.onerror, promesse rifiutate): una riga in
+	// logs\avvio.txt, al massimo 30 per sessione, così il file resta piccolo
+	_ = w.Bind("goDockJsErrore", func(testo string) string {
+		if dkJsErrori.Add(1) > 30 {
+			return "ok"
+		}
+		if r := []rune(testo); len(r) > 400 {
+			testo = string(r[:400]) + "…"
+		}
+		scriviAvvio("isola: " + strings.NewReplacer("\r", " ", "\n", " ").Replace(testo))
+		return "ok"
+	})
 	// il pannello Energia: i valori veri di Windows, e cambiarli da lì come nelle Impostazioni di Tasso
 	_ = w.Bind("goDockEnergia", func(fresca bool) map[string]interface{} { return energiaIsola(fresca) })
 	_ = w.Bind("goDockEnergiaImposta", func(voce string, rete bool, minuti int) string { return energiaImposta(voce, rete, minuti) })
@@ -175,7 +190,7 @@ func dockBind(w webview2.WebView) {
 // bindDockTasso: le chiamate della finestra di Tasso (Impostazioni → Tasso Dock).
 func bindDockTasso(w webview2.WebView) {
 	_ = w.Bind("goDockInfo", func() map[string]interface{} {
-		go dockAvvisiRiprova() // aprire la pagina Tasso Island riprova le notifiche (permesso dato intanto)
+		go dockAvvisiRiprovaSubito() // aprire la pagina Tasso Island riprova le notifiche (permesso dato intanto)
 		return dockInfo()
 	})
 	_ = w.Bind("goDockImposta", func(js string) string { return dockImposta(js) })
@@ -382,8 +397,23 @@ func dockDati(aperto bool) map[string]interface{} {
 		out["browser"] = dockBrowserPronti(mie)
 		out["negozio"] = dockNegozioPronti(mie)
 	}
-	for _, w := range dockImp().Widget {
-		if w.Tipo == "discord" {
+	// D1-3: anche con il pannello Discord o Diretta fra quelli scelti (prima solo col widget Discord:
+	// il quadrato non aveva mai il logo vero né "Discord non è installato"). Letture già in memoria.
+	{
+		imD := dockImp()
+		serveDiscord := false
+		for _, w := range imD.Widget {
+			if w.Tipo == "discord" {
+				serveDiscord = true
+			}
+		}
+		bD, uffD := dockBarra(imD)
+		for _, k := range dock.PannelliDi(bD, uffD) {
+			if k == "discord" || k == "diretta" {
+				serveDiscord = true
+			}
+		}
+		if serveDiscord {
 			out["discord"] = map[string]any{"c": discordInstallatoDati(), "icona": dockDiscordIcona()}
 		}
 	}
@@ -661,16 +691,38 @@ func dockPingServe() bool {
 	return pz["stato"] || pz["statoUfficio"]
 }
 
-func dockPing() float64 {
+func dockPing() float64 { return dockPingOgni(3 * time.Second) }
+
+// dkPingEntro (P31): per quanto vale l'ultimo ping buono (con dkPingMu preso). 15 s come prima;
+// di più quando il ping si chiede di rado (isola chiusa senza gioco: ogni 15 s, a batteria 30 s).
+var dkPingEntro = 15 * time.Second
+
+// dockPingOgni (P31): come dockPing, ma un ping nuovo al massimo ogni "ogni".
+func dockPingOgni(ogni time.Duration) float64 {
 	dkPingMu.Lock()
 	defer dkPingMu.Unlock()
-	if !dkPingVa && time.Since(dkPingAt) >= 3*time.Second {
+	dkPingEntro = 15 * time.Second
+	if e := 2*ogni + 3*time.Second; e > dkPingEntro {
+		dkPingEntro = e
+	}
+	if !dkPingVa && time.Since(dkPingAt) >= ogni {
 		dkPingVa = true
 		go func() {
 			defer guard("dock:ping")
+			// 3.3.3: se icmpEcho va in errore grave (panic) dkPingVa torna false lo stesso, se no il
+			// ping dell'isola non ripartiva più fino alla chiusura di Tasso
+			fatto := false
+			defer func() {
+				if !fatto {
+					dkPingMu.Lock()
+					dkPingAt, dkPingVa = time.Now(), false
+					dkPingMu.Unlock()
+				}
+			}()
 			v := icmpEcho(net.IPv4(1, 1, 1, 1), 1500*time.Millisecond)
 			dkPingMu.Lock()
 			dkPingAt, dkPingVa = time.Now(), false
+			fatto = true
 			dkPingTieni(v, dkPingAt)
 			dkPingMu.Unlock()
 		}()
@@ -688,7 +740,7 @@ func dkPingTieni(v float64, ora time.Time) {
 
 // dkPingValore: il ping da mostrare (-1 = nessuna risposta buona negli ultimi 15 s). Con dkPingMu preso.
 func dkPingValore(ora time.Time) float64 {
-	if dkPingOK.IsZero() || ora.Sub(dkPingOK) > 15*time.Second {
+	if dkPingOK.IsZero() || ora.Sub(dkPingOK) > dkPingEntro {
 		return -1
 	}
 	return dkPing
@@ -1418,6 +1470,12 @@ var (
 	dkFpsAt    time.Time
 	dkFpsAvvio time.Time
 	dkFpsGen   uint64 // numero del lettore: uno fermato non tocca quello nuovo dello stesso gioco
+	// G2-N7: PresentMon che esce da solo entro 10 s (niente permessi, antivirus, sessione rifiutata).
+	// Dopo 3 volte di fila con lo stesso gioco si riprova solo dopo 5 minuti (o con un gioco diverso):
+	// prima ripartiva ogni 5 secondi per tutta la partita.
+	dkFpsFalliti   int
+	dkFpsPausaFino time.Time
+	dkFpsPausaPid  uint32
 )
 
 // dockFpsOra: gli FPS del gioco davanti nell'ultimo secondo (0 = non si sa).
@@ -1442,7 +1500,7 @@ func dockFpsServe() bool {
 	if gamePid.Load() == 0 || officeMode() {
 		return false
 	}
-	if dockGuarda() || tassoDavanti() {
+	if dockGuarda() || tassoDavanti() || telGuardaOra() {
 		return true
 	}
 	if dockNascostaOra() {
@@ -1450,6 +1508,15 @@ func dockFpsServe() bool {
 	}
 	return fpsFraScelti(dockChiusaScelti())
 }
+
+// telGuardaHook (T1-N2, richiesta del lotto G): il telefono (Telecomando) sta guardando i numeri dal
+// vivo. La funzione vera, telGuardaDati, è nel lotto G (telecomando_windows.go): dopo l'unione dei rami
+// basta una riga, func init() { telGuardaHook = telGuardaDati }. Finché è nil conta come "no".
+var telGuardaHook func() bool
+
+func telGuardaOra() bool { return telGuardaHook != nil && telGuardaHook() }
+
+func init() { telGuardaHook = telGuardaDati } // T1-N2: unione dei lotti D e G
 
 // fpsFraScelti: gli FPS sono fra i valori dell'isola chiusa.
 func fpsFraScelti(v []string) bool {
@@ -1492,6 +1559,12 @@ func dockFpsAvvia() {
 		dkFpsMu.Unlock()
 		return // non lo faccio ripartire di continuo se il gioco si chiude e si riapre
 	}
+	if dkFpsPausaPid != pid {
+		dkFpsFalliti, dkFpsPausaPid, dkFpsPausaFino = 0, pid, time.Time{} // gioco diverso: si riprova da capo
+	} else if time.Now().Before(dkFpsPausaFino) {
+		dkFpsMu.Unlock()
+		return // G2-N7: PresentMon esce subito con questo gioco: si riprova più tardi
+	}
 	dkFpsMu.Unlock()
 	// il gioco si è chiuso ma gamePid si azzera solo al prossimo giro di dockAggiornaGioco: PresentMon
 	// su un pid morto non uscirebbe mai (--terminate_on_proc_exit non lo vede chiudersi)
@@ -1527,12 +1600,31 @@ func dockFpsAvvia() {
 	dkFpsMu.Unlock()
 	go func() {
 		defer guard("dock:fps")
+		partito := time.Now()
 		dockFpsLeggi(ctx, pid, gen)
+		durata := time.Since(partito)
 		dkFpsMu.Lock()
 		if dkFpsGen == gen {
 			dkFpsStop, dkFpsPid = nil, 0
 		}
+		scrivi := false
+		if ctx.Err() == nil && dkFpsPausaPid == pid { // uscito da solo, non fermato da Tasso
+			if durata < 10*time.Second {
+				dkFpsFalliti++
+				if dkFpsFalliti >= 3 {
+					scrivi = dkFpsFalliti == 3
+					dkFpsPausaFino = time.Now().Add(5 * time.Minute)
+				}
+			} else if durata > 30*time.Second {
+				dkFpsFalliti = 0
+			}
+		} else if durata > 30*time.Second && dkFpsPausaPid == pid {
+			dkFpsFalliti = 0
+		}
 		dkFpsMu.Unlock()
+		if scrivi {
+			scriviAvvio("Tasso Dock: PresentMon si è chiuso subito 3 volte di fila: riprovo fra 5 minuti")
+		}
 	}()
 }
 

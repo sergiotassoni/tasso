@@ -139,14 +139,21 @@ type ICoreWebView2 struct {
 }
 
 func (i *ICoreWebView2) GetSettings() (*ICoreWebViewSettings, error) {
-	var err error
 	var settings *ICoreWebViewSettings
-	_, _, err = i.vtbl.GetSettings.Call(
+	if i == nil {
+		return nil, windows.Errno(0x80004003) // E_POINTER
+	}
+	// Tasso (G7-6): si guarda l'HRESULT (primo valore), non GetLastError del filo: una chiamata
+	// riuscita poteva sembrare fallita e la finestra di Tasso non si apriva.
+	hr, _, _ := i.vtbl.GetSettings.Call(
 		uintptr(unsafe.Pointer(i)),
 		uintptr(unsafe.Pointer(&settings)),
 	)
-	if err != windows.ERROR_SUCCESS {
-		return nil, err
+	if int32(hr) < 0 || settings == nil {
+		if int32(hr) >= 0 {
+			hr = 0x80004003 // E_POINTER
+		}
+		return nil, windows.Errno(uint32(hr))
 	}
 	return settings, nil
 }

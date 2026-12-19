@@ -516,13 +516,17 @@ func riapriCopiaDopoPulsante(dest, cosa string, chiusa bool) {
 		go giroHwinfoDopo()
 		return
 	}
-	sensoriMu.Lock()
-	preparaIniHWiNFOCon(dest, tempcpu.ChiaviPer(true)) // con HWiNFO chiuso: alla chiusura non lo riscrive lui
-	ok, modo := avviaHwinfoMeglio(dest)
-	if ok {
-		sensoriDa = time.Now() // un tocco adesso risponde "Sto aprendo HWiNFO"
-	}
-	sensoriMu.Unlock()
+	// 3.3.3 (G4-9): il lucchetto si libera anche se l'avvio va in errore (defer, in una funzione)
+	ok, modo := func() (bool, string) {
+		sensoriMu.Lock()
+		defer sensoriMu.Unlock()
+		preparaIniHWiNFOCon(dest, tempcpu.ChiaviPer(true)) // con HWiNFO chiuso: alla chiusura non lo riscrive lui
+		ok, modo := avviaHwinfoMeglio(dest)
+		if ok {
+			sensoriDa = time.Now() // un tocco adesso risponde "Sto aprendo HWiNFO"
+		}
+		return ok, modo
+	}()
 	if ok {
 		sensoriRegistro(cosa + ": HWiNFO chiuso da Tasso, riaperto subito dalla copia (" + modo + "): " + percorsoORegistro(dest))
 		return
@@ -757,7 +761,6 @@ func hwinfoDiTasso() (tempcpu.Processo, bool) {
 // chiudiProcessoHwinfoDiTasso: chiude SOLO quel processo, ricontrollando sulla stessa maniglia ora di
 // avvio e percorso (un PID riusato da Windows non si chiude). Vero se è chiuso davvero.
 func chiudiProcessoHwinfoDiTasso(q tempcpu.Processo) bool {
-	hwAuto.SegnaChiusoDaTasso(time.Now()) // non è l'utente che lo chiude (hwinfo_auto_windows.go)
 	h, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, q.PID)
 	if err != nil {
 		return false
@@ -770,6 +773,9 @@ func chiudiProcessoHwinfoDiTasso(q tempcpu.Processo) bool {
 	if !suo {
 		return false
 	}
+	// 3.3.3 (G4-10): "chiuso da Tasso" solo adesso, subito prima di chiuderlo davvero (prima era segnato
+	// anche quando poi non chiudeva niente, e una chiusura a mano dell'utente non contava)
+	hwAuto.SegnaChiusoDaTasso(time.Now()) // non è l'utente che lo chiude (hwinfo_auto_windows.go)
 	if windows.TerminateProcess(h, 0) != nil {
 		return false
 	}

@@ -1,7 +1,7 @@
 package main
 
 // Rete "a consumo" (hotspot del telefono, SIM con pochi giga): prima del test di velocità, che può
-// usare fino a 200 MB, la pagina chiede conferma. Si chiede a Windows con INetworkCostManager
+// usare fino a 250 MB, la pagina chiede conferma. Si chiede a Windows con INetworkCostManager
 // (Network List Manager), senza PowerShell e senza scritte: vale in ogni lingua.
 
 import (

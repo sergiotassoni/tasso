@@ -17,7 +17,15 @@ import (
 
 type opzioniAmbiente struct{}
 
-func (o *opzioniAmbiente) AdditionalBrowserArguments() string     { return "" }
+// 3.3.3 (Sergio 18/12, Home "sgranata" scorrendo con la rotella, in Gaming e in Ufficio): con il disegno
+// dei pezzi di pagina fatto dalla scheda video, WebView2 lasciava sullo schermo pezzi vecchi o neri
+// (schede doppie, titoli tagliati a metà). Le correzioni solo CSS dei giri 11 e correzioni-6 non bastavano.
+// Il disegno dei pezzi lo fa il processore; la composizione e lo scorrimento restano alla scheda video.
+// Stesso valore per tutte le finestre di Tasso (finestra, isola, motore del traduttore): usano la stessa
+// cartella dati e WebView2 rifiuta argomenti diversi sulla stessa cartella.
+const argomentiBrowser = "--disable-gpu-rasterization"
+
+func (o *opzioniAmbiente) AdditionalBrowserArguments() string     { return argomentiBrowser }
 func (o *opzioniAmbiente) Language() string                       { return "" }
 func (o *opzioniAmbiente) TargetCompatibleBrowserVersion() string { return kMinimumCompatibleVersion }
 func (o *opzioniAmbiente) AllowSingleSignOnUsingOSPrimaryAccount() bool {

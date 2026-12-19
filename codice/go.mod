@@ -1,8 +1,9 @@
 module tasso
 
-go 1.25.0
+go 1.26.10
 
-// Compilare sempre con questo Go (correzioni di sicurezza della libreria standard).
+// Compilare SOLO con Go 1.26.10 (P8): con un Go più vecchio e GOTOOLCHAIN=local la build si ferma
+// ("go.mod requires go >= 1.26.10"). Correzioni di sicurezza della libreria standard e Traduttore.
 toolchain go1.26.10
 
 // Copie locali (con le loro licenze) per compilare senza internet e senza percorsi del PC dentro

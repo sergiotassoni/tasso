@@ -159,23 +159,46 @@ func (e *Chromium) Embed(hwnd uintptr) bool {
 }
 
 func (e *Chromium) Navigate(url string) {
+	u, err := windows.UTF16PtrFromString(url) // Tasso (G7-17): niente panic con un carattere NUL
+	if err != nil || e.webview == nil {
+		return
+	}
 	_, _, _ = e.webview.vtbl.Navigate.Call(
 		uintptr(unsafe.Pointer(e.webview)),
-		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(url))),
+		uintptr(unsafe.Pointer(u)),
 	)
 }
 
+// ErroreNavigazione (Tasso, G7-1): l'HRESULT dell'ultima NavigateToString non riuscita (0 = bene).
+// Il chiamante lo legge e lo scrive nel registro.
+var ErroreNavigazione func(hr uint32)
+
 func (e *Chromium) NavigateToString(htmlContent string) {
-	_, _, _ = e.webview.vtbl.NavigateToString.Call(
+	h, err := windows.UTF16PtrFromString(htmlContent) // Tasso (G7-17)
+	if err != nil || e.webview == nil {
+		if ErroreNavigazione != nil {
+			ErroreNavigazione(0x80070057) // E_INVALIDARG: la pagina non si è potuta mandare
+		}
+		return
+	}
+	hr, _, _ := e.webview.vtbl.NavigateToString.Call(
 		uintptr(unsafe.Pointer(e.webview)),
-		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(htmlContent))),
+		uintptr(unsafe.Pointer(h)),
 	)
+	// Tasso (G7-1): prima l'esito si buttava via (pagina troppo grande per WebView2 = finestra bianca muta)
+	if int32(hr) < 0 && ErroreNavigazione != nil {
+		ErroreNavigazione(uint32(hr))
+	}
 }
 
 func (e *Chromium) Init(script string) {
+	s, err := windows.UTF16PtrFromString(script) // Tasso (G7-17)
+	if err != nil || e.webview == nil {
+		return
+	}
 	_, _, _ = e.webview.vtbl.AddScriptToExecuteOnDocumentCreated.Call(
 		uintptr(unsafe.Pointer(e.webview)),
-		uintptr(unsafe.Pointer(windows.StringToUTF16Ptr(script))),
+		uintptr(unsafe.Pointer(s)),
 		0,
 	)
 }
@@ -322,13 +345,14 @@ func (e *Chromium) MessageReceived(sender *ICoreWebView2, args *iCoreWebView2Web
 		uintptr(unsafe.Pointer(args)),
 		uintptr(unsafe.Pointer(&message)),
 	)
+	if message == nil {
+		return 0
+	}
 	if e.MessageCallback != nil {
 		e.MessageCallback(w32.Utf16PtrToString(message))
 	}
-	_, _, _ = sender.vtbl.PostWebMessageAsString.Call(
-		uintptr(unsafe.Pointer(sender)),
-		uintptr(unsafe.Pointer(message)),
-	)
+	// Tasso (G7-4): niente più PostWebMessageAsString che rimandava ogni messaggio alla pagina
+	// (nessuna pagina lo ascolta): un passaggio in meno a ogni chiamata, anche in partita.
 	windows.CoTaskMemFree(unsafe.Pointer(message))
 	return 0
 }
@@ -343,9 +367,9 @@ func (e *Chromium) SetGlobalPermission(state CoreWebView2PermissionState) {
 
 func (e *Chromium) PermissionRequested(_ *ICoreWebView2, args *iCoreWebView2PermissionRequestedEventArgs) uintptr {
 	var kind CoreWebView2PermissionKind
-	_, _, _ = args.vtbl.GetPermissionKind.Call(
+	_, _, _ = args.vtbl.GetPermissionKind.Call( // Tasso (G7-3): il puntatore, non il valore (prima il divieto non valeva mai)
 		uintptr(unsafe.Pointer(args)),
-		uintptr(kind),
+		uintptr(unsafe.Pointer(&kind)),
 	)
 	var result CoreWebView2PermissionState
 	if e.globalPermission != nil {
@@ -402,7 +426,7 @@ func (e *Chromium) AcceleratorKeyPressed(sender *ICoreWebView2Controller, args *
 		eventKind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
 		virtualKey, _ := args.GetVirtualKey()
 		status, _ := args.GetPhysicalKeyStatus()
-		if !status.WasKeyDown {
+		if status.WasKeyDown == 0 {
 			_ = args.PutHandled(e.AcceleratorKeyCallback(virtualKey))
 			return 0
 		}

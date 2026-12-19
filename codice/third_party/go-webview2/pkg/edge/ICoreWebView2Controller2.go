@@ -40,8 +40,23 @@ type ICoreWebView2Controller2 struct {
 }
 
 func (i *ICoreWebView2Controller2) AddRef() uintptr {
-	r, _, _ := i.vtbl.AddRef.Call()
+	r, _, _ := i.vtbl.AddRef.Call(uintptr(unsafe.Pointer(i))) // G7-16: con l'oggetto (prima senza)
 	return r
+}
+
+// Release (Tasso, G7-13): GetICoreWebView2Controller2 passa da QueryInterface, che conta un
+// riferimento in più: va restituito.
+func (i *ICoreWebView2Controller2) Release() uintptr {
+	r, _, _ := i.vtbl.Release.Call(uintptr(unsafe.Pointer(i)))
+	return r
+}
+
+// MettiFondo (Tasso, P95): come PutDefaultBackgroundColor, ma restituisce l'HRESULT vero
+// (l'errore di Call è GetLastError, non l'esito della chiamata).
+func (i *ICoreWebView2Controller2) MettiFondo(c COREWEBVIEW2_COLOR) uintptr {
+	col := *(*uint32)(unsafe.Pointer(&c))
+	hr, _, _ := i.vtbl.PutDefaultBackgroundColor.Call(uintptr(unsafe.Pointer(i)), uintptr(col))
+	return uintptr(uint32(hr))
 }
 
 func (i *ICoreWebView2Controller2) GetDefaultBackgroundColor() (*COREWEBVIEW2_COLOR, error) {

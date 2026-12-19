@@ -156,7 +156,7 @@ func nomeAttributo(cert *windows.CertContext, oid string) string {
 }
 
 // catenaFidata (giro 3, G3-07): la catena del certificato del firmatario arriva a un'autorità fidata di
-// Windows ed è per firmare programmi (uso 1.3.6.1.5.5.7.3.3). Senza rete (solo quello che Windows ha
+// Windows (del computer, non aggiunta dall'utente: C3B-N1) ed è per firmare programmi (uso 1.3.6.1.5.5.7.3.3). Senza rete (solo quello che Windows ha
 // già). La data la controlla WinVerifyTrust con la marca temporale (catenaFirmaBuona).
 func catenaFidata(cert *windows.CertContext, store windows.Handle) bool {
 	uso, err := windows.BytePtrFromString("1.3.6.1.5.5.7.3.3")
@@ -169,8 +169,11 @@ func catenaFidata(cert *windows.CertContext, store windows.Handle) bool {
 	para.RequestedUsage.Usage.Length = 1
 	para.RequestedUsage.Usage.UsageIdentifiers = &uso
 	const soloCache = 0x00000004 // CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL: niente rete
+	// C3B-N1: il motore del COMPUTER (HCCE_LOCAL_MACHINE = 1), non quello dell'utente (0): un'autorità
+	// aggiunta solo nei certificati dell'utente (anche da un programma senza permessi) non basta.
+	const motoreComputer = windows.Handle(1) // HCCE_LOCAL_MACHINE
 	var ctx *windows.CertChainContext
-	if err := windows.CertGetCertificateChain(0, cert, nil, store, &para, soloCache, 0, &ctx); err != nil || ctx == nil {
+	if err := windows.CertGetCertificateChain(motoreComputer, cert, nil, store, &para, soloCache, 0, &ctx); err != nil || ctx == nil {
 		return false
 	}
 	defer windows.CertFreeCertificateChain(ctx)

@@ -33,6 +33,7 @@ func updatesList() {
 	}
 	if m, ok := res.(map[string]interface{}); ok {
 		nomi := map[string]string{}
+		var firma []string
 		if it, ok := m["items"].([]interface{}); ok {
 			for _, x := range it {
 				if v, ok := x.(map[string]interface{}); ok {
@@ -42,8 +43,14 @@ func updatesList() {
 					if id != "" && nomeWingetValido(n) {
 						nomi[id] = n
 					}
+					if id != "" && updFirma(n, id) {
+						firma = append(firma, strings.ToLower(id)) // P76: escluso di base
+					}
 				}
 			}
+		}
+		if _, ok := m["items"]; ok {
+			updFirmaRicorda(firma)
 		}
 		nomiAggMu.Lock()
 		nomiAggiornamenti = nomi
@@ -52,7 +59,14 @@ func updatesList() {
 			aggiungiPercheAgg(it)
 		}
 	}
-	emit("onUpdates", res)
+	// 3.3.3: emitRaw: i nomi dei programmi non passano dal traduttore della pagina (che cambiava pezzi
+	// di nomi come "Mappe" o "Foto"); l'unico testo da tradurre è l'errore.
+	if m, ok := res.(map[string]interface{}); ok {
+		if e, ok := m["error"].(string); ok {
+			m["error"] = trGo(e)
+		}
+	}
+	emitRaw("onUpdates", res)
 	// La lista è già sullo schermo: le icone vere dei programmi arrivano dopo (icone_programmi.go).
 	if m, ok := res.(map[string]interface{}); ok {
 		iconeAggiornamenti(m)
@@ -63,6 +77,10 @@ func updatesList() {
 // che winget mostra senza id. Mai "upgrade --all": aggiornerebbe anche quelli senza spunta.
 func updatesApply(ids []string) {
 	var ok, nomi []string
+	var msgs []string
+	setMu.Lock()
+	esclusi := append([]string{}, settings.UpdEsclusi...)
+	setMu.Unlock()
 	for _, id := range ids {
 		if n, isNome := strings.CutPrefix(id, "n:"); isNome {
 			if nomeWingetValido(n) {
@@ -71,12 +89,27 @@ func updatesApply(ids []string) {
 			continue
 		}
 		if wingetIDRe.MatchString(id) {
+			// P76: il programma per la firma si aggiorna solo se l'utente ha rimesso la spunta
+			// (anche se la pagina, con "Aggiorna tutto da solo", lo manda prima di sapere che è escluso).
+			if updEsclusoDiBase(esclusi, id) {
+				nomiAggMu.Lock()
+				n := nomiAggiornamenti[id]
+				nomiAggMu.Unlock()
+				if n == "" {
+					n = id
+				}
+				m := "Non aggiornato: " + n + " (programma per la firma digitale: aggiornalo a mano quando non stai firmando)"
+				msgs = append(msgs, m)
+				emit("onUpdatesProgress", m)
+				continue
+			}
 			ok = append(ok, id)
 		}
 	}
-	var msgs []string
 	if len(ok) == 0 && len(nomi) == 0 {
-		msgs = append(msgs, "Niente da aggiornare.")
+		if len(msgs) == 0 {
+			msgs = append(msgs, "Niente da aggiornare.")
+		}
 	} else {
 		etichette := map[string]string{}
 		nomiAggMu.Lock()
@@ -216,6 +249,8 @@ try {
   }
 } catch {} finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
 $lines = @(& $wg upgrade --accept-source-agreements --disable-interactivity 2>$null | ForEach-Object { ([string]$_) -replace '^.*\r', '' })
+# P22: il codice di uscita di winget (0x8A150014 = nessun programma trovato, 0x8A15002B = niente da aggiornare: non sono errori)
+$wgCode = $LASTEXITCODE
 $hi = -1
 for ($i = 1; $i -lt $lines.Count; $i++) { if ($lines[$i] -match '^-{10,}\s*$') { $hi = $i - 1; break } }
 $items = New-Object System.Collections.ArrayList
@@ -236,6 +271,21 @@ if ($hi -ge 0) {
       $av = if ($cols.Count -ge 5) { & $cut $cols[3] $cols[4] } else { & $cut $cols[3] -1 }
       # giro 4 (G4-03): la fonte (winget, msstore): la spunta tolta senza id vale solo per quel programma
       $src = if ($cols.Count -ge 5) { & $cut $cols[4] -1 } else { '' }
+      # C2A-5: winget allinea le colonne per larghezza a schermo (una lettera cinese, giapponese o coreana
+      # vale 2): con un nome così le posizioni si spostano. Allora si taglia da destra: fonte, disponibile,
+      # versione e id non hanno spazi (la versione può essere "< 1.2").
+      if ($l -match '[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]' -or $id -match '\s') {
+        $tk = @($l.Trim() -split '\s+')
+        $k = if ($cols.Count -ge 5) { 1 } else { 0 }
+        $p = $tk.Count - 3 - $k
+        if ($p -lt 1) { continue }
+        $src = if ($k) { $tk[$tk.Count - 1] } else { '' }
+        $av = $tk[$tk.Count - 1 - $k]
+        $ver = $tk[$tk.Count - 2 - $k]
+        if ($p -ge 2 -and ($tk[$p] -eq '<' -or $tk[$p] -eq '>')) { $ver = $tk[$p] + ' ' + $ver; $p-- }
+        $id = $tk[$p]
+        $name = ($tk[0..($p - 1)] -join ' ')
+      }
       if (-not $id -or -not $av) { continue }
       # un id di winget non ha mai spazi: se ne ha, la riga non è un programma
       if ($id -match '\s') { continue }
@@ -248,6 +298,16 @@ if ($hi -ge 0) {
       [void]$items.Add([ordered]@{ name = [string]$name; id = [string]$id; ver = [string]$ver; avail = [string]$av; src = [string]$src })
     }
   }
+}
+# P22: senza tabella e con un codice di errore winget non ha risposto: non dire "tutto aggiornato".
+if ($hi -lt 0 -and $wgCode -and $wgCode -ne 0 -and $wgCode -ne -1978335212 -and $wgCode -ne -1978335189) {
+  $hex = '0x' + ([int64]$wgCode -band 4294967295).ToString('X8')
+  $err = 'winget non ha risposto (codice ' + $hex + '). Riprova tra qualche minuto.'
+  # 0x8A15003A: bloccato dalle regole del PC (PC dell'ufficio)
+  if ($wgCode -eq -1978335174) { $err = 'Gli aggiornamenti dei programmi su questo PC li gestisce l''ufficio.' }
+  Say $err
+  [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $false; error = $err }) -Compress))
+  return
 }
 Say ('Programmi da aggiornare: ' + $items.Count)
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; items = @($items) }) -Compress -Depth 4))
@@ -309,7 +369,7 @@ function Codice-Installatore([string[]]$righe) {
   foreach ($l in @($righe)) { if ($l -match '(?i)(exit code|codice|code|c\u00f3digo)\D{0,30}?(-?\d{1,10})\s*\.?\s*$') { return $Matches[2] } }
   return ''
 }
-$ok = 0; $ko = 0; $na = 0; $er = 0
+$ok = 0; $ko = 0; $na = 0; $er = 0; $gia = 0
 $tot = @(@($A.ids) | Where-Object { [string]$_ -match '^[A-Za-z0-9][A-Za-z0-9._+\-]{1,127}$' }).Count + @(@($A.names) | Where-Object { $_ -and [string]$_ -notmatch '["\r\n]' -and -not ([string]$_).Contains([string][char]0x2026) }).Count
 $num = 0
 $nomiNa = @(); $nomiKo = @(); $nomiEr = @()
@@ -332,7 +392,7 @@ function Aggiorna-Uno([string]$sel, [string]$nome) {
   switch ($esito) {
     'ok' { $script:ok++; Say ('Aggiornato: ' + $nome) }
     'riavvio' { $script:ok++; Say ('Aggiornato: ' + $nome + ' (per finire serve un riavvio)'); [Console]::Out.WriteLine('REBOOT') }
-    'gia' { $script:ok++; Say ('Già alla versione nuova: ' + $nome) }
+    'gia' { $script:gia++; Say ('Già alla versione nuova: ' + $nome) }
     'nonapplicabile' { $script:na++; $script:nomiNa += $nome; Say ('Non aggiornato: ' + $nome + ' (winget non ha un aggiornamento che può installare: aggiornalo dal programma stesso o dal suo sito)') }
     'inuso' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (se è aperto, chiudilo e riprova)') }
     'altra' { $script:ko++; $script:nomiKo += $nome; Say ('Non aggiornato: ' + $nome + ' (c''è già un''altra installazione in corso: riprova tra qualche minuto)') }
@@ -365,6 +425,8 @@ foreach ($n in @($A.names)) {
 }
 # Riga finale con il numero a parte (niente singolare e plurale) e i nomi di tutti quelli non aggiornati.
 $fine = 'Programmi aggiornati: ' + $ok + '.'
+# C2A-7: quelli che erano già alla versione nuova non sono "aggiornati" da Tasso
+if ($gia) { $fine += ' Già aggiornati: ' + $gia + '.' }
 if ($na) { $fine += ' Da aggiornare dal programma stesso: ' + $na + ' (' + ($nomiNa -join ', ') + ').' }
 if ($ko) { $fine += ' Da riprovare: ' + $ko + ' (' + ($nomiKo -join ', ') + ').' }
 if ($er) { $fine += ' Da aggiornare dal loro sito: ' + $er + ' (' + ($nomiEr -join ', ') + ').' }

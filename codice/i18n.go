@@ -17,6 +17,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"tasso/traduce"
 )
@@ -82,13 +83,21 @@ func dizLingua(l string) *dizionario {
 		}
 	}
 	for k := range d.Go {
-		if len(k) >= 6 {
+		if fraseDaPezzo(k) {
 			d.frags = append(d.frags, k)
 		}
 	}
 	sort.Slice(d.frags, func(i, j int) bool { return len(d.frags[i]) > len(d.frags[j]) })
 	i18nDiz[l] = d
 	return d
+}
+
+// fraseDaPezzo (C4B-N1): un "pezzo" che si cambia anche dentro un testo più lungo è solo un pezzo di
+// frase (con uno spazio o un segno), mai una parola sola: "Password" o "Programma" dentro il nome di un
+// programma dell'utente ("Kaspersky Password Manager") non si traducono più. La stessa regola è in
+// index.html (TF) e in i18n/zz_lottoM_test.go.
+func fraseDaPezzo(k string) bool {
+	return len(k) >= 6 && strings.IndexFunc(k, func(r rune) bool { return !unicode.IsLetter(r) }) >= 0
 }
 
 // curDiz: il dizionario della lingua di adesso (nil in italiano).
@@ -337,6 +346,7 @@ func datiPagina(autoLevel int, controllaAgg bool) map[string]interface{} {
 		"lang":              curLang(),
 		"autoLevel":         autoLevel,
 		"cassetta":          strings.HasPrefix(cassettaURL, "https://"),
+		"store":             copiaStore(), // P63: copia del Microsoft Store (invito alla recensione)
 		"settings":          getSettings(),
 		"novitaFino":        novitaFinoOra(),      // novita.go: le scritte "NUOVO" si vedono fino al giorno prima
 		"novitaPatchFino":   novitaPatchFinoOra(), // novita.go: la scheda della versione di correzioni (fin331-18)
@@ -416,7 +426,7 @@ func setLang(l string) string {
 	scriviAvvio("cambio lingua: " + l)
 	wv.Dispatch(func() {
 		wv.Init(js)
-		wv.SetHtml(indexHTML)
+		caricaIndex(wv)
 	})
 	return "ok"
 }

@@ -396,6 +396,11 @@ func TestHAGS(t *testing.T) {
 	}
 	a.PC.HAGSAcceso = false
 	st := &Stato{}
+	// 3.3.3 (C1A-2, test aggiornato apposta dal lotto B): "a scelta", Ottimizza tutto non la accende da solo
+	if es := Esegui(m, a, st, salvaFinto(&n)); es.Stato != VoceSaltata || es.Motivo != MsgAScelta {
+		t.Fatalf("a scelta, nel giro: %+v", es)
+	}
+	a.AScelta = true // l'utente la accende con il suo interruttore
 	if es := Esegui(m, a, st, salvaFinto(&n)); es.Stato != VoceFatta || es.Motivo != MsgFattaRiavvio {
 		t.Fatalf("da accendere: %+v", es)
 	}

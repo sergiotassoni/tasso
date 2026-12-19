@@ -168,11 +168,20 @@ func telMonitorAdesso() []telecomando.Monitor {
 	c := &telMonElenco
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.at.IsZero() || time.Since(c.at) > 2*time.Second {
+	// 3.3.3 (T1-N7): memoria di 15 s (prima 2): niente DXGI rifatto ogni 2 s in partita. Uno schermo
+	// staccato si nota lo stesso subito: la cattura dà errore e azzera la memoria (telMonitorRileggi).
+	if c.at.IsZero() || time.Since(c.at) > 15*time.Second {
 		c.l = telElencaMonitor()
 		c.at = time.Now()
 	}
 	return append([]telecomando.Monitor(nil), c.l...)
+}
+
+// telMonitorRileggi (T1-N7): al prossimo giro l'elenco degli schermi si rilegge.
+func telMonitorRileggi() {
+	telMonElenco.mu.Lock()
+	telMonElenco.at = time.Time{}
+	telMonElenco.mu.Unlock()
 }
 
 // telMonitor: lo schermo scelto dal telefono (in memoria, per tutti i telefoni: una sola cattura).
@@ -426,11 +435,13 @@ var telCat struct {
 	dxgi   telDxgi
 	dxgiOK bool
 	dxgiNo time.Time // DXGI non è partita: GDI fino a 5 s dopo
-	gdi    telGdi
-	dst    *image.RGBA
-	prima  []byte              // l'ultima immagine mandata, per non rimandare uno schermo uguale
-	modo   string              // "dxgi" o "gdi", per i registri
-	bers   telecomando.Monitor // 3.3.2: lo schermo aperto adesso (scelto sul telefono)
+	// 3.3.3 (T1-N8): errori di fila di DXGI aperta: dal terzo, GDI per 5 s (niente riaperture a ogni fotogramma)
+	dxgiErr int
+	gdi     telGdi
+	dst     *image.RGBA
+	prima   []byte              // l'ultima immagine mandata, per non rimandare uno schermo uguale
+	modo    string              // "dxgi" o "gdi", per i registri
+	bers    telecomando.Monitor // 3.3.2: lo schermo aperto adesso (scelto sul telefono)
 }
 
 // telCattura: lo schermo scelto sul telefono (di base il principale) ridotto (lato lungo al massimo maxLato).
@@ -470,6 +481,7 @@ func telCattura(maxLato int) (img *image.RGBA, nuova bool, err error) {
 			c.modo = "dxgi"
 		} else {
 			c.dxgiNo = time.Now()
+			telMonitorRileggi() // T1-N7: forse lo schermo non c'è più
 			if c.modo != "gdi" {
 				scriviAvvio("Telecomando: DXGI non disponibile (" + e.Error() + "), uso GDI")
 			}
@@ -494,12 +506,20 @@ func telCattura(maxLato int) (img *image.RGBA, nuova bool, err error) {
 			// schermo cambiato, schermata di sicurezza, gioco che cambia modalità: si riapre
 			c.dxgi.chiudi()
 			c.dxgiOK = false
-			c.dxgiNo = time.Time{}
+			c.dxgiErr++
+			if c.dxgiErr >= 3 {
+				c.dxgiNo = time.Now() // T1-N8: GDI per 5 s
+				c.dxgiErr = 0
+			} else {
+				c.dxgiNo = time.Time{}
+			}
+			telMonitorRileggi() // T1-N7
 			if c.prima == nil {
 				return nil, false, e
 			}
 			return c.dst, false, nil
 		}
+		c.dxgiErr = 0
 		if !n {
 			if c.prima != nil {
 				return c.dst, false, nil

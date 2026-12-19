@@ -163,8 +163,49 @@ var energiaVoci = map[string][3]string{
 var energiaHex = regexp.MustCompile(`0x[0-9a-fA-F]{8}`)
 var energiaGUID = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
 
-// energiaLeggiVoce: i secondi con la corrente e a batteria (le ultime due righe "0x..." di powercfg /q).
+// P29: i GUID di Windows delle tre voci (sottogruppo e impostazione), per leggerle da powrprof.dll
+// senza avviare powercfg.exe (prima fino a 3 processi ogni 20 s con l'isola aperta, anche in partita).
+var energiaGUIDVoci = map[string]string{
+	"SUB_VIDEO":     "{7516b95f-f776-4464-8c53-06167f40cc99}",
+	"VIDEOIDLE":     "{3c0bc021-c8a8-4e07-a973-6b14cbcb2b7e}",
+	"SUB_SLEEP":     "{238c9fa8-0aad-41ed-83f4-97be242c8f20}",
+	"STANDBYIDLE":   "{29f6c1db-86da-48c5-9fdb-f2b67b1f44da}",
+	"HIBERNATEIDLE": "{9d7815a6-7ee4-497e-8888-515a05f02364}",
+}
+
+// energiaLeggiVoceAPI (P29): i secondi con la corrente e a batteria del piano attivo, letti con
+// PowerReadACValueIndex / PowerReadDCValueIndex (nessun processo). ok=false: si usa powercfg.
+func energiaLeggiVoceAPI(sub, nome string) ([2]int, bool) {
+	gs, ok1 := energiaGUIDVoci[sub]
+	gn, ok2 := energiaGUIDVoci[nome]
+	if !ok1 || !ok2 || pPwrGetActive.Find() != nil || pPwrReadAC.Find() != nil || pPwrReadDC.Find() != nil {
+		return [2]int{}, false
+	}
+	gSub, e1 := windows.GUIDFromString(gs)
+	gSet, e2 := windows.GUIDFromString(gn)
+	if e1 != nil || e2 != nil {
+		return [2]int{}, false
+	}
+	var piano *windows.GUID
+	if r, _, _ := pPwrGetActive.Call(0, uintptr(unsafe.Pointer(&piano))); r != 0 || piano == nil {
+		return [2]int{}, false
+	}
+	defer pLocalFreeOtt.Call(uintptr(unsafe.Pointer(piano)))
+	var ac, dc uint32
+	r1, _, _ := pPwrReadAC.Call(0, uintptr(unsafe.Pointer(piano)), uintptr(unsafe.Pointer(&gSub)), uintptr(unsafe.Pointer(&gSet)), uintptr(unsafe.Pointer(&ac)))
+	r2, _, _ := pPwrReadDC.Call(0, uintptr(unsafe.Pointer(piano)), uintptr(unsafe.Pointer(&gSub)), uintptr(unsafe.Pointer(&gSet)), uintptr(unsafe.Pointer(&dc)))
+	if r1 != 0 || r2 != 0 {
+		return [2]int{}, false
+	}
+	return [2]int{int(ac), int(dc)}, true
+}
+
+// energiaLeggiVoce: i secondi con la corrente e a batteria. Prima da powrprof.dll (P29), se no
+// dalle ultime due righe "0x..." di powercfg /q (ripiego, come prima).
 func energiaLeggiVoce(sub, nome string) ([2]int, bool) {
+	if p, ok := energiaLeggiVoceAPI(sub, nome); ok {
+		return p, true
+	}
 	out, err := runHiddenTimeout(8*time.Second, "powercfg.exe", "/q", "SCHEME_CURRENT", sub, nome)
 	if err != nil {
 		return [2]int{}, false
@@ -282,10 +323,20 @@ func energiaRicorda(voce string, rete bool, sec int) {
 		_ = setDword(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`, n, uint32(sec))
 	}
 	// la foto di com'era Windows (restore.go): il piano attivo prende il valore scelto
-	out, err := runHiddenTimeout(8*time.Second, "powercfg.exe", "/getactivescheme")
-	g := strings.ToLower(energiaGUID.FindString(out))
-	if err != nil || g == "" {
-		return
+	// 3.3.3: con una modalità accesa il piano attivo è quello della modalità: il piano che "Rimetti
+	// com'era" rimette è quello salvato prima delle modalità (Plan), ed è lì che va la tua scelta.
+	g := ""
+	if pr, ok := regString(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`, "Plan"); ok {
+		if pr = strings.TrimSpace(pr); len(pr) == 36 && energiaGUID.FindString(pr) == pr {
+			g = strings.ToLower(pr)
+		}
+	}
+	if g == "" {
+		out, err := runHiddenTimeout(8*time.Second, "powercfg.exe", "/getactivescheme")
+		g = strings.ToLower(energiaGUID.FindString(out))
+		if err != nil || g == "" {
+			return
+		}
 	}
 	campo := map[string]string{"schermo": "video", "sosp": "sleep"}[voce]
 	updateSettings(func(s *Settings) {

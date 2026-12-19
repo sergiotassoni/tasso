@@ -90,11 +90,26 @@ function Get-OneDriveRoots {
   foreach ($a in @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue)) { try { $u = [string](Get-ItemProperty -LiteralPath $a.PSPath -Name UserFolder -ErrorAction Stop).UserFolder; if ($u -and (Test-Path -LiteralPath $u)) { $roots += $u } } catch {} }
   return @($roots | Select-Object -Unique)
 }
-function Get-LocalSize([string]$p) {
+function Get-LocalSize([string]$p, [int]$maxSec = 60) {
   # Solo lo spazio vero sul disco: i file di OneDrive "solo online" non contano.
+  # 3.3.3: al massimo $maxSec secondi (-1 = non ha finito) e senza seguire giunzioni e collegamenti
+  # (le cartelle di OneDrive hanno un punto di analisi ma non portano altrove: quelle si contano).
   if (-not (Test-Path -LiteralPath $p)) { return [long]0 }
-  $s = (Get-ChildItem -LiteralPath $p -Recurse -Force -File -ErrorAction SilentlyContinue | Where-Object { -not ([int]$_.Attributes -band 0x401000) } | Measure-Object -Property Length -Sum).Sum
-  if ($s) { return [long]$s } else { return [long]0 }
+  $t0 = [DateTime]::UtcNow; $tot = [long]0
+  $st = New-Object System.Collections.Stack
+  try { $st.Push((New-Object IO.DirectoryInfo($p))) } catch { return [long]0 }
+  while ($st.Count) {
+    if (([DateTime]::UtcNow - $t0).TotalSeconds -ge $maxSec) { return [long]-1 }
+    $d = $st.Pop()
+    try { foreach ($f in $d.EnumerateFiles()) { if (-not ([int]$f.Attributes -band 0x401000)) { $tot += $f.Length } } } catch {}
+    try {
+      foreach ($x in $d.EnumerateDirectories()) {
+        if ($x.Attributes -band [IO.FileAttributes]::ReparsePoint) { $lt = 'sconosciuto'; try { $lt = [string](Get-Item -LiteralPath $x.FullName -Force -ErrorAction Stop).LinkType } catch {}; if ($lt) { continue } }
+        $st.Push($x)
+      }
+    } catch {}
+  }
+  return $tot
 }
 function Get-IndirectText([string]$t) {
   # "@{Pacchetto?ms-resource://...}" o "@file.dll,-123": il testo vero lo sa Windows (SHLoadIndirectString).
@@ -179,7 +194,8 @@ public static class TassoInput {
     if (!SpiS(get, 8, ref s, 0)) return "";
     string r = ((s.flags & 1u) != 0) ? "on" : "";
     uint nf = s.flags & ~5u;
-    if (nf != s.flags) { s.flags = nf; SpiS(set, 8, ref s, 3); if (r == "") r = "hk"; }
+    // 3.3.3: "ko" se Windows non ha accettato lo spegnimento
+    if (nf != s.flags) { s.flags = nf; if (!SpiS(set, 8, ref s, 3)) return "ko"; if (r == "") r = "hk"; }
     return r;
   }
   public static string Keys() {
@@ -188,17 +204,19 @@ public static class TassoInput {
     if (SpiF(0x32, 24, ref f, 0)) {
       string x = ((f.flags & 1u) != 0) ? "on" : "";
       uint nf = f.flags & ~5u;
-      if (nf != f.flags) { f.flags = nf; SpiF(0x33, 24, ref f, 3); if (x == "") x = "hk"; }
+      if (nf != f.flags) { f.flags = nf; if (!SpiF(0x33, 24, ref f, 3)) x = "ko"; else if (x == "") x = "hk"; }
       r += x;
     }
     return r;
   }
   public static void Accel(bool on) { SpiA(0x04, 0, on ? new int[] { 6, 10, 1 } : new int[] { 0, 0, 0 }, 3); }
-  public static void Mouse() {
-    SpiP(0x71, 0, (IntPtr)10, 3);
-    SpiP(0x20, 500, IntPtr.Zero, 3);
-    SpiA(0x04, 0, new int[] { 6, 10, 1 }, 3);
-    SpiP(0x69, 3, IntPtr.Zero, 3);
+  // 3.3.3: true solo se Windows ha accettato tutte e quattro le impostazioni
+  public static bool Mouse() {
+    bool ok = SpiP(0x71, 0, (IntPtr)10, 3);
+    ok &= SpiP(0x20, 500, IntPtr.Zero, 3);
+    ok &= SpiA(0x04, 0, new int[] { 6, 10, 1 }, 3);
+    ok &= SpiP(0x69, 3, IntPtr.Zero, 3);
+    return ok;
   }
 }
 '@ -ErrorAction Stop
@@ -214,17 +232,19 @@ func ofs2(s string) string { return ofHelpers + ofHelpers2 + s }
 
 var officeSteps2 = []Step{
 	// ---------- Word, Excel e Office ----------
-	{ID: "of_office_gpu", Name: "Word o Excel lenti, sfarfallano o restano bianchi", Desc: "Spegne l'accelerazione grafica di Office, la causa più comune di finestre bianche, sfarfallii e scatti mentre scorri. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_office_gpu", Profilo: true, Name: "Word o Excel lenti, sfarfallano o restano bianchi", Desc: "Spegne l'accelerazione grafica di Office, la causa più comune di finestre bianche, sfarfallii e scatti mentre scorri. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 if (-not (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Office\16.0')) { Say 'Non trovo Office 2016, 2019, 2021 o Microsoft 365 su questo PC.'; return }
 if (Stop-IfOfficeOpen @('WINWORD', 'EXCEL', 'POWERPNT', 'OUTLOOK')) { return }
 $k = 'HKCU\Software\Microsoft\Office\16.0\Common\Graphics'
 if ((Get-RegValue $k 'DisableHardwareAcceleration') -eq 1) { Say 'L''accelerazione grafica di Office era già spenta.'; Say 'Altre cause frequenti: driver della scheda video vecchio (in Tasso: "Driver di tutto il PC" in Risolvi un problema) e componenti aggiuntivi (usa "Word o Excel si chiudono appena li apri").'; return }
 $u = Save-Undo $k @('DisableHardwareAcceleration') 'office-grafica'
-Set-RegValue $k 'DisableHardwareAcceleration' 1 'DWord'
+# 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue $k 'DisableHardwareAcceleration' 1 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: Office ora disegna le finestre senza la scheda video. Riapri Word ed Excel: finestre bianche e sfarfallii di solito spariscono.'
 Say-Undo $u
 `)},
-	{ID: "of_office_cache", Name: "Word o Excel non salvano su OneDrive o SharePoint", Desc: "Mette da parte la memoria dei documenti di Office (si rovina e blocca i salvataggi online, \"Caricamento in sospeso\"). Office ne crea una nuova. Non cancella niente.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_office_cache", Profilo: true, Name: "Word o Excel non salvano su OneDrive o SharePoint", Desc: "Mette da parte la memoria dei documenti di Office (si rovina e blocca i salvataggi online, \"Caricamento in sospeso\"). Office ne crea una nuova. Non cancella niente.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 if (Stop-IfOfficeOpen) { return }
 $c = Join-Path $env:LOCALAPPDATA 'Microsoft\Office\16.0\OfficeFileCache'
 if (-not (Test-Path -LiteralPath $c)) { Say 'La memoria dei documenti di Office è già vuota. Se Word non salva online: controlla internet e che OneDrive sia acceso (nuvoletta vicino all''orologio).'; return }
@@ -267,19 +287,26 @@ Say 'Tasso non spegne questa protezione per tutti i file: è una delle difese pi
 	{ID: "of_excel_locked", Name: "Il file è \"bloccato da un altro utente\"", Desc: "Chiude le copie di Word, Excel e PowerPoint rimaste aperte in sottofondo senza finestra (spesso l'altro utente sei tu) e ti spiega cosa fare se il file è aperto davvero da un collega.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
 $ghost = @(Get-MyProcess WINWORD, EXCEL, POWERPNT | Where-Object { $_.MainWindowHandle -eq 0 -and $_.StartTime -lt (Get-Date).AddMinutes(-2) })
 $vis = @(Get-MyProcess WINWORD, EXCEL, POWERPNT | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName.ToUpper() })
-$closed = @()
+$closed = @(); $lavora = @()
+# G7-12: un Office senza finestra può essere usato da un gestionale o da una macro: lo chiudo solo se è
+# fermo (il tempo del processore non cambia in 2 secondi).
+$cpu0 = @{}; foreach ($p in $ghost) { try { $cpu0[$p.Id] = $p.TotalProcessorTime.TotalMilliseconds } catch {} }
+if ($ghost.Count) { Start-Sleep -Seconds 2 }
 foreach ($p in $ghost) {
   $n = $p.ProcessName.ToUpper()
   # Se dello stesso programma c'è una finestra aperta, la copia nascosta può essere sua (dati non salvati): non la chiudo.
   if ($vis -contains $n) { continue }
+  $fermo = $false; try { $p.Refresh(); $fermo = $cpu0.ContainsKey($p.Id) -and ($p.TotalProcessorTime.TotalMilliseconds -eq $cpu0[$p.Id]) } catch {}
+  if (-not $fermo) { $lavora += $OfficeNames[$n]; continue }
   try { $p | Stop-Process -Force -ErrorAction Stop; $closed += $OfficeNames[$n] } catch {}
 }
 if ($closed.Count) { Say ('Chiuse le copie di ' + (($closed | Select-Object -Unique) -join ', ') + ' rimaste aperte in sottofondo senza finestra: erano loro a tenere il file. Riprova ad aprirlo.') }
-else { Say 'Sul tuo PC non c''è nessuna copia di Office nascosta che tiene il file.' }
+elseif (-not $lavora.Count) { Say 'Sul tuo PC non c''è nessuna copia di Office nascosta che tiene il file.' }
+if ($lavora.Count) { Say ('C''è ' + (($lavora | Select-Object -Unique) -join ', ') + ' in sottofondo, senza finestra, che sta lavorando (forse lo usa un altro programma): non lo chiudo. Se il file resta bloccato, riprova tra qualche minuto o riavvia il PC.') }
 Say 'Se il file è in una cartella di rete, su Teams o su SharePoint e lo ha aperto un collega: aprilo in "Sola lettura" o aspetta che lo chiuda. Su Teams e SharePoint potete anche lavorarci insieme, aprendolo dal browser.'
 Say 'Se il collega l''ha già chiuso e il messaggio resta: nella stessa cartella c''è un file nascosto che inizia con ~$ e il nome del file. Lo può cancellare chi gestisce la cartella (o tu, se il file è solo tuo).'
 `)},
-	{ID: "of_regional", Name: "Date, decimali o file CSV sbagliati in Excel", Desc: "Rimette i formati italiani di Windows che usa Excel: date giorno/mese/anno, virgola per i decimali, punto e virgola nei file CSV (così non finisce tutto in una colonna). Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_regional", Profilo: true, Name: "Date, decimali o file CSV sbagliati in Excel", Desc: "Rimette i formati italiani di Windows che usa Excel: date giorno/mese/anno, virgola per i decimali, punto e virgola nei file CSV (così non finisce tutto in una colonna). Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k = 'HKCU\Control Panel\International'
 $loc = [string](Get-RegValue $k 'LocaleName')
 if ($TassoLang -ne 'it') {
@@ -305,17 +332,21 @@ if ($loc -and $loc -ne 'it-IT') {
   $u = Save-Undo $k @($bad) 'formati-regionali'
   if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
   try { Add-Type -Namespace TassoLoc -Name L -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern bool SetLocaleInfoW(uint lcid, uint type, string data); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr h, uint m, UIntPtr w, string l, uint f, uint t, out UIntPtr r);' -ErrorAction Stop } catch {}
+  $nok = @()
   foreach ($n in $bad) {
     $ok = $false; try { $ok = [TassoLoc.L]::SetLocaleInfoW(0x400, [uint32]$want[$n][1], [string]$want[$n][0]) } catch {}
-    if (-not $ok) { Set-RegValue $k $n $want[$n][0] 'String' }
+    if (-not $ok) { $ok = Set-RegValue $k $n $want[$n][0] 'String' }
+    if (-not $ok) { $nok += $n }  # 3.3.3: Windows non l'ha scritto davvero: non lo metto fra i sistemati
   }
   try { $r = [UIntPtr]::Zero; [void][TassoLoc.L]::SendMessageTimeoutW([IntPtr]0xffff, 0x1A, [UIntPtr]::Zero, 'intl', 2, 3000, [ref]$r) } catch {}
-  Say ('Sistemati: ' + (($bad | ForEach-Object { @{ sShortDate = 'formato della data'; sDecimal = 'virgola dei decimali'; sThousand = 'punto delle migliaia'; sList = 'separatore dei CSV'; sMonDecimalSep = 'decimali degli importi'; sMonThousandSep = 'migliaia degli importi' }[$_] }) -join ', ') + '.')
+  if ($nok.Count) { Say 'Windows non mi lascia cambiare questa voce.' }
+  $bad = @($bad | Where-Object { $nok -notcontains $_ })
+  if ($bad.Count) { Say ('Sistemati: ' + (($bad | ForEach-Object { @{ sShortDate = 'formato della data'; sDecimal = 'virgola dei decimali'; sThousand = 'punto delle migliaia'; sList = 'separatore dei CSV'; sMonDecimalSep = 'decimali degli importi'; sMonThousandSep = 'migliaia degli importi' }[$_] }) -join ', ') + '.') }
   Say ('Per tornare come prima: doppio clic su ' + $u + ', poi esci e rientra in Windows.')
 }
 Say 'Chiudi e riapri Excel per vedere i formati nuovi (se non cambiano, esci e rientra in Windows). I file già salvati non cambiano.'
 `)},
-	{ID: "of_adobe", Name: "Adobe Acrobat Reader non apre i PDF o si blocca", Desc: "Chiude Acrobat se è bloccato, mette da parte le sue impostazioni rovinate (riparte come nuovo) e avvia la riparazione ufficiale di Adobe. I tuoi PDF non si toccano.", Level: 0, Minutes: 2, Timeout: 15 * time.Minute, Script: ofs2(`
+	{ID: "of_adobe", Profilo: true, Name: "Adobe Acrobat Reader non apre i PDF o si blocca", Desc: "Chiude Acrobat se è bloccato, mette da parte le sue impostazioni rovinate (riparte come nuovo) e avvia la riparazione ufficiale di Adobe. I tuoi PDF non si toccano.", Level: 0, Minutes: 2, Timeout: 15 * time.Minute, Script: ofs2(`
 $exe = Get-AppPath 'Acrobat.exe'; if (-not $exe) { $exe = Get-AppPath 'AcroRd32.exe' }
 $prod = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall' -ErrorAction SilentlyContinue | ForEach-Object { Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue } | Where-Object { [string]$_.DisplayName -match '^Adobe Acrobat' })
 if (-not $exe -and -not $prod.Count) { Say 'Adobe Acrobat Reader non è installato. I PDF si possono aprire con Microsoft Edge (è già nel PC): tasto destro sul PDF > Apri con > Microsoft Edge. Se ti serve Acrobat, scaricalo solo da get.adobe.com/it/reader (attento alle caselle di programmi in più).'; return }
@@ -340,7 +371,7 @@ if ($pc -and $pc -notmatch '^Acro') { Say ('I PDF ora si aprono con: ' + (Get-As
 `)},
 
 	// ---------- File e cartelle ----------
-	{ID: "of_open_with", Name: "I file si aprono con il programma sbagliato", Desc: "Ti dice con quale programma si aprono PDF, documenti di Word ed Excel, foto, file zip e link, e ti apre la pagina giusta per cambiarlo (Windows non lascia farlo ai programmi, per sicurezza). Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_open_with", Profilo: true, Name: "I file si aprono con il programma sbagliato", Desc: "Ti dice con quale programma si aprono PDF, documenti di Word ed Excel, foto, file zip e link, e ti apre la pagina giusta per cambiarlo (Windows non lascia farlo ai programmi, per sicurezza). Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $list = [ordered]@{ '.pdf' = 'PDF'; '.docx' = 'Word (.docx)'; '.xlsx' = 'Excel (.xlsx)'; '.pptx' = 'PowerPoint (.pptx)'; '.jpg' = 'Foto (.jpg)'; '.zip' = 'File zip'; 'https' = 'Link dei siti'; 'mailto' = 'Indirizzi email' }
 $broken = 0
 foreach ($e in $list.Keys) {
@@ -356,7 +387,13 @@ Open-User 'ms-settings:defaultapps'
 	{ID: "of_longpath", SoloAdmin: true, Name: "\"Il nome del file è troppo lungo\"", Desc: "Accende in Windows i percorsi lunghi (oltre 260 caratteri), utile con le cartelle di OneDrive, SharePoint e del server. Ti dice anche come accorciare, perché alcuni programmi restano al limite.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k = 'HKLM\SYSTEM\CurrentControlSet\Control\FileSystem'
 if ((Get-RegValue $k 'LongPathsEnabled') -eq 1) { Say 'I percorsi lunghi erano già accesi.' }
-else { $u = Save-Undo $k @('LongPathsEnabled') 'percorsi-lunghi'; Set-RegValue $k 'LongPathsEnabled' 1 'DWord'; Say 'Accesi i percorsi lunghi: i programmi moderni ora possono usare nomi e cartelle più lunghi di 260 caratteri.'; Say-Undo $u }
+else {
+  $u = Save-Undo $k @('LongPathsEnabled') 'percorsi-lunghi'
+  # 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+  if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+  if (-not (Set-RegValue $k 'LongPathsEnabled' 1 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
+  Say 'Accesi i percorsi lunghi: i programmi moderni ora possono usare nomi e cartelle più lunghi di 260 caratteri.'; Say-Undo $u
+}
 Say 'Attenzione: Esplora file, Word ed Excel restano comunque al limite di circa 250 caratteri (nome di tutte le cartelle + nome del file). Se il messaggio torna:'
 if ($TassoUfficio) { Say '1) accorcia i nomi delle cartelle (es. "Documenti condivisi del reparto amministrazione 2026" -> "Amministrazione 2026"); 2) sposta la cartella più in alto; 3) per le cartelle di Teams/SharePoint, sincronizza la sottocartella che ti serve invece di tutta la raccolta.' }
 else { Say '1) accorcia i nomi delle cartelle (es. "Foto e video delle vacanze in montagna 2026" -> "Montagna 2026"); 2) sposta la cartella più in alto (per esempio direttamente in Documenti).' }
@@ -371,7 +408,7 @@ Say 'Riprova adesso. Se ancora non va:'
 Say '1) chiudi il programma con cui avevi aperto il file (anche dalla barra in basso o vicino all''orologio); 2) spegni il riquadro di anteprima in Esplora file (Alt + P); 3) riavvia il PC: libera sempre tutto.'
 Say 'Se il file è in OneDrive e la nuvoletta sta sincronizzando, aspetta che finisca.'
 `)},
-	{ID: "of_deleted", Name: "Ho cancellato un file per sbaglio", Desc: "Ti dice dove può essere: Cestino, Cestino di OneDrive, versioni precedenti, Cronologia file. Apre il Cestino. Se non c'è, prova lo strumento \"Recupera file cancellati\" di Tasso. Controlla e spiega.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_deleted", Profilo: true, Name: "Ho cancellato un file per sbaglio", Desc: "Ti dice dove può essere: Cestino, Cestino di OneDrive, versioni precedenti, Cronologia file. Apre il Cestino. Se non c'è, prova lo strumento \"Recupera file cancellati\" di Tasso. Controlla e spiega.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 $n = 0; try { $n = (New-Object -ComObject Shell.Application).Namespace(10).Items().Count } catch {}
 Say ('1) Cestino: ci sono ' + $n + ' elementi. Te lo apro: cerca il file, tasto destro > Ripristina.')
 $od = Get-OneDriveRoots
@@ -384,23 +421,34 @@ Say 'Se il file era in una cartella di rete o di Teams/SharePoint: chiedi all''a
 Say 'Se non è da nessuna parte: in Tasso c''è lo strumento "Recupera file cancellati". Più presto lo usi, più è probabile ritrovarlo: nel frattempo non salvare file grandi sullo stesso disco.'
 Open-User 'shell:RecycleBinFolder'
 `)},
-	{ID: "of_hidden_files", Name: "Una cartella o un file è sparito (forse è nascosto)", Desc: "Fa vedere file e cartelle nascosti e, se una chiavetta ha le cartelle nascoste da un virus (succede spesso), le fa ricomparire. Puoi tornare indietro.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs2(`
+	{ID: "of_hidden_files", Profilo: true, Name: "Una cartella o un file è sparito (forse è nascosto)", Desc: "Fa vedere file e cartelle nascosti e, se una chiavetta ha le cartelle nascoste da un virus (succede spesso), le fa ricomparire. Puoi tornare indietro.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs2(`
 $k = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-if ((Get-RegValue $k 'Hidden') -ne 1) { $u = Save-Undo $k @('Hidden') 'file-nascosti'; Set-RegValue $k 'Hidden' 1 'DWord'; Say 'Ora Esplora file mostra anche i file e le cartelle nascosti (sono un po'' trasparenti). Premi F5 o riapri la cartella.'; Say-Undo $u }
+if ((Get-RegValue $k 'Hidden') -ne 1) {
+  $u = Save-Undo $k @('Hidden') 'file-nascosti'
+  # 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+  if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.' }
+  elseif (-not (Set-RegValue $k 'Hidden' 1 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.' }
+  else { Say 'Ora Esplora file mostra anche i file e le cartelle nascosti (sono un po'' trasparenti). Premi F5 o riapri la cartella.'; Say-Undo $u }
+}
 else { Say 'I file nascosti si vedevano già.' }
 $fixed = 0; $lnk = 0; $names = @()
 foreach ($d in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=2' -ErrorAction SilentlyContinue)) {
   $root = $d.DeviceID + '\'
+  # 3.3.3: le cartelle nascoste le faccio ricomparire solo se nella radice ci sono collegamenti (.lnk),
+  # il segno del virus da chiavetta: una cartella nascosta apposta dall'utente resta com'è.
+  $nl = @(Get-ChildItem -LiteralPath $root -Filter '*.lnk' -File -Force -ErrorAction SilentlyContinue).Count
+  if (-not $nl) { continue }
+  $f0 = $fixed
   foreach ($it in @(Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction SilentlyContinue | Where-Object { ($_.Attributes -band [IO.FileAttributes]::Hidden) -and $_.Name -notmatch '^(System Volume Information|\$RECYCLE\.BIN|\$Recycle\.Bin|\..*)$' })) {
     try { $it.Attributes = $it.Attributes -band (-bnot ([IO.FileAttributes]::Hidden -bor [IO.FileAttributes]::System)); $fixed++; $names += ($root + $it.Name) } catch {}
   }
-  if ($fixed) { $lnk += @(Get-ChildItem -LiteralPath $root -Filter '*.lnk' -File -Force -ErrorAction SilentlyContinue).Count }
+  if ($fixed -gt $f0) { $lnk += $nl }
 }
 if ($fixed) { Say ('Sulla chiavetta erano nascoste ' + $fixed + ' cartelle: ora si vedono di nuovo (' + (($names | Select-Object -First 6) -join ', ') + '). I file dentro ci sono tutti. Se una la volevi nascosta: tasto destro > Proprietà > spunta "Nascosto".') }
 if ($lnk) { Say 'ATTENZIONE: sulla chiavetta ci sono dei collegamenti (frecciette) al posto delle cartelle: è il segno di un virus da chiavetta. NON aprirli: apri le cartelle vere, copia i tuoi file sul PC e poi fai "Controllo dei programmi sospetti".' }
 Say 'Se cerchi un file e non ricordi dove l''hai salvato: apri Esplora file, clicca su "Questo PC" e scrivi una parte del nome nella casella di ricerca in alto a destra.'
 `)},
-	{ID: "of_shortcuts", Name: "Icone del desktop che non aprono più niente", Desc: "Trova sul desktop i collegamenti che puntano a programmi o file che non ci sono più e li sposta in una cartella dentro Documenti (non li cancella).", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_shortcuts", Profilo: true, Name: "Icone del desktop che non aprono più niente", Desc: "Trova sul desktop i collegamenti che puntano a programmi o file che non ci sono più e li sposta in una cartella dentro Documenti (non li cancella).", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 $sh = New-Object -ComObject WScript.Shell
 # Documenti è la cartella di arrivo: come per Download, solo nel profilo vero e senza collegamenti.
 $docs = Get-DocumentiSicura
@@ -427,7 +475,7 @@ if ($noDst) { Say 'In Documenti la cartella "Tasso\Collegamenti che non funziona
 if ($n) { Say ('Spostati ' + $n + ' collegamenti che non aprivano più niente: ' + (($names | Select-Object -First 8) -join ', ') + '.'); Say ('Sono in: ' + $dst + '. Se ti serve uno di quei programmi, reinstallalo; poi cancella pure la cartella.') }
 elseif (-not $noDst) { Say 'Tutti i collegamenti del desktop funzionano (quelli verso cartelle di rete o chiavette non li controllo: dipendono da dove sei collegato).' }
 `)},
-	{ID: "of_folders_slow", Name: "Le cartelle si aprono lente o con la vista sbagliata", Desc: "Azzera le viste salvate delle cartelle (icone, colonne, ordine), che col tempo si rovinano e rallentano Esplora file. Con copia di sicurezza. Cartelle e file non si toccano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_folders_slow", Profilo: true, Name: "Le cartelle si aprono lente o con la vista sbagliata", Desc: "Azzera le viste salvate delle cartelle (icone, colonne, ordine), che col tempo si rovinano e rallentano Esplora file. Con copia di sicurezza. Cartelle e file non si toccano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 $base = 'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell'
 $b1 = ''; $b2 = ''
 if (Test-Path -LiteralPath ('Registry::' + (Get-FullKey ($base + '\Bags')))) { $b1 = Backup-Reg ($base + '\Bags') 'viste-cartelle' ; if (-not $b1) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return } }
@@ -439,25 +487,29 @@ Restart-Explorer
 Say 'Fatto. Ogni cartella si riapre con la vista normale; se ne vuoi una diversa (icone grandi, dettagli) la scegli da Visualizza e Windows la ricorda.'
 if ($b1) { Say ('Per tornare come prima: doppio clic su ' + $b1 + ($(if ($b2) { ' e su ' + $b2 } else { '' }))) }
 `)},
-	{ID: "of_explorer_home", Name: "Esplora file si apre su \"Home\" invece di \"Questo PC\"", Desc: "Fa aprire Esplora file direttamente su Questo PC, con dischi, chiavette e unità di rete in vista. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_explorer_home", Profilo: true, Name: "Esplora file si apre su \"Home\" invece di \"Questo PC\"", Desc: "Fa aprire Esplora file direttamente su Questo PC, con dischi, chiavette e unità di rete in vista. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
 if ((Get-RegValue $k 'LaunchTo') -eq 1) { Say 'Esplora file si apriva già su Questo PC.'; return }
 $u = Save-Undo $k @('LaunchTo') 'esplora-file-apertura'
-Set-RegValue $k 'LaunchTo' 1 'DWord'
+# 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue $k 'LaunchTo' 1 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: da ora Esplora file (Win + E) si apre su Questo PC.'
 Say-Undo $u
 `)},
-	{ID: "of_disk_full", Name: "Il disco C: è pieno", Desc: "Ti dice cosa occupa più spazio (Download, Desktop, Documenti, Cestino, OneDrive, vecchio Windows) e cosa puoi liberare in sicurezza. Non cancella niente da solo. Controlla e spiega.", Level: 0, Minutes: 1, Timeout: 8 * time.Minute, Script: ofs2(`
+	{ID: "of_disk_full", Profilo: true, Name: "Il disco C: è pieno", Desc: "Ti dice cosa occupa più spazio (Download, Desktop, Documenti, Cestino, OneDrive, vecchio Windows) e cosa puoi liberare in sicurezza. Non cancella niente da solo. Controlla e spiega.", Level: 0, Minutes: 1, Timeout: 8 * time.Minute, Script: ofs2(`
 $c = Get-PSDrive -Name ($TassoSysDrive.Trim(':')) -ErrorAction SilentlyContinue
 if ($c) { $tot = $c.Used + $c.Free; Say ('Disco C: liberi ' + (Fmt $c.Free) + ' su ' + (Fmt $tot) + ' (' + [int]($c.Free * 100 / [math]::Max(1, $tot)) + '%).') }
 Say 'Misuro le cartelle più grandi (un minuto)...'
 $rows = @()
 foreach ($x in @(@('Download', (Get-DownloadsPath)), @('Desktop', [Environment]::GetFolderPath('Desktop')), @('Documenti', [Environment]::GetFolderPath('MyDocuments')), @('Immagini', [Environment]::GetFolderPath('MyPictures')), @('Video', [Environment]::GetFolderPath('MyVideos')))) { $rows += , @($x[0], (Get-LocalSize $x[1])) }
 foreach ($r in Get-OneDriveRoots) { $rows += , @(('OneDrive (' + (Split-Path $r -Leaf) + ', solo i file scaricati)'), (Get-LocalSize $r)) }
-$rb = Get-FolderSize (Join-Path $TassoSysDrive '$Recycle.Bin'); $rows += , @('Cestino', $rb)
-$wo = Join-Path $TassoSysDrive 'Windows.old'; if (Test-Path -LiteralPath $wo) { $rows += , @('Windows.old (il Windows di prima)', (Get-FolderSize $wo)) }
+# 3.3.3: Cestino e Windows.old con un tempo massimo e senza seguire giunzioni (-1 = misura interrotta)
+$rb = Get-FolderSizeQuick (Join-Path $TassoSysDrive '$Recycle.Bin') 60; $rows += , @('Cestino', $rb)
+$wo = Join-Path $TassoSysDrive 'Windows.old'; if (Test-Path -LiteralPath $wo) { $rows += , @('Windows.old (il Windows di prima)', (Get-FolderSizeQuick $wo 60)) }
 $hib = Join-Path $TassoSysDrive 'hiberfil.sys'; if (Test-Path -LiteralPath $hib) { $rows += , @('Ibernazione (hiberfil.sys)', (Get-Item -LiteralPath $hib -Force).Length) }
 foreach ($r in ($rows | Sort-Object { [long]$_[1] } -Descending)) { if ([long]$r[1] -gt 200MB) { Say ('- ' + $r[0] + ': ' + (Fmt $r[1])) } }
+foreach ($r in $rows) { if ([long]$r[1] -lt 0) { Say ('- ' + $r[0] + ': troppi file, non ho finito di misurarla.') } }  # 3.3.3
 Say 'Cosa puoi fare in sicurezza:'
 Say '1) In Tasso, Pulizia > livello Media o Profonda: toglie file temporanei e cache. Non tocca i tuoi documenti.'
 Say '2) Download: è la cartella che cresce di più. In Tasso c''è "Riordino della cartella Download", oppure aprila e ordina per Dimensione.'
@@ -465,7 +517,7 @@ if ((Get-OneDriveRoots).Count) { Say '3) OneDrive: usa "Libera spazio con OneDri
 if ($rb -gt 1GB) { Say ('4) Il Cestino occupa ' + (Fmt $rb) + ': svuotalo se non ti serve niente.') }
 Say 'Video e foto: spostali su un disco esterno o in OneDrive. Tasso non cancella mai i tuoi file da solo.'
 `)},
-	{ID: "of_zip", Name: "I file .zip non si aprono o danno errore", Desc: "Controlla con cosa si aprono i file zip, rimette le \"cartelle compresse\" di Windows se un programma disinstallato le ha rotte e ti dice cosa fare con zip protetti da password, file bloccati e nomi troppo lunghi.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_zip", Profilo: true, Name: "I file .zip non si aprono o danno errore", Desc: "Controlla con cosa si aprono i file zip, rimette le \"cartelle compresse\" di Windows se un programma disinstallato le ha rotte e ti dice cosa fare con zip protetti da password, file bloccati e nomi troppo lunghi.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $p = Get-UserChoice '.zip'
 $sys = [string](Get-RegValue 'HKLM\SOFTWARE\Classes\.zip' '(default)')
 if ($sys -and -not (Test-ProgIdOk $sys) -and (Test-Path -LiteralPath 'Registry::HKEY_CLASSES_ROOT\CompressedFolder')) {
@@ -473,7 +525,9 @@ if ($sys -and -not (Test-ProgIdOk $sys) -and (Test-Path -LiteralPath 'Registry::
   if (-not $TassoAdmin) { Say ('I file zip sono legati a un programma che non c''è più (' + (Get-AssocName $sys) + '): questa impostazione vale per tutto il PC e la può cambiare solo un amministratore. Chiedi all''assistenza (IT).') }
   else {
     $u = Save-Undo 'HKLM\SOFTWARE\Classes\.zip' @('') 'zip-windows'
-    if (Set-RegValue 'HKLM\SOFTWARE\Classes\.zip' '(default)' 'CompressedFolder' 'String') { Say ('I file zip erano legati a un programma che non c''è più (' + (Get-AssocName $sys) + '): li ho rimessi alle cartelle compresse di Windows.'); Say-Undo $u }
+    # G7-10: senza copia per tornare indietro non cambio niente
+    if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.' }
+    elseif (Set-RegValue 'HKLM\SOFTWARE\Classes\.zip' '(default)' 'CompressedFolder' 'String') { Say ('I file zip erano legati a un programma che non c''è più (' + (Get-AssocName $sys) + '): li ho rimessi alle cartelle compresse di Windows.'); Say-Undo $u }
     else { Say ('I file zip sono legati a un programma che non c''è più (' + (Get-AssocName $sys) + '): Windows non mi lascia cambiarlo.') }
   }
 }
@@ -485,12 +539,14 @@ if ($blk.Count) { Say ('Nei Download ci sono ' + $blk.Count + ' zip segnati "da 
 Say 'Consigli: 1) non aprire i file direttamente dentro lo zip, prima fai tasto destro > "Estrai tutto"; 2) se dice "percorso troppo lungo", estrailo in una cartella corta (es. C:\Estratti); 3) se lo zip è "non valido", spesso il download non è finito: scaricalo di nuovo.'
 Say 'Zip con password moderne (AES), file .rar e .7z: Windows 11 aggiornato apre .rar e .7z (li apre anche Tasso Zip), ma non gli zip con password AES. In quel caso usa un altro programma per archivi.'
 `)},
-	{ID: "of_context_menu", Name: "Windows 11: il menu del tasto destro è corto", Desc: "Rimette il menu completo del tasto destro (come in Windows 10), senza dover premere \"Mostra altre opzioni\" ogni volta. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_context_menu", Profilo: true, Name: "Windows 11: il menu del tasto destro è corto", Desc: "Rimette il menu completo del tasto destro (come in Windows 10), senza dover premere \"Mostra altre opzioni\" ogni volta. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
 if ([Environment]::OSVersion.Version.Build -lt 22000) { Say 'Questo PC ha Windows 10: il menu del tasto destro è già quello completo.'; return }
 $k = 'HKCU\Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}'
 if (Test-Path -LiteralPath ('Registry::' + (Get-FullKey ($k + '\InprocServer32')))) { Say 'Il menu completo era già acceso.'; return }
-Set-RegValue ($k + '\InprocServer32') '(default)' '' 'String'
+# 3.3.3: prima il file per tornare indietro, poi la modifica (riletta)
 $u = New-UndoFile @('[-' + (Get-FullKey $k) + ']') 'menu-tasto-destro'
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue ($k + '\InprocServer32') '(default)' '' 'String')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: riavvio Esplora file (le finestre delle cartelle si chiudono)...'
 Restart-Explorer
 Say 'Ora il tasto destro mostra subito tutte le voci (come in Windows 10).'
@@ -498,7 +554,7 @@ Say-Undo $u
 `)},
 
 	// ---------- Outlook e posta ----------
-	{ID: "of_outlook_ost", Name: "Outlook non si aggiorna o mostra cartelle vuote", Desc: "Mette da parte il file locale di Outlook (.ost): Outlook lo riscarica dal server con le mail giuste. Solo per account Microsoft 365, Exchange e Outlook.com; con un account IMAP non tocca niente (calendario e contatti sono solo nel file locale). Non cancella niente.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_outlook_ost", Profilo: true, Name: "Outlook non si aggiorna o mostra cartelle vuote", Desc: "Mette da parte il file locale di Outlook (.ost): Outlook lo riscarica dal server con le mail giuste. Solo per account Microsoft 365, Exchange e Outlook.com; con un account IMAP non tocca niente (calendario e contatti sono solo nel file locale). Non cancella niente.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 if (Stop-IfOfficeOpen @('OUTLOOK')) { return }
 $dir = Join-Path $env:LOCALAPPDATA 'Microsoft\Outlook'
 $ost = @(Get-ChildItem -LiteralPath $dir -Filter '*.ost' -File -ErrorAction SilentlyContinue)
@@ -534,20 +590,22 @@ Say ('Messo da parte il file locale di Outlook (' + (Fmt $tot) + '). Apri Outloo
 Say 'Attenzione: le mail rimaste nella Posta in uscita (non ancora inviate) erano solo nel file vecchio. Se ne avevi, riscrivile.'
 Say ('Se qualcosa non va, per tornare indietro: chiudi Outlook, apri ' + $dir + ', cancella il .ost nuovo e togli ".vecchio_' + $stamp + '" dal nome di quello vecchio. Quando tutto va bene da una settimana, il vecchio si può cancellare.')
 `)},
-	{ID: "of_outlook_classic", Name: "Outlook è cambiato: rivoglio quello di prima", Desc: "Se Windows è passato da solo al \"nuovo Outlook\", rimette Outlook classico come predefinito (se è installato) e lo apre. Le mail sono le stesse: cambia solo il programma.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_outlook_classic", Profilo: true, Name: "Outlook è cambiato: rivoglio quello di prima", Desc: "Se Windows è passato da solo al \"nuovo Outlook\", rimette Outlook classico come predefinito (se è installato) e lo apre. Le mail sono le stesse: cambia solo il programma.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $ol = Get-AppPath 'OUTLOOK.EXE'
 if (-not $ol) { Say 'Outlook classico non è installato: c''è solo il nuovo Outlook. Quello classico è compreso in Microsoft 365 e nelle versioni di Office con Outlook: chiedi a chi gestisce le licenze.'; return }
 $k = 'HKCU\Software\Microsoft\Office\16.0\Outlook\Preferences'
 if ((Get-RegValue $k 'UseNewOutlook') -ne 1) { Say 'Outlook classico è già quello predefinito: lo apro. Nel menu Start cercalo come "Outlook (classic)", non "Outlook (new)".'; Open-User $ol; return }
 $u = Save-Undo $k @('UseNewOutlook') 'outlook-classico'
-Set-RegValue $k 'UseNewOutlook' 0 'DWord'
+# 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue $k 'UseNewOutlook' 0 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Get-MyProcess olk | Where-Object { $_.MainWindowHandle -eq 0 } | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'Fatto: Outlook classico è di nuovo quello predefinito. Lo apro.'
 Open-User $ol
 Say 'Nel menu Start cercalo come "Outlook (classic)". Se in alto a destra vedi l''interruttore "Nuovo Outlook", lascialo spento.'
 Say-Undo $u
 `)},
-	{ID: "of_links", Name: "I link nelle email non si aprono", Desc: "Controlla il browser predefinito, il problema più comune quando Outlook dice \"criteri dell'organizzazione\" o non fa niente. Ti apre la pagina giusta per sceglierlo di nuovo (Windows non lascia farlo ai programmi). Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_links", Profilo: true, Name: "I link nelle email non si aprono", Desc: "Controlla il browser predefinito, il problema più comune quando Outlook dice \"criteri dell'organizzazione\" o non fa niente. Ti apre la pagina giusta per sceglierlo di nuovo (Windows non lascia farlo ai programmi). Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $h = Get-UserChoice 'https'; $h2 = Get-UserChoice 'http'
 if (-not $h) { Say 'Su questo PC non c''è un browser predefinito per i link: è la causa.' }
 elseif (-not (Test-ProgIdOk $h)) { Say ('I link si aprono con ' + (Get-AssocName $h) + ', che però non c''è più (disinstallato): è la causa.') }
@@ -557,45 +615,51 @@ Say 'Cosa fare: nella finestra che ti apro scegli di nuovo il browser che usi (a
 if ($TassoUfficio) { Say 'Poi chiudi e riapri Outlook.' } else { Say 'Poi chiudi e riapri il programma in cui hai cliccato il link.' }
 Open-User 'ms-settings:defaultapps'
 `)},
-	{ID: "of_mailto", Name: "\"Nessun programma di posta\" quando invio un file per email", Desc: "Rimette Outlook come programma di posta di Windows, quello che usano \"Invia a > Destinatario posta\" e i pulsanti \"Invia per email\" degli altri programmi. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_mailto", Profilo: true, Name: "\"Nessun programma di posta\" quando invio un file per email", Desc: "Rimette Outlook come programma di posta di Windows, quello che usano \"Invia a > Destinatario posta\" e i pulsanti \"Invia per email\" degli altri programmi. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $ol = Get-AppPath 'OUTLOOK.EXE'
 if (-not $ol -or -not (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Clients\Mail\Microsoft Outlook')) { Say 'Outlook classico non è installato. "Invia a > Destinatario posta" e "Invia per email" funzionano solo con un programma di posta installato (Outlook classico, Thunderbird): con il nuovo Outlook o la posta nel browser allega il file a mano.'; return }
-$f = @(); $pcOk = $true; $fatto = $false
+$f = @(); $pcOk = $true; $fatto = $false; $copiaKo = $false  # G7-10: senza copia non cambio
 $cur = [string](Get-RegValue 'HKLM\SOFTWARE\Clients\Mail' '(default)')
 # la parte di tutto il PC (HKLM) solo con i permessi, e "fatto" solo se rileggendo è Outlook
 if ($cur -ne 'Microsoft Outlook') {
   $pcOk = $false
-  if ($TassoAdmin) { $u = Save-Undo 'HKLM\SOFTWARE\Clients\Mail' @('') 'posta-predefinita-pc'; if (Set-RegValue 'HKLM\SOFTWARE\Clients\Mail' '(default)' 'Microsoft Outlook' 'String') { $f += $u; $pcOk = $true; $fatto = $true } }
+  if ($TassoAdmin) { $u = Save-Undo 'HKLM\SOFTWARE\Clients\Mail' @('') 'posta-predefinita-pc'; if (-not $u) { $copiaKo = $true } elseif (Set-RegValue 'HKLM\SOFTWARE\Clients\Mail' '(default)' 'Microsoft Outlook' 'String') { $f += $u; $pcOk = $true; $fatto = $true } }
 }
 $cu = Get-RegValue 'HKCU\Software\Clients\Mail' '(default)'
-if ($cu -ne $null -and [string]$cu -ne 'Microsoft Outlook') { $u = Save-Undo 'HKCU\Software\Clients\Mail' @('') 'posta-predefinita-utente'; if (Set-RegValue 'HKCU\Software\Clients\Mail' '(default)' 'Microsoft Outlook' 'String') { $f += $u; $fatto = $true } }
-if (-not $pcOk) {
+if ($cu -ne $null -and [string]$cu -ne 'Microsoft Outlook') { $u = Save-Undo 'HKCU\Software\Clients\Mail' @('') 'posta-predefinita-utente'; if (-not $u) { $copiaKo = $true } elseif (Set-RegValue 'HKCU\Software\Clients\Mail' '(default)' 'Microsoft Outlook' 'String') { $f += $u; $fatto = $true } }
+if ($copiaKo) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non ho cambiato il programma di posta.' }
+if (-not $pcOk -and $copiaKo -and $TassoAdmin) { if ($fatto) { Say 'Per il tuo account Outlook ora è il programma di posta.' } }
+elseif (-not $pcOk) {
   Say 'Il programma di posta di tutto il PC lo può cambiare solo un amministratore: chiedi all''assistenza (IT).'
   if ($fatto) { Say 'Per il tuo account Outlook ora è il programma di posta.' }
 }
-elseif ($fatto) { Say 'Fatto: Outlook è di nuovo il programma di posta di Windows. Riprova "Invia a > Destinatario posta".' } else { Say 'Outlook era già il programma di posta di Windows.' }
+elseif ($fatto) { Say 'Fatto: Outlook è di nuovo il programma di posta di Windows. Riprova "Invia a > Destinatario posta".' } elseif (-not $copiaKo) { Say 'Outlook era già il programma di posta di Windows.' }
 $m = Get-UserChoice 'mailto'
 if ($m -and $m -notmatch '^Outlook') { Say ('Gli indirizzi email nei siti (link "mailto") si aprono con ' + (Get-AssocName $m) + ': se li vuoi in Outlook, nella finestra che ti apro cerca "mailto" e scegli Outlook.'); Open-User 'ms-settings:defaultapps' }
 foreach ($x in $f) { Say-Undo $x }
 `)},
 
 	// ---------- Teams e riunioni ----------
-	{ID: "of_notif", Name: "Non arrivano le notifiche di Teams e Outlook", Desc: "Riaccende le notifiche di Windows e quelle di Teams e Outlook se erano spente, e ti dice come vedere se è acceso \"Non disturbare\". Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_notif", Profilo: true, Name: "Non arrivano le notifiche di Teams e Outlook", Desc: "Riaccende le notifiche di Windows e quelle di Teams e Outlook se erano spente, e ti dice come vedere se è acceso \"Non disturbare\". Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $ch = @()
 $pk = 'HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications'
-if ((Get-RegValue $pk 'ToastEnabled') -eq 0) { $u = Save-Undo $pk @('ToastEnabled') 'notifiche-windows'; Set-RegValue $pk 'ToastEnabled' 1 'DWord'; $ch += 'le notifiche di Windows (erano spente per tutti i programmi)'; Say-Undo $u }
+# G7-10: copia prima, e "riacceso" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+$nonFatte = 0
+if ((Get-RegValue $pk 'ToastEnabled') -eq 0) { $u = Save-Undo $pk @('ToastEnabled') 'notifiche-windows'; if ($u -and (Set-RegValue $pk 'ToastEnabled' 1 'DWord')) { $ch += 'le notifiche di Windows (erano spente per tutti i programmi)'; Say-Undo $u } else { $nonFatte++ } }
 $base = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
 foreach ($s in @(Get-ChildItem -LiteralPath ('Registry::' + (Get-FullKey $base)) -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -match 'Teams|OUTLOOK|Outlook|olk' })) {
   $k = $base + '\' + $s.PSChildName
-  if ((Get-RegValue $k 'Enabled') -eq 0) { $u = Save-Undo $k @('Enabled') 'notifiche-app'; Set-RegValue $k 'Enabled' 1 'DWord'; $ch += ('le notifiche di ' + $(if ($s.PSChildName -match 'Teams') { 'Teams' } else { 'Outlook' })); Say-Undo $u }
+  if ((Get-RegValue $k 'Enabled') -eq 0) { $u = Save-Undo $k @('Enabled') 'notifiche-app'; if ($u -and (Set-RegValue $k 'Enabled' 1 'DWord')) { $ch += ('le notifiche di ' + $(if ($s.PSChildName -match 'Teams') { 'Teams' } else { 'Outlook' })); Say-Undo $u } else { $nonFatte++ } }
 }
 foreach ($sv in @(Get-Service -Name 'WpnUserService_*', 'WpnService' -ErrorAction SilentlyContinue | Where-Object { $_.Status -ne 'Running' -and $_.StartType -ne 'Disabled' })) { Start-Service -Name $sv.Name -ErrorAction SilentlyContinue; if ((Get-Service -Name $sv.Name -ErrorAction SilentlyContinue).Status -eq 'Running') { $ch += 'il servizio delle notifiche (era fermo)' } }
-if ($ch.Count) { Say ('Riacceso: ' + ($ch -join ', ') + '. Chiudi e riapri Teams e Outlook.') } else { Say 'Le notifiche di Windows, Teams e Outlook erano già accese.' }
+$ch = @($ch | Select-Object -Unique)  # G7-19: il servizio fermo una volta sola, anche se erano due
+if ($nonFatte) { Say 'Alcune notifiche spente non sono riuscito a riaccenderle (copia di sicurezza o scrittura non riuscita): riaccendile tu nella finestra che ti apro.' }
+if ($ch.Count) { Say ('Riacceso: ' + ($ch -join ', ') + '. Chiudi e riapri Teams e Outlook.') } elseif (-not $nonFatte) { Say 'Le notifiche di Windows, Teams e Outlook erano già accese.' }
 Say '"Non disturbare": se vicino all''orologio vedi una campanella con le Z o una luna, è acceso e le notifiche restano nascoste. Cliccaci sopra per spegnerlo (in Windows 11 si accende anche da solo quando condividi lo schermo).'
 Say 'In Teams controlla anche: i tre puntini in alto > Impostazioni > Notifiche e attività.'
 Open-User 'ms-settings:notifications'
 `)},
-	{ID: "of_cam_busy", Name: "La webcam è \"usata da un altro programma\"", Desc: "Ti dice quale programma sta usando adesso la webcam o il microfono (Teams, Zoom, il browser...), così sai cosa chiudere. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_cam_busy", Profilo: true, Name: "La webcam è \"usata da un altro programma\"", Desc: "Ti dice quale programma sta usando adesso la webcam o il microfono (Teams, Zoom, il browser...), così sai cosa chiudere. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 function Get-InUse([string]$what) {
   $out = @()
   $b = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\' + $what
@@ -616,11 +680,13 @@ if ($mic.Count) { Say ('Il microfono è usato da: ' + ($mic -join ', ') + '.') }
 if ($TassoUfficio) { Say 'Ricorda: la webcam la può usare un solo programma alla volta. Se hai Teams aperto anche nel browser, chiudi una delle due.' } else { Say 'Ricorda: la webcam la può usare un solo programma alla volta. Se hai Discord aperto anche nel browser, chiudi una delle due.' }
 if (-not $cam.Count) { Say 'Se la webcam dice ancora "in uso", prova "La webcam non va": riavvia la webcam e controlla i permessi.' }
 `)},
-	{ID: "of_sound_comm", Name: "Il volume si abbassa da solo durante le chiamate", Desc: "Dice a Windows di non abbassare più musica e altri suoni quando sei in chiamata su Teams o Zoom. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_sound_comm", Profilo: true, Name: "Il volume si abbassa da solo durante le chiamate", Desc: "Dice a Windows di non abbassare più musica e altri suoni quando sei in chiamata su Teams o Zoom. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k = 'HKCU\Software\Microsoft\Multimedia\Audio'
 if ((Get-RegValue $k 'UserDuckingPreference') -eq 3) { if ($TassoUfficio) { Say 'Windows già non abbassava il volume nelle chiamate. Se succede ancora, è il programma della riunione o delle cuffie: in Teams controlla Impostazioni > Dispositivi.' } else { Say 'Windows già non abbassava il volume nelle chiamate. Se succede ancora, è il programma della chiamata o delle cuffie: in Discord controlla Impostazioni > Voce e video > Attenuazione.' }; return }
 $u = Save-Undo $k @('UserDuckingPreference') 'volume-chiamate'
-Set-RegValue $k 'UserDuckingPreference' 3 'DWord'
+# 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue $k 'UserDuckingPreference' 3 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: durante le chiamate Windows non abbassa più gli altri suoni. Vale dalla prossima chiamata.'
 Say 'Se le cuffie Bluetooth suonano "metalliche" in chiamata, è un''altra cosa: usa "Le cuffie Bluetooth non si collegano", te lo spiega.'
 Say-Undo $u
@@ -660,7 +726,7 @@ foreach ($a in $eth) {
 }
 if (Test-Internet) { Say 'Internet funziona.' } else { Say 'Internet ancora non va: prova anche "Internet non va".' }
 `)},
-	{ID: "of_metered", Name: "Aggiornamenti e OneDrive fermi: \"connessione a consumo\"", Desc: "Se la rete Wi-Fi che usi è segnata \"a consumo\", Windows e OneDrive non scaricano. Toglie il segno dalla rete di casa o dell'ufficio (non dall'hotspot del telefono). Puoi rimetterlo.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_metered", Name: "Aggiornamenti e OneDrive fermi: \"connessione a consumo\"", Desc: "Se la rete Wi-Fi che usi è segnata \"a consumo\", Windows e OneDrive non scaricano. Toglie il segno dalla rete di casa o dell'ufficio (non dall'hotspot del telefono). Puoi rimetterlo.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(undoCmdPS + `
 $p = $null
 try { [void][Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime]; $p = [Windows.Networking.Connectivity.NetworkInformation]::GetInternetConnectionProfile() } catch {}
 if (-not $p) { Say 'Non sei collegato a internet in questo momento.'; return }
@@ -670,9 +736,14 @@ if ($cost -eq 'Unrestricted' -or $cost -eq 'Unknown') { Say ('La rete "' + $name
 if (-not $p.IsWlanConnectionProfile) { Say ('La rete via cavo "' + $name + '" è segnata a consumo: toglilo nella finestra che ti apro (Connessione a consumo: No).'); Open-User 'ms-settings:network-ethernet'; return }
 if ($name -match '^(iPhone|Android|Galaxy|Redmi|Xiaomi|POCO|Huawei|Pixel|OnePlus|Oppo|Motorola|moto|Honor|Realme)|\b(Hotspot|Tethering|AndroidAP)\b') { Say ('La rete "' + $name + '" sembra l''hotspot di un telefono: lì il segno "a consumo" serve a non finire i giga. La lascio così.'); return }
 if ($name -match '"') { Open-User 'ms-settings:network-wifi'; Say 'Toglilo a mano nella finestra che ti apro: nome della rete > Connessione a consumo: No.'; return }
+# V1 (3.3.3): prima di cambiare salvo com'era (Fixed o Variable) in un file: doppio clic e torna così.
+# Il % nel file .cmd si scrive %%. Senza file non cambio niente.
+$u = ''
+if ($cost -eq 'Fixed' -or $cost -eq 'Variable') { $u = New-UndoCmd @('"%SystemRoot%\System32\netsh.exe" wlan set profileparameter name="' + ($name -replace '%', '%%') + '" cost=' + $cost) 'rete-a-consumo' 'Connessione a consumo rimessa come prima.' }
+if (-not $u) { Say 'Non sono riuscito a salvare com''era la connessione a consumo, quindi non la cambio. Puoi toglierla a mano: nome della rete > Connessione a consumo: No.'; Open-User 'ms-settings:network-wifi'; return }
 $c = Run-Hidden 'netsh.exe' ('wlan set profileparameter name="' + $name + '" cost=Unrestricted')
-if ($c -eq 0) { Say ('Fatto: la rete "' + $name + '" non è più a consumo. Aggiornamenti e OneDrive ripartono.'); Say ('Per rimetterlo: Impostazioni > Rete e Internet > Wi-Fi > "' + $name + '" > Connessione a consumo.') }
-else { Say 'Windows non mi ha lasciato cambiarlo (forse lo decide l''ufficio). Prova a mano: nome della rete > Connessione a consumo: No.'; Open-User 'ms-settings:network-wifi' }
+if ($c -eq 0) { Say ('Fatto: la rete "' + $name + '" non è più a consumo. Aggiornamenti e OneDrive ripartono.'); Say-UndoCmd $u }
+else { Remove-Safe $u; Say 'Windows non mi ha lasciato cambiarlo (forse lo decide l''ufficio). Prova a mano: nome della rete > Connessione a consumo: No.'; Open-User 'ms-settings:network-wifi' }  # H04: niente file "per tornare" se non è cambiato niente
 `)},
 	{ID: "of_net_slow", Name: "Internet è lento solo su questo PC", Desc: "Controlla segnale Wi-Fi, velocità del cavo, VPN e i programmi che scaricano o caricano in sottofondo (OneDrive, aggiornamenti). Ti dice cosa rallenta. Controlla e spiega.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 $wi = (netsh.exe wlan show interfaces 2>$null) -join [char]10
@@ -680,7 +751,7 @@ $wi = (netsh.exe wlan show interfaces 2>$null) -join [char]10
 $sig = $null; foreach ($ln in ($wi -split "\n")) { if ($ln -match '^\s*([^:]+?)\s*:\s*(\d+)\s*%\s*$' -and $Matches[1] -notmatch 'SSID') { $sig = [int]$Matches[2]; break } }
 if ($null -ne $sig) { Say ('Segnale Wi-Fi: ' + $sig + '%.'); if ($sig -lt 50) { Say 'È debole: avvicinati al router, o usa il cavo. Muri e armadi di metallo lo bloccano molto.' } }
 if ($wi -match '(?m)^\s*[^:\n]+?\s*:\s*2[.,]4\s*GHz') { Say 'Sei collegato al Wi-Fi a 2,4 GHz (più lento e affollato): se il router ha la rete "5G" o "5GHz", collegati a quella.' }
-elseif ($wi -match '(?m)^\s*[^:\n]+?\s*:\s*802\.11(b|g)\s*$') { Say 'Sei collegato al Wi-Fi in un modo vecchio e lento (802.11' + $Matches[1] + '): se il router ha la rete "5G" o "5GHz", collegati a quella.' }
+elseif ($wi -match '(?m)^\s*[^:\n]+?\s*:\s*802\.11(b|g)\s*$') { Say ('Sei collegato al Wi-Fi in un modo vecchio e lento (802.11' + $Matches[1] + '): se il router ha la rete "5G" o "5GHz", collegati a quella.') }  # G7-2: con le parentesi il messaggio esce intero
 foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' -and $_.InterfaceDescription -notmatch 'Wi-?Fi|Wireless|WLAN|802\.11' })) { if ([string]$a.LinkSpeed -match '^(10|100) Mbps') { Say ('Il cavo va solo a ' + $a.LinkSpeed + ': cambialo, dovrebbe andare a 1 Gbps.') } }
 $vpn = @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' -and $_.InterfaceDescription -match 'VPN|TAP-|WireGuard|Fortinet|Cisco|AnyConnect|GlobalProtect|PANGP|Pulse|SonicWall|OpenVPN|Check Point' })
 if ($vpn.Count) { Say 'La VPN è accesa: tutto passa dal server dell''ufficio, ed è normale che vada più piano. Spegnila quando non ti serve.' }
@@ -688,11 +759,11 @@ $busy = @()
 $names = @{ OneDrive = 'OneDrive'; Dropbox = 'Dropbox'; GoogleDriveFS = 'Google Drive'; 'ms-teams' = 'Teams'; steam = 'Steam'; EpicGamesLauncher = 'Epic Games'; qbittorrent = 'qBittorrent'; uTorrent = 'uTorrent'; BitTorrent = 'BitTorrent' }
 foreach ($n in $names.Keys) { if (Get-Process -Name $n -ErrorAction SilentlyContinue) { $busy += $names[$n] } }
 if ($busy.Count) { Say ('Programmi aperti che possono usare internet in sottofondo: ' + ($busy -join ', ') + '. Se OneDrive sta caricando tanti file, la nuvoletta gira: aspetta o mettilo in pausa per 2 ore.') }
-$wu = @(Get-Process -Name TiWorker, MoUsoCoreWorker -ErrorAction SilentlyContinue)
-if ($wu.Count) { Say 'Windows Update sta lavorando: quando finisce, internet torna veloce.' }
+# C1A-8-E1: la regola unica di Tasso (wuocc): un processo acceso da solo non vuol dire che lavora
+if ($TassoWUOccupato -eq 'lavora') { Say 'Windows Update sta lavorando: quando finisce, internet torna veloce.' }
 Say 'Per misurare la velocità vera: in Tasso, pagina Internet > Test di velocità. Se anche il telefono sullo stesso Wi-Fi va piano, il problema è il router o la linea, non il PC.'
 `)},
-	{ID: "of_rdp", Name: "Desktop remoto: schermo nero, lento o non si collega", Desc: "Svuota la memoria delle immagini del Desktop remoto (causa schermi neri e pezzi di finestra sbagliati) e controlla se i computer a cui ti colleghi rispondono. Le connessioni salvate restano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_rdp", Profilo: true, Name: "Desktop remoto: schermo nero, lento o non si collega", Desc: "Svuota la memoria delle immagini del Desktop remoto (causa schermi neri e pezzi di finestra sbagliati) e controlla se i computer a cui ti colleghi rispondono. Le connessioni salvate restano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 if (Get-Process -Name mstsc -ErrorAction SilentlyContinue) { Say 'Il Desktop remoto è aperto: chiudi la connessione (salva il lavoro sul PC remoto) e premi di nuovo Risolvi.'; return }
 Reset-Rimasti
 $f = Clear-Folder (Join-Path $env:LOCALAPPDATA 'Microsoft\Terminal Server Client\Cache')
@@ -731,7 +802,7 @@ Say 'I filtri per famiglie (Ricerca sicura, YouTube con restrizioni) e i blocchi
 Say ('Se queste righe le avevi messe tu (per esempio un filtro per i ragazzi), rimetti la copia di sicurezza: ' + $bk)
 `)},
 	{ID: "of_static_ip", SoloAdmin: true, Name: "Il portatile non va su internet in un'altra rete", Desc: "Se la scheda di rete ha un indirizzo o un DNS messi a mano (di un'altra rete) e qui non funzionano, li rimette automatici. Salva prima i valori vecchi in un file, per rimetterli in ufficio.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs2(`
-$done = 0
+$done = 0; $fallite = 0
 foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq 'Up' })) {
   $if = Get-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue
   $cfg = Get-NetIPConfiguration -InterfaceIndex $a.ifIndex -ErrorAction SilentlyContinue
@@ -741,6 +812,9 @@ foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-
   $ns = [string](Get-RegValue ('HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $guid) 'NameServer')
   $staticIp = ([string]$if.Dhcp -eq 'Disabled')
   if (-not $staticIp -and -not $ns) { continue }
+  # G7-7: indirizzo fisso senza gateway = collegamento diretto a un apparecchio (NAS, stampante, macchina):
+  # è normale che non vada su internet, non lo tocco.
+  if ($staticIp -and -not $gw.Count) { Say ($a.Name + ': ha un indirizzo fisso senza gateway (collegamento diretto a un apparecchio): non lo tocco.'); continue }
   $works = (Test-Tcp '1.1.1.1' 443) -or (Test-Tcp '8.8.8.8' 53) -or (Test-Tcp '9.9.9.9' 443)
   $dnsOk = $true; try { [void](Resolve-DnsName 'www.microsoft.com' -DnsOnly -QuickTimeout -ErrorAction Stop) } catch { $dnsOk = $false }
   # Negli uffici che escono solo dal proxy (o con la linea dell'operatore guasta) le prove dirette
@@ -777,18 +851,23 @@ foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-
   Set-DnsClientServerAddress -InterfaceIndex $a.ifIndex -ResetServerAddresses -ErrorAction SilentlyContinue
   [void](Run-Hidden 'ipconfig.exe' '/renew')
   Start-Sleep -Seconds 4
+  # G7-10: "ora sono automatici" solo se Windows li ha cambiati davvero (rileggo)
+  $dhcpOra = [string](Get-NetIPInterface -InterfaceIndex $a.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue).Dhcp
+  $nsOra = [string](Get-RegValue ('HKLM\SYSTEM\CurrentControlSet\Services\Tcpip\Parameters\Interfaces\' + $guid) 'NameServer')
+  if (($ipRimesso -and $dhcpOra -ne 'Enabled') -or $nsOra) { Say ($a.Name + ': Windows non mi ha lasciato rimettere le impostazioni automatiche. I valori di prima sono salvati in ' + $f); [Console]::Out.WriteLine('FAILED'); $fallite++; continue }
   $done++
   Say ($a.Name + ': aveva ' + $(if ($ipRimesso) { 'indirizzo e DNS' } else { 'i DNS' }) + ' messi a mano che qui non funzionavano: ora sono automatici. I valori vecchi sono salvati in ' + $f)
 }
+if (-not $done -and $fallite) { return }
 if (-not $done) { Say 'Le schede di rete sono già in automatico (o le impostazioni a mano funzionano): non era questo il problema.'; return }
 if (Test-Internet) { Say 'Internet funziona.' } else { Say 'Internet ancora non va: prova "Il Wi-Fi non si collega" o "Internet non va".' }
 if ($TassoUfficio) { Say 'Quando torni in ufficio, se lì serviva l''indirizzo fisso, rimettilo con i valori del file (o chiedi all''assistenza).' } else { Say 'Quando torni nella rete di prima, se lì serviva l''indirizzo fisso, rimettilo con i valori del file.' }
 `)},
 
 	// ---------- Schermi e USB ----------
-	{ID: "of_screen_off", Name: "Lo schermo si spegne o si blocca troppo presto", Desc: "Se lo schermo si spegne o chiede la password dopo 1-2 minuti, porta l'attesa a 10 minuti con la corrente e 5 a batteria. Ti dice anche se è l'ufficio a deciderlo.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(undoCmdPS + `
+	{ID: "of_screen_off", Profilo: true, Name: "Lo schermo si spegne o si blocca troppo presto", Desc: "Se lo schermo si spegne o chiede la password dopo 1-2 minuti, porta l'attesa a 10 minuti con la corrente e 5 a batteria. Ti dice anche se è l'ufficio a deciderlo.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(undoCmdPS + `
 $v = Get-PowerValue 'SUB_VIDEO' 'VIDEOIDLE'
-$ch = @()
+$ch = @(); $nonFatto = $false
 if ($v.Count -eq 2) {
   $ac = $v[0] -gt 0 -and $v[0] -lt 180; $dc = $v[1] -gt 0 -and $v[1] -lt 120
   if ($ac -or $dc) {
@@ -801,9 +880,13 @@ if ($v.Count -eq 2) {
     $uv = ''; if ($plan) { $uv = New-UndoCmd $cmds 'spegnimento-schermo' 'Tempi di spegnimento dello schermo rimessi come prima.' }
     if (-not $uv) { Say 'Non sono riuscito a salvare i tempi di prima dello spegnimento dello schermo, quindi non li cambio.' }
     else {
-      if ($ac) { [void](Run-Hidden 'powercfg.exe' ('/setacvalueindex ' + $plan + ' SUB_VIDEO VIDEOIDLE 600')); $ch += ('con la corrente: da ' + $v[0] + ' secondi a 10 minuti') }
-      if ($dc) { [void](Run-Hidden 'powercfg.exe' ('/setdcvalueindex ' + $plan + ' SUB_VIDEO VIDEOIDLE 300')); $ch += ('a batteria: da ' + $v[1] + ' secondi a 5 minuti') }
+      if ($ac) { [void](Run-Hidden 'powercfg.exe' ('/setacvalueindex ' + $plan + ' SUB_VIDEO VIDEOIDLE 600')) }
+      if ($dc) { [void](Run-Hidden 'powercfg.exe' ('/setdcvalueindex ' + $plan + ' SUB_VIDEO VIDEOIDLE 300')) }
       [void](Run-Hidden 'powercfg.exe' '/setactive SCHEME_CURRENT')
+      # G7-10: "fatto" solo per quello che Windows ha cambiato davvero (rileggo)
+      $v2 = Get-PowerValue 'SUB_VIDEO' 'VIDEOIDLE'
+      if ($ac -and $v2.Count -eq 2 -and $v2[0] -eq 600) { $ch += ('con la corrente: da ' + $v[0] + ' secondi a 10 minuti') } elseif ($ac) { $nonFatto = $true }
+      if ($dc -and $v2.Count -eq 2 -and $v2[1] -eq 300) { $ch += ('a batteria: da ' + $v[1] + ' secondi a 5 minuti') } elseif ($dc) { $nonFatto = $true }
       Say-Undo $uv
     }
   }
@@ -812,66 +895,109 @@ $pol = Get-RegValue 'HKCU\Software\Policies\Microsoft\Windows\Control Panel\Desk
 $ina = Get-RegValue 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' 'InactivityTimeoutSecs'
 $k = 'HKCU\Control Panel\Desktop'
 $ss = [int](Get-RegValue $k 'ScreenSaveTimeOut')
-if (-not $pol -and (Get-RegValue $k 'ScreenSaveActive') -eq '1' -and $ss -gt 0 -and $ss -lt 120) { $u = Save-Undo $k @('ScreenSaveTimeOut') 'salvaschermo'; Set-RegValue $k 'ScreenSaveTimeOut' '600' 'String'; $ch += ('salvaschermo: da ' + $ss + ' secondi a 10 minuti'); Say-Undo $u }
-if ($ch.Count) { Say ('Fatto: ' + ($ch -join '; ') + '.') } else { Say 'Lo schermo non si spegneva troppo presto per le impostazioni di Windows.' }
+if (-not $pol -and (Get-RegValue $k 'ScreenSaveActive') -eq '1' -and $ss -gt 0 -and $ss -lt 120) {
+  # G7-10: copia prima, e "fatto" solo se Windows l'ha scritto davvero
+  $u = Save-Undo $k @('ScreenSaveTimeOut') 'salvaschermo'
+  if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza del salvaschermo, quindi non lo cambio.' }
+  elseif (Set-RegValue $k 'ScreenSaveTimeOut' '600' 'String') { $ch += ('salvaschermo: da ' + $ss + ' secondi a 10 minuti'); Say-Undo $u }
+  else { $nonFatto = $true }
+}
+if ($nonFatto) { Say 'Una parte dei tempi Windows non me l''ha lasciata cambiare.' }
+if ($ch.Count) { Say ('Fatto: ' + ($ch -join '; ') + '.') } elseif (-not $nonFatto) { Say 'Lo schermo non si spegneva troppo presto per le impostazioni di Windows.' }
 if ($pol -or $ina) { Say 'Il blocco dopo pochi minuti lo ha deciso l''ufficio (per sicurezza): non si può cambiare dal PC. Ricordati Win + L quando ti alzi.' }
 Say 'Per cambiare i tempi a piacere: Impostazioni > Sistema > Alimentazione > Schermo e sospensione.'
 `)},
-	{ID: "of_brightness", Name: "La luminosità cambia da sola", Desc: "Spegne la luminosità automatica di Windows (quella che scurisce lo schermo con il sensore di luce) e ti dice cosa altro la cambia. Puoi riaccenderla dalle impostazioni.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_brightness", Name: "La luminosità cambia da sola", Desc: "Spegne la luminosità automatica di Windows (quella che scurisce lo schermo con il sensore di luce) e ti dice cosa altro la cambia. Puoi riaccenderla dalle impostazioni.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(undoCmdPS + `
 $v = Get-PowerValue 'SUB_VIDEO' 'ADAPTBRIGHT'
 if ($v.Count -eq 2 -and ($v[0] -ne 0 -or $v[1] -ne 0)) {
-  [void](Run-Hidden 'powercfg.exe' '/setacvalueindex SCHEME_CURRENT SUB_VIDEO ADAPTBRIGHT 0')
-  [void](Run-Hidden 'powercfg.exe' '/setdcvalueindex SCHEME_CURRENT SUB_VIDEO ADAPTBRIGHT 0')
-  [void](Run-Hidden 'powercfg.exe' '/setactive SCHEME_CURRENT')
-  Say 'Spenta la luminosità automatica: lo schermo non si scurisce più da solo con la luce della stanza.'
-  Say 'Per riaccenderla: Impostazioni > Sistema > Schermo > Luminosità > "Modifica automaticamente la luminosità".'
+  # V1 (3.3.3): prima salvo i valori di prima del piano energetico in uso (doppio clic e tornano così)
+  $plan = [regex]::Match((@(powercfg.exe /getactivescheme 2>$null) -join ' '), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
+  $uv = ''
+  if ($plan) { $uv = New-UndoCmd @(('"%SystemRoot%\System32\powercfg.exe" /setacvalueindex ' + $plan + ' SUB_VIDEO ADAPTBRIGHT ' + [int64]$v[0]), ('"%SystemRoot%\System32\powercfg.exe" /setdcvalueindex ' + $plan + ' SUB_VIDEO ADAPTBRIGHT ' + [int64]$v[1]), '"%SystemRoot%\System32\powercfg.exe" /setactive SCHEME_CURRENT') 'luminosita-automatica' 'Luminosità automatica rimessa come prima.' }
+  if (-not $uv) { Say 'Non sono riuscito a salvare com''era la luminosità automatica, quindi non la cambio: spegnila tu nella finestra che ti apro.' }
+  else {
+    [void](Run-Hidden 'powercfg.exe' ('/setacvalueindex ' + $plan + ' SUB_VIDEO ADAPTBRIGHT 0'))
+    [void](Run-Hidden 'powercfg.exe' ('/setdcvalueindex ' + $plan + ' SUB_VIDEO ADAPTBRIGHT 0'))
+    [void](Run-Hidden 'powercfg.exe' '/setactive SCHEME_CURRENT')
+    # G7-10: "Spenta" solo se rileggendo è spenta davvero
+    $v2 = Get-PowerValue 'SUB_VIDEO' 'ADAPTBRIGHT'
+    if ($v2.Count -eq 2 -and $v2[0] -eq 0 -and $v2[1] -eq 0) { Say 'Spenta la luminosità automatica: lo schermo non si scurisce più da solo con la luce della stanza.'; Say-UndoCmd $uv }
+    else { Say 'Windows non mi ha lasciato spegnere la luminosità automatica: spegnila tu nella finestra che ti apro.'; [Console]::Out.WriteLine('FAILED') }
+  }
 } elseif ($v.Count -eq 2) { Say 'La luminosità automatica di Windows era già spenta.' }
 else { Say 'Questo PC non ha la luminosità automatica (succede con i monitor da scrivania).' }
 Say 'Altre cose che cambiano la luminosità: il "Risparmio energia" a batteria (la abbassa), e su alcuni portatili il programma della scheda video (Intel: "Risparmio energetico display"; AMD: "Vari-Bright"). Spegnili lì se succede ancora.'
 Open-User 'ms-settings:display'
 `)},
-	{ID: "of_snip", Name: "Win + Maiusc + S (cattura dello schermo) non funziona", Desc: "Controlla che lo Strumento di cattura ci sia e funzioni, fa catturare lo schermo anche con il tasto Stamp e ti dice dove finiscono le catture. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_snip", Profilo: true, Name: "Win + Maiusc + S (cattura dello schermo) non funziona", Desc: "Controlla che lo Strumento di cattura ci sia e funzioni, fa catturare lo schermo anche con il tasto Stamp e ti dice dove finiscono le catture. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 if ((Get-RegValue 'HKLM\SOFTWARE\Policies\Microsoft\TabletPC' 'DisableSnippingTool') -eq 1) { Say 'Lo Strumento di cattura è stato spento dall''ufficio: non si può riaccendere dal PC. Chiedi all''assistenza.'; return }
 $pk = @(Get-AppxPackage -Name 'Microsoft.ScreenSketch' -ErrorAction SilentlyContinue)
 if (-not $pk.Count) { Say 'Lo Strumento di cattura non è installato: te lo apro nel Microsoft Store (è gratis, di Microsoft). Installalo e riprova.'; Open-User 'ms-windows-store://pdp/?productid=9MZ95KL8MR0L'; return }
-Get-MyProcess ScreenSketch, SnippingTool, ScreenClippingHost | Stop-Process -Force -ErrorAction SilentlyContinue
+# 3.3.3: chiudo con la forza solo se non risponde; se risponde gli chiedo di chiudersi (una cattura non salvata la chiede)
+foreach ($sp in @(Get-MyProcess ScreenSketch, SnippingTool, ScreenClippingHost)) { if ($sp.Responding) { try { [void]$sp.CloseMainWindow() } catch {} } else { $sp | Stop-Process -Force -ErrorAction SilentlyContinue } }
 $man = Join-Path $pk[0].InstallLocation 'AppxManifest.xml'
 if (Test-Path -LiteralPath $man) { try { Add-AppxPackage -DisableDevelopmentMode -Register $man -ErrorAction Stop; Say 'Strumento di cattura rimesso a posto.' } catch {} }
 $k = 'HKCU\Control Panel\Keyboard'
-if ((Get-RegValue $k 'PrintScreenKeyForSnippingEnabled') -ne 1) { $u = Save-Undo $k @('PrintScreenKeyForSnippingEnabled') 'tasto-stamp'; Set-RegValue $k 'PrintScreenKeyForSnippingEnabled' 1 'DWord'; Say 'Ora anche il tasto Stamp (PrtSc) apre la cattura dello schermo (vale dal prossimo accesso a Windows).'; Say-Undo $u }
+if ((Get-RegValue $k 'PrintScreenKeyForSnippingEnabled') -ne 1) {
+  $u = Save-Undo $k @('PrintScreenKeyForSnippingEnabled') 'tasto-stamp'
+  # 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+  if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.' }
+  elseif (-not (Set-RegValue $k 'PrintScreenKeyForSnippingEnabled' 1 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.' }
+  else { Say 'Ora anche il tasto Stamp (PrtSc) apre la cattura dello schermo (vale dal prossimo accesso a Windows).'; Say-Undo $u }
+}
 Say 'Dove finiscono le catture: vengono copiate (incollale con Ctrl + V in Word, Outlook, Teams) e in Windows 11 si salvano anche in Immagini > Screenshot.'
 Say 'Se premendo Win + Maiusc + S non succede niente: controlla che il tasto Windows funzioni (c''è "Il tasto Windows non funziona").'
 `)},
-	{ID: "of_usb_drop", Name: "Mouse, chiavette o periferiche USB si staccano da sole", Desc: "Spegne il risparmio energetico delle porte USB, la causa più comune di mouse, tastiere, chiavette e docking che si staccano. Consuma pochissimo in più. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
-$v = Get-PowerValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
-if ($v.Count -eq 2 -and ($v[0] -ne 0 -or $v[1] -ne 0)) {
-  [void](Run-Hidden 'powercfg.exe' '/setacvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0')
-  [void](Run-Hidden 'powercfg.exe' '/setdcvalueindex SCHEME_CURRENT 2a737441-1930-4402-8d77-b2bebba308a3 48e6b7a6-50f5-4782-a5d4-53bb8f07e226 0')
+	{ID: "of_usb_drop", Name: "Mouse, chiavette o periferiche USB si staccano da sole", Desc: "Spegne il risparmio energetico delle porte USB, la causa più comune di mouse, tastiere, chiavette e docking che si staccano. Consuma pochissimo in più. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(undoCmdPS + `
+$sub = '2a737441-1930-4402-8d77-b2bebba308a3'; $set = '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
+$v = Get-PowerValue $sub $set
+$cambiaSosp = $v.Count -eq 2 -and ($v[0] -ne 0 -or $v[1] -ne 0)
+$porte = @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object { $_.InstanceName -match '^USB\\ROOT_HUB' -and $_.Enable -and $_.InstanceName -notmatch '["%]' })
+# V1 (3.3.3): prima di cambiare salvo com'erano (sospensione selettiva del piano in uso e porte USB) in
+# un file: doppio clic e tornano così. Senza il file non cambio niente.
+$plan = [regex]::Match((@(powercfg.exe /getactivescheme 2>$null) -join ' '), '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
+$cmds = @()
+if ($cambiaSosp -and $plan) { $cmds += @(('"%SystemRoot%\System32\powercfg.exe" /setacvalueindex ' + $plan + ' ' + $sub + ' ' + $set + ' ' + [int64]$v[0]), ('"%SystemRoot%\System32\powercfg.exe" /setdcvalueindex ' + $plan + ' ' + $sub + ' ' + $set + ' ' + [int64]$v[1]), '"%SystemRoot%\System32\powercfg.exe" /setactive SCHEME_CURRENT') }
+if ($porte.Count) { $cmds += ('powershell.exe -NoProfile -Command "Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable | Where-Object { @(' + (($porte | ForEach-Object { '''' + ([string]$_.InstanceName -replace "'", "''") + '''' }) -join ',') + ') -contains $_.InstanceName } | Set-CimInstance -Property @{ Enable = $true }"') }
+$u = ''
+if ($cmds.Count) {
+  $u = New-UndoCmd $cmds 'usb-risparmio' 'Risparmio energetico delle porte USB rimesso come prima.'
+  if (-not $u) { Say 'Non sono riuscito a salvare com''era il risparmio energetico delle porte USB, quindi non lo cambio.'; $cambiaSosp = $false; $porte = @() }
+}
+if ($cambiaSosp -and -not $plan) { Say 'Non sono riuscito a salvare com''era il risparmio energetico delle porte USB, quindi non lo cambio.'; $cambiaSosp = $false }
+$fatto = $false
+if ($cambiaSosp) {
+  [void](Run-Hidden 'powercfg.exe' ('/setacvalueindex ' + $plan + ' ' + $sub + ' ' + $set + ' 0'))
+  [void](Run-Hidden 'powercfg.exe' ('/setdcvalueindex ' + $plan + ' ' + $sub + ' ' + $set + ' 0'))
   [void](Run-Hidden 'powercfg.exe' '/setactive SCHEME_CURRENT')
-  Say 'Spenta la "sospensione selettiva USB": Windows non spegne più le porte USB per risparmiare.'
-} else { Say 'La sospensione selettiva USB era già spenta.' }
+  # G7-10: "Spenta" solo se rileggendo è spenta davvero
+  $v2 = Get-PowerValue $sub $set
+  if ($v2.Count -eq 2 -and $v2[0] -eq 0 -and $v2[1] -eq 0) { Say 'Spenta la "sospensione selettiva USB": Windows non spegne più le porte USB per risparmiare.'; $fatto = $true }
+  else { Say 'Windows non mi ha lasciato spegnere la "sospensione selettiva USB".'; [Console]::Out.WriteLine('FAILED') }
+} elseif ($v.Count -eq 2 -and $v[0] -eq 0 -and $v[1] -eq 0) { Say 'La sospensione selettiva USB era già spenta.' }
 $n = 0
-foreach ($d in @(Get-CimInstance -Namespace root\wmi -ClassName MSPower_DeviceEnable -ErrorAction SilentlyContinue | Where-Object { $_.InstanceName -match '^USB\\ROOT_HUB' -and $_.Enable })) { try { Set-CimInstance -InputObject $d -Property @{ Enable = $false } -ErrorAction Stop; $n++ } catch {} }
-if ($n) { Say ('Anche ' + $n + ' porte USB principali non verranno più spente per risparmiare energia.') }
+foreach ($d in $porte) { try { Set-CimInstance -InputObject $d -Property @{ Enable = $false } -ErrorAction Stop; $n++ } catch {} }
+if ($n) { Say ('Anche ' + $n + ' porte USB principali non verranno più spente per risparmiare energia.'); $fatto = $true }
 $r = Restart-BadDevices 'USB'
 Say 'Se si staccano ancora: prova un''altra porta (meglio quelle dietro sul fisso), evita le prolunghe e gli hub senza alimentatore, e per i mouse senza filo cambia la pila.'
-Say 'Per tornare come prima: Pannello di controllo > Opzioni risparmio energia > Modifica impostazioni combinazione > Cambia impostazioni avanzate risparmio energia > Impostazioni USB > Sospensione selettiva: Attivata. Per le porte: Gestione dispositivi > Controller USB > Hub radice USB > Risparmio energia > spunta "Consenti al computer di spegnere il dispositivo".'
+if ($fatto) { Say-UndoCmd $u } elseif ($u) { Remove-Safe $u }  # H04 (3.3.3): niente file "per tornare" se non è cambiato niente
 `)},
 
 	// ---------- Mouse, tastiera e portatile ----------
-	{ID: "of_mouse", Name: "Il mouse va troppo piano, troppo veloce o il doppio clic non va", Desc: "Rimette velocità del puntatore, doppio clic e rotellina come quando Windows è nuovo (con copia di sicurezza) e ti dice se i tasti del mouse sono invertiti.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_mouse", Profilo: true, Name: "Il mouse va troppo piano, troppo veloce o il doppio clic non va", Desc: "Rimette velocità del puntatore, doppio clic e rotellina come quando Windows è nuovo (con copia di sicurezza) e ti dice se i tasti del mouse sono invertiti.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $b1 = Backup-Reg 'HKCU\Control Panel\Mouse' 'mouse'
 $b2 = Save-Undo 'HKCU\Control Panel\Desktop' @('WheelScrollLines') 'mouse-rotellina' # solo la rotellina, non sfondo e scala dello schermo (sorpresa-57)
 if (-not $b1 -or -not $b2) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente. Ti apro le impostazioni del mouse.'; Open-User 'ms-settings:mousetouchpad'; return }
 if (-not (Use-Input)) { Say 'Windows non mi ha lasciato cambiare le impostazioni del mouse. Te le apro.'; Open-User 'ms-settings:mousetouchpad'; return }
-[TassoInput]::Mouse()
+# 3.3.3: "Fatto" solo se Windows ha accettato le impostazioni
+if (-not [TassoInput]::Mouse()) { Say 'Windows non mi ha lasciato cambiare le impostazioni del mouse. Te le apro.'; Open-User 'ms-settings:mousetouchpad'; Say ('Per tornare come prima: doppio clic su ' + $b1 + ' e su ' + $b2 + ', poi esci e rientra in Windows.'); [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: velocità del puntatore media, doppio clic normale, "precisione del puntatore" accesa e rotellina a 3 righe. Si vede subito.'
 if (-not $TassoUfficio) { Say '(Se giochi e avevi spento la precisione per la mira, rispegnila con "La mira con il mouse non è precisa".)' }
 if ((Get-RegValue 'HKCU\Control Panel\Mouse' 'SwapMouseButtons') -eq '1') { Say 'I tasti del mouse sono invertiti (impostazione per mancini): se non l''hai scelto tu, Impostazioni > Bluetooth e dispositivi > Mouse > "Pulsante principale del mouse": Sinistro.' }
 Say 'Se il puntatore salta o si blocca: mouse senza filo con la pila scarica o ricevitore lontano (mettilo in una porta davanti), oppure il tappetino/la superficie (vetro e superfici lucide non vanno bene).'
 Say ('Per tornare come prima: doppio clic su ' + $b1 + ' e su ' + $b2 + ', poi esci e rientra in Windows.')
 `)},
-	{ID: "of_touchpad", Name: "Il touchpad del portatile non funziona", Desc: "Riaccende il touchpad se era spento in Gestione dispositivi, riavvia il suo driver e ti dice dove si accende in Windows e quale tasto Fn lo spegne.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+	{ID: "of_touchpad", Profilo: true, Name: "Il touchpad del portatile non funziona", Desc: "Riaccende il touchpad se era spento in Gestione dispositivi, riavvia il suo driver e ti dice dove si accende in Windows e quale tasto Fn lo spegne.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
 $tp = @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Class -match 'Mouse|HIDClass' -and $_.FriendlyName -match 'touch ?pad|TouchPad|Precision|I2C HID|Synaptics|ELAN|Alps' })
 if (-not $tp.Count) { Say 'Windows non vede nessun touchpad. Se è un portatile: riavvia il PC; se non torna, manca il driver (in Tasso: "Driver di tutto il PC" in Risolvi un problema) o è un problema del touchpad.'; return }
 # La causa più comune: l'interruttore "Touchpad" spento nelle Impostazioni di Windows.
@@ -880,11 +1006,19 @@ $rif = 0
 foreach ($d in $tp) {
   if ([string]$d.Status -ne 'OK') {
     $id = [string]$d.InstanceId
+    # G7-11: "I2C HID" e "Precision" sono anche i nomi di molti schermi tattili (spenti apposta da chi
+    # non li usa): quelli non li riaccendo da solo, dico come si fa.
+    if ($d.FriendlyName -notmatch 'touch ?pad|TouchPad|Synaptics|ELAN|Alps') { Say ('Un dispositivo "' + $d.FriendlyName + '" è spento o bloccato: può essere il touchpad o lo schermo tattile, quindi non lo riaccendo da solo. Se è il touchpad: Start > scrivi "Gestione dispositivi" > Dispositivi HID > tasto destro > Abilita dispositivo.'); $rif++; continue }
     if ($id -match '^[A-Za-z0-9\\&_.{}#\- ]{3,300}$') {
       if (-not $TassoAdmin) { Say ('Il touchpad è spento o bloccato in Windows (' + $d.FriendlyName + '): lo può riaccendere solo un amministratore.'); $rif++; continue }
       [void](Run-Hidden 'pnputil.exe' ('/enable-device "' + $id + '"'))
       [void](Run-Hidden 'pnputil.exe' ('/restart-device "' + $id + '"'))
-      Say ('Riacceso e riavviato: ' + $d.FriendlyName); $rif++
+      # 3.3.3: "riacceso" solo se rileggendo il touchpad risulta OK
+      Start-Sleep -Seconds 1
+      $ri = Get-PnpDevice -InstanceId $id -ErrorAction SilentlyContinue
+      if ($ri -and [string]$ri.Status -eq 'OK') { Say ('Riacceso e riavviato: ' + $d.FriendlyName) }
+      else { Say ('Il touchpad è spento o bloccato in Windows (' + $d.FriendlyName + '): non sono riuscito a farlo ripartire. Riavvia il PC; se non torna, manca il driver (in Tasso: "Driver di tutto il PC" in Risolvi un problema).') }
+      $rif++
     }
   }
 }
@@ -901,13 +1035,14 @@ $on = { param($v) try { return (([long]$v) -band 2) -ne 0 } catch { return $fals
 if ((& $on $v1) -and (& $on $v2)) { Say 'Il Bloc Num era già impostato acceso all''avvio.'; Say 'Se si spegne lo stesso, lo decide il BIOS del PC (voce "NumLock" o "Boot Up NumLock State") o l''Avvio rapido: prova "Spegnendo il PC i problemi non spariscono".'; return }
 $u1 = Save-Undo $k1 @('InitialKeyboardIndicators') 'bloc-num-avvio'
 $u2 = Save-Undo $k2 @('InitialKeyboardIndicators') 'bloc-num-utente'
-Set-RegValue $k1 'InitialKeyboardIndicators' '2147483650' 'String'
-Set-RegValue $k2 'InitialKeyboardIndicators' '2' 'String'
+# 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+if (-not $u1 -or -not $u2) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue $k1 'InitialKeyboardIndicators' '2147483650' 'String') -or -not (Set-RegValue $k2 'InitialKeyboardIndicators' '2' 'String')) { Say 'Windows non mi lascia cambiare questa voce.'; Say-Undo $u1; Say-Undo $u2; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: alla prossima accensione il tastierino numerico parte acceso (anche nella schermata del PIN).'
 Say 'Sui portatili senza tastierino a parte non serve: lì i numeri sono sopra le lettere.'
 Say-Undo $u1; Say-Undo $u2
 `)},
-	{ID: "of_sticky", Name: "La tastiera fa bip, scrive lento o i tasti restano premuti", Desc: "Spegne Tasti permanenti, Filtro tasti e Segnali acustici (si accendono per sbaglio premendo Maiusc 5 volte o tenendolo premuto) e le loro scorciatoie. Con copia di sicurezza.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_sticky", Profilo: true, Name: "La tastiera fa bip, scrive lento o i tasti restano premuti", Desc: "Spegne Tasti permanenti, Filtro tasti e Segnali acustici (si accendono per sbaglio premendo Maiusc 5 volte o tenendolo premuto) e le loro scorciatoie. Con copia di sicurezza.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $b = Backup-Reg 'HKCU\Control Panel\Accessibility' 'tasti-accessibilita'
 if (-not $b) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente. Ti apro le impostazioni della tastiera.'; Open-User 'ms-settings:easeofaccess-keyboard'; return }
 if (-not (Use-Input)) { Say 'Windows non mi ha lasciato cambiarle: te le apro.'; Open-User 'ms-settings:easeofaccess-keyboard'; return }
@@ -915,34 +1050,53 @@ $r = [TassoInput]::Keys()
 $m = @{}; foreach ($p in ($r -split ';')) { $kv = $p -split '=', 2; if ($kv.Count -eq 2) { $m[$kv[0]] = $kv[1] } }
 $names = @{ sticky = 'Tasti permanenti (i tasti Maiusc, Ctrl e Alt restano premuti)'; filter = 'Filtro tasti (la tastiera scrive lenta o ignora i tasti)'; toggle = 'Segnali acustici (bip con Bloc Maiusc e Bloc Num)' }
 $was = @(); $hk = @()
-foreach ($x in 'sticky', 'filter', 'toggle') { if ($m[$x] -eq 'on') { $was += $names[$x] } elseif ($m[$x] -eq 'hk') { $hk += $x } }
-if ($was.Count) { Say ('Erano accesi e li ho spenti: ' + ($was -join '; ') + '.') } else { Say 'Tasti permanenti, Filtro tasti e Segnali acustici erano spenti.' }
+$ko = @()
+foreach ($x in 'sticky', 'filter', 'toggle') { if ($m[$x] -eq 'on') { $was += $names[$x] } elseif ($m[$x] -eq 'hk') { $hk += $x } elseif ($m[$x] -eq 'ko') { $ko += $x } }
+# 3.3.3: quelli che Windows non ha lasciato spegnere non li dico "spenti"
+if ($ko.Count) { Say 'Windows non mi ha lasciato cambiarle: te le apro.'; Open-User 'ms-settings:easeofaccess-keyboard'; [Console]::Out.WriteLine('FAILED') }
+if ($was.Count) { Say ('Erano accesi e li ho spenti: ' + ($was -join '; ') + '.') } elseif (-not $ko.Count) { Say 'Tasti permanenti, Filtro tasti e Segnali acustici erano spenti.' }
 if ($was.Count -or $hk.Count) { Say 'Spente anche le scorciatoie che li accendono per sbaglio (Maiusc 5 volte, Maiusc tenuto premuto 8 secondi).' }
 Say 'Se un tasto resta davvero incastrato o scrive da solo, è la tastiera: pulisci sotto il tasto o prova un''altra tastiera.'
 Say ('Per tornare come prima: doppio clic su ' + $b + ', poi esci e rientra in Windows.')
 `)},
 	{ID: "of_win_key", SoloAdmin: true, Name: "Il tasto Windows non funziona", Desc: "Controlla se il tasto Windows è bloccato da un'impostazione e lo sblocca (se non l'ha deciso l'ufficio), con copia di sicurezza. Ti dice anche il blocco \"Gaming\" che hanno molte tastiere.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
-$fixed = @(); $reboot = $false; $ufficio = $false
+$fixed = @(); $reboot = $false; $ufficio = $false; $nok = $false
 $k = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer'
 if ((Get-RegValue $k 'NoWinKeys') -eq 1) {
   # NoWinKeys sta fra i criteri (Policies): su un PC dell'azienda (dominio o Intune) l'ha messo l'ufficio, non lo tolgo.
-  if (Test-PcGestito) { $ufficio = $true; Say 'Il blocco del tasto Windows l''ha messo l''ufficio (regola del PC): non lo tolgo. Chiedi all''assistenza.' }
+  if (Test-PcGestito) { Say 'Il blocco del tasto Windows l''ha messo l''ufficio (regola del PC): non lo tolgo. Chiedi all''assistenza.'; $ufficio = $true }  # 3.3.3: ordine come vuole TestGiro10Motore
   else {
     $u = Save-Undo $k @('NoWinKeys') 'tasto-windows'
-    Remove-ItemProperty -LiteralPath ('Registry::' + (Get-FullKey $k)) -Name NoWinKeys -ErrorAction SilentlyContinue
-    $fixed += 'blocco delle scorciatoie con il tasto Windows'; Say-Undo $u
+    # 3.3.3: senza copia non tolgo niente, e "sbloccato" solo se rileggendo il blocco non c'è più
+    if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; $nok = $true }
+    else {
+      Remove-ItemProperty -LiteralPath ('Registry::' + (Get-FullKey $k)) -Name NoWinKeys -ErrorAction SilentlyContinue
+      if ($null -ne (Get-RegValue $k 'NoWinKeys')) { Say 'Windows non mi lascia cambiare questa voce.'; $nok = $true } else { $fixed += 'blocco delle scorciatoie con il tasto Windows'; Say-Undo $u }
+    }
   }
 }
 $sk = 'HKLM\SYSTEM\CurrentControlSet\Control\Keyboard Layout'
 $map = Get-RegValue $sk 'Scancode Map'
 if ($map) {
-  $hex = (@($map) | ForEach-Object { '{0:x2}' -f $_ }) -join ''
-  if ($hex -match '00005be0|00005ce0') {
+  # 3.3.3: leggo le voci vere (dal byte 12, 4 byte ciascuna: tasto nuovo, tasto di prima), non una
+  # ricerca nel testo che poteva trovare pezzi di due voci vicine. Tasto Windows (E05B/E05C) spento = 0000.
+  $bm = [byte[]]@($map); $winOff = $false
+  if ($bm.Length -ge 16) {
+    $cnt = [BitConverter]::ToUInt32($bm, 8)
+    for ($i = 0; $i -lt $cnt -and (12 + 4 * $i + 3) -lt $bm.Length; $i++) {
+      $o = 12 + 4 * $i
+      if ($bm[$o] -eq 0 -and $bm[$o + 1] -eq 0 -and $bm[$o + 3] -eq 0xE0 -and ($bm[$o + 2] -eq 0x5B -or $bm[$o + 2] -eq 0x5C)) { $winOff = $true }
+    }
+  }
+  if ($winOff) {
     $b = Backup-Reg $sk 'tasto-windows-tastiera'
-    if ($b) { Remove-ItemProperty -LiteralPath ('Registry::' + (Get-FullKey $sk)) -Name 'Scancode Map' -ErrorAction SilentlyContinue; $fixed += 'tasto Windows spento da un programma (vale dopo il riavvio)'; $reboot = $true; Say 'Nota: se avevi cambiato anche altri tasti con un programma (per esempio Bloc Maiusc), quella modifica è stata tolta insieme.'; Say ('Per tornare come prima: doppio clic su ' + $b) }
+    if (-not $b) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; $nok = $true }  # 3.3.3
+    if ($b) { Remove-ItemProperty -LiteralPath ('Registry::' + (Get-FullKey $sk)) -Name 'Scancode Map' -ErrorAction SilentlyContinue }
+    if ($b -and $null -ne (Get-RegValue $sk 'Scancode Map')) { Say 'Windows non mi lascia cambiare questa voce.'; $nok = $true }  # 3.3.3: rilettura
+    elseif ($b) { $fixed += 'tasto Windows spento da un programma (vale dopo il riavvio)'; $reboot = $true; Say 'Nota: se avevi cambiato anche altri tasti con un programma (per esempio Bloc Maiusc), quella modifica è stata tolta insieme.'; Say ('Per tornare come prima: doppio clic su ' + $b) }
   }
 }
-if ($fixed.Count) { Say ('Sbloccato: ' + ($fixed -join '; ') + '.') } elseif (-not $ufficio) { Say 'In Windows il tasto non è bloccato.' }
+if ($fixed.Count) { Say ('Sbloccato: ' + ($fixed -join '; ') + '.') } elseif (-not $ufficio -and -not $nok) { Say 'In Windows il tasto non è bloccato.' }
 Say 'Molte tastiere (soprattutto da gioco) hanno un tasto o una lucina "Win Lock" o "Game Mode", oppure si sblocca con Fn + tasto Windows: premili.'
 Say 'Se il tasto funziona ma il menu Start non si apre, usa "Ricerca e menu Start bloccati".'
 if ($reboot) { [Console]::Out.WriteLine('REBOOT') }
@@ -970,25 +1124,33 @@ Say 'Consigli: accendi "Risparmio energia" quando scende sotto il 30% (centro no
 Say 'Se il portatile sta sempre in carica sulla scrivania, molti hanno la funzione "carica fino all''80%" (nel programma del produttore: Lenovo Vantage, MyASUS, Dell Power Manager, HP): la fa durare più anni.'
 Open-User 'ms-settings:batterysaver'
 `)},
-	{ID: "of_clipboard_history", Name: "Voglio ritrovare le cose copiate prima (Win + V)", Desc: "Accende la cronologia degli appunti: con Win + V ritrovi le ultime cose copiate, testi e immagini. Resta solo su questo PC. Puoi spegnerla quando vuoi.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_clipboard_history", Profilo: true, Name: "Voglio ritrovare le cose copiate prima (Win + V)", Desc: "Accende la cronologia degli appunti: con Win + V ritrovi le ultime cose copiate, testi e immagini. Resta solo su questo PC. Puoi spegnerla quando vuoi.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 if ((Get-RegValue 'HKLM\SOFTWARE\Policies\Microsoft\Windows\System' 'AllowClipboardHistory') -eq 0) { Say 'La cronologia degli appunti è stata spenta dall''ufficio: non si può accendere dal PC.'; return }
 $k = 'HKCU\Software\Microsoft\Clipboard'
 if ((Get-RegValue $k 'EnableClipboardHistory') -eq 1) { Say 'La cronologia degli appunti era già accesa: premi Win + V per vederla.' }
-else { $u = Save-Undo $k @('EnableClipboardHistory') 'cronologia-appunti'; Set-RegValue $k 'EnableClipboardHistory' 1 'DWord'; Say 'Fatto: da ora premi Win + V e ritrovi le ultime 25 cose copiate (da adesso in poi). Clicca su una per incollarla.'; Say-Undo $u }
+else {
+  $u = Save-Undo $k @('EnableClipboardHistory') 'cronologia-appunti'
+  # 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+  if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+  if (-not (Set-RegValue $k 'EnableClipboardHistory' 1 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
+  Say 'Fatto: da ora premi Win + V e ritrovi le ultime 25 cose copiate (da adesso in poi). Clicca su una per incollarla.'; Say-Undo $u
+}
 Say 'Con la puntina fissi le cose che incolli spesso (indirizzo, IBAN, firma): restano anche dopo il riavvio.'
 Say 'Attenzione: se copi una password finisce nella cronologia. Per toglierla: Win + V > tre puntini > Elimina (o "Cancella tutto").'
 `)},
 
 	// ---------- Windows ----------
-	{ID: "of_desktop_icons", Name: "Le icone del desktop sono sparite", Desc: "Rifà vedere le icone del desktop se erano nascoste, rimette il Cestino (e Questo PC, se era stato tolto) e ti dice se il desktop è finito dentro OneDrive. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_desktop_icons", Profilo: true, Name: "Le icone del desktop sono sparite", Desc: "Rifà vedere le icone del desktop se erano nascoste, rimette il Cestino (e Questo PC, se era stato tolto) e ti dice se il desktop è finito dentro OneDrive. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
 $ch = @()
 $k = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
-if ((Get-RegValue $k 'HideIcons') -eq 1) { $u = Save-Undo $k @('HideIcons') 'icone-desktop'; Set-RegValue $k 'HideIcons' 0 'DWord'; $ch += 'le icone del desktop erano nascoste (Visualizza > Mostra icone del desktop)'; Say-Undo $u }
+# 3.3.3: solo con la copia per tornare indietro e solo se Windows l'ha scritto davvero
+if ((Get-RegValue $k 'HideIcons') -eq 1) { $u = Save-Undo $k @('HideIcons') 'icone-desktop'; if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.' } elseif (Set-RegValue $k 'HideIcons' 0 'DWord') { $ch += 'le icone del desktop erano nascoste (Visualizza > Mostra icone del desktop)'; Say-Undo $u } else { Say 'Windows non mi lascia cambiare questa voce.' } }
 $hk = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel'
 $ids = @{ '{20D04FE0-3AEA-1069-A2D8-08002B30309D}' = 'Questo PC'; '{645FF040-5081-101B-9F08-00AA002F954E}' = 'Cestino' }
 $back = @()
 foreach ($id in $ids.Keys) { if ((Get-RegValue $hk $id) -eq 1) { $back += $id } }
-if ($back.Count) { $u = Save-Undo $hk $back 'icone-sistema-desktop'; foreach ($id in $back) { Set-RegValue $hk $id 0 'DWord' }; $ch += ('rimesse sul desktop: ' + (($back | ForEach-Object { $ids[$_] }) -join ' e ')); Say-Undo $u }
+if ($back.Count) { $u = Save-Undo $hk $back 'icone-sistema-desktop'; if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; $back = @() }; $back = @($back | Where-Object { Set-RegValue $hk $_ 0 'DWord' }) }
+if ($back.Count) { $ch += ('rimesse sul desktop: ' + (($back | ForEach-Object { $ids[$_] }) -join ' e ')); Say-Undo $u }
 if ((Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\ImmersiveShell' 'TabletMode') -eq 1) { Say 'Il PC è in "modalità tablet", che nasconde il desktop: spegnila dal centro notifiche in basso a destra.' }
 if ($ch.Count) { Say ('Sistemato: ' + ($ch -join '; ') + '. Riavvio Esplora file...'); Restart-Explorer } else { Say 'Le icone del desktop non erano nascoste.' }
 $desk = [Environment]::GetFolderPath('Desktop')
@@ -996,14 +1158,16 @@ $n = @(Get-ChildItem -LiteralPath $desk -Force -ErrorAction SilentlyContinue | W
 if ($desk -match 'OneDrive') { Say ('Il tuo desktop è dentro OneDrive (' + $desk + '): ci sono ' + $n + ' elementi. Se ne mancano, guarda in OneDrive online o nel suo Cestino; se sei su un altro PC, i file si scaricano quando OneDrive ha finito di sincronizzare.') }
 else { Say ('Sul desktop ci sono ' + $n + ' elementi (in ' + $desk + ').') }
 `)},
-	{ID: "of_taskbar_hidden", Name: "La barra in basso si nasconde da sola", Desc: "Spegne \"Nascondi automaticamente la barra delle applicazioni\", così la barra con Start e i programmi aperti resta sempre visibile. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_taskbar_hidden", Profilo: true, Name: "La barra in basso si nasconde da sola", Desc: "Spegne \"Nascondi automaticamente la barra delle applicazioni\", così la barra con Start e i programmi aperti resta sempre visibile. Puoi tornare indietro.", Level: 0, Minutes: 0.2, Timeout: time.Minute, Script: ofs2(`
 $k = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StuckRects3'
 $v = Get-RegValue $k 'Settings'
 if (-not $v -or @($v).Count -lt 9) { Say 'Non trovo le impostazioni della barra: aprile da tasto destro sulla barra > Impostazioni della barra delle applicazioni.'; Open-User 'ms-settings:taskbar'; return }
 if ((($v[8]) -band 1) -eq 0) { Say 'La barra non è impostata per nascondersi. Se sparisce lo stesso, usa "Barra in basso bloccata o icone sparite".'; return }
 $u = Save-Undo $k @('Settings') 'barra-nascosta'
+# 3.3.3: senza copia non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
 $v[8] = $v[8] -band 0xFE
-Set-RegValue $k 'Settings' ([byte[]]$v) 'Binary'
+if (-not (Set-RegValue $k 'Settings' ([byte[]]$v) 'Binary')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: la barra non si nasconde più. Riavvio Esplora file...'
 Restart-Explorer
 Say-Undo $u
@@ -1037,14 +1201,16 @@ if ($up.TotalDays -gt 5) { Say ('Il PC non si riavvia da ' + [int]$up.TotalDays 
 $k = 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power'
 if ((Get-RegValue $k 'HiberbootEnabled') -eq 0) { Say 'L''Avvio rapido era già spento: "Arresta il sistema" spegne davvero il PC.'; return }
 $u = Save-Undo $k @('HiberbootEnabled') 'avvio-rapido'
-Set-RegValue $k 'HiberbootEnabled' 0 'DWord'
+# 3.3.3: senza copia per tornare indietro non cambio niente, e "Fatto" solo se Windows l'ha scritto davvero (Set-RegValue rilegge)
+if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
+if (-not (Set-RegValue $k 'HiberbootEnabled' 0 'DWord')) { Say 'Windows non mi lascia cambiare questa voce.'; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Fatto: spento l''Avvio rapido. Prima, con "Arresta il sistema", Windows non si spegneva del tutto (era come una pausa): per questo i problemi restavano.'
 Say 'Ora spegnere e riaccendere è come riavviare. Risolve anche aggiornamenti che non finiscono, chiavette e stampanti non viste dopo l''accensione.'
 Say-Undo $u
 `)},
 
 	// ---------- OneDrive, account e sicurezza ----------
-	{ID: "of_onedrive_conflict", Name: "In OneDrive ci sono file doppi con il nome del PC", Desc: "Trova le copie che OneDrive crea quando lo stesso file viene cambiato in due posti (es. \"Offerta-PCUFFICIO.docx\") e te le elenca in un file, così scegli tu quale tenere. Non cancella niente. Controlla e spiega.", Level: 0, Minutes: 0.5, Timeout: 5 * time.Minute, Script: ofs2(`
+	{ID: "of_onedrive_conflict", Profilo: true, Name: "In OneDrive ci sono file doppi con il nome del PC", Desc: "Trova le copie che OneDrive crea quando lo stesso file viene cambiato in due posti (es. \"Offerta-PCUFFICIO.docx\") e te le elenca in un file, così scegli tu quale tenere. Non cancella niente. Controlla e spiega.", Level: 0, Minutes: 0.5, Timeout: 5 * time.Minute, Script: ofs2(`
 $roots = Get-OneDriveRoots
 if (-not $roots.Count) { Say 'OneDrive non è configurato su questo PC.'; return }
 $pc = [regex]::Escape($env:COMPUTERNAME)
@@ -1077,7 +1243,7 @@ else { Say 'In Impostazioni > Attivazione premi "Risoluzione dei problemi"; se h
 Say 'Attenzione ai programmi e ai siti che "attivano gratis": sono pirateria e spesso contengono virus.'
 Open-User 'ms-settings:activation'
 `)},
-	{ID: "of_temp_profile", Name: "Sono entrato con un \"profilo temporaneo\" (desktop vuoto)", Desc: "Controlla se Windows ti ha fatto entrare con un profilo temporaneo e ti dice dov'è il tuo profilo vero: i tuoi file di solito sono ancora tutti lì. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
+	{ID: "of_temp_profile", Profilo: true, Name: "Sono entrato con un \"profilo temporaneo\" (desktop vuoto)", Desc: "Controlla se Windows ti ha fatto entrare con un profilo temporaneo e ti dice dov'è il tuo profilo vero: i tuoi file di solito sono ancora tutti lì. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $pl = 'HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\'
 $temp = ($env:USERPROFILE -match '\\TEMP(\.[^\\]*)?$')
@@ -1108,6 +1274,8 @@ if ($isDom) {
   try {
     $un = $env:USERNAME -replace '\\', '\5c' -replace '\*', '\2a' -replace '\(', '\28' -replace '\)', '\29'
     $ds = New-Object DirectoryServices.DirectorySearcher
+    # 3.3.3: fuori ufficio senza VPN il server non risponde: al massimo 15 secondi
+    $ds.ClientTimeout = [TimeSpan]::FromSeconds(15); $ds.ServerTimeLimit = [TimeSpan]::FromSeconds(15)
     $ds.Filter = '(&(objectCategory=person)(sAMAccountName=' + $un + '))'
     [void]$ds.PropertiesToLoad.Add('msDS-UserPasswordExpiryTimeComputed')
     $r = $ds.FindOne()
@@ -1130,6 +1298,8 @@ if ($isDom) {
 if ($cambia) { Say 'Dopo averla cambiata, aggiorna la password salvata anche sul telefono (posta) e in Outlook se te la chiede: usa "Outlook chiede sempre la password".' }
 `)},
 	{ID: "of_bitlocker", Name: "Il PC chiede la chiave di ripristino BitLocker", Desc: "Controlla se i dischi sono protetti con BitLocker e ti dice dove trovare la chiave di ripristino (account Microsoft o dell'ufficio) prima che serva. Tasso non mostra né salva la chiave. Controlla e spiega.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
+# 3.3.3: senza permessi Windows non dice niente di BitLocker: "nessun disco cifrato" sarebbe falso
+if (-not $TassoAdmin) { Say 'Se BitLocker è acceso lo può controllare solo un amministratore.'; Say 'La chiave di ripristino è su aka.ms/myrecoverykey (account Microsoft) o la ha l''assistenza (PC dell''ufficio).'; return }
 if (-not (Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue)) { $enc = $false; foreach ($ev in @(Get-CimInstance -Namespace 'root\cimv2\Security\MicrosoftVolumeEncryption' -ClassName Win32_EncryptableVolume -ErrorAction SilentlyContinue)) { $cs = $null; try { $cs = (Invoke-CimMethod -InputObject $ev -MethodName GetConversionStatus -ErrorAction Stop).ConversionStatus } catch {}; if ([int]$ev.ProtectionStatus -eq 1 -or ($null -ne $cs -and [int]$cs -ne 0)) { $enc = $true } }; if ($enc) { Say 'Almeno un disco è cifrato con BitLocker.' } else { Say 'Non riesco a controllare BitLocker su questa versione di Windows (Home senza BitLocker non cifra i dischi).' }; Say 'La chiave di ripristino è su aka.ms/myrecoverykey (account Microsoft) o la ha l''assistenza (PC dell''ufficio).'; return }
 $v = @(Get-BitLockerVolume -ErrorAction SilentlyContinue | Where-Object { [string]$_.VolumeStatus -ne 'FullyDecrypted' })
 if (-not $v.Count) { Say 'Nessun disco di questo PC è cifrato con BitLocker: non ti verrà chiesta nessuna chiave.'; return }

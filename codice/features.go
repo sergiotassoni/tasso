@@ -104,6 +104,13 @@ func async(kind string, f func()) string {
 
 // ---------------- Programmi all'avvio ----------------
 
+// 3.3.3: com'era davvero ogni voce nell'ultimo elenco letto (scope|chiave -> accesa). "Com'era prima di
+// Tasso" si prende da qui; prima si supponeva il contrario del clic (sbagliato se la pagina era vecchia).
+var (
+	startupStatoMu sync.Mutex
+	startupStato   = map[string]bool{}
+)
+
 func startupList() {
 	r := runPS(startupListScript, 2*time.Minute, nil)
 	list, _ := decodeJSON(r.JSON).([]interface{})
@@ -125,6 +132,7 @@ func startupList() {
 	setMu.Unlock()
 	var names []string
 	var fresh []string
+	stato := map[string]bool{}
 	for _, it := range list {
 		m, ok := it.(map[string]interface{})
 		if !ok {
@@ -136,12 +144,18 @@ func startupList() {
 		}
 		id := fmt.Sprint(m["scope"]) + "|" + fmt.Sprint(key)
 		names = append(names, id)
+		if on, ok := m["enabled"].(bool); ok {
+			stato[id] = on
+		}
 		if !first && !known[id] {
 			m["new"] = true
 			fresh = append(fresh, fmt.Sprint(m["name"]))
 		}
 	}
 	sort.Strings(names)
+	startupStatoMu.Lock()
+	startupStato = stato
+	startupStatoMu.Unlock()
 	updateSettings(func(s *Settings) { s.KnownStartup, s.StartupV = names, 2 })
 	if list == nil {
 		list = []interface{}{}
@@ -168,7 +182,21 @@ func startupSet(scope, name string, enable bool) {
 	setMu.Lock()
 	_, giaSalvato := settings.StartupOrig[id]
 	setMu.Unlock()
-	rememberStartup(scope, name, enable)
+	// 3.3.3: rememberStartup salva il contrario del valore che riceve: gli passo il contrario dello stato
+	// vero letto nell'elenco (se c'è), così "com'era" è quello vero.
+	startupStatoMu.Lock()
+	prima, letto := startupStato[id]
+	startupStatoMu.Unlock()
+	salvato := false
+	if letto {
+		salvato = rememberStartup(scope, name, !prima)
+	} else {
+		salvato = rememberStartup(scope, name, enable)
+	}
+	if !salvato { // P11: se "com'era" non si salva, non cambio niente
+		emit("onStartupSet", map[string]interface{}{"key": id, "ok": false, "enable": enable, "msg": "Non riesco a salvare com'era: non cambio niente."})
+		return
+	}
 	var msgs []string
 	r := runPSArgs(startupSetScript, map[string]interface{}{"scope": scope, "name": name, "enable": enable}, time.Minute, func(m string) { msgs = append(msgs, m) })
 	ok := startupRimessoOK(r)
@@ -213,6 +241,12 @@ func uninstallProgram(key string) {
 	}
 	var msgs []string
 	r := runPSArgs(uninstallScript, map[string]interface{}{"key": key}, 60*time.Minute, func(m string) { msgs = append(msgs, m) })
+	if len(msgs) == 0 && r.JSON == "" {
+		// G3-3: lo script non è partito (PowerShell bloccato dall'antivirus o da AppLocker) o è stato
+		// fermato subito: prima la pagina riceveva "ok" senza messaggi e non diceva niente.
+		emit("onUninstallDone", map[string]interface{}{"ok": false, "msgs": []string{"Non sono riuscito ad avviare la disinstallazione: riprova. Se succede ancora, usa Impostazioni di Windows > App."}})
+		return
+	}
 	emit("onUninstallDone", map[string]interface{}{"ok": true, "msgs": msgs, "result": decodeJSON(r.JSON)})
 }
 
@@ -255,7 +289,9 @@ var leftoverBlock = map[string]bool{
 // safeLeftover accetta solo cartelle dentro Programmi, AppData o ProgramData, mai le cartelle principali o di sistema.
 func safeLeftover(p string) bool {
 	p = filepath.Clean(p)
-	if !filepath.IsAbs(p) || strings.Contains(p, "..") {
+	// C2A-4: i pezzi del percorso, non il testo ("foto..jpg" è un nome buono). G3-6: niente pezzi con
+	// spazio o punto in fondo ("Microsoft " per Windows è "Microsoft") né nomi corti 8.3 (MICROS~1).
+	if !filepath.IsAbs(p) || !pezziPercorsoSicuri(p) || (strings.Contains(p, "~") && !nomeLungoUguale(p)) {
 		return false
 	}
 	// Le cartelle vere chieste a Windows, non le variabili d'ambiente (cambiabili senza permessi).
@@ -283,6 +319,17 @@ func safeLeftover(p string) bool {
 	return false
 }
 
+// pezziPercorsoSicuri (C2A-4, G3-6): nessun pezzo del percorso è ".." o finisce con uno spazio o un
+// punto (Windows li toglie: "Microsoft." è la cartella "Microsoft").
+func pezziPercorsoSicuri(p string) bool {
+	for _, pz := range strings.FieldsFunc(p, func(r rune) bool { return r == '\\' || r == '/' }) {
+		if pz == ".." || strings.HasSuffix(pz, " ") || (strings.HasSuffix(pz, ".") && pz != ".") {
+			return false
+		}
+	}
+	return true
+}
+
 // safeRegKey accetta solo chiavi sotto Software (utente o macchina), mai chiavi di sistema o condivise.
 func safeRegKey(k string) bool {
 	u := strings.ToUpper(strings.TrimSpace(strings.ReplaceAll(k, "/", "\\")))
@@ -298,6 +345,13 @@ func safeRegKey(k string) bool {
 	}
 	if !ok || rest == "" || strings.Contains(rest, "..") {
 		return false
+	}
+	// G3-6: con `SOFTWARE\\Microsoft` (due barre) il primo pezzo era vuoto e la chiave passava.
+	// Niente pezzi vuoti, con spazi ai bordi o con il punto in fondo.
+	for _, pz := range strings.Split(strings.TrimSuffix(rest, "\\"), "\\") {
+		if pz == "" || pz != strings.TrimSpace(pz) || strings.HasSuffix(pz, ".") {
+			return false
+		}
 	}
 	first := strings.Split(rest, "\\")[0]
 	block := map[string]bool{"MICROSOFT": true, "WINDOWS": true, "CLASSES": true, "CLIENTS": true, "POLICIES": true,
@@ -330,7 +384,11 @@ func removeLeftovers(paths, keys []string) {
 		_ = creaCartellaApp(bdir)
 		runPSArgs(regRemoveScript, map[string]interface{}{"keys": okKeys, "dir": bdir}, 10*time.Minute, func(m string) { msgs = append(msgs, m) })
 	}
-	if len(okPaths) == 0 && len(okKeys) == 0 {
+	// 3.3.3: quelle scartate (di Windows, condivise o già sparite) prima sparivano senza dirlo
+	scartate := len(okPaths) < len(paths) || len(okKeys) < len(keys)
+	if scartate {
+		msgs = append(msgs, "Alcune cartelle o chiavi del registro non le ho toccate: sono di Windows, condivise con altri programmi o non ci sono più.")
+	} else if len(okPaths) == 0 && len(okKeys) == 0 {
 		msgs = append(msgs, "Niente da rimuovere.")
 	}
 	emit("onLeftoversDone", map[string]interface{}{"msgs": msgs})
@@ -374,7 +432,7 @@ var bloatList = []bloat{
 }
 
 func bloatScan() {
-	r := runPSArgs(bloatListScript, bloatList, 3*time.Minute, nil)
+	r := runPSArgs(bloatListScript, bloatElenco(), 3*time.Minute, nil)
 	list, _ := decodeJSON(r.JSON).([]interface{})
 	if list == nil {
 		// Lo script scrive sempre una lista ("[]" se non c'è niente): nil vuol dire che la lettura
@@ -387,9 +445,27 @@ func bloatScan() {
 	iconeAppPreinstallate(list)
 }
 
+// bloatElenco (C2A-10-GO): in Ufficio "App Microsoft 365" (Microsoft.MicrosoftOfficeHub) non si propone:
+// la pagina, proprio lì, dice di non togliere Office da qui.
+func bloatElenco() []bloat {
+	setMu.Lock()
+	ufficio := settings.Profile == "ufficio"
+	setMu.Unlock()
+	if !ufficio {
+		return bloatList
+	}
+	out := make([]bloat, 0, len(bloatList))
+	for _, b := range bloatList {
+		if b.ID != "Microsoft.MicrosoftOfficeHub" {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
 func bloatRemove(ids []string) {
 	ok := map[string]bool{}
-	for _, b := range bloatList {
+	for _, b := range bloatElenco() {
 		ok[b.ID] = true
 	}
 	var sel []string
@@ -452,6 +528,12 @@ func pickScanFolder() {
 			emit("onScanFolder", map[string]interface{}{"error": msg})
 			return
 		}
+		// 3.3.3: niente dischi di rete né unità "subst" (come la distruzione dei file): da lì i file
+		// tolti non vanno nel Cestino, o il posto vero è un altro.
+		if shredDiscoMotivo(p) != "" {
+			emit("onScanFolder", map[string]interface{}{"error": "Questa cartella è su un disco di rete o su un'unità virtuale: lì Tasso non cerca doppioni (i file tolti non andrebbero nel Cestino)."})
+			return
+		}
 	}
 	if p != "" {
 		filesExtraMu.Lock()
@@ -502,7 +584,8 @@ func inScanExtra(p string) bool {
 // safeUserPath accetta solo percorsi dentro la cartella utente, il Desktop pubblico o il menu Start.
 func safeUserPath(p string) bool {
 	p = filepath.Clean(p)
-	if !filepath.IsAbs(p) || strings.Contains(p, "..") {
+	// C2A-4 e G3-6: come safeLeftover
+	if !filepath.IsAbs(p) || !pezziPercorsoSicuri(p) || (strings.Contains(p, "~") && !nomeLungoUguale(p)) {
 		return false
 	}
 	lp := strings.ToLower(p)
@@ -531,6 +614,10 @@ func safeUserPath(p string) bool {
 					if parts[0] == b {
 						return false
 					}
+				}
+				// G3-6: i file sciolti del profilo (NTUSER.DAT e simili) mai
+				if st, err := os.Stat(p); err != nil || !st.IsDir() {
+					return false
 				}
 			}
 			if parts[0] == "appdata" {
@@ -622,6 +709,7 @@ type openFileName struct {
 var (
 	comdlg32     = windows.NewLazySystemDLL("comdlg32.dll")
 	pGetOpenFile = comdlg32.NewProc("GetOpenFileNameW")
+	pCommDlgErr  = comdlg32.NewProc("CommDlgExtendedError")
 )
 
 // pickFiles: finestra di Windows per scegliere uno o più file da distruggere.
@@ -645,6 +733,12 @@ func pickFiles() []string {
 	ofn.lStructSize = uint32(unsafe.Sizeof(ofn))
 	r, _, _ := pGetOpenFile.Call(uintptr(unsafe.Pointer(&ofn)))
 	if r == 0 {
+		// G3-9: con migliaia di file lo spazio per i nomi non basta (FNERR_BUFFERTOOSMALL, 0x3003) e
+		// Windows butta la scelta: non è un "Annulla", lo si dice (la pagina mostra il messaggio come
+		// i primi messaggi della distruzione: i === 1).
+		if e, _, _ := pCommDlgErr.Call(); e == 0x3003 {
+			emit("onShredProgress", map[string]interface{}{"i": 1, "avviso": true, "msg": "Hai scelto troppi file in una volta: scegline meno (per esempio 500 alla volta)."})
+		}
 		return nil
 	}
 	// Un file: "C:\\cartella\\file". Più file: "C:\\cartella\x00file1\x00file2\x00\x00".
@@ -813,6 +907,9 @@ func shredFiles(paths []string) {
 	if ok == 1 {
 		msg = trGo("Distrutto 1 file: il suo contenuto sul disco è stato sovrascritto.")
 	}
+	if ok == 0 {
+		msg = trGo("Nessun file distrutto.") // G3-10: prima "Distrutti 0 file: … sovrascritto."
+	}
 	if ok > 0 {
 		msg += trGo(" Possono restarne copie altrove: nei punti di ripristino e nella Cronologia file di Windows, e sugli SSD in celle che Windows non lascia sovrascrivere (il TRIM aiuta, ma non è una garanzia).")
 	}
@@ -864,6 +961,12 @@ func shredFile(p string, scelti map[string]bool) (motivo string, speciale bool) 
 	if err == nil {
 		return "", speciale
 	}
+	// S05 (3.3.3): la sovrascrittura era già cominciata (o finita) ma il file non si è cancellato:
+	// il suo contenuto è perso e il messaggio lo deve dire chiaro, non "non distrutto" e basta.
+	var rov shredRovinato
+	if errors.As(err, &rov) {
+		return shredNoRovinato, false
+	}
 	if errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
 		return "è aperto in un altro programma: chiudilo e riprova", false
 	}
@@ -882,7 +985,15 @@ const (
 	shredNoSubst = "è su un'unità virtuale (subst): sceglilo dal suo disco vero"
 	shredNoAltro = "una cartella del percorso porta su un altro disco o in un'altra cartella: sceglilo dal suo posto vero"
 	shredNoPosto = "non riesco a sapere dove si trova davvero il file: non lo distruggo"
+	// S05 (3.3.3)
+	shredNoRovinato = "è stato sovrascritto, almeno in parte: il suo contenuto è perso e il file non si può più usare, ma non sono riuscito a cancellarlo (cancellalo tu)"
 )
+
+// shredRovinato: errore dopo che la sovrascrittura era già cominciata (il file non è più quello di prima).
+type shredRovinato struct{ err error }
+
+func (e shredRovinato) Error() string { return e.err.Error() }
+func (e shredRovinato) Unwrap() error { return e.err }
 
 // shredDiscoMotivo: rifiuta i dischi di rete (anche le unità mappate come Z:) e le unità "subst":
 // lì la sovrascrittura non si può garantire, o il file vero sta altrove.
@@ -906,6 +1017,19 @@ func shredDiscoMotivo(p string) string {
 	return ""
 }
 
+// percorsoLungo (P37): `C:\...` diventa `\\?\C:\...` (percorso assoluto pulito), così CreateFile apre
+// anche i file con un percorso oltre i 260 caratteri. Gli altri percorsi restano come sono.
+func percorsoLungo(p string) string {
+	if len(p) < 3 || p[1] != ':' || (p[2] != '\\' && p[2] != '/') {
+		return p
+	}
+	c := p[0] | 0x20
+	if c < 'a' || c > 'z' {
+		return p
+	}
+	return `\\?\` + filepath.Clean(p)
+}
+
 // shredAccesso: scrittura, cancellazione e attributi sulla stessa maniglia.
 const shredAccesso = windows.GENERIC_WRITE | windows.DELETE | windows.FILE_READ_ATTRIBUTES | windows.FILE_WRITE_ATTRIBUTES | windows.SYNCHRONIZE
 
@@ -913,7 +1037,7 @@ const shredAccesso = windows.GENERIC_WRITE | windows.DELETE | windows.FILE_READ_
 // normale (non cartella, non collegamento), è proprio il percorso scelto e non è in Windows,
 // Programmi o ProgramData. motivo != "" = rifiutato (la maniglia è già chiusa).
 func shredApriCon(p string, accesso, condivisione uint32) (windows.Handle, uint32, string, error) {
-	u, err := windows.UTF16PtrFromString(p)
+	u, err := windows.UTF16PtrFromString(percorsoLungo(p)) // P37: anche oltre i 260 caratteri
 	if err != nil {
 		return 0, 0, "percorso speciale di Windows", nil
 	}
@@ -1032,6 +1156,32 @@ func shredScrivi(h windows.Handle, attr uint32) error {
 	}
 	size := int64(fi.FileSizeHigh)<<32 | int64(fi.FileSizeLow)
 	chunk := make([]byte, 1<<20)
+	var toccato bool
+	err := shredSovrascrivi(h, size, chunk, &toccato)
+	if err != nil && !toccato {
+		return err // non ho scritto niente: il file è ancora quello di prima
+	}
+	if err != nil {
+		return shredRovinato{err}
+	}
+	// un nome a caso nella stessa cartella (il nome vero non resta nel disco); se non riesce, pazienza
+	if fin := percorsoFinale(h); fin != "" {
+		nb := make([]byte, 8)
+		_, _ = rand.Read(nb)
+		shredRinomina(h, filepath.Join(filepath.Dir(fin), fmt.Sprintf("%x.tmp", nb)))
+	}
+	if !cancellaAperto(h, attr&^windows.FILE_ATTRIBUTE_READONLY, shredAccesso) {
+		if !toccato {
+			return errors.New("non cancellato") // file vuoto: non c'era niente da sovrascrivere
+		}
+		return shredRovinato{errors.New("non cancellato")}
+	}
+	return nil
+}
+
+// shredSovrascrivi: riscrive il file con dati casuali. toccato = almeno una scrittura è partita
+// (anche una scrittura che fallisce può aver già cambiato una parte del file).
+func shredSovrascrivi(h windows.Handle, size int64, chunk []byte, toccato *bool) error {
 	var done int64
 	for done < size {
 		n := int64(len(chunk))
@@ -1043,6 +1193,7 @@ func shredScrivi(h windows.Handle, attr uint32) error {
 		}
 		ov := windows.Overlapped{Offset: uint32(done), OffsetHigh: uint32(done >> 32)}
 		var scritti uint32
+		*toccato = true
 		if err := windows.WriteFile(h, chunk[:n], &scritti, &ov); err != nil {
 			return err
 		}
@@ -1051,19 +1202,7 @@ func shredScrivi(h windows.Handle, attr uint32) error {
 		}
 		done += n
 	}
-	if err := windows.FlushFileBuffers(h); err != nil {
-		return err
-	}
-	// un nome a caso nella stessa cartella (il nome vero non resta nel disco); se non riesce, pazienza
-	if fin := percorsoFinale(h); fin != "" {
-		nb := make([]byte, 8)
-		_, _ = rand.Read(nb)
-		shredRinomina(h, filepath.Join(filepath.Dir(fin), fmt.Sprintf("%x.tmp", nb)))
-	}
-	if !cancellaAperto(h, attr&^windows.FILE_ATTRIBUTE_READONLY, shredAccesso) {
-		return errors.New("non cancellato")
-	}
-	return nil
+	return windows.FlushFileBuffers(h)
 }
 
 // shredRinomina: FILE_RENAME_INFO sulla maniglia aperta (senza sostituire un file che c'è già).

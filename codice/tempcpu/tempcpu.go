@@ -348,7 +348,9 @@ func VentoleHWiNFO(b []byte, ora time.Time) []Ventola {
 			nome = testo(r[12 : 12+128])
 		}
 		v := math.Float64frombits(binary.LittleEndian.Uint64(r[12+256+16:]))
-		if math.IsNaN(v) || v <= 0 || v > 30000 {
+		// 3.3.3 (Sergio 18/12): anche le ventole ferme (0 giri, per esempio la scheda video a riposo): l'isola
+		// le mostra con "ferma", così non "spariscono" quando il PC fa poco
+		if math.IsNaN(v) || v < 0 || v > 30000 {
 			continue
 		}
 		out = append(out, Ventola{Nome: nome, Giri: math.Round(v)})

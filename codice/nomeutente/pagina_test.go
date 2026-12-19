@@ -25,7 +25,8 @@ func TestPaginaNomeSempreConEsc(t *testing.T) {
 		t.Fatalf("il nome si usa in %d righe: manca qualcosa?", usi)
 	}
 	// il saluto della Home (anche senza nome, aggiornato ogni minuto: correttore G) entra con textContent
-	for _, f := range []string{"if (e && e.textContent !== t) e.textContent = t;", `pill.textContent = n ||`} {
+	// GRAFICA 3.3.3: il saluto sta nella riga in alto della Home (gDatePaint, con txtSe = textContent)
+	for _, f := range []string{"function nomeSaluti(){ gDatePaint(); }", "txtSe(d).t = new Date().toLocaleDateString(LOC", `pill.textContent = n ||`} {
 		if !strings.Contains(s, f) {
 			t.Errorf("non trovo %q", f)
 		}

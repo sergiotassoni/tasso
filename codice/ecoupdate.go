@@ -95,16 +95,32 @@ func checkEcoUpdate() map[string]interface{} {
 	if st == nil {
 		return nil
 	}
-	b, err := httpGet(setupShaURL, 4096, 12*time.Second)
-	if err != nil {
-		return nil
+	// P10 "ponte" (version.go): prima l'ultima Release, con l'installatore preso dal suo tag; se non c'è o
+	// non ha niente di nuovo, main come prima
+	var m ecoagg.Manifesto
+	var cc []ecoagg.Componente
+	scarica := setupURL
+	if b, err := httpGet(releaseElencoSetup, 4096, 12*time.Second); err == nil {
+		if mr, err := ecoagg.LeggiManifesto(b); err == nil {
+			if u := urlRelease(mr.Versione, ecoagg.NomeSetup); u != "" {
+				if c := ecoagg.Componenti(st, &mr, appVersion); ecoagg.QualcosaDiNuovo(c) {
+					m, cc, scarica = mr, c, u
+				}
+			}
+		}
 	}
-	m, err := ecoagg.LeggiManifesto(b)
-	if err != nil {
-		return nil
+	if cc == nil {
+		b, err := httpGet(setupShaURL, 4096, 12*time.Second)
+		if err != nil {
+			return nil
+		}
+		m, err = ecoagg.LeggiManifesto(b)
+		if err != nil {
+			return nil
+		}
+		cc = ecoagg.Componenti(st, &m, appVersion)
 	}
-	cc := ecoagg.Componenti(st, &m, appVersion)
-	res := map[string]interface{}{"current": appVersion, "download": setupURL, "componenti": cc,
+	res := map[string]interface{}{"current": appVersion, "download": scarica, "setup": scarica, "componenti": cc,
 		"latest": m.Versione, "newer": ecoagg.QualcosaDiNuovo(cc), "eco": true, "sha": m.SHA256}
 	setMu.Lock()
 	t := settings.EcoTentata
@@ -126,11 +142,13 @@ func checkEcoUpdate() map[string]interface{} {
 }
 
 // giocoAperto: c'è un gioco aperto o una partita col Boost (come "Aggiorna da solo").
+// C1A-5-C: anche un gioco che Tasso non riconosce, se è davanti a schermo intero (o un video a
+// schermo intero): l'aggiornamento chiuderebbe Tasso e farebbe partire l'installatore mentre giochi.
 func giocoAperto() bool {
 	bMu.Lock()
 	inPartita := bGame != ""
 	bMu.Unlock()
-	return inPartita || runningGame() != ""
+	return inPartita || runningGame() != "" || primoPianoSchermoIntero()
 }
 
 // ecoAperti: i programmi dell'ecosistema aperti adesso (solo quelli della cartella installata).
@@ -182,10 +200,60 @@ func ecoAperti() (zipPdf bool, studio []uint32) {
 }
 
 // ecoAltriAperti: c'è un motivo per non aggiornare da solo adesso: Tasso Zip o Tasso PDF aperti,
-// o Tasso Studio che registra. (Studio solo aperto non conta: si chiude e si riapre.)
+// Tasso aperto anche in un altro account di Windows, o Tasso Studio che registra. (Studio solo
+// aperto non conta: si chiude e si riapre.)
 func ecoAltriAperti() bool {
 	zp, cc := ecoAperti()
-	return zp || len(cc) > 0 && studioRegistra()
+	return zp || tassoAltroAccount() || len(cc) > 0 && studioRegistra()
+}
+
+// msgTassoAltroAccount: lo stesso testo dell'installatore (tasso_altra_sessione).
+const msgTassoAltroAccount = "Tasso è aperto in un altro account di Windows: chiudilo da quell'account (o esci da quell'account) e riprova."
+
+// tassoAltroAccount (3.3.3, come tassoGira e stessaSessione dell'installatore, C6B-1): il Tasso.exe
+// della cartella installata è aperto anche in un'altra sessione di Windows (un altro account
+// collegato con "Cambia utente"). L'installatore non lo può chiudere e si fermerebbe senza
+// aggiornare: allora Tasso non si chiude per niente. Nel dubbio (sessione non leggibile) no, come
+// l'installatore.
+func tassoAltroAccount() bool {
+	dir, st := ecoInstallato()
+	if st == nil {
+		return false
+	}
+	mioExe := strings.ToLower(filepath.Join(dir, "Tasso.exe"))
+	mioPid := windows.GetCurrentProcessId()
+	var mia uint32
+	if windows.ProcessIdToSessionId(mioPid, &mia) != nil {
+		return false
+	}
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return false
+	}
+	defer windows.CloseHandle(snap)
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	for err = windows.Process32First(snap, &pe); err == nil; err = windows.Process32Next(snap, &pe) {
+		if pe.ProcessID == mioPid || !strings.EqualFold(windows.UTF16ToString(pe.ExeFile[:]), "Tasso.exe") {
+			continue
+		}
+		var sua uint32
+		if windows.ProcessIdToSessionId(pe.ProcessID, &sua) != nil || sua == mia {
+			continue
+		}
+		h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pe.ProcessID)
+		if err != nil {
+			continue
+		}
+		buf := make([]uint16, 1024)
+		sz := uint32(len(buf))
+		ok := windows.QueryFullProcessImageName(h, 0, &buf[0], &sz) == nil && strings.ToLower(windows.UTF16ToString(buf[:sz])) == mioExe
+		windows.CloseHandle(h)
+		if ok {
+			return true
+		}
+	}
+	return false
 }
 
 // studioApertoCheRegistra: Tasso Studio dell'ecosistema è aperto e sta registrando.
@@ -437,6 +505,10 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		updMsg("error", msgEcoZipPdfAperti)
 		return
 	}
+	if tassoAltroAccount() { // 3.3.3: l'installatore non lo chiuderebbe e Tasso si chiuderebbe per niente
+		updMsg("error", msgTassoAltroAccount)
+		return
+	}
 	if msg := aspettaFineRegistrazione(); msg != "" {
 		updMsg("stop", msg)
 		return
@@ -446,8 +518,12 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		return
 	}
 	want, _ := u["sha"].(string)
+	scarica, _ := u["setup"].(string) // P10: dalla Release (tag) o da main
+	if scarica == "" {
+		scarica = setupURL
+	}
 	updMsg("work", "Scarico l'aggiornamento dei programmi di Tasso…")
-	data, err := httpGet(setupURL, 200<<20, 15*time.Minute)
+	data, err := httpGet(scarica, 200<<20, 15*time.Minute)
 	if err != nil {
 		updMsg("error", msgSenzaRete("Download non riuscito: controlla la connessione e riprova.", err))
 		return
@@ -507,7 +583,9 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		fallito("L'installatore scaricato non riesce ad aggiornare i programmi adesso. Riprova più tardi.")
 		return
 	}
-	updateSettings(func(s *Settings) { s.EcoTentata = want + "|" + strconv.FormatInt(time.Now().Unix(), 10) })
+	// 3.3.3: EcoTentata si scrive più sotto, subito prima di avviare l'installatore: se uno dei controlli
+	// qui sotto ferma l'aggiornamento (Zip o PDF aperti, un gioco, Tasso Studio) non è un tentativo fallito
+	// di questo installatore, e il promemoria non deve tacere un giorno.
 	// di nuovo, subito prima di partire: durante il download (minuti) potresti averli aperti.
 	// "Fatto" non si scrive qui: l'aggiornamento non è ancora partito e questi controlli lo possono fermare.
 	if zp, _ := ecoAperti(); zp {
@@ -556,6 +634,18 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		fallito(msgEcoZipPdfAperti)
 		return
 	}
+	// 3.3.3: di nuovo, subito prima di chiudermi: durante il download qualcuno può aver aperto Tasso
+	// nel suo account
+	if tassoAltroAccount() {
+		if chiusoStudio {
+			updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
+			_ = ecoApri("studio")
+		}
+		fallito(msgTassoAltroAccount)
+		return
+	}
+	// 3.3.3: qui, subito prima di partire
+	updateSettings(func(s *Settings) { s.EcoTentata = want + "|" + strconv.FormatInt(time.Now().Unix(), 10) })
 	modeMu.Lock() // come selfUpdate: non chiudo Tasso a metà di un cambio di modalità
 	cmd := exec.Command(setup, "--aggiorna-silenzioso", "--riapri-tasso")
 	// 3.3.2: parte dalla sua cartella (Programmi\Tasso\lavoro\verifica, dove copiaPerVerifica l'ha messo,
@@ -598,6 +688,12 @@ func provaSetup(exe string) int {
 // cleanEcoSetup toglie da Programmi le copie dell'installatore rimaste da un aggiornamento
 // (riprova per un po': l'installatore che ha riaperto Tasso si sta ancora chiudendo).
 func cleanEcoSetup() {
+	dopoAggiornamento := false // 3.3.3
+	for _, a := range os.Args[1:] {
+		if a == "--after-update" {
+			dopoAggiornamento = true
+		}
+	}
 	for i := 0; i < 15; i++ {
 		var resti []string
 		for _, d := range cartelleResteVerifica() { // fin331-06: Programmi\Tasso\lavoro\verifica e la radice di prima
@@ -612,6 +708,12 @@ func cleanEcoSetup() {
 			// il nome è tasso-verifica-<pid>-<n>.exe (selfupdate.go, copiaPerVerifica)
 			if strings.HasPrefix(filepath.Base(p), "tasso-verifica-"+strconv.Itoa(os.Getpid())+"-") {
 				continue // la mia, se sto controllando proprio adesso
+			}
+			// 3.3.3: come in cleanOldExe, una copia di meno di 10 minuti può essere il controllo in corso di
+			// un'altra copia di Tasso (un altro utente): la tolgo solo subito dopo un aggiornamento
+			// (--after-update), quando è quella dell'installatore che mi ha riaperto.
+			if fi, err := os.Lstat(p); err == nil && time.Since(fi.ModTime()) < 10*time.Minute && !dopoAggiornamento {
+				continue
 			}
 			if os.Remove(p) != nil {
 				rimasti++
@@ -638,8 +740,9 @@ func segnalaControllaAgg() {
 // ascoltaControllaAgg: la copia aperta aspetta le richieste di Tasso.exe --controlla-aggiornamenti.
 func ascoltaControllaAgg() {
 	n, _ := windows.UTF16PtrFromString(eventoControllaAgg)
-	ev, err := windows.CreateEvent(nil, 0, 0, n)
-	if err != nil || ev == 0 {
+	// P38-C: con ERROR_ALREADY_EXISTS CreateEvent dà anche un errore, ma la maniglia è buona: conta solo quella
+	ev, _ := windows.CreateEvent(nil, 0, 0, n)
+	if ev == 0 {
 		return
 	}
 	go func() {

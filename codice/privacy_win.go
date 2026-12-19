@@ -15,6 +15,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -33,9 +35,23 @@ func caricaPrivacy() *ottimizza.Stato {
 }
 
 func caricaPrivacyLock() *ottimizza.Stato {
+	st, _ := caricaPrivacyLockErr()
+	return st
+}
+
+// msgPrivacyNonLeggo (G5-N3): il file di com'era della Privacy c'è ma adesso non si legge.
+const msgPrivacyNonLeggo = "Non riesco a leggere com'era: riprova tra poco. Non ho cambiato niente."
+
+// caricaPrivacyLockErr (G5-N3): come caricaPrivacyLock, e in più l'errore quando il file c'è ma non si
+// legge (non "non c'è" e non "rovinato"): allora chi cambia o rimette non deve salvare niente, se no
+// scriverebbe uno stato vuoto sopra il com'era vero.
+func caricaPrivacyLockErr() (*ottimizza.Stato, error) {
 	vuoto := &ottimizza.Stato{Versione: ottimizza.VersioneStato, Risultati: map[string]*ottimizza.Risultato{}}
 	p, protetto := filePrivacy()
 	st, _, err := leggiStatoFile(p, protetto, protetto)
+	if err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) && !errors.Is(err, ottimizza.ErrStatoRovinato) {
+		return vuoto, err
+	}
 	if err != nil || st == nil {
 		st = vuoto
 	}
@@ -50,7 +66,7 @@ func caricaPrivacyLock() *ottimizza.Stato {
 			}
 		}
 	}
-	return st
+	return st, nil
 }
 
 func filepathPrivacyUtente() string {
@@ -79,7 +95,12 @@ func privacyApplica(log func(string)) psResult {
 	a := ambientePrivacy()
 	a.Eredita = func(v ottimizza.Valore) (ottimizza.Valore, bool) { return ottimizza.PrimaVera(stOtt, v) }
 	privMu.Lock()
-	st := caricaPrivacyLock()
+	st, errL := caricaPrivacyLockErr()
+	if errL != nil { // G5-N3: niente salvato, niente cambiato
+		privMu.Unlock()
+		log(msgPrivacyNonLeggo)
+		return psResult{Skipped: true}
+	}
 	e := ottimizza.Esegui(ottimizza.Privacy(), a, st, salvaPrivacy)
 	privMu.Unlock()
 	var r psResult
@@ -107,7 +128,12 @@ func privacyApplica(log func(string)) psResult {
 func privacyRimetti(log func(string)) psResult {
 	a := ambientePrivacy()
 	privMu.Lock()
-	st := caricaPrivacyLock()
+	st, errL := caricaPrivacyLockErr()
+	if errL != nil { // G5-N3
+		privMu.Unlock()
+		log(msgPrivacyNonLeggo)
+		return psResult{Skipped: true}
+	}
 	v := st.Voce(ottimizza.IDPrivacy)
 	vecchio := false
 	if v == nil || !v.Attiva() {
@@ -335,6 +361,15 @@ func init() {
 
 // eseguiPasso: un passaggio di Pulisci, in Go (Step.Go) o con il suo script.
 func eseguiPasso(ctx context.Context, s Step, onMsg func(string), onProg func(float64), onInfo func(string)) psResult {
+	// P14 (3.3.3, A2-1): Tasso aperto con la password di un ALTRO amministratore gira come quell'account:
+	// un passaggio che legge o scrive il profilo (HKCU, AppData, Documenti, Desktop) riparerebbe l'account
+	// sbagliato e direbbe "Fatto". Lo salto e dico perché (risulta "saltato", non verde e non rosso).
+	if passoDelProfilo(s) && altroUtenteOtt() {
+		if onMsg != nil {
+			onMsg(MsgAltroUtentePasso)
+		}
+		return psResult{Skipped: true}
+	}
 	if elevato() {
 		return eseguiPassoDentro(ctx, s, onMsg, onProg, onInfo)
 	}
@@ -369,6 +404,17 @@ func eseguiPasso(ctx context.Context, s Step, onMsg func(string), onProg func(fl
 		r.Err, r.Failed = errServeAmministratore, true
 	}
 	return r
+}
+
+// MsgAltroUtentePasso (P14): la frase di ottimizza.MsgAltroUtente, adattata alle riparazioni.
+const MsgAltroUtentePasso = "Tasso è aperto con un altro account amministratore: questa riparazione è del tuo account e non la faccio. Apri Tasso dal tuo account."
+
+// passoDelProfilo (P14): il passaggio è segnato Profilo: true (campo della struttura Step, lo aggiunge
+// il lotto E1 in steps.go con P14-PS). Letto per nome finché i due lotti non sono uniti: senza il campo
+// risponde false (comportamento di prima). Dopo l'unione si può scrivere semplicemente s.Profilo.
+func passoDelProfilo(s Step) bool {
+	f := reflect.ValueOf(s).FieldByName("Profilo")
+	return f.IsValid() && f.Kind() == reflect.Bool && f.Bool()
 }
 
 // saltaSenzaAdmin: con Tasso senza permessi un passaggio SoloAdmin non parte. Dice la frase dei

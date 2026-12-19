@@ -1,5 +1,7 @@
 package edge
 
+import "unsafe"
+
 type _ICoreWebView2NavigationCompletedEventArgsVtbl struct {
 	_IUnknownVtbl
 	GetIsSuccess      ComProc
@@ -12,6 +14,6 @@ type ICoreWebView2NavigationCompletedEventArgs struct {
 }
 
 func (i *ICoreWebView2NavigationCompletedEventArgs) AddRef() uintptr {
-	r, _, _ := i.vtbl.AddRef.Call()
+	r, _, _ := i.vtbl.AddRef.Call(uintptr(unsafe.Pointer(i))) // Tasso (G7-16): con l'oggetto
 	return r
 }

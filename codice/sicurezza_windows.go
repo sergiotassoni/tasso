@@ -15,6 +15,7 @@ package main
 
 import (
 	"encoding/json"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,6 +118,7 @@ var (
 	sicUltimo      time.Time
 	sicAV, sicFW   sicurezza.Esito
 	sicRicontrollo atomic.Bool
+	sicConfermato  *sicurezza.Dati // G6-6: la lettura che ha già avuto la sua conferma (sotto sicMu)
 )
 
 // giudizioSicurezza: il giudizio su antivirus e firewall, uguale per chiunque lo chieda. Se due
@@ -130,9 +132,23 @@ func giudizioSicurezza() (av, fw sicurezza.Esito) {
 	d := leggiSicurezza()
 	av, fw = sicurezza.GiudizioAntivirus(d, false), sicurezza.GiudizioFirewall(d, false)
 	if sicurezza.ServeRileggere(av, fw) {
-		time.Sleep(25 * time.Second) // Windows sta ancora partendo, o non ha risposto: rileggo una volta
-		d = leggiSicurezza()
-		av, fw = sicurezza.GiudizioAntivirus(d, true), sicurezza.GiudizioFirewall(d, true)
+		if sicConfermato != nil && !d.AppenaAcceso && reflect.DeepEqual(*sicConfermato, d) {
+			// G6-6: la stessa situazione è già stata confermata da una seconda lettura (un antivirus di
+			// un'altra marca scaduto o in pausa dura giorni): niente attesa di 25 secondi né secondo PowerShell.
+			av, fw = sicurezza.GiudizioAntivirus(d, true), sicurezza.GiudizioFirewall(d, true)
+		} else {
+			prima := d
+			time.Sleep(25 * time.Second) // Windows sta ancora partendo, o non ha risposto: rileggo una volta
+			d = leggiSicurezza()
+			av, fw = sicurezza.GiudizioAntivirus(d, true), sicurezza.GiudizioFirewall(d, true)
+			if reflect.DeepEqual(prima, d) {
+				sicConfermato = &prima
+			} else {
+				sicConfermato = nil
+			}
+		}
+	} else {
+		sicConfermato = nil
 	}
 	if av.Stato == sicurezza.Incerto || fw.Stato == sicurezza.Incerto {
 		// "ricontrollo tra poco" deve essere vero: tra 2 minuti la Salute si rifà da sola

@@ -86,6 +86,7 @@ function Fine-Riunione([string]$perche) {
   if ([string]$s.toast -match '^[01]$') { Set-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -Value ([int]$s.toast) -Type DWord -ErrorAction SilentlyContinue } else { Remove-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -ErrorAction SilentlyContinue }
   # F20-9: rileggo, e "tornati come prima" lo dice solo chi è tornato davvero (2 = non tutto)
   $parz = $false
+  $wuResta = $false
   foreach ($kv in @(@($n, 'NOC_GLOBAL_SETTING_TOASTS_ENABLED', [string]$s.noc), @($t, 'ToastEnabled', [string]$s.toast))) {
     $ora = $null; try { $ora = (Get-Item -LiteralPath $kv[0] -ErrorAction Stop).GetValue($kv[1], $null) } catch {}
     if ($kv[2] -match '^[01]$') { if ($ora -eq $null -or [string]$ora -ne $kv[2]) { $parz = $true } } elseif ($ora -ne $null) { $parz = $true }
@@ -111,6 +112,12 @@ function Fine-Riunione([string]$perche) {
     $ex = ''; try { $ex = [string](Get-ItemProperty -LiteralPath $u -Name 'PauseUpdatesExpiryTime' -ErrorAction Stop).PauseUpdatesExpiryTime } catch {}
     if ($ex -and $ex -eq [string]$s.wufine) {
       foreach ($v in 'PauseUpdatesStartTime','PauseUpdatesExpiryTime','PauseFeatureUpdatesStartTime','PauseFeatureUpdatesEndTime','PauseQualityUpdatesStartTime','PauseQualityUpdatesEndTime') { Remove-ItemProperty -LiteralPath $u -Name $v -ErrorAction SilentlyContinue }
+      # V1 (3.3.3): rileggo: se la pausa è rimasta (senza permessi) lo dico, invece di cancellare il file in silenzio
+      $ex2 = ''; try { $ex2 = [string](Get-ItemProperty -LiteralPath $u -Name 'PauseUpdatesExpiryTime' -ErrorAction Stop).PauseUpdatesExpiryTime } catch {}
+      # H04 (3.3.3): la pausa rimasta ha il suo avviso (3), non "aggiornamenti tornati come prima". Il file
+      # si cancella lo stesso: tenendolo, la guardia (dopo 4 ore) riproverebbe ogni 30 secondi. La pausa
+      # comunque finisce da sola alla sua scadenza (wufine).
+      if ($ex2) { $wuResta = $true }
     }
   }
   $od = [string]$s.od
@@ -121,13 +128,14 @@ function Fine-Riunione([string]$perche) {
   Add-Content -LiteralPath (Join-Path $OfState 'riunione.log') -Value ((Get-Date).ToString('yyyy-MM-dd HH:mm') + ' spenta (' + $perche + ')') -ErrorAction SilentlyContinue
   # per ultimo: se qualcosa si interrompe a metà, al prossimo giro si rimette tutto di nuovo
   Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
+  if ($wuResta) { return 3 }
   if ($parz) { return 2 }
   return $true
 }
 `
 
 var officeSteps3 = []Step{
-	{ID: "of_new_call", Name: "Tutto pronto per la videochiamata?", Desc: "Prova in pochi secondi webcam, microfono, casse o cuffie e internet. Ti dice cosa va e cosa no e, se serve, ti propone la riparazione con un pulsante. Controlla e spiega.", Level: 0, Minutes: 0.2, Timeout: 90 * time.Second, Script: ofs3(`
+	{ID: "of_new_call", Profilo: true, Name: "Tutto pronto per la videochiamata?", Desc: "Prova in pochi secondi webcam, microfono, casse o cuffie e internet. Ti dice cosa va e cosa no e, se serve, ti propone la riparazione con un pulsante. Controlla e spiega.", Level: 0, Minutes: 0.2, Timeout: 90 * time.Second, Script: ofs3(`
 Say 'Provo webcam, microfono, casse e internet...'
 $fix = @(); $bad = 0
 # Internet: Teams/Zoom/Meet usano la porta 443; il ping misura quanto è pronta la linea. In Gaming niente Teams:
@@ -173,12 +181,14 @@ elseif (-not $bad) { Say 'Tutto pronto per la videochiamata.' }
 elseif ($fix.Count) { Say ('Da sistemare: ' + $bad + '. Premi "Ripara adesso" qui sotto. [ripara:' + (($fix | Select-Object -Unique) -join ',') + ']') }
 else { Say 'Niente da riparare in automatico: segui il consiglio qui sopra.' }
 `)},
-	{ID: "of_new_meeting", Name: "Modalità riunione", Desc: "Premi prima di una chiamata: niente notifiche, OneDrive e aggiornamenti di Windows in pausa, alimentazione al massimo se il PC lo permette. A fine chiamata (con Tasso aperto) si spegne da sola e rimette tutto com'era. Premi di nuovo per spegnerla subito.", Level: 0, Minutes: 0.4, Timeout: 2 * time.Minute, Script: ofs3(`
+	{ID: "of_new_meeting", Profilo: true, Name: "Modalità riunione", Desc: "Premi prima di una chiamata: niente notifiche, OneDrive e aggiornamenti di Windows in pausa, alimentazione al massimo se il PC lo permette. A fine chiamata (con Tasso aperto) si spegne da sola e rimette tutto com'era. Premi di nuovo per spegnerla subito.", Level: 0, Minutes: 0.4, Timeout: 2 * time.Minute, Script: ofs3(`
 $f = Join-Path $OfState ('riunione-' + $OfSid + '.json')
 ` + ofRiunioneFine + `
 if (Test-Path -LiteralPath $f) {
   $fine = Fine-Riunione 'pulsante'
-  if (2 -eq $fine) { # ($true -eq 2 sarebbe vero: il numero a sinistra)
+  if (3 -eq $fine) {
+    Say 'ATTENZIONE  Modalità riunione spenta, ma Windows non mi ha lasciato togliere la pausa degli aggiornamenti: finisce da sola alla scadenza, oppure toglila tu in Impostazioni > Windows Update > Riprendi aggiornamenti. Controlla anche le notifiche in Impostazioni > Sistema > Notifiche.'
+  } elseif (2 -eq $fine) { # ($true -eq 2 sarebbe vero: il numero a sinistra)
     Say 'ATTENZIONE  Modalità riunione spenta: OneDrive, aggiornamenti e alimentazione sono tornati come prima, ma Windows non mi ha lasciato rimettere le notifiche. Controllale tu in Impostazioni > Sistema > Notifiche.'
   } elseif ($fine) {
     Say 'Modalità riunione SPENTA: notifiche, OneDrive, aggiornamenti e alimentazione sono tornati come prima.'
@@ -196,6 +206,8 @@ $m = [regex]::Match((& powercfg.exe /getactivescheme | Out-String), '[0-9a-fA-F]
 if ($m.Success) { $s.plan = $m.Value }
 # Prima salvo com'era, poi cambio: se Tasso o il PC si spengono, premendo di nuovo torna tutto.
 $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
+# 3.3.3: se il file non si è scritto, premendo di nuovo non potrei rimettere com'era: non cambio niente
+if (-not (Test-Path -LiteralPath $f)) { Say 'Non riesco a salvare com''era: non cambio niente.'; return }
 if (-not (Test-Path -LiteralPath $n)) { New-Item -Path $n -ErrorAction SilentlyContinue | Out-Null }
 Set-ItemProperty -LiteralPath $n -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -Value 0 -Type DWord
 Set-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -Value 0 -Type DWord
@@ -207,6 +219,7 @@ $polPlan = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Micro
 $aBatt = $false; try { $aBatt = @(Get-CimInstance Win32_Battery -ErrorAction Stop | Where-Object { $_.BatteryStatus -eq 1 }).Count -gt 0 } catch {}
 if ($polPlan) { Say 'Alimentazione: la decide l''ufficio, resta com''è.' }
 elseif ($aBatt) { Say 'Alimentazione: sei a batteria, la lascio com''è (il piano al massimo scarica il portatile e fa girare la ventola).' }
+elseif ($s.plan -and @($hp, 'e9a42b02-d5df-448d-aa00-03f14749eb61') -contains ([string]$s.plan).ToLower()) { Say 'Alimentazione: già al massimo.' }  # G7-8: "Prestazioni ottimali/eccellenti" non si abbassa
 elseif ($s.plan -and $s.plan -ne $hp) {
   # prima su disco (planTasso = il piano che mette Tasso), poi lo cambio: a fine riunione il piano di prima
   # torna solo se c'è ancora questo (se lo cambi tu durante la riunione, resta il tuo)
@@ -258,7 +271,7 @@ if ($od -and $od.Path) {
 $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
 Say 'Modalità riunione ACCESA. Con Tasso aperto si spegne da sola 10 minuti dopo la fine della chiamata (quando nessun programma usa più il microfono), al massimo dopo 4 ore; se chiudi Tasso o riavvii il PC, la spegne Tasso alla prossima apertura se la chiamata è finita. Per spegnerla prima premi di nuovo il pulsante.'
 `)},
-	{ID: "of_new_camlog", Name: "Chi ha usato webcam e microfono", Desc: "Ti fa vedere quali programmi hanno usato la webcam e il microfono negli ultimi 30 giorni (con l'ultima volta di ciascuno) e chi li sta usando adesso. Così scopri se qualcuno ti guarda o ascolta. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs3(`
+	{ID: "of_new_camlog", Profilo: true, Name: "Chi ha usato webcam e microfono", Desc: "Ti fa vedere quali programmi hanno usato la webcam e il microfono negli ultimi 30 giorni (con l'ultima volta di ciascuno) e chi li sta usando adesso. Così scopri se qualcuno ti guarda o ascolta. Controlla e spiega.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs3(`
 $lim = (Get-Date).AddDays(-30); $tot = 0
 foreach ($w in @(@('webcam', 'Webcam'), @('microphone', 'Microfono'))) {
   $l = @(Get-CapUse $w[0] | Where-Object { $_.When -ge $lim } | Sort-Object When -Descending)
@@ -268,7 +281,7 @@ foreach ($w in @(@('webcam', 'Webcam'), @('microphone', 'Microfono'))) {
 }
 if ($tot) { Say 'Se vedi un programma che non conosci, puoi togliergli il permesso in Impostazioni > Privacy e sicurezza > Fotocamera (o Microfono), oppure usa "Controllo dei programmi sospetti" in Risolvi un problema.' }
 `)},
-	{ID: "of_new_lock", Name: "Blocca il PC quando ti alzi", Desc: "Accende il blocco automatico: dopo 5 minuti senza toccare mouse e tastiera lo schermo si blocca e per rientrare serve il PIN o la password (se il tuo account ne ha uno). Premi di nuovo per rimettere com'era.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs3(`
+	{ID: "of_new_lock", Profilo: true, Name: "Blocca il PC quando ti alzi", Desc: "Accende il blocco automatico: dopo 5 minuti senza toccare mouse e tastiera lo schermo si blocca e per rientrare serve il PIN o la password (se il tuo account ne ha uno). Premi di nuovo per rimettere com'era.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs3(`
 if (-not ('TassoSpi' -as [type])) { Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class TassoSpi { [DllImport("user32.dll")] public static extern bool SystemParametersInfo(uint a, uint b, IntPtr c, uint d); }' }
 $k = 'HKCU:\Control Panel\Desktop'
 $f = Join-Path $OfState ('blocco-' + $OfSid + '.json')
@@ -280,6 +293,9 @@ $pol = 'HKCU:\Software\Policies\Microsoft\Windows\Control Panel\Desktop'
 if ((Test-Path -LiteralPath $f) -and -not ((G 'ScreenSaveActive') -eq '1' -and (G 'ScreenSaverIsSecure') -eq '1' -and (G 'ScreenSaveTimeOut') -eq '300')) {
   Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue
   Say 'Lo screensaver era stato cambiato da Windows dopo Tasso: tengo la tua scelta come punto di partenza.'
+  # 3.3.3: e mi fermo qui. Prima riaccendevo il blocco: anche da "Togli Tasso dal PC" (officeSpegniTutto),
+  # che restava acceso dopo aver tolto Tasso. Premendo di nuovo il pulsante si accende.
+  return
 }
 if (Test-Path -LiteralPath $f) {
   $p = $null; try { $p = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch {}
@@ -296,6 +312,8 @@ if (Test-Path -LiteralPath $f) {
 }
 if (Test-Path -LiteralPath $pol) { Say 'Su questo PC il blocco dello schermo lo decide l''ufficio (criteri di gruppo): Tasso non lo cambia. Puoi sempre bloccare al volo con Windows + L.'; return }
 @{ to = (G 'ScreenSaveTimeOut'); act = (G 'ScreenSaveActive'); sec = (G 'ScreenSaverIsSecure'); exe = (G 'SCRNSAVE.EXE') } | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
+# 3.3.3: se il file non si è scritto, premendo di nuovo non potrei rimettere com'era: non cambio niente
+if (-not (Test-Path -LiteralPath $f)) { Say 'Non riesco a salvare com''era: non cambio niente.'; return }
 $exe = G 'SCRNSAVE.EXE'
 if (-not $exe -or -not (Test-Path -LiteralPath $exe)) { Set-ItemProperty -LiteralPath $k -Name 'SCRNSAVE.EXE' -Value (Join-Path $TassoSys32 'scrnsave.scr') }
 Apply 300 1 1
@@ -489,20 +507,49 @@ func micInUso() bool {
 	return inUso(base) || inUso(base+`\NonPackaged`)
 }
 
+// riunioneSpegniSeAccesa: se la Modalità riunione è accesa la spegne (Fine-Riunione rimette com'era prima
+// della riunione). Come la guardia a fine chiamata, mai insieme al pulsante o allo script di una modalità.
+// 3.3.3: la usano anche "Rimetti tutto com'era" e Torna indietro > Impostazioni di Windows (restore.go,
+// undo.go), prima di rimettere la foto: se no a fine chiamata Fine-Riunione rimetteva le notifiche e il piano
+// di una modalità di Tasso già tolta. Si può chiamare con modeMu preso (gli script di modalità prendono
+// riunioneModo solo dentro modeMu, quindi qui si aspetta al massimo un pulsante della riunione).
+// 3.3.3 (RIC1): dice com'è andata. accesa = c'era da spegnerla; spenta = il file della riunione non c'è più
+// (rimessa com'era, o file rovinato messo da parte); nota = l'avviso dello script se non è tornato tutto
+// (in italiano, è nel dizionario "ps": chi la mostra la traduce).
+func riunioneSpegniSeAccesa(perche string) (accesa, spenta bool, nota string) {
+	f := fileUfficio("riunione")
+	if _, err := os.Stat(f); err != nil {
+		return false, true, ""
+	}
+	// correzioni-5: come la guardia a fine chiamata, mai insieme al pulsante o allo script di una modalità
+	for !riunioneModo.RiunioneInizia() {
+		time.Sleep(200 * time.Millisecond)
+	}
+	defer riunioneModo.RiunioneFine()
+	// 3.3.3: intanto la guardia a fine chiamata può averla già spenta
+	if _, err := os.Stat(f); err != nil {
+		return false, true, ""
+	}
+	// 3.3.3: come il pulsante, l'avviso se le notifiche non sono tornate o se il file era rovinato
+	runPS(ofRiunioneFine+"\n$fine = Fine-Riunione '"+perche+"'\n"+
+		"if (3 -eq $fine) { Say 'ATTENZIONE  Modalità riunione spenta, ma Windows non mi ha lasciato togliere la pausa degli aggiornamenti: finisce da sola alla scadenza, oppure toglila tu in Impostazioni > Windows Update > Riprendi aggiornamenti. Controlla anche le notifiche in Impostazioni > Sistema > Notifiche.' } "+
+		"elseif (2 -eq $fine) { Say 'ATTENZIONE  Modalità riunione spenta: OneDrive, aggiornamenti e alimentazione sono tornati come prima, ma Windows non mi ha lasciato rimettere le notifiche. Controllale tu in Impostazioni > Sistema > Notifiche.' } "+
+		"elseif (-not $fine) { Say 'ATTENZIONE  Modalità riunione spenta, ma il file con le impostazioni di prima era rovinato: non ho potuto rimetterle. Controlla tu notifiche (Impostazioni > Sistema > Notifiche), OneDrive e il piano di alimentazione.' }\n",
+		time.Minute, func(m string) {
+			if nota == "" {
+				nota = m
+			}
+		})
+	emit("onOfficeStati", officeStati())
+	_, err := os.Stat(f)
+	return true, err != nil, nota
+}
+
 // officeSpegniTutto ("Togli Tasso dal PC"): spegne la Modalità riunione e il blocco automatico se
 // li aveva accesi Tasso, rimettendo com'era.
 func officeSpegniTutto() {
 	spostaStatoVecchio() // riunione.json / blocco.json della 3.1.1: diventano quelli di questo utente
-	if _, err := os.Stat(fileUfficio("riunione")); err == nil {
-		// correzioni-5: come la guardia a fine chiamata, mai insieme al pulsante o allo script di una modalità
-		for !riunioneModo.RiunioneInizia() {
-			time.Sleep(200 * time.Millisecond)
-		}
-		func() {
-			defer riunioneModo.RiunioneFine()
-			runPS(ofRiunioneFine+"\n[void](Fine-Riunione 'Tasso tolto dal PC')\n", time.Minute, nil)
-		}()
-	}
+	riunioneSpegniSeAccesa("Tasso tolto dal PC")
 	if _, err := os.Stat(fileUfficio("blocco")); err == nil {
 		for _, st := range allSteps {
 			if st.ID == "of_new_lock" { // il pulsante con blocco.json presente lo spegne e rimette com'era

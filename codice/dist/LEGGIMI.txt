@@ -1,4 +1,4 @@
-TASSO 3.3.2
+TASSO 3.3.3
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
@@ -41,6 +41,17 @@ DOVE SALVA LE SUE COSE
 Il manuale completo, con le spiegazioni passo passo, è nel file Manuale_Tasso.pdf.
 L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.3.3
+------------------------------------------------------------
+- Versione di correzioni: "rimetti com'era" più sicuro (se Tasso non
+  riesce a salvare com'era, non cambia niente), Boost e Test Boost più
+  onesti, isola più leggera, Telecomando, pulizie, giochi, installatore e
+  traduzioni con tante piccole correzioni.
+- Tasso Zip 1.3.6 e Tasso PDF 1.1.6 nello stesso installatore.
+- Più privacy: nei registri di Tasso non finisce più il nome del tuo
+  utente di Windows.
 
 ------------------------------------------------------------
 NOVITÀ DELLA 3.3.2

@@ -151,7 +151,7 @@ func TestMieApp(t *testing.T) {
 		{Percorso: `C:\Programmi\Spotify\Spotify.exe`},
 		{Nome: "  Doppione ", Percorso: `c:\programmi\spotify\SPOTIFY.exe`},
 		{Nome: "Vuota", Percorso: "  "},
-		{Nome: "Chrome", Percorso: `C:\Users\Sergio\Desktop\Google Chrome.lnk`},
+		{Nome: "Chrome", Percorso: `C:\Users\Mario\Desktop\Google Chrome.lnk`},
 	}}, false)
 	if len(im.MieApp) != 2 || im.MieApp[0].Nome != "Spotify" || im.MieApp[1].Nome != "Chrome" {
 		t.Fatalf("MieApp normalizzate male: %+v", im.MieApp)

@@ -113,7 +113,6 @@ def cover(c, doc):
     c.setFont('PopB', 54)
     c.drawCentredString(W / 2, H / 2 - 18 * mm, 'TASSO')
     c.setFont('PopM', 13)
-    c.setFillColor(colors.HexColor('#2FF3A6'))
     c.setFillColor(colors.HexColor('#C9CDE0'))
     c.setFont('Pop', 15)
     c.drawCentredString(W / 2, H / 2 - 48 * mm, "Manuale d'uso")
@@ -121,7 +120,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Pulisce, ripara e spinge il tuo PC. In un clic.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.2  ·  Windows 10 e 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.3  ·  Windows 10 e 11  ·  2026')
     c.restoreState()
 
 
@@ -141,7 +140,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.2')
+                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.3')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -581,10 +580,10 @@ S += chapter(12, 'Domande frequenti', 'dubbi veloci')
 faq = [
     ('L\'antivirus, Windows o il browser mostrano un avviso: cosa faccio?', 'Controlla che come editore ci sia <b>Open Source Developer Sergio Tassoni</b>. Se c\'è scritto Editore sconosciuto, non aprirlo e riscarica Tasso dal sito. "Scaricato di rado" vuol dire solo che pochi l\'hanno scaricato finora. Se un antivirus lo mette in quarantena, puoi segnalarlo come falso allarme al produttore dell\'antivirus; per Microsoft Defender si fa da microsoft.com/wdsi/filesubmission.'),
     ('Come lo metto su un altro PC?', 'Scarica <b>TassoSetup.exe</b> dal sito <b>sergiotassoni.github.io/tasso</b> e installalo. Le password del Portachiavi non si spostano: restano sul PC dove le hai salvate.'),
-    ('Rallenta il PC mentre gioco?', 'No. Tasso legge i sensori ogni 2 secondi solo mentre è aperto e lavora solo quando avvii qualcosa. Mentre giochi con il Boost arrivano solo gli avvisi di temperatura e salute dei dischi.'),
+    ('Rallenta il PC mentre gioco?', 'Pochissimo. Mentre giochi Tasso legge solo i numeri che mostra e non fa pulizie né aggiornamenti. Con il Boost arrivano solo gli avvisi di temperatura e salute dei dischi.'),
     ('Se spengo il PC le impostazioni tornano come prima?', 'No. Restano come le ha messe Tasso. Tornano com\'erano solo se lo chiedi tu da <b>Impostazioni di Tasso &gt; Torna indietro</b> o spegnendo Tasso con "Spegni e rimetti com\'era prima".'),
     ('Come si aggiorna Tasso?', 'Da solo, se è acceso <b>Aggiorna Tasso da solo</b> (prima ti avvisa). Oppure in <b>Impostazioni di Tasso &gt; Aggiornamenti di Tasso</b>: <b>Controlla aggiornamenti</b> e <b>Aggiorna ora</b>. Tasso controlla l\'impronta e la firma del file prima di usarlo. Le impostazioni restano.'),
-    ('Dove salva le sue cose?', 'Nella cartella <b>%LOCALAPPDATA%\\Tasso</b>: impostazioni, registri di ogni pulizia e Portachiavi cifrato.'),
+    ('Dove salva le sue cose?', 'Nella cartella <b>%LOCALAPPDATA%\\Tasso</b>: impostazioni, registri di ogni pulizia e Portachiavi cifrato. Il programma e i suoi strumenti (per esempio PresentMon) stanno in <b>Programmi\\Tasso</b>; le copie del registro fatte prima delle modifiche in <b>Documenti &gt; Tasso - copie di sicurezza</b>.'),
     ('Una pulizia ci mette tanto: è normale?', 'Sì per Profonda ed Eccezionale: aggiornamenti di Windows, riparazione e deframmentazione possono richiedere tempo. Se un passaggio si blocca troppo a lungo, Tasso lo salta e va avanti.'),
     ('Si apre una finestra bianca o un messaggio su WebView2.', 'Manca un componente gratuito di Microsoft: accetta di aprire la pagina ufficiale, installalo, poi riapri Tasso.'),
     ('Posso usare il PC dal telefono?', 'Sì, con <b>Tasso Telecomando</b> (novità della 3.3.2). Lo trovi nel menu a sinistra, in <b>Impostazioni &gt; Telecomando</b>: è spento finché non lo accendi tu e funziona solo con Tasso aperto con i permessi di amministratore. Acceso, Tasso mostra un codice QR: lo inquadri con la fotocamera del telefono (sulla stessa rete Wi-Fi) e vedi lo schermo del PC dal vivo, che tocchi con le dita; ci sono anche mouse, tastiera, telecomando per Netflix e YouTube e i pulsanti di Tasso. Ogni telefono ha la sua chiave: <b>Stacca</b> lo butta fuori subito e cambia il QR (rientra solo inquadrando il QR nuovo o scrivendo il codice a 6 cifre), <b>Scollega tutti</b> butta fuori tutti e cambia il QR. Al massimo 8 dispositivi. Se il PC ha più schermi, in alto sul telefono scegli quale vedere e usare. Non mostrare il QR in diretta o in foto: è come una chiave.'),
@@ -593,7 +592,7 @@ faq = [
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3.2', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.3', 'small')]
 
 # GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
 # subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).

@@ -36,11 +36,14 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	webview2 "github.com/jchv/go-webview2"
 
 	"tasso/aiutoamico"
+	"tasso/dock"
+	"tasso/icotema"
 	"tasso/ottimizza"
 	"tasso/qr"
 	"tasso/telecomando"
@@ -54,6 +57,14 @@ var telPaginaHTML []byte
 //go:embed assets/tasso.png
 var telIconaPNG []byte
 
+// GRAFICA 3.3.3 (P54): l'icona ufficiale anche a 192 px e "maskable" (fondo pieno) per la schermata Home del telefono
+//
+//go:embed assets/tasso-192.png
+var telIcona192 []byte
+
+//go:embed assets/tasso-maskable.png
+var telIconaPiena []byte
+
 // porte provate in ordine: la prima di solito è libera, così l'indirizzo resta lo stesso
 var telPorte = []int{47474, 47475, 47476, 47477, 47478, 47479}
 
@@ -65,6 +76,8 @@ var tel struct {
 	ferma  chan struct{}
 	// B-05: chiave del QR in uso che non si è riusciti a salvare (si riprova ogni 10 s)
 	chiaveDaSalvare string
+	// 3.3.3 (T1-N12): l'ultima rete e l'ultimo motivo scritti nel registro (una volta sola)
+	ultimaRete, ultimoMotivo string
 }
 
 func init() {
@@ -108,8 +121,14 @@ func bindTelecomando(w webview2.WebView) {
 		tel.mu.Lock()
 		srv := tel.srv
 		tel.mu.Unlock()
+		vista := on && tassoVisibile()
+		if vista {
+			telPaginaTelV.Store(time.Now().UnixNano()) // P17: la pagina si vede, il telefono non la comanda
+		} else {
+			telPaginaTelV.Store(0)
+		}
 		if srv != nil {
-			srv.CodiceVisibile(on && tassoVisibile()) // finestra a icona o nascosta vicino all'orologio: non si vede
+			srv.CodiceVisibile(vista) // finestra a icona o nascosta vicino all'orologio: non si vede
 		}
 		return telInfo()
 	})
@@ -124,7 +143,15 @@ func telRegistro(s string) {
 		return
 	}
 	defer f.Close()
-	_, _ = fmt.Fprintf(f, "%s  %s\r\n", time.Now().Format("02/01 15:04:05"), s)
+	_, _ = fmt.Fprintf(f, "%s  %s\r\n", time.Now().Format("02/01 15:04:05"), telSenzaIndirizzi(s))
+}
+
+// 3.3.3 (C3A-N12-G): nel registro niente indirizzi completi (dei telefoni e del PC): resta solo
+// l'ultimo numero ("…23"), che basta a capire quale telefono è; e niente nome utente.
+var reTelIPv4 = regexp.MustCompile(`\b(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\b`)
+
+func telSenzaIndirizzi(s string) string {
+	return reTelIPv4.ReplaceAllString(senzaDatiUtente(s), "…$4")
 }
 
 // ---------------------------------------------------------------- chiave segreta
@@ -142,7 +169,34 @@ func telNuovoServer() (*telecomando.Server, error) {
 	}
 	s := telecomando.Nuovo(telOspite(), k)
 	s.CaricaElenco(telLeggiElenco())
+	// C3B-N4: il QR salvato non vale finché la pagina Telecomando non si vede: allora ne nasce uno nuovo
+	// (una foto vecchia del QR non apre niente)
+	s.QRScaduto()
 	return s, nil
+}
+
+// telSalvaChiaveQR (C3B-N4): la chiave nuova del QR (dopo un collegamento o alla riapertura della
+// pagina), protetta come sempre. Se non si salva, al prossimo avvio il QR del disco vale come scaduto.
+func telSalvaChiaveQR(k string) error {
+	p := protectString(k)
+	if p == "" {
+		return os.ErrInvalid // DPAPI non funziona (solo per il registro)
+	}
+	return telDepScrivi(telDepChiave, []byte(p))
+}
+
+// T1-N2: il telefono mostra "Il mio PC" (o la sua isola aperta) da meno di 6 secondi. Lo devono usare
+// i lettori di FPS e scheda video (dockFpsServe, gpuWatched: lotto D) per accendersi anche senza isola.
+var telDatiAt atomic.Int64
+
+func telGuarda() {
+	telDatiAt.Store(time.Now().UnixNano())
+	liveFpsGiro()
+}
+
+func telGuardaDati() bool {
+	at := telDatiAt.Load()
+	return at != 0 && time.Since(time.Unix(0, at)) < 6*time.Second
 }
 
 // telErrore: il codice d'errore per la pagina ("admin" senza permessi, "salva" se i dati non si
@@ -247,9 +301,13 @@ func telOspite() telecomando.Ospite {
 		Traduci:   trGo,
 		Riposo:    telCatturaChiudi, // nessuno guarda: la scheda video torna libera
 		Icona:     telIconaPNG,
+		Icone:     map[string][]byte{"/icona-192.png": telIcona192, "/icona-maskable.png": telIconaPiena},
 		Media:     telMedia,
 		Salva:     telSalvaElenco,
 		Schermi:   telMonitor, // 3.3.2: scelta dello schermo (PC con più schermi)
+		// 3.3.3
+		SalvaChiave: telSalvaChiaveQR,
+		Guarda:      telGuarda,
 	}
 }
 
@@ -263,6 +321,10 @@ func telAccendi() {
 	if ip == nil {
 		tel.errore = "rete"
 		telRegistro("nessuna rete di casa: non accendo")
+	} else if telPubblica(ip) {
+		// P15 (C3A-N8): su una rete "Pubblica" (bar, hotel) il telecomando non ascolta proprio
+		tel.errore = "pubblica"
+		telRegistro("rete pubblica: non accendo")
 	} else {
 		if tel.srv == nil {
 			if s, err := telNuovoServer(); err != nil {
@@ -270,17 +332,22 @@ func telAccendi() {
 				telRegistro("non accendo: " + err.Error())
 			} else {
 				tel.srv = s
+				tel.chiaveDaSalvare = "" // 3.3.3: il server nuovo ha la chiave letta dal disco: quella vecchia non si salva più
 			}
 		}
 		if tel.srv == nil {
 			// errore già scritto: niente server finché non si risolve (B-05)
 		} else if err := tel.srv.Avvia(ip, telPorte); err != nil {
 			tel.errore = "porta"
+			tel.ultimoMotivo = "porta: " + err.Error()
 			telRegistro("non riesco ad ascoltare su " + ip.String() + ": " + err.Error())
 		} else {
 			tel.errore = ""
 			tel.ip = ip.String()
 		}
+	}
+	if ip != nil {
+		tel.ultimaRete = ip.String()
 	}
 	if tel.ferma == nil {
 		tel.ferma = make(chan struct{})
@@ -292,6 +359,7 @@ func telSpegni() {
 	tel.mu.Lock()
 	srv := tel.srv
 	tel.srv, tel.ip, tel.errore = nil, "", ""
+	tel.chiaveDaSalvare = "" // 3.3.3: era la chiave del server spento: non va salvata sopra quella di un server nuovo
 	if tel.ferma != nil {
 		close(tel.ferma)
 		tel.ferma = nil
@@ -337,18 +405,40 @@ func telGuardaRete(ferma chan struct{}) {
 		}
 		ip := telScegliIP()
 		nuovo := ""
+		pubblica := false
 		if ip != nil {
 			nuovo = ip.String()
+			pubblica = telPubblica(ip) // P15 (C3A-N8): rete diventata "Pubblica": il telecomando si ferma
 		}
 		tel.mu.Lock()
-		cambia := nuovo != tel.ip || (tel.srv != nil && tel.srv.Indirizzo() == "" && nuovo != "")
+		acceso := tel.srv != nil && tel.srv.Indirizzo() != ""
+		var cambia bool
+		switch {
+		case pubblica:
+			cambia = acceso || tel.errore != "pubblica"
+		case nuovo != tel.ip:
+			cambia = true
+		default:
+			// stessa rete ma server spento (porte occupate, salvataggio non riuscito, rete tornata privata):
+			// T1-N12: si riprova, ma senza scrivere "rete cambiata" ogni 10 secondi
+			cambia = !acceso && nuovo != ""
+		}
 		srv := tel.srv
+		scrivi := nuovo != tel.ultimaRete || pubblica != (tel.errore == "pubblica")
 		tel.mu.Unlock()
 		if !cambia {
 			continue
 		}
-		telRegistro("rete cambiata: " + nuovo)
-		if srv != nil {
+		if scrivi {
+			if pubblica {
+				telRegistro("rete pubblica: telecomando fermo")
+			} else {
+				telRegistro("rete cambiata: " + nuovo)
+			}
+		}
+		// T1-N12: il server si ferma solo se ascolta altrove (o la rete è pubblica): con le porte
+		// occupate si riprova solo Avvia
+		if srv != nil && srv.Indirizzo() != "" && (nuovo != telIPDaIndirizzo(srv.Indirizzo()) || pubblica) {
 			srv.Ferma()
 		}
 		tel.mu.Lock()
@@ -357,27 +447,47 @@ func telGuardaRete(ferma chan struct{}) {
 			return
 		}
 		tel.ip, tel.errore = "", ""
+		tel.ultimaRete = nuovo
+		motivo := ""
 		if ip == nil {
 			tel.errore = "rete"
+		} else if pubblica {
+			tel.errore = "pubblica"
 		} else {
 			if tel.srv == nil {
 				if s, err := telNuovoServer(); err != nil {
 					tel.errore = telErrore(err)
+					motivo = "non accendo: " + err.Error()
 				} else {
 					tel.srv = s
+					tel.chiaveDaSalvare = "" // 3.3.3: come in telAccendi
 				}
 			}
 			if tel.srv == nil {
 				// errore già impostato
+			} else if a := tel.srv.Indirizzo(); a != "" {
+				tel.ip = telIPDaIndirizzo(a) // già acceso qui
 			} else if err := tel.srv.Avvia(ip, telPorte); err != nil {
 				tel.errore = "porta"
+				motivo = "porta: " + err.Error()
 			} else {
 				tel.ip = nuovo
 			}
 		}
+		// T1-N12: il motivo una volta sola (non ogni 10 secondi)
+		scriviMotivo := motivo != "" && motivo != tel.ultimoMotivo
+		tel.ultimoMotivo = motivo
 		tel.mu.Unlock()
+		if scriviMotivo {
+			telRegistro(motivo)
+		}
 		emitRaw("onTel", telInfo())
 	}
+}
+
+// telPubblica (P15, C3A-N8): Windows dice che la rete della scheda con l'indirizzo ip è "Pubblica".
+func telPubblica(ip net.IP) bool {
+	return ip != nil && telCategoriaRete(ip.String()) == "pubblica"
 }
 
 // telScollegaTutti: chiave del QR nuova e tutti fuori. Se non si salva (B-05) i telefoni restano
@@ -556,13 +666,31 @@ func telCollegato(d telecomando.Dispositivo) {
 
 // ---------------------------------------------------------------- pagina e dati per il telefono
 
+// 3.3.3: la pagina pronta, per lingua. Prima si rifaceva (216 KB, regexp e JSON) a ogni richiesta di
+// "/", anche senza chiave: tante richieste dalla rete di casa tenevano occupato il PC.
+var telPaginaCache struct {
+	mu     sync.Mutex
+	lingua string
+	b      []byte
+}
+
 // telPagina: la pagina del telefono nella lingua di Tasso.
 func telPagina() []byte {
+	lingua := curLang()
+	telPaginaCache.mu.Lock()
+	defer telPaginaCache.mu.Unlock()
+	if telPaginaCache.b != nil && telPaginaCache.lingua == lingua { // 3.3.3
+		return telPaginaCache.b
+	}
 	var diz map[string]string
 	if d := curDiz(); d != nil {
 		diz = d.UI
 	}
-	return telecomando.PreparaPagina(telPaginaHTML, curLang(), diz)
+	b := telecomando.PreparaPagina(telPaginaHTML, lingua, diz)
+	if len(diz) > 0 || lingua == "it" { // 3.3.3: dizionario non ancora pronto: non si tiene
+		telPaginaCache.lingua, telPaginaCache.b = lingua, b
+	}
+	return b
 }
 
 // telStato: i dati veloci per il telefono (le stesse letture della finestra e dell'isola).
@@ -589,6 +717,15 @@ func telStato() map[string]interface{} {
 	out["boost"] = on
 	out["ufficio"] = officeMode()
 	out["pulizia"] = isRunning()
+	// 3.3.3 (C5B-2): il livello del tasto Pulizia (lo stesso dell'isola) e quanto dura circa
+	lv := dockImp().LivelloPulizia
+	if lv < 1 || lv > 5 {
+		lv = dock.LivelloPuliziaBase
+	}
+	out["pulLivello"] = lv
+	if m := dockMinutiLivelli(); lv <= len(m) {
+		out["pulMinuti"] = m[lv-1]
+	}
 	// 3.3.2 (Sergio: "stile Tasso"): il telefono usa i colori del tema scelto in Tasso (Gaming o
 	// Ufficio) e mostra lo spazio libero del disco (solo numeri, nessun nome di cartella o file).
 	out["tema"] = telTema()
@@ -609,19 +746,13 @@ func telStato() map[string]interface{} {
 // telTema: il tema attivo di Tasso, come lo sceglie la finestra (curThemeOf in index.html):
 // in Ufficio quello di Ufficio (di base "ufficio"), altrimenti quello di Gaming (di base "tasso").
 // La pagina del telefono conosce i colori di ogni tema; uno che non conosce vale come quello di base.
+// 3.3.3: la stessa regola dell'icona (icotema.TemaInUso): un tema di Gaming salvato in Ufficio (o il
+// contrario) non passa più, e i temi ritirati che l'utente tiene restano.
 func telTema() string {
 	setMu.Lock()
-	defer setMu.Unlock()
-	if settings.Profile == "ufficio" {
-		if settings.ThemeOffice != "" && validThemes[settings.ThemeOffice] {
-			return settings.ThemeOffice
-		}
-		return "ufficio"
-	}
-	if validThemes[settings.Theme] {
-		return settings.Theme
-	}
-	return "tasso"
+	p, t, u := settings.Profile, settings.Theme, settings.ThemeOffice
+	setMu.Unlock()
+	return icotema.TemaInUso(p, t, u)
 }
 
 // telAzione: i pulsanti di Tasso dal telefono. Gli stessi del codice che usano l'isola e la
@@ -632,6 +763,15 @@ func telAzione(nome, arg string) string {
 	switch nome {
 	case "pulisci":
 		r = dockPulisci()
+	case "fermaPulizia":
+		// 3.3.3 (C5B-2, Sergio): come "Ferma" dell'isola: il passaggio in corso finisce e Tasso si ferma
+		if isRunning() {
+			cancelReq.Store(true)
+			cancelRun()
+			r = "ok"
+		} else {
+			r = "Nessuna pulizia in corso."
+		}
 	case "boost":
 		// sorpresa S-04: la risposta viene dalla scelta fatta prima di partire, non dallo stato
 		// riletto mentre il Boost si sta ancora accendendo o spegnendo

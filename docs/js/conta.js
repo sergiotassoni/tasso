@@ -1,8 +1,10 @@
 // Contatore visite anonimo (GoatCounter, senza cookie): una visita per pagina e i clic su "Scarica".
-// Nessun dato personale: solo pagina e sito di provenienza. Con "Do Not Track" non conta niente.
+// Nessun dato personale: solo pagina e sito di provenienza. Con "Do Not Track" o "Global Privacy
+// Control" non conta niente (C3A-N7: anche window.doNotTrack, usato da alcuni browser).
 (function () {
   var C = 'https://tassopc.goatcounter.com/count';
-  if (location.hostname !== 'sergiotassoni.github.io' || navigator.doNotTrack === '1') return;
+  if (location.hostname !== 'sergiotassoni.github.io' || navigator.doNotTrack === '1' || window.doNotTrack === '1' ||
+      navigator.globalPrivacyControl === true) return;
   function manda(q) {
     var i = new Image();
     i.src = C + '?' + q + '&rnd=' + Math.random().toString(36).slice(2);

@@ -70,6 +70,15 @@ type Settings struct {
 	SfondoTasso      string   `json:"sfondoTasso,omitempty"`      // sfondo di Tasso messo adesso ("" = quello dell'utente)
 	SfondoNoChiedere bool     `json:"sfondoNoChiedere,omitempty"` // "Non chiedermelo più"
 	SfondoChiesti    []string `json:"sfondoChiesti,omitempty"`    // sfondi già proposti (una volta sola ciascuno)
+	// 3.3.3 (G6-1): che tipo di sfondo c'era prima di quello di Tasso: "immagine", "colore",
+	// "presentazione" o "spotlight" (vuoto = salvato da una versione di prima: si tratta come immagine).
+	SfondoMioTipo string `json:"sfondoMioTipo,omitempty"`
+	// 3.3.3 (G2-N5, isola): gli ID dei microfoni messi muti da Tasso, per rimetterli com'erano
+	// anche dopo un riavvio di Tasso.
+	MicMuti []string `json:"micMuti,omitempty"`
+	// 3.3.3 (G2-N8): il blocco degli aggiornamenti automatici dei driver l'ha messo Tasso
+	// (setDriversAuto); solo allora Tasso lo può adottare e togliere.
+	DriverAutoDaTasso bool `json:"driverAutoDaTasso,omitempty"`
 	// Stato del PC su Discord (webhook di un canale privato, solo lettura). L'indirizzo contiene il
 	// token del webhook: in chiaro solo in memoria (DiscordWebhook, mai su disco), su disco solo
 	// protetto con Windows (DPAPI, DiscordWebhookEnc) come il token del bot. DiscordWebhookVecchio:
@@ -142,6 +151,7 @@ type Settings struct {
 	VotoUltimo   string `json:"votoUltimo,omitempty"`
 	VotoVersione string `json:"votoVersione,omitempty"`
 	VotoMai      bool   `json:"votoMai,omitempty"`
+	RecensioneNo bool   `json:"recensioneNo,omitempty"` // P63: "No, grazie" all'invito alla recensione sullo Store
 	// 3.3.2: il giorno dell'installazione (AAAA-MM-GG). Chi aggiorna da prima della 3.3.2 non ce l'ha:
 	// prende il giorno del primo avvio della 3.3.2 (segnaInstallDal), poi non cambia più.
 	InstallDal string `json:"installDal,omitempty"`
@@ -367,12 +377,29 @@ func setAlert(key string, on bool) string {
 	if !valid {
 		return "avviso sconosciuto"
 	}
-	return salvatoOk(updateSettings(func(s *Settings) {
+	// 3.3.3: se settings.json non si salva, in memoria torna com'era (gli avvisi fanno quello che mostra la pagina)
+	var prima, cera, nulla bool
+	if !updateSettings(func(s *Settings) {
+		nulla = s.Alerts == nil
 		if s.Alerts == nil {
 			s.Alerts = defaultAlerts()
 		}
+		prima, cera = s.Alerts[key]
 		s.Alerts[key] = on
-	}))
+	}) {
+		rimettiInMemoria(func(s *Settings) {
+			switch {
+			case nulla:
+				s.Alerts = nil
+			case cera:
+				s.Alerts[key] = prima
+			case s.Alerts != nil:
+				delete(s.Alerts, key)
+			}
+		})
+		return trGo(msgSalvaImpossibile)
+	}
+	return "ok"
 }
 
 // setDetIgnored mette o toglie un problema dalla lista "Problemi ignorati" di Rileva i problemi.
@@ -466,7 +493,13 @@ func officeMode() bool {
 }
 
 func setSmartAlerts(on bool) string {
-	return salvatoOk(updateSettings(func(s *Settings) { v := on; s.SmartAlerts = &v }))
+	// 3.3.3: se settings.json non si salva, in memoria torna com'era
+	var prima *bool
+	if !updateSettings(func(s *Settings) { v := on; prima, s.SmartAlerts = s.SmartAlerts, &v }) {
+		rimettiInMemoria(func(s *Settings) { s.SmartAlerts = prima })
+		return trGo(msgSalvaImpossibile)
+	}
+	return "ok"
 }
 
 // salvatoOk: la risposta dei setter delle impostazioni: "ok" solo se settings.json si è scritto.
@@ -683,6 +716,8 @@ var (
 	settingsUltimoOk    = true
 	settingsErrDetto    bool // la riga nel registro si scrive una volta sola
 	msgSalvaImpossibile = "Non riesco a salvare la scelta: il disco è pieno. Libera spazio e riprova."
+	// P11 (3.3.3): com'era non si è salvato su disco, quindi Tasso non cambia niente.
+	msgNonSalvoComEra = "Non riesco a salvare com'era: non cambio niente. Libera spazio sul disco e riprova."
 )
 
 // segnaSalvataggio: com'è andata la scrittura di settings.json; al primo errore una riga nel registro.
@@ -1113,10 +1148,28 @@ func setAutostart(on bool) string {
 			}
 			return "Non sono riuscito a impostare l'avvio con Windows."
 		}
-	} else {
-		_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskAvvio(), "/F")
+	} else if !togliAttivita(taskAvvio()) {
+		// 3.3.3: prima l'errore si ignorava e la pagina diceva "spento" con l'attività ancora lì
+		return "Non sono riuscito a togliere l'avvio con Windows: riprova."
 	}
-	updateSettings(func(s *Settings) { s.Autostart = on })
+	// 3.3.3: se settings.json non si salva, in memoria torna il valore di prima e la pagina lo dice
+	var prima bool
+	if !updateSettings(func(s *Settings) { prima, s.Autostart = s.Autostart, on }) {
+		rimettiInMemoria(func(s *Settings) { s.Autostart = prima })
+		// 3.3.3: anche Windows torna com'era, così attività e scelta salvata vanno d'accordo
+		if prima != on {
+			if prima {
+				_ = createLogonTask(nomeAttivita(taskAvvioVecchia), "--min")
+			} else {
+				_ = togliAttivita(taskAvvio())
+			}
+		}
+		profileTask(profileIsOn())
+		return trGo(msgSalvaImpossibile)
+	}
+	if !on {
+		togliAttivitaVecchieMie(false) // 3.3.3: anche quella col nome di prima (senza SID), se è mia
+	}
 	profileTask(profileIsOn())
 	return "ok"
 }

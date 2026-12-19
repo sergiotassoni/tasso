@@ -9,7 +9,9 @@ import (
 // fare niente non partono (niente "Fatto" falso, niente file .reg) e risultano "saltati".
 func TestPassiSoloAdmin(t *testing.T) {
 	voluti := map[string]bool{"of_outlook_search": true, "of_fast_startup": true, "of_longpath": true, "of_numlock": true,
-		"of_win_key": true, "of_static_ip": true, "of_vpn": true, "of_time": true}
+		"of_win_key": true, "of_static_ip": true, "of_vpn": true, "of_time": true,
+		// C2B-5 (lotto E1): senza permessi non possono fermare servizi né toccare le loro cartelle
+		"fix_print": true, "fix_wu": true}
 	trovati := map[string]bool{}
 	for _, s := range allSteps {
 		if s.SoloAdmin {

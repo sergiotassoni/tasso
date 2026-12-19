@@ -290,10 +290,19 @@ func ConAntiCheat(g GiocoRiconosciuto) bool {
 	}
 	// giochi con un anti-cheat che non lascia segni riconoscibili nella cartella (driver installato a parte)
 	if n := nomePiatto(g.Nome + " " + filepath.Base(g.Cartella)); n != "" {
+		// 3.3.3: i nomi corti ("rust", "dayz", "pubg") solo come parola intera: prima bastava l'inizio
+		// e "Rusty Lake Hotel" o "Pubgolf" sembravano giochi con anti-cheat
+		parole := strings.FieldsFunc(strings.ToLower(g.Nome+" "+filepath.Base(g.Cartella)), func(r rune) bool {
+			return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+		})
 		for _, k := range giochiConAntiCheat {
-			// nomi corti ("rust", "dayz"): solo all'inizio, non dentro un'altra parola ("Trust")
-			if (len(k) > 4 && strings.Contains(n, k)) || strings.HasPrefix(n, k) {
+			if len(k) > 4 && strings.Contains(n, k) {
 				return true
+			}
+			for _, p := range parole {
+				if len(k) <= 4 && p == k {
+					return true
+				}
 			}
 		}
 	}

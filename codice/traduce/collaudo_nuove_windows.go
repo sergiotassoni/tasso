@@ -162,7 +162,9 @@ func collaudoNuove(cartella string) {
 	}
 	var picco float64
 	fermaPicco := make(chan struct{})
+	piccoFinito := make(chan struct{}) // 3.3.3: picco si legge solo dopo che il giro qui sotto è finito (niente corsa)
 	go func() {
+		defer close(piccoFinito)
 		for {
 			select {
 			case <-fermaPicco:
@@ -212,6 +214,7 @@ func collaudoNuove(cartella string) {
 		time.Sleep(1500 * time.Millisecond)
 	}
 	close(fermaPicco)
+	<-piccoFinito
 	c.LivelloMax = picco
 }
 

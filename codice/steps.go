@@ -25,6 +25,10 @@ type Step struct {
 	// eseguiPasso lo salta con la frase dei permessi, senza farlo partire (niente "Fatto" falso,
 	// niente file .reg per tornare indietro da una modifica mai fatta).
 	SoloAdmin bool
+	// Profilo (P14-PS): il passaggio legge o scrive il profilo dell'utente (HKCU, AppData, Documenti,
+	// Desktop, credenziali, privacy). Con Tasso aperto con la password di un altro amministratore
+	// toccherebbe l'account sbagliato: eseguiPasso lo salta (la logica è P14, lotto B).
+	Profilo bool
 }
 
 func stepList() []map[string]interface{} {
@@ -257,7 +261,10 @@ function Get-BinItemSize($it) {
   # per i file): allora misuro la cartella $R... dentro $Recycle.Bin. Era il "1 KB" con 381 MB nel Cestino.
   $len = [long]0
   try { $len = [long]$it.Size } catch {}
-  try { if ($it.IsFolder) { $p = [string]$it.Path; if ($p -and (Test-Path -LiteralPath $p)) { $len = Get-FolderSize $p } } } catch {}
+  # 3.3.3: misura veloce (senza seguire giunzioni, al massimo 60 secondi); -1 = non misurata: resta il valore dello Shell
+  # V1 (3.3.3): solo se è una cartella vera (per lo Shell anche uno .zip o un .cab è una "cartella": prima
+  # diventava 0 e il Cestino risultava più leggero del vero)
+  try { if ($it.IsFolder) { $p = [string]$it.Path; if ($p -and [IO.Directory]::Exists($p)) { $q = Get-FolderSizeQuick $p 60; if ($q -ge 0) { $len = $q } } } } catch {}
   return $len
 }
 function In-Dir([string]$p, [string]$base) {
@@ -290,9 +297,13 @@ function Get-SafeRoot([string]$p) {
   # Steam può stare su un altro disco (es. D:\Steam): la sua cartella vale come contenitore, mai dentro
   # Windows. Il percorso viene da HKLM (lo scrive l'installatore di Steam da amministratore), non da
   # HKCU che qualunque programma può cambiare, e lì dentro deve esserci steam.exe.
-  $st = ''; try { $st = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam' -Name InstallPath -ErrorAction Stop).InstallPath } catch {}
-  if ($st) { try { $st = [IO.Path]::GetFullPath(($st -replace '/', '\')).TrimEnd('\') } catch { $st = '' } }
-  if ($st -and ($st.Length -le 3 -or -not (Test-Path -LiteralPath (Join-Path $st 'steam.exe') -PathType Leaf))) { $st = '' }
+  # 3.3.3: anche la chiave a 64 bit (SOFTWARE\Valve\Steam), nello stesso ordine di steamVero (cancella_sicura.go)
+  $st = ''
+  foreach ($k in @('HKLM:\SOFTWARE\WOW6432Node\Valve\Steam', 'HKLM:\SOFTWARE\Valve\Steam')) {
+    $c = ''; try { $c = [string](Get-ItemProperty -LiteralPath $k -Name InstallPath -ErrorAction Stop).InstallPath } catch {}
+    if ($c) { try { $c = [IO.Path]::GetFullPath(($c -replace '/', '\')).TrimEnd('\') } catch { $c = '' } }
+    if ($c -and $c.Length -gt 3 -and (Test-Path -LiteralPath (Join-Path $c 'steam.exe') -PathType Leaf)) { $st = $c; break }
+  }
   if ($st -and $TassoWin -and (In-Dir $st $TassoWin)) { $st = '' }
   # Mai una cartella che contiene quelle dell'utente o di sistema (es. C:\Users), mai il profilo di un altro utente.
   foreach ($d in $deny) { if ($st -and (In-Dir $d $st)) { $st = '' } }
@@ -507,7 +518,7 @@ function On-Battery {
 }
 function Skip-AutoOnBattery {
   # Nella pulizia programmata i lavori lunghi non partono a batteria: meglio non scaricare il portatile.
-  if ($TassoAuto -and (On-Battery)) { Say 'Il portatile va a batteria: questo lavoro lungo lo salto, lo faccio la prossima volta con il caricatore attaccato.'; return $true }
+  if ($TassoAuto -and (On-Battery)) { Say 'Il portatile va a batteria: questo lavoro lungo lo salto, lo faccio la prossima volta con il caricatore attaccato.'; [Console]::Out.WriteLine('SKIPPED'); return $true }  # G6-3: niente spunta verde
   return $false
 }
 function Remove-Old([string]$p, [datetime]$limit) {
@@ -957,38 +968,61 @@ elseif ($after -gt 0) {
 else { Say 'ATTENZIONE: il Ripristino configurazione di sistema sembra disattivato su questo PC.'; [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "temp_user", Name: "File temporanei", Desc: "Svuota i file temporanei del tuo account più vecchi di un giorno (quelli in uso restano).", Level: 1, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 # La cartella temporanea vera dell'utente (AppData\Local\Temp, passata da Tasso): $env:TEMP qui
 # è quella di Tasso in Programmi, e una variabile d'ambiente non decide mai cosa si svuota.
 $f = Clear-Folder $TassoTempUtente 24
 # Se avevi spostato i temporanei altrove (es. D:\Temp), Tasso passa anche quella ($TassoTempOriginale).
 if ($TassoTempOriginale) { $f += Clear-Folder $TassoTempOriginale 24 }
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "temp_win", Name: "File temporanei di Windows", Desc: "Svuota C:\\Windows\\Temp (solo i file più vecchi di un giorno).", Level: 1, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $f = Clear-Folder ($TassoWin + '\Temp') 24
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "recycle", Name: "Cestino", Desc: "Toglie dal Cestino solo quello che è lì da più di 7 giorni: le cose buttate di recente restano, nel caso ti servano.", Level: 1, Minutes: 0.3, Timeout: 5 * time.Minute, Script: `
 # Anche a mano lascio le cose buttate di recente (come nella pulizia programmata): una foto buttata
 # per sbaglio ieri, o i doppioni e i resti che Tasso ha appena spostato lì, si devono poter recuperare.
 # Il Cestino intero si svuota solo con il passaggio a parte "Svuota tutto il Cestino" (recycle_all).
+# C2B-4: non più due Tasso.exe per ogni elemento (con migliaia di elementi superava i 5 minuti e il
+# conto andava perso): li tolgo a gruppi di 200 con Remove-SafeMany e dico lo spazio a ogni gruppo.
 & {
-  $limit = (Get-Date).AddDays(-7); $f = [long]0; $n = 0; $kept = 0
+  $limit = (Get-Date).AddDays(-7); $script:binF = [long]0; $script:binN = 0; $kept = 0
+  $gruppo = New-Object System.Collections.ArrayList
+  function Flush-Bin {
+    if (-not $gruppo.Count) { return }
+    [void](Remove-SafeMany @($gruppo | ForEach-Object { $_.P }))
+    $info = @(); $g = [long]0
+    foreach ($x in $gruppo) {
+      if (-not (Test-Path -LiteralPath $x.P)) {
+        $g += $x.L; $script:binN++
+        $info += (Join-Path (Split-Path $x.P -Parent) ((Split-Path $x.P -Leaf) -replace '^\$R', '$I'))
+      }
+    }
+    if ($info.Count) { [void](Remove-SafeMany $info) }
+    $gruppo.Clear()
+    $script:binF += $g
+    Freed $g
+  }
   try {
     foreach ($it in @((New-Object -ComObject Shell.Application).Namespace(0xA).Items())) {
       $d = $null; try { $d = [datetime]$it.ExtendedProperty('System.Recycle.DateDeleted') } catch {}
       if (-not $d -or $d -gt $limit) { $kept++; continue }
-      $p = [string]$it.Path; $len = Get-BinItemSize $it
+      $p = [string]$it.Path
       if (-not $p -or -not (Test-Path -LiteralPath $p)) { continue }
-      Remove-Safe $p
-      if (-not (Test-Path -LiteralPath $p)) {
-        $f += $len; $n++
-        $info = Join-Path (Split-Path $p -Parent) ((Split-Path $p -Leaf) -replace '^\$R', '$I')
-        Remove-Safe $info
-      }
+      [void]$gruppo.Add(@{ P = $p; L = (Get-BinItemSize $it) })
+      if ($gruppo.Count -ge 200) { Flush-Bin }
     }
   } catch {}
-  Freed $f
+  try { Flush-Bin } catch {}
+  $f = $script:binF; $n = $script:binN
   Say ('Cestino: tolti ' + $n + ' elementi buttati più di 7 giorni fa (' + (Fmt $f) + '). Quelli più recenti (' + $kept + ') restano, nel caso ti servano.')
 }
 `},
@@ -1051,9 +1085,13 @@ foreach ($a in $AppCaches) {
 if (-not $any) { Say 'Nessuna di queste app trovata.' }
 `},
 	{ID: "gpu_cache", Name: "Cache della scheda video", Desc: "File temporanei della grafica dei giochi (DirectX, NVIDIA, AMD e Intel). Usala solo se i giochi danno errori grafici dopo un aggiornamento del driver: dopo, le prime partite scattano un po' finché le cache si rifanno.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $f = [long]0
 foreach ($p in $GpuCaches) { if (Test-Path -LiteralPath $p) { $f += Clear-Folder $p } }
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "wu_cache", Name: "Cache di Windows Update", Desc: "File degli aggiornamenti già scaricati. Se ne serve ancora uno, Windows lo riscarica da solo.", Level: 2, Minutes: 1, Timeout: 8 * time.Minute, Script: `
 # 3.3.2: $TassoWUOccupato lo decide Tasso (wu_occupato_windows.go): riavvio in attesa, o TiWorker /
@@ -1062,11 +1100,26 @@ if ($TassoWUOccupato -eq 'riavvio') { Say 'Windows aspetta un riavvio per finire
 if ($TassoWUOccupato) { Say 'Windows sta installando degli aggiornamenti proprio adesso: salto, per non disturbarlo. Rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 # Stop-Service aspetterebbe per sempre un servizio bloccato: al massimo 45 secondi ciascuno.
 if (-not (Stop-ServiceLimited @('wuauserv', 'bits') 45)) { Start-ServiceQuick @('wuauserv', 'bits'); Say 'Windows Update non si ferma (forse sta lavorando): salto, rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $f = Clear-Folder (Join-Path $TassoWin 'SoftwareDistribution\Download')
 Start-ServiceQuick @('wuauserv', 'bits')
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
+# C2B-6: le copie vecchie lasciate da "Risolvi problemi di Windows Update" (spesso alcuni GB): le tolgo
+# dopo 7 giorni, quando è chiaro che Windows Update va senza. Le toglie Tasso (Remove-Safe), e lo dico
+# solo se sono sparite davvero.
+foreach ($o in @((Join-Path $TassoWin 'SoftwareDistribution.old'), (Join-Path $TassoWin 'System32\catroot2.old'))) {
+  $di = Get-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue
+  if (-not $di -or -not $di.PSIsContainer -or $di.LastWriteTime -gt (Get-Date).AddDays(-7)) { continue }
+  $q = Get-FolderSizeQuick $o 60
+  Remove-Safe $o
+  if (-not (Test-Path -LiteralPath $o)) { if ($q -gt 0) { Freed $q }; Say ('Tolta la copia vecchia lasciata dalla riparazione di Windows Update: ' + (Split-Path $o -Leaf) + '.') }
+}
 `},
 	{ID: "cleanmgr", Name: "Pulizia file di sistema", Desc: "Rapporti degli errori, file lasciati dai blocchi di Windows, registri vecchi e pezzi di aggiornamenti già usati. Senza finestre.", Level: 2, Minutes: 1, Timeout: 10 * time.Minute, Script: `
+Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $f = [long]0
 $pd = $env:ProgramData
 foreach ($d in @((Join-Path $pd 'Microsoft\Windows\WER\ReportArchive'), (Join-Path $pd 'Microsoft\Windows\WER\ReportQueue'), (Join-Path $pd 'Microsoft\Windows\WER\Temp'), (Join-Path $env:LOCALAPPDATA 'Microsoft\Windows\WER'), (Join-Path $env:LOCALAPPDATA 'CrashDumps'))) {
@@ -1095,13 +1148,16 @@ try {
   }
 } catch {}
 Freed $f; Say ('Liberati ' + (Fmt $f))
+# 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
+Say-Rimasti
+if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "downloads", Name: "Riordino della cartella Download", Desc: "Mette i file sciolti in sottocartelle di Download (Immagini, Documenti, Video, Musica, Programmi, Archivi). Si può annullare.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
 # Lo script gira da amministratore: la cartella Download (si può spostare da HKCU senza permessi) deve
 # stare nel profilo vero dell'utente, e né lei né le cartelle dove sposto i file possono essere
 # giunzioni o collegamenti (porterebbero i file in System32 o in Programmi).
 $dl = Get-DownloadsSicura
-if (-not $dl) { Say 'La cartella Download non è nel tuo profilo di Windows (o è un collegamento): per sicurezza non la riordino.'; return }
+if (-not $dl) { Say 'La cartella Download non è nel tuo profilo di Windows (o è un collegamento): per sicurezza non la riordino.'; [Console]::Out.WriteLine('SKIPPED'); return }
 $cats = [ordered]@{
   'Immagini'  = @('.jpg','.jpeg','.png','.gif','.bmp','.webp','.heic','.tif','.tiff','.svg')
   'Documenti' = @('.pdf','.doc','.docx','.odt','.txt','.rtf','.xls','.xlsx','.ods','.csv','.ppt','.pptx','.odp')
@@ -1124,6 +1180,11 @@ Get-ChildItem -LiteralPath $dl -File -ErrorAction SilentlyContinue | ForEach-Obj
   if ($_.LastWriteTime -gt $limit) { return }
   if ($_.Name -like 'Tasso*.exe') { return }
   if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { $saltati++; return }
+  # C2B-10: un file vuoto, o con accanto il pezzo di un download in corso (.part, .crdownload, .partial),
+  # è il segnaposto di un download non finito: lo lascio dov'è.
+  if ($_.Length -eq 0) { return }
+  $fn = $_.FullName
+  if (@('.part', '.crdownload', '.partial') | Where-Object { [IO.File]::Exists($fn + $_) }) { return }
   $ext = $_.Extension.ToLower()
   foreach ($c in $cats.Keys) {
     if ($cats[$c] -contains $ext) {
@@ -1217,13 +1278,11 @@ foreach ($c in $nomi) {
 Say ('Rimessi nella cartella Download: ' + $back + ' file.')
 if ($skip) { Say ('Lasciati dove sono: ' + $skip + ' (li avevi già spostati, rinominati o cancellati, oppure al loro posto c''è un file nuovo con lo stesso nome).') }
 `},
-	{ID: "apps", Name: "Aggiornamento programmi", Desc: "Aggiorna i programmi installati con lo strumento ufficiale di Microsoft (winget). Aggiornando accetti le licenze dei programmi e i termini di winget e del Microsoft Store. Attenzione: alcune app (Discord, Proton...) dopo l'aggiornamento chiedono di rifare l'accesso.", Level: 0, Minutes: 6, Timeout: 60 * time.Minute, Script: `
-$wg = Get-Winget
-if (-not $wg) { Say 'winget non è disponibile su questo PC: salto.'; return }
-Say 'Aggiornando accetti le licenze dei programmi e i termini di winget e del Microsoft Store.'
-Say 'Aggiorno i programmi (alcuni minuti)...'
-$code = Run-Hidden $wg 'upgrade --all --silent --accept-source-agreements --accept-package-agreements --disable-interactivity'
-if ($code -eq 0) { Say 'Programmi aggiornati.' } else { Say ('Non tutti i programmi si sono aggiornati (codice ' + $code + '): riprova più tardi o aggiornali a mano.'); [Console]::Out.WriteLine('FAILED') }
+	{ID: "apps", Name: "Aggiornamento programmi", Desc: "Gli aggiornamenti dei programmi si scelgono in Programmi › Aggiornamenti: lì restano fuori quelli che hai escluso.", Level: 0, Minutes: 0.1, Timeout: 1 * time.Minute, Script: `
+# C2A-1: niente più "winget upgrade --all": aggiornava anche i programmi esclusi in Programmi › Aggiornamenti
+# (e quelli del lavoro). Chi lancia ancora questo passaggio (vecchi collegamenti) viene mandato lì.
+Say 'Gli aggiornamenti dei programmi si scelgono in Programmi › Aggiornamenti: lì restano fuori quelli che hai escluso.'
+[Console]::Out.WriteLine('SKIPPED')
 `},
 	{ID: "drivers", Name: "Aggiornamento driver", Desc: "Driver certificati da Microsoft tramite Windows Update.", Level: 3, Minutes: 6, Timeout: 30 * time.Minute, Script: `
 $Criteria = "IsInstalled=0 and Type='Driver' and IsHidden=0 and BrowseOnly=0"
@@ -1264,7 +1323,9 @@ foreach ($x in @($disks)) {
   if (-not $x) { continue }
   $r = $x.R; $d = $x.D
   $t = ''; if ($r.Temperature) { $t = ', ' + $r.Temperature + ' gradi' }
-  $w = ''; if ($r.Wear -ne $null) { $w = ', usura ' + $r.Wear + '%' }
+  # C1A-14/C2A-3: chiavette, schede SD e MMC non dicono la loro usura (Windows risponde 0): non la scrivo.
+  $esterna = ([string]$d.BusType -match '^(USB|SD|MMC|7|12|13)$')
+  $w = ''; if ($r.Wear -ne $null -and -not $esterna) { $w = ', usura ' + $r.Wear + '%' }
   $h = [string]$d.HealthStatus
   if ($h -eq 'Healthy') { $h = 'in salute' } elseif ($h -eq 'Warning') { $h = 'ATTENZIONE, da tenere d''occhio' } elseif ($h -eq 'Unhealthy') { $h = 'A RISCHIO: fai subito un backup dei tuoi file' }
   $mt = [string]$d.MediaType; $tipo = ''
@@ -1306,7 +1367,11 @@ $keys = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\
 $progs = @(Get-ItemProperty $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -and -not $_.SystemComponent })
 $broken = @()
 foreach ($p in $progs) {
-  if ($p.InstallLocation -and -not (Test-Path -LiteralPath $p.InstallLocation)) { $broken += $p.DisplayName }
+  # G6-14: percorso senza virgolette e spazi; se il disco non c'è (esterno staccato) non lo do per rotto
+  $loc = ([string]$p.InstallLocation).Trim().Trim('"').Trim()
+  if (-not $loc) { continue }
+  if ($loc -match '^[A-Za-z]:' -and -not (Test-Path -LiteralPath ($loc.Substring(0, 2) + '\'))) { continue }
+  if (-not (Test-Path -LiteralPath $loc)) { $broken += $p.DisplayName }
 }
 Say ('Programmi installati: ' + $progs.Count)
 if ($broken.Count -gt 0) {
@@ -1413,10 +1478,19 @@ if ($optErr) { [Console]::Out.WriteLine('FAILED') }
 	{ID: "defender", Name: "Scansione antivirus", Desc: "Scansione rapida con Microsoft Defender.", Level: 3, Minutes: 4, Timeout: 20 * time.Minute, Script: `
 $mp = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
 if (-not (Test-Path -LiteralPath $mp)) { Say 'Microsoft Defender non trovato: salto.'; [Console]::Out.WriteLine('SKIPPED'); return }
+# C2B-2: con un altro antivirus Defender è spento e MpCmdRun esce con 2 anche se la scansione non è
+# partita (2 vuol dire anche "errore"): prima guardo se è acceso, e le minacce le leggo da Defender.
+$mpS = $null; try { $mpS = Get-MpComputerStatus -ErrorAction Stop } catch {}
+if (-not $mpS -or -not $mpS.AntivirusEnabled) { Say 'L''antivirus di Windows non è attivo: probabilmente usi un altro antivirus. Salto.'; [Console]::Out.WriteLine('SKIPPED'); return }
+$t0 = (Get-Date).AddSeconds(-30)
 Say 'Scansione rapida in corso...'
 $code = Run-Watch $mp '-Scan -ScanType 1' 'Antivirus' 1080
 if ($TassoLento) { Say 'La scansione ci metteva troppo: l''ho fermata. Defender continua comunque a proteggerti in tempo reale.'; return }
-if ($code -eq 0) { Say 'Nessuna minaccia trovata.' } elseif ($code -eq 2) { Say 'ATTENZIONE: trovate minacce. Apri Sicurezza di Windows per i dettagli.' } else { Say 'Scansione terminata. Se usi un altro antivirus, Defender potrebbe essere spento.' }
+# minacce nuove o viste di nuovo durante questa scansione
+$th = @(); try { $th = @(Get-MpThreatDetection -ErrorAction Stop | Where-Object { ($_.InitialDetectionTime -and [datetime]$_.InitialDetectionTime -ge $t0) -or ($_.LastThreatStatusChangeTime -and [datetime]$_.LastThreatStatusChangeTime -ge $t0) }) } catch {}
+if ($th.Count) { Say ('ATTENZIONE: trovate minacce (' + $th.Count + '). Apri Sicurezza di Windows > Cronologia protezione per i dettagli.') }
+elseif ($code -eq 0) { Say 'Nessuna minaccia trovata.' }
+else { Say ('La scansione non è riuscita (codice ' + $code + '). Defender continua comunque a proteggerti in tempo reale.'); [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "browser_ext", Name: "Controllo estensioni dei browser", Desc: "Elenca le estensioni di Chrome, Edge e Brave: se non ne riconosci una, toglila.", Level: 3, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
 function Get-ExtName([string]$dir) {
@@ -1492,8 +1566,9 @@ foreach ($o in $off) { Say ('Il servizio "' + $o.DisplayName + '" è disattivato
 if (-not $off.Count) {
   if ($TassoAdmin) {
     Say 'Riavvio i servizi audio...'
-    Restart-Service -Name AudioEndpointBuilder -Force -ErrorAction SilentlyContinue
-    Restart-Service -Name Audiosrv -Force -ErrorAction SilentlyContinue
+    # 3.3.3: Restart-Service può restare appeso: fermo e riaccendo con un tempo massimo
+    [void](Stop-ServiceLimited @('Audiosrv', 'AudioEndpointBuilder') 30)
+    Start-ServiceQuick @('AudioEndpointBuilder', 'Audiosrv')
     Start-Sleep -Seconds 2
   } else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
   $au = @(Get-Service -Name AudioEndpointBuilder, Audiosrv -ErrorAction SilentlyContinue)
@@ -1558,11 +1633,13 @@ if ($ok) { Say 'Connessione a internet: funziona.' } else { Say 'Internet non ri
 Say 'Per completare il ripristino serve un riavvio.'
 [Console]::Out.WriteLine('REBOOT')
 `)},
-	{ID: "fix_print", Name: "Risolvi problemi di stampa", Desc: "Riavvia il servizio di stampa (spooler) e svuota la coda bloccata. Utile quando la stampante non stampa.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
+	{ID: "fix_print", SoloAdmin: true, Name: "Risolvi problemi di stampa", Desc: "Riavvia il servizio di stampa (spooler) e svuota la coda bloccata. Utile quando la stampante non stampa.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
 Say 'Fermo il servizio di stampa...'
-Stop-Service -Name Spooler -Force -ErrorAction SilentlyContinue
+# C2B-5: "riavviato" solo se si è fermato davvero (prima diceva riavviato anche senza averlo fermato)
+$fermo = Stop-ServiceLimited @('Spooler') 45  # 3.3.3: con un tempo massimo (Stop-Service può restare appeso)
 $q = Join-Path $TassoWin 'System32\spool\PRINTERS'
-if (Test-Path -LiteralPath $q) {
+if (-not $fermo) { Say 'Il servizio di stampa non si è fermato, quindi la coda non la tocco.' }
+elseif (Test-Path -LiteralPath $q) {
   Get-ChildItem -LiteralPath $q -Force -ErrorAction SilentlyContinue | ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force -ErrorAction SilentlyContinue }
   # giro 4: "svuotata" solo se dentro non è rimasto niente
   if (@(Get-ChildItem -LiteralPath $q -Force -ErrorAction SilentlyContinue).Count) { Say 'Coda di stampa svuotata solo in parte: qualche file è ancora bloccato. Riavvia il PC e riprova.' }
@@ -1572,10 +1649,11 @@ $sv = Get-Service -Name Spooler -ErrorAction SilentlyContinue
 if ($sv -and [string]$sv.StartType -eq 'Disabled') {
   Say 'Il servizio di stampa è disattivato in Windows (qualcuno l''ha spento apposta): Tasso non lo riaccende. Se non stampi va bene così. Per stampare: Start > scrivi "Servizi" > Spooler di stampa > Tipo di avvio: Automatico > Avvia.'
 } else {
-  Start-Service -Name Spooler -ErrorAction SilentlyContinue
+  Start-ServiceQuick @('Spooler')  # 3.3.3: senza restare appeso
   Start-Sleep -Seconds 2
   $sv = Get-Service -Name Spooler -ErrorAction SilentlyContinue
-  if ($sv -and $sv.Status -eq 'Running') { Say 'Servizio di stampa riavviato. Riprova a stampare.' }
+  if ($sv -and $sv.Status -eq 'Running' -and $fermo) { Say 'Servizio di stampa riavviato. Riprova a stampare.' }
+  elseif ($sv -and $sv.Status -eq 'Running') { Say 'Il servizio di stampa è bloccato e non si è riavviato: riavvia il PC e riprova.'; [Console]::Out.WriteLine('FAILED') }
   else { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.' }
 }
 `},
@@ -1586,7 +1664,11 @@ Start-Sleep -Seconds 3
 Get-MyProcess WinStore.App | Stop-Process -Force -ErrorAction SilentlyContinue
 Say 'Ripristino il Microsoft Store (può volerci un minuto)...'
 $storeOk = $true
-$pk = @(Get-AppxPackage -AllUsers Microsoft.WindowsStore -ErrorAction SilentlyContinue)
+# G6-8: prima lo Store di questo account, e basta la versione più nuova (con più account la versione
+# vecchia di un altro veniva rifiutata e il passaggio risultava "non riuscito" anche se era a posto).
+$pk = @(Get-AppxPackage Microsoft.WindowsStore -ErrorAction SilentlyContinue)
+if (-not $pk.Count) { $pk = @(Get-AppxPackage -AllUsers Microsoft.WindowsStore -ErrorAction SilentlyContinue) }
+$pk = @($pk | Where-Object { $_.InstallLocation } | Sort-Object { try { [version]$_.Version } catch { [version]'0.0' } } -Descending | Select-Object -First 1)
 if (-not $pk.Count) { $storeOk = $false }
 foreach ($p in $pk) { try { Add-AppxPackage -DisableDevelopmentMode -Register ($p.InstallLocation + '\AppXManifest.xml') -ErrorAction Stop } catch { $storeOk = $false } }
 if ($storeOk) { Say 'Fatto. Se un''app non si apriva ancora, prova a riavviare il PC.' }
@@ -1596,14 +1678,22 @@ else { Say 'Ho svuotato la cache dello Store, ma non sono riuscito a ripristinar
 # Ricerca disattivata apposta (anche dall'ufficio): Tasso non la riaccende da solo, dice come si fa.
 $ws = Get-Service -Name WSearch -ErrorAction SilentlyContinue
 $cerca = $false
-if ($ws -and [string]$ws.StartType -eq 'Disabled') {
+# C2B-5: la ricerca di Windows la può riavviare solo un amministratore (senza permessi diceva "riavviata" lo stesso)
+$TassoAdmin = $false; try { $TassoAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch {}
+if ($ws -and -not $TassoAdmin) {
+  Say 'La ricerca di Windows la può riavviare solo un amministratore: riavvio solo il menu Start.'
+} elseif ($ws -and [string]$ws.StartType -eq 'Disabled') {
   Say 'La ricerca di Windows è disattivata in Windows (qualcuno l''ha spenta apposta): Tasso non la riaccende. Per riaccenderla: Start > scrivi "Servizi" > Windows Search > Tipo di avvio: Automatico (avvio ritardato) > Avvia.'
 } elseif ($ws) {
   Say 'Riavvio la ricerca di Windows...'
-  Restart-Service -Name WSearch -Force -ErrorAction SilentlyContinue
+  # 3.3.3: Restart-Service può restare appeso: fermo e riaccendo con un tempo massimo
+  $wsFermo = Stop-ServiceLimited @('WSearch') 45
+  Start-ServiceQuick @('WSearch')
   Start-Sleep -Seconds 2
   $ws = Get-Service -Name WSearch -ErrorAction SilentlyContinue
-  if ($ws -and $ws.Status -eq 'Running') { $cerca = $true } else { Say 'La ricerca di Windows non è ripartita: riavvia il PC e riprova.' }
+  if ($ws -and $ws.Status -eq 'Running' -and $wsFermo) { $cerca = $true }
+  elseif ($ws -and $ws.Status -eq 'Running') { Say 'La ricerca di Windows è bloccata e non si è riavviata: riavvia il PC e riprova.' }
+  else { Say 'La ricerca di Windows non è ripartita: riavvia il PC e riprova.' }
 }
 Say 'Riavvio il menu Start e la barra...'
 Get-MyProcess StartMenuExperienceHost | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -1611,16 +1701,21 @@ Get-MyProcess SearchHost,SearchApp | Stop-Process -Force -ErrorAction SilentlyCo
 if ($cerca) { Say 'Fatto: ricerca e menu Start riavviati (si ricaricano da soli in qualche secondo).' }
 else { Say 'Fatto: menu Start riavviato (si ricarica da solo in qualche secondo).' }
 `},
-	{ID: "fix_wu", Name: "Risolvi problemi di Windows Update", Desc: "Ripristina i componenti di Windows Update quando gli aggiornamenti si bloccano.", Level: 0, Minutes: 1, Timeout: 10 * time.Minute, Script: `
+	{ID: "fix_wu", SoloAdmin: true, Name: "Risolvi problemi di Windows Update", Desc: "Ripristina i componenti di Windows Update quando gli aggiornamenti si bloccano.", Level: 0, Minutes: 1, Timeout: 10 * time.Minute, Script: `
 # Windows Update disattivato apposta (a volte lo fa l'ufficio): Tasso non lo riaccende e non tocca niente.
 $wu = Get-Service -Name wuauserv -ErrorAction SilentlyContinue
 if ($wu -and [string]$wu.StartType -eq 'Disabled') {
   Say 'Il servizio di Windows Update è disattivato in Windows (qualcuno l''ha spento apposta, a volte lo fa l''ufficio): Tasso non lo riaccende e non tocca niente. Per riaccenderlo: Start > scrivi "Servizi" > Windows Update > Tipo di avvio: Manuale > Avvia.'
   return
 }
+# 3.3.3: con Windows Update che sta installando (o aspetta un riavvio) non fermo i suoi servizi e non
+# tocco le sue cartelle: stesso controllo della cache di Windows Update ($TassoWUOccupato, deciso da Tasso).
+if ($TassoWUOccupato -eq 'riavvio') { Say 'Windows aspetta un riavvio per finire un aggiornamento: salto, per non disturbarlo. Rifallo dopo il riavvio.'; [Console]::Out.WriteLine('SKIPPED'); return }
+if ($TassoWUOccupato) { Say 'Windows sta installando degli aggiornamenti proprio adesso: salto, per non disturbarlo. Rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 $svcs = @('wuauserv', 'bits', 'cryptsvc', 'msiserver')
 Say 'Fermo i servizi di Windows Update...'
-foreach ($s in $svcs) { Stop-Service -Name $s -Force -ErrorAction SilentlyContinue }
+# 3.3.3: Stop-Service aspetterebbe per sempre un servizio bloccato: al massimo 45 secondi ciascuno.
+[void](Stop-ServiceLimited $svcs 45)
 $sd = Join-Path $TassoWin 'SoftwareDistribution'
 $cr = Join-Path $TassoWin 'System32\catroot2'
 $wuFail = $false
@@ -1629,18 +1724,20 @@ foreach ($p in @($sd, $cr)) {
   if (Test-Path -LiteralPath $old) { Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue }
   # Windows a volte rifà partire i servizi da solo: riprovo qualche volta.
   for ($i = 0; $i -lt 5 -and (Test-Path -LiteralPath $p); $i++) {
-    foreach ($s in $svcs) { Stop-Service -Name $s -Force -ErrorAction SilentlyContinue }
+    [void](Stop-ServiceLimited $svcs 45)  # 3.3.3: con un tempo massimo
     Rename-Item -LiteralPath $p -NewName ((Split-Path $p -Leaf) + '.old') -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $p) { Start-Sleep -Seconds 2 }
   }
   if (Test-Path -LiteralPath $p) { $wuFail = $true }
 }
 Say 'Riavvio i servizi...'
-foreach ($s in $svcs) { Start-Service -Name $s -ErrorAction SilentlyContinue }
+Start-ServiceQuick $svcs  # 3.3.3: senza restare appeso
+# 3.3.3: guardo tutti e quattro i servizi (non solo wuauserv); quelli disattivati apposta non contano
 $wu = Get-Service -Name wuauserv -ErrorAction SilentlyContinue
-if ($wuFail) { Say 'Non sono riuscito a ripristinare tutto: Windows teneva occupati i file. Riavvia il PC e premi di nuovo Risolvi.' }
-elseif (-not $wu -or $wu.Status -ne 'Running') { Say 'Ho ripristinato i file di Windows Update, ma il servizio non è ripartito: riavvia il PC e riprova ad aggiornare.' }
-else { Say 'Windows Update ripristinato: riprova ad aggiornare da Impostazioni > Windows Update.' }
+$fermi = @(Get-Service -Name $svcs -ErrorAction SilentlyContinue | Where-Object { [string]$_.StartType -ne 'Disabled' -and [string]$_.Status -ne 'Running' })
+if ($wuFail) { Say 'Non sono riuscito a ripristinare tutto: Windows teneva occupati i file. Riavvia il PC e premi di nuovo Risolvi.'; [Console]::Out.WriteLine('FAILED') }
+elseif (-not $wu -or $fermi.Count) { Say 'Ho ripristinato i file di Windows Update, ma il servizio non è ripartito: riavvia il PC e riprova ad aggiornare.'; [Console]::Out.WriteLine('FAILED') }
+else { Say 'Windows Update ripristinato: riprova ad aggiornare da Impostazioni > Windows Update.'; Say 'Le copie vecchie (cartelle .old) le tolgo con la pulizia (Cache di Windows Update) fra 7 giorni.' }
 `},
 	{ID: "wipe_free", Name: "Cancella lo spazio libero", Desc: "Sovrascrive lo spazio libero del disco di Windows (di solito C:), così i file già cancellati non si recuperano con i programmi di recupero. Restano le copie nei punti di ripristino di Windows. Può durare ore.", Level: 0, Minutes: 90, Timeout: 8 * time.Hour, Script: `
 $ssd = $false
@@ -1882,7 +1979,7 @@ foreach ($d in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
 }
 $gl = @()
 foreach ($g in $gpus) {
-  $gl += [ordered]@{ name = $g.Name; driver = $g.DriverVersion; driverDate = $(if ($g.DriverDate) { $g.DriverDate.ToString('dd/MM/yyyy') } else { '' }); ram = [long]$g.AdapterRAM; res = $(if ($g.CurrentHorizontalResolution) { [string]$g.CurrentHorizontalResolution + 'x' + [string]$g.CurrentVerticalResolution } else { '' }); hz = $g.CurrentRefreshRate }
+  $gl += [ordered]@{ name = $g.Name; driver = $g.DriverVersion; driverDate = $(if ($g.DriverDate) { $g.DriverDate.ToString('dd/MM/yyyy') } else { '' }); res = $(if ($g.CurrentHorizontalResolution) { [string]$g.CurrentHorizontalResolution + 'x' + [string]$g.CurrentVerticalResolution } else { '' }); hz = $g.CurrentRefreshRate }
 }
 $o = [ordered]@{
   cpu = [ordered]@{ name = ($cpu.Name -replace '\s+', ' ').Trim(); cores = $cpu.NumberOfCores; threads = $cpu.NumberOfLogicalProcessors; mhz = $cpu.MaxClockSpeed }
@@ -1916,6 +2013,16 @@ function Use-HighPerf {
     Say 'Piano energetico: Bilanciato con "Prestazioni ottimali". Sul tuo Ryzen X3D è il più veloce per i giochi (lo consiglia AMD).'
     $script:TassoPianoAlto = $true
     return
+  }
+  # C1B-11: se il piano di adesso è già per le prestazioni (Prestazioni eccellenti, o il piano "Turbo" /
+  # "Performance" del produttore, spesso legato a ventole e limiti di potenza) lo tengo: passare a
+  # "Prestazioni elevate" sarebbe uguale o un gradino sotto (mai meno FPS).
+  $att = [regex]::Match((@(powercfg /getactivescheme 2>$null) -join ' '), '([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*\(([^)]*)\)')
+  if ($att.Success) {
+    $attG = $att.Groups[1].Value; $attN = $att.Groups[2].Value
+    if ($attG -ine $BAL -and $attG -ine $SAVER -and $attG -ine $HIGH -and ($attG -ieq 'e9a42b02-d5df-448d-aa00-03f14749eb61' -or $attN -match 'Ultimate|eccellenti|Turbo|Performance|Prestazioni|Gaming|Leistung|Rendimiento|performances')) {
+      Say ('Piano energetico: tengo il tuo (' + $attN + '), è già per le prestazioni.'); $script:TassoPianoAlto = $true; return
+    }
   }
   if (Use-Plan $HIGH) { Say 'Piano energetico: Prestazioni elevate.'; $script:TassoPianoAlto = $true; return }
   # Prima cerco una copia già fatta (da Tasso o da Windows), così non ne creo una nuova a ogni gioco.
@@ -1969,7 +2076,7 @@ function Set-MouseAccel([bool]$on) {
 }
 function Get-PowerIdx([string]$sub, [string]$set, [string]$scheme = 'SCHEME_CURRENT') {
   # Le ultime due righe "0x..." di powercfg /q sono il valore attuale con la corrente e a batteria.
-  $m = @([regex]::Matches((@(powercfg /q $scheme $sub $set 2>$null) -join "\n"), '0x[0-9a-fA-F]{8}'))
+  $m = @([regex]::Matches((@(powercfg /q $scheme $sub $set 2>$null) -join ' '), '0x[0-9a-fA-F]{8}'))
   if ($m.Count -lt 2) { return $null }
   return @([Convert]::ToInt32($m[$m.Count-2].Value, 16), [Convert]::ToInt32($m[$m.Count-1].Value, 16))
 }
@@ -2031,6 +2138,9 @@ function Save-Prev([bool]$PrendePiano = $true) {
     $v = Get-PowerIdx 'SUB_SLEEP' 'STANDBYIDLE' $BAL; if ($v) { New-ItemProperty -Path $PrevKey -Name 'BalStandby' -Value $v[0] -PropertyType DWord -Force | Out-Null }
     $ov = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
     if ($ov) { New-ItemProperty -Path $PrevKey -Name 'Overlay' -Value ([string]$ov) -PropertyType String -Force | Out-Null }
+    # P13-PS: la modalità di alimentazione Windows la ricorda a parte anche per la batteria (DC): salvo anche quella.
+    $ovd = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayDcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayDcPowerScheme
+    if ($ovd) { New-ItemProperty -Path $PrevKey -Name 'OverlayDc' -Value ([string]$ovd) -PropertyType String -Force | Out-Null }
     $v = Get-PowerIdx 'SUB_PROCESSOR' 'PROCTHROTTLEMAX'; if ($v) { New-ItemProperty -Path $PrevKey -Name 'CpuAc' -Value $v[0] -PropertyType DWord -Force | Out-Null; New-ItemProperty -Path $PrevKey -Name 'CpuDc' -Value $v[1] -PropertyType DWord -Force | Out-Null }
     # $TassoMousePrev: il mouse di prima del Boost (che lo cambia solo finché giochi). Altrimenti
     # leggo le impostazioni salvate di Windows: il Boost non le scrive mai, quindi anche se nel
@@ -2102,7 +2212,12 @@ function Restore-Prev {
   if ($null -ne $p.MonitorDc) { powercfg /setdcvalueindex SCHEME_CURRENT SUB_VIDEO VIDEOIDLE $p.MonitorDc 2>$null | Out-Null }
   if ($null -ne $p.StandbyDc) { powercfg /setdcvalueindex SCHEME_CURRENT SUB_SLEEP STANDBYIDLE $p.StandbyDc 2>$null | Out-Null }
   powercfg /setactive SCHEME_CURRENT 2>$null | Out-Null
-  if ($p.Overlay -and $p.Overlay -match '^[0-9a-fA-F-]{36}$') { powercfg /overlaysetactive $p.Overlay 2>$null | Out-Null }
+  # P13-PS: powercfg /overlaysetactive cambia la modalità della fonte di adesso (caricatore o batteria):
+  # rimetto quella salvata per la stessa fonte. A batteria senza il valore della batteria (salvato da una
+  # versione di prima) non la tocco: il valore del caricatore non va nel posto della batteria.
+  $ovp = [string]$p.Overlay
+  if (On-Battery) { $ovp = [string]$p.OverlayDc }
+  if ($ovp -and $ovp -match '^[0-9a-fA-F-]{36}$') { powercfg /overlaysetactive $ovp 2>$null | Out-Null }
   # con la Modalità riunione accesa le notifiche restano spente: a fine riunione le rimette lei.
   # Le tue (e il tuo piano) le scrivo nel suo file, così a fine riunione tornano quelle tue e non
   # quelle che c'erano quando l'hai accesa (per esempio spente da Gaming).
@@ -2136,7 +2251,7 @@ function Get-PowerIdxH([string]$sub, [string]$set, [string]$scheme) {
   $v = Get-PowerIdx $sub $set $scheme
   if ($v) { return $v }
   # Impostazione nascosta in Windows: /qh la legge e basta (gli attributi non si toccano).
-  $m = @([regex]::Matches((@(powercfg /qh $scheme $sub $set 2>$null) -join "\n"), '0x[0-9a-fA-F]{8}'))
+  $m = @([regex]::Matches((@(powercfg /qh $scheme $sub $set 2>$null) -join ' '), '0x[0-9a-fA-F]{8}'))
   if ($m.Count -lt 2) { return $null }
   return @([Convert]::ToInt32($m[$m.Count-2].Value, 16), [Convert]::ToInt32($m[$m.Count-1].Value, 16))
 }
@@ -2290,6 +2405,10 @@ elseif ($ricerca) { Say 'Modalità Silenziosa: processore al massimo al 70%, ric
 else { Say 'Modalità Silenziosa: processore al massimo al 70%: meno calore dal processore.' }
 Say 'Le ventole della scheda video e la pompa del raffreddamento a liquido si regolano dal BIOS o dal loro programma.'
 if ($TassoInMeeting) { Say 'Notifiche: restano spente finché è accesa la Modalità riunione. Quando la spegni tornano come prima.' }
-else { Set-Toasts 1 }
+else {
+  # C2B-9: le notifiche tornano come le avevi tu (salvate da Save-Prev), non sempre accese
+  $pt = Get-ItemProperty -Path $PrevKey -ErrorAction SilentlyContinue
+  if ($pt -and $pt.Ok -and $null -ne $pt.Toasts) { Set-Toasts ([int]$pt.Toasts) }
+}
 `,
 }

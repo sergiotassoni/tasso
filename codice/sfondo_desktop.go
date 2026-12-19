@@ -184,7 +184,11 @@ func radiciSfondo() []string {
 // leggiImmagineUtente: legge un'immagine solo se, seguiti collegamenti e giunzioni, il file vero
 // sta in una delle radiciSfondo (così settings.json o un collegamento non fanno leggere a Tasso
 // file di altri).
-func leggiImmagineUtente(p string) ([]byte, error) {
+func leggiImmagineUtente(p string) ([]byte, error) { return leggiImmagineUtenteMax(p, maxSfondo) }
+
+// leggiImmagineUtenteMax (G6-16): come leggiImmagineUtente, ma legge al massimo max byte (per la sola
+// prova "è un'immagine?" bastano i primi 16).
+func leggiImmagineUtenteMax(p string, max int64) ([]byte, error) {
 	if !sfondi.Locale(p) {
 		return nil, errors.New("percorso non locale")
 	}
@@ -208,14 +212,49 @@ func leggiImmagineUtente(p string) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("fuori dalle cartelle permesse")
 	}
-	return io.ReadAll(io.LimitReader(f, maxSfondo))
+	return io.ReadAll(io.LimitReader(f, max))
 }
 
 // usabileSfondo: per "Rimetti il mio", il file c'è, si legge in sicurezza ed è un'immagine.
+// G6-16: per la prova bastano i primi 16 byte (prima si leggeva tutto il file, fino a 64 MB).
 func usabileSfondo(p string) bool {
-	b, err := leggiImmagineUtente(p)
+	b, err := leggiImmagineUtenteMax(p, 16)
 	return err == nil && sfondi.EstensioneDa(b) != ""
 }
+
+// tipoSfondoAttuale (G6-1): che sfondo ha Windows adesso: "immagine", "colore", "presentazione" o
+// "spotlight" (BackgroundType in HKCU\...\Explorer\Wallpapers: 0, 1, 2, 3). "" se non si sa.
+func tipoSfondoAttuale() string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, `Software\Microsoft\Windows\CurrentVersion\Explorer\Wallpapers`, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue("BackgroundType")
+	if err != nil {
+		return ""
+	}
+	return tipoSfondoDa(v)
+}
+
+// tipoSfondoDa (pura): il nome del tipo di sfondo dal valore di BackgroundType.
+func tipoSfondoDa(v uint64) string {
+	switch v {
+	case 0:
+		return "immagine"
+	case 1:
+		return "colore"
+	case 2:
+		return "presentazione"
+	case 3:
+		return "spotlight"
+	}
+	return ""
+}
+
+// sfondoSoloImmagine (G6-1): "Rimetti il mio" rimette solo un'immagine (o il colore): una
+// presentazione o Windows Spotlight si rimettono da Impostazioni di Windows.
+func sfondoSoloImmagine(tipo string) bool { return tipo == "presentazione" || tipo == "spotlight" }
 
 // preparaCartella: crea la cartella delle copie senza passare da collegamenti.
 func preparaCartella(c string) error {
@@ -299,8 +338,9 @@ func salvaSfondoMio() {
 			}
 		}
 	}
+	tipo := tipoSfondoAttuale() // G6-1: presentazione e Spotlight vanno rimessi da Impostazioni
 	updateSettings(func(s *Settings) {
-		s.SfondoMio, s.SfondoMioOk = attuale, true
+		s.SfondoMio, s.SfondoMioOk, s.SfondoMioTipo = attuale, true, tipo
 		s.SfondoMioStile, s.SfondoMioTile, s.SfondoMioStileC, s.SfondoMioTileC = stile.Stile, stile.Tile, stile.StileC, stile.TileC
 	})
 }
@@ -308,6 +348,9 @@ func salvaSfondoMio() {
 // sfondoMetti: mette lo sfondo di Tasso, direttamente dalla cartella protetta in Programmi.
 // "ok", "manca" (sfondo non installato) o "errore".
 func sfondoMetti(id string) string {
+	if altroUtenteOtt() { // G6-10: Tasso aperto con un altro amministratore: lo sfondo non è il suo
+		return "errore"
+	}
 	src := fileSfondoProg(id)
 	if src == "" {
 		return "manca"
@@ -339,8 +382,11 @@ func copiaMia() string {
 // sfondoRimetti: rimette lo sfondo dell'utente salvato. "ok", "niente" (niente di salvato o di
 // sicuro da rimettere) o "errore".
 func sfondoRimetti() string {
+	if altroUtenteOtt() { // G6-10
+		return "errore"
+	}
 	setMu.Lock()
-	salvato, ok := settings.SfondoMio, settings.SfondoMioOk
+	salvato, ok, tipo := settings.SfondoMio, settings.SfondoMioOk, settings.SfondoMioTipo
 	stile := stileSfondo{Stile: settings.SfondoMioStile, Tile: settings.SfondoMioTile, StileC: settings.SfondoMioStileC, TileC: settings.SfondoMioTileC}
 	setMu.Unlock()
 	if !ok {
@@ -354,6 +400,11 @@ func sfondoRimetti() string {
 		return "errore"
 	}
 	updateSettings(func(s *Settings) { s.SfondoTasso = "" })
+	if sfondoSoloImmagine(tipo) {
+		// G6-1: prima c'era una presentazione o Windows Spotlight: ho rimesso l'immagine di quel momento;
+		// la presentazione (o Spotlight) la riaccendi tu da Impostazioni, che ti apro.
+		openURL("ms-settings:personalization-background")
+	}
 	return "ok"
 }
 
@@ -387,7 +438,18 @@ func sfondoInfo(tema string, ufficio bool) map[string]interface{} {
 	if id != "" && fileSfondoProg(id) == "" {
 		id = ""
 	}
-	m := map[string]interface{}{"ok": ok, "id": id, "messo": messo, "mio": mio,
+	if altroUtenteOtt() { // G6-10: con un altro amministratore lo sfondo abbinato si nasconde
+		ok = false
+	}
+	setMu.Lock()
+	mioTipo := settings.SfondoMioTipo
+	setMu.Unlock()
+	if !mio || mioTipo == "" {
+		mioTipo = tipoSfondoAttuale() // non ancora salvato: quello che verrebbe salvato adesso
+	}
+	// "soloImmagine" (G6-1, per la pagina, lotto M): avvisare PRIMA che "Rimetti il mio" rimetterà solo
+	// l'immagine di adesso (presentazione e Spotlight si riaccendono da Impostazioni).
+	m := map[string]interface{}{"ok": ok, "id": id, "messo": messo, "mio": mio, "soloImmagine": sfondoSoloImmagine(mioTipo),
 		"chiedi": ok && sfondi.DaChiedere(id, messo, mai, chiesti)}
 	if id != "" {
 		m["mini"] = sfondi.MiniDataURL(id)

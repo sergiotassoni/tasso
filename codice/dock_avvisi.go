@@ -72,6 +72,7 @@ var (
 	// riavvio chiesto mentre la lettura vecchia si stava ancora chiudendo: riparte appena ha finito
 	dkAvRiavvia bool
 	dkAvRiprova time.Time // ultima volta che si è riprovato dopo "negato" o "errore"
+	dkAvTentativi int     // G2-N6: prove fatte di fila dall'apertura dell'isola (l'attesa cresce)
 	// 3.3.1 (sw331-02): avvisi tolti da te ("Più tardi", "Nascondi") o uniti a un doppione: id -> ora
 	// in cui li ho tolti. Se la lettura riparte e Windows li rimanda, non tornano come nuovi.
 	dkAvTolti = map[string]int64{}
@@ -142,7 +143,8 @@ func dockAvvisiElenco() map[string]interface{} {
 			out = append(out, x)
 		}
 	}
-	return map[string]interface{}{"stato": dkAvStato, "lista": out, "giro": dkAvGiro}
+	// 3.3.3: anche "errore", se no l'isola non distingue gli script bloccati dall'ufficio
+	return map[string]interface{}{"stato": dkAvStato, "errore": dkAvErrore, "lista": out, "giro": dkAvGiro}
 }
 
 // dockAvvisiAvvia fa partire la lettura degli avvisi (se non gira già).
@@ -208,15 +210,46 @@ func dockAvvisiAvvia() {
 // riprova (al massimo ogni 15 s). Si chiama quando l'isola si apre: chi ha appena dato il permesso
 // nelle Impostazioni di Windows vede le notifiche senza dover spegnere e riaccendere niente.
 func dockAvvisiRiprova() {
+	defer guard("dockAvvisiRiprova")
+	dockAvvisiRiprovaDa(false)
+}
+
+// dockAvvisiRiprovaSubito: dalla pagina Tasso Island di Tasso (chi ha appena dato il permesso):
+// al massimo ogni 15 s, senza l'attesa che cresce.
+func dockAvvisiRiprovaSubito() {
+	defer guard("dockAvvisiRiprovaSubito")
+	dockAvvisiRiprovaDa(true)
+}
+
+// G2-N6: all'apertura dell'isola l'attesa fra due prove cresce (15 s, 1 min, 5 min, poi 30 min) e
+// con un gioco davanti non si riprova: prima ogni apertura (anche passandoci col mouse) faceva
+// partire un PowerShell. dkAvTentativi si azzera quando la lettura torna a funzionare.
+var dkAvAttese = []time.Duration{15 * time.Second, time.Minute, 5 * time.Minute, 30 * time.Minute}
+
+func dockAvvisiRiprovaDa(subito bool) {
 	defer guard("dock:avvisi-riprova")
 	im := dockImp()
 	if !im.AvvisiSi || im.Nascosta {
 		return
 	}
+	if !subito && gameInFront() {
+		return
+	}
 	dkAvMu.Lock()
-	ok := !dkAvAvvio && (dkAvStato == "negato" || dkAvStato == "errore") && time.Since(dkAvRiprova) > 15*time.Second
+	fermo := dkAvStato == "negato" || dkAvStato == "errore"
+	if !fermo {
+		dkAvTentativi = 0
+	}
+	attesa := 15 * time.Second
+	if !subito {
+		attesa = dkAvAttese[min(dkAvTentativi, len(dkAvAttese)-1)]
+	}
+	ok := !dkAvAvvio && fermo && time.Since(dkAvRiprova) > attesa
 	if ok {
 		dkAvRiprova = time.Now()
+		if !subito {
+			dkAvTentativi++
+		}
 	}
 	dkAvMu.Unlock()
 	if ok {
@@ -232,6 +265,7 @@ func dockAvvisiFerma() {
 	f := dkAvFerma
 	dkAvLista, dkAvStato, dkAvErrore, dkAvFermo = nil, "spento", "", true
 	dkAvTolti = map[string]int64{}
+	dkAvGruppi = dock.Gruppi{} // 3.3.3: anche i nomi di chi scrive nelle chat non restano in memoria
 	dkAvGiro++
 	dkAvMu.Unlock()
 	if f != nil {

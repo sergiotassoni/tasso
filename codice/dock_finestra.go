@@ -126,13 +126,30 @@ type dockStatoT struct {
 var dk = &dockStatoT{stato: dkNascosto}
 
 // dockImp: le impostazioni del Dock, con i valori di base se non ci sono ancora.
+// P72 (A7-11): dockImp si chiama 10-20 volte al secondo dai cicli dell'isola. L'ultima Impostazioni
+// normalizzata resta in memoria e si rifà solo quando settings.Dock cambia: chi la cambia mette
+// sempre un puntatore nuovo (dockSalvaEsito, lettura di settings.json), mai lo stesso modificato.
+// Chi riceve il risultato non deve modificarne mappe e liste (si leggono soltanto).
+var dkImpCache struct {
+	ok bool
+	da *dock.Impostazioni
+	im dock.Impostazioni
+}
+
 func dockImp() dock.Impostazioni {
 	setMu.Lock()
 	defer setMu.Unlock()
-	if settings.Dock == nil {
-		return dock.Normalizza(dock.Impostazioni{}, true)
+	if dkImpCache.ok && dkImpCache.da == settings.Dock {
+		return dkImpCache.im
 	}
-	return dock.Normalizza(*settings.Dock, false)
+	var im dock.Impostazioni
+	if settings.Dock == nil {
+		im = dock.Normalizza(dock.Impostazioni{}, true)
+	} else {
+		im = dock.Normalizza(*settings.Dock, false)
+	}
+	dkImpCache.ok, dkImpCache.da, dkImpCache.im = true, settings.Dock, im
+	return im
 }
 
 // dockSalva cambia le impostazioni del Dock e le salva.
@@ -251,13 +268,17 @@ func dockFinestraLoop() {
 		}
 		h := uintptr(w.Window())
 		dkShowWindow.Call(h, 0) // SW_HIDE: si mostra quando la pagina è pronta
+		dkVetroVisto.Store("")
+		dockVetroEsito(webview2.ErroreBarra(w)) // P95: se la trasparenza non è riuscita, avvio.txt lo dice
 		dk.mu.Lock()
 		dk.wv, dk.hwnd, dk.errore, dk.pronta, dk.stato = w, h, "", false, dkNascosto
 		dk.mu.Unlock()
 		dkInitLingua.Store(0) // finestra nuova: un solo Init, quello qui sotto
 		dockBind(w)
 		ricariche, primaRicarica := 0, time.Time{}
+		var gpuInAttesa atomic.Bool // V1 (3.3.3): per questa finestra c'è già un rifacimento in programma
 		webview2.SuProcessoCaduto(w, func(tipo uint32) {
+			defer guard("dock:processo-caduto") // V1 (3.3.3): callback di WebView2, nessun altro recover la protegge
 			// Officina SW-03: si scrive anche se Windows si sta spegnendo, per distinguere le cadute di
 			// notte (Windows Update che riavvia il PC) dalle cadute vere.
 			fine := ""
@@ -279,8 +300,42 @@ func dockFinestraLoop() {
 				w.SetHtml(dockPagina())
 			case 0: // browser caduto: la finestra non si usa più, il ciclo la rifà
 				w.Destroy()
+			case 6: // P95: processo GRAFICO caduto. Sul PC vero dopo questa caduta l'isola restava con il
+				// rettangolo nero (trasparenza persa) fino al riavvio di Tasso. Subito vetro e fondo
+				// trasparente di nuovo; poi la finestra dell'isola si rifà da capo (al massimo una volta
+				// ogni 10 minuti, e non conta come caduta: l'isola non si arrende per questo).
+				dockVetroEsito(webview2.VetroBarra(w))
+				// rifai: la finestra si rifà tra "dopo" (se è ancora questa e Tasso non si chiude)
+				rifai := func(dopo time.Duration) {
+					time.AfterFunc(dopo, func() {
+						defer guard("dock:rifai-gpu")
+						defer gpuInAttesa.Store(false)
+						dk.mu.Lock()
+						ancoraLei := dk.wv == w
+						dk.mu.Unlock()
+						if !ancoraLei || dockChiusura.Load() {
+							return // nel frattempo la finestra è già stata rifatta (o Tasso si chiude)
+						}
+						dkGpuRifatta.Store(time.Now().UnixNano())
+						scriviAvvio("Tasso Dock: processo grafico caduto, rifaccio la finestra dell'isola (trasparenza)")
+						dkRifaiPerGPU.Store(true)
+						w.Destroy() // solo un messaggio alla finestra: si può da qualsiasi filo
+					})
+				}
+				ultima := dkGpuRifatta.Load()
+				if gpuInAttesa.CompareAndSwap(false, true) {
+					if ultima == 0 || time.Since(time.Unix(0, ultima)) > 10*time.Minute {
+						dkGpuRifatta.Store(time.Now().UnixNano())
+						rifai(2 * time.Second) // il tempo che il processo grafico riparta
+					} else {
+						// V1 (3.3.3): seconda caduta entro 10 minuti: prima si rimetteva solo il vetro (che
+						// da solo non basta) e il rettangolo nero restava. Ora la finestra si rifà appena
+						// passano i 10 minuti dall'ultima volta.
+						rifai(time.Until(time.Unix(0, ultima).Add(10*time.Minute)) + 2*time.Second)
+					}
+				}
 			}
-			// gli altri (GPU, utility, frame…): WebView2 si riprende da solo, come in Tasso Traduce
+			// gli altri (utility, frame…): WebView2 si riprende da solo, come in Tasso Traduce
 		})
 		b, _ := json.Marshal(dockBoot())
 		w.Init("window.__DOCK_BOOT__ = " + string(b) + "; window.__TASSO_I18N__ = " + uiDictJSON() + ";")
@@ -301,6 +356,9 @@ func dockFinestraLoop() {
 			tentativi = -1 // è rimasta viva a lungo: una caduta ogni tanto non la spegne per sempre
 		}
 		perLingua := dkRifaiPerLingua.Swap(false)
+		if dkRifaiPerGPU.Swap(false) && !perLingua {
+			perLingua = true // P95: rifatta apposta dopo la caduta del processo grafico: non è una caduta
+		}
 		if perLingua {
 			tentativi-- // chiusa apposta per il cambio di lingua (Caccia ⚪-6): non è una caduta
 		}
@@ -770,52 +828,98 @@ var (
 // davanti (film, giochi) e ogni 5 secondi se c'è un gioco aperto. Con la barra chiusa costa
 // pochissimo: GetCursorPos e qualche confronto.
 func dockControlloLoop() {
-	var ultimoDavanti, ultimoDati time.Time
-	var datiInCorso atomic.Bool // un solo filo dei dati alla volta: se un disco lento lo ferma, non se ne accumulano altri
+	var st dkCtrlStato
 	for !dockChiusura.Load() {
-		time.Sleep(120 * time.Millisecond)
-		// il gioco aperto si cerca anche senza la finestra dell'isola: ore di gioco e FPS lo usano
-		dockAggiornaGioco()
-		dk.mu.Lock()
-		h, pronta := dk.hwnd, dk.pronta
-		dk.mu.Unlock()
-		if h == 0 || !pronta {
-			continue
-		}
-		ora := time.Now()
-		if ora.Sub(ultimoDavanti) >= time.Second {
-			ultimoDavanti = ora
-			dockGuardaDavanti()
-			// L'isola non si riduce mai a icona: con Win+M ("riduci tutto") o con un programma che
-			// riduce le finestre degli altri, Windows la lasciava come una barretta bianca con scritto
-			// "Tasso Island" (Sergio 5/12). La rimetto com'era, senza rubare il fuoco (SW_SHOWNOACTIVATE),
-			// in modo asincrono: il filo dell'isola, se è occupato, non ferma questo giro.
-			dk.mu.Lock()
-			daNascondere := dk.stato == dkNascosto
-			dk.mu.Unlock()
-			if ic, _, _ := dkIsIconic.Call(h); ic != 0 && !daNascondere {
-				dkShowWinAsync.Call(h, 4)
-			}
-		}
-		dockGuardaMouse()
-		dk.mu.Lock()
-		aperto, nascosto := dk.stato == dkAperto, dk.stato == dkNascosto
-		dk.mu.Unlock()
-		// dati per la pagina: ogni secondo da aperta, ogni 3 secondi da chiusa (avvisi sul filo e sul
-		// pallino), mai da nascosta (nessuno li vede: dockVai li manda appena l'isola ricompare)
-		ogni := 3 * time.Second
-		if aperto {
-			ogni = time.Second
-		}
-		if !nascosto && ora.Sub(ultimoDati) >= ogni && datiInCorso.CompareAndSwap(false, true) {
-			ultimoDati = ora
-			go func() {
-				defer guard("dock:dati")
-				defer datiInCorso.Store(false)
-				dockManda("dati", dockDati(aperto))
-			}()
+		time.Sleep(dockPausaControllo()) // P72: 120 ms solo quando serve, se no 400 ms
+		// V1 (3.3.3): ogni giro ha il suo guard (come liveGiro): un panic in un giro non ferma più per
+		// sempre l'isola (mouse, giochi, dati). Dopo un panic aspetto 2 s, per non riempire crash.txt.
+		if !dockControlloGiro(&st) {
+			time.Sleep(2 * time.Second)
 		}
 	}
+}
+
+// dkCtrlStato: quello che dockControlloLoop ricorda da un giro all'altro.
+type dkCtrlStato struct {
+	ultimoDavanti, ultimoDati time.Time
+	datiInCorso               atomic.Bool // un solo filo dei dati alla volta: se un disco lento lo ferma, non se ne accumulano altri
+}
+
+// dockControlloGiro: un giro di dockControlloLoop; false se è andato in panic (guard lo registra).
+func dockControlloGiro(st *dkCtrlStato) (ok bool) {
+	defer guard("dock:controllo-giro")
+	// il gioco aperto si cerca anche senza la finestra dell'isola: ore di gioco e FPS lo usano
+	dockAggiornaGioco()
+	dk.mu.Lock()
+	h, pronta := dk.hwnd, dk.pronta
+	dk.mu.Unlock()
+	if h == 0 || !pronta {
+		return true
+	}
+	ora := time.Now()
+	if ora.Sub(st.ultimoDavanti) >= time.Second {
+		st.ultimoDavanti = ora
+		dockGuardaDavanti()
+		// L'isola non si riduce mai a icona: con Win+M ("riduci tutto") o con un programma che
+		// riduce le finestre degli altri, Windows la lasciava come una barretta bianca con scritto
+		// "Tasso Island" (Sergio 5/12). La rimetto com'era, senza rubare il fuoco (SW_SHOWNOACTIVATE),
+		// in modo asincrono: il filo dell'isola, se è occupato, non ferma questo giro.
+		dk.mu.Lock()
+		daNascondere := dk.stato == dkNascosto
+		dk.mu.Unlock()
+		if ic, _, _ := dkIsIconic.Call(h); ic != 0 && !daNascondere {
+			dkShowWinAsync.Call(h, 4)
+		}
+	}
+	dockGuardaMouse()
+	dk.mu.Lock()
+	aperto, nascosto := dk.stato == dkAperto, dk.stato == dkNascosto
+	dk.mu.Unlock()
+	// dati per la pagina: ogni secondo da aperta, ogni 3 secondi da chiusa (avvisi sul filo e sul
+	// pallino), mai da nascosta (nessuno li vede: dockVai li manda appena l'isola ricompare)
+	ogni := 3 * time.Second
+	if aperto {
+		ogni = time.Second
+	}
+	if !nascosto && ora.Sub(st.ultimoDati) >= ogni && st.datiInCorso.CompareAndSwap(false, true) {
+		st.ultimoDati = ora
+		go func() {
+			defer guard("dock:dati")
+			defer st.datiInCorso.Store(false)
+			dockManda("dati", dockDati(aperto))
+		}()
+	}
+	return true
+}
+
+// dockPausaControllo (P72, A7-6): quanto aspetta il giro di dockControlloLoop. 120 ms solo quando il
+// mouse conta davvero: isola aperta, trascinata, oppure chiusa con il mouse vicino (200 px) e senza un
+// gioco davanti. Nascosta, sopra un gioco o con il mouse lontano: 400 ms (prima sempre 120 ms, circa
+// 8 risvegli al secondo tutto il giorno). Il Tasso vivo non cambia: lo muove la pagina.
+func dockPausaControllo() time.Duration {
+	const svelto, calmo = 120 * time.Millisecond, 400 * time.Millisecond
+	if dk.trascina.Load() {
+		return svelto
+	}
+	dk.mu.Lock()
+	stato, r, giocoDav, h, pronta := dk.stato, dk.rett, dk.giocoDav, dk.hwnd, dk.pronta
+	dk.mu.Unlock()
+	if h == 0 || !pronta {
+		return calmo
+	}
+	switch stato {
+	case dkAperto:
+		return svelto // chiusura dopo 0,8 s fuori, clic fuori
+	case dkFilo:
+		if giocoDav {
+			return calmo // sopra un gioco il passaggio del mouse non apre l'isola
+		}
+		var p struct{ X, Y int32 }
+		if ok, _, _ := dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 && r.Dentro(p.X, p.Y, 200) {
+			return svelto // il mouse si avvicina: l'isola si apre puntuale come prima
+		}
+	}
+	return calmo
 }
 
 // dockAggiornaGioco: il gioco aperto, cercato ogni 5 secondi (runningGame guarda i processi).
@@ -1199,9 +1303,17 @@ func dockVai(stato string) {
 		info["fin"] = []int32{r.L - e.L, r.T - e.T, r.Larg(), r.Alt()} // dov'è la finestra nella pagina (pixel veri)
 	}
 	js, _ := json.Marshal(info)
+	// P95: il vetro (trasparenza) si rimette quando l'isola torna visibile o cambia posto/schermo
+	dk.mu.Lock()
+	postoDiverso := dk.postoVisto != b.Posto
+	dk.mu.Unlock()
+	rimettiVetro := prima == dkNascosto || !stessoPosto || postoDiverso
 	// mettiIn mette la finestra nel rettangolo q (la pagina resta ferma in e)
 	mettiIn := func(q dock.Rett) {
 		webview2.VisibileBarra(w, true) // prima di rimostrarla: la pagina torna a disegnarsi
+		if rimettiVetro {
+			dockVetroEsito(webview2.VetroBarra(w))
+		}
 		// La pagina resta ferma sullo schermo (in e) mentre la finestra cambia posto e misura: si
 		// sposta dentro la finestra nella stessa chiamata. Così l'isola che si apre non compare mai,
 		// nemmeno per un fotogramma, nel punto sbagliato (prima la pagina restava attaccata
@@ -1256,6 +1368,7 @@ func dockVai(stato string) {
 			w.Eval("window.dock && window.dock.stato && window.dock.stato(" + string(js) + ");")
 		})
 		time.AfterFunc(attesa, func() {
+			defer guard("dock_finestra.go:attesa") // 3.3.3: un panic qui non chiude più Tasso
 			if ancora() {
 				w.Dispatch(func() {
 					if ancora() { // nel frattempo può essere arrivata un'altra misura: vale l'ultima
@@ -1264,6 +1377,9 @@ func dockVai(stato string) {
 				})
 			}
 		})
+	}
+	if dkFotoInCorso.Load() {
+		return // G2-N9: durante la foto l'isola si nasconde per un attimo: PresentMon e musica restano accesi
 	}
 	dockFpsGiro() // l'isola piccola mostra gli FPS del gioco; nascosta, li usano ancora riepilogo o Tasso
 	// 3.3.2: il lettore della musica resta acceso anche se lo vuole la modalità TV del Telecomando
@@ -1918,6 +2034,12 @@ const dkMaxInitLingua = 3
 var (
 	dkInitLingua     atomic.Int32
 	dkRifaiPerLingua atomic.Bool
+	// P95: finestra dell'isola chiusa apposta dopo la caduta del processo grafico (non è una caduta);
+	// dkGpuRifatta: quando è successo l'ultima volta (UnixNano), per farlo al massimo ogni 10 minuti
+	dkRifaiPerGPU atomic.Bool
+	dkGpuRifatta  atomic.Int64
+	// dkVetroVisto: l'ultimo esito del vetro scritto in avvio.txt (così la stessa riga non si ripete)
+	dkVetroVisto atomic.Value
 )
 
 // dockPagina: ui/dock.html con i caratteri di Tasso (le @font-face di ui/index.html, già nell'exe):
@@ -2007,4 +2129,29 @@ func absI32(x int32) int32 {
 		return -x
 	}
 	return x
+}
+
+// dockVetroEsito (P95): se vetro o fondo trasparente dell'isola non sono riusciti lo scrive in
+// avvio.txt (una volta per esito, non a ogni apertura).
+func dockVetroEsito(e string) {
+	prima, _ := dkVetroVisto.Load().(string)
+	if e == prima {
+		return
+	}
+	dkVetroVisto.Store(e)
+	if e != "" {
+		scriviAvvio("Tasso Dock: trasparenza non riuscita (" + e + ")")
+	} else if prima != "" {
+		scriviAvvio("Tasso Dock: trasparenza di nuovo a posto")
+	}
+}
+
+// G7-1: se WebView2 rifiuta una pagina data con SetHtml (finestra di Tasso o isola), avvio.txt lo
+// dice (prima la finestra restava bianca senza nessuna riga). Il messaggio per l'utente nella finestra
+// principale è del lotto A (main.go).
+func init() {
+	webview2.SuErroreNavigazione(func(hr uint32) {
+		scriviAvvio(fmt.Sprintf("WebView2: la pagina non è stata caricata (NavigateToString %08x)", hr))
+		avvisaFinestraNonAperta(hr) // G7-1: unione dei lotti A e D (agisce solo per la finestra principale)
+	})
 }

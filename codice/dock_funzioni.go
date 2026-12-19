@@ -4,8 +4,10 @@ package main
 //
 // Regola: l'isola dice solo cose vere. Ogni numero viene da una lettura di adesso (sensori,
 // registro di Windows, appunti, file di Steam); se una lettura manca, quel pezzo non si vede.
-// Niente è inventato e niente esce dal PC, tranne le due richieste ai negozi (giochi gratis di
-// Epic e prezzi della lista desideri di Steam), che si possono spegnere.
+// Niente è inventato. Cosa esce dal PC (G2-N10, come la pagina Privacy): il ping a 1.1.1.1 solo
+// quando l'isola lo mostra; il meteo (Open-Meteo, con la città scelta); le icone dei siti aggiunti;
+// le richieste ai negozi (giochi gratis di Epic, Steam e GOG, prezzi della lista desideri di Steam)
+// con le loro copertine. Meteo, negozi e sconti si possono spegnere.
 //
 // Un solo filo controlla tutto una volta al secondo (costa pochissimo); le letture più pesanti
 // (batteria delle cuffie, negozi, Outlook) hanno i loro tempi, molto più lunghi.
@@ -1026,12 +1028,19 @@ func dockFunzioniDati(im dock.Impostazioni, aperto bool) map[string]interface{} 
 		// il traduttore sul PC c'è: solo allora l'isola mostra "Traduci" sui testi copiati
 		out["traduttore"] = traduce.TestoPronto()
 	}
-	if im.Fa("ping") {
+	// G2-N3-GO: il ping solo mentre l'isola lo mostra (prima anche con un gioco e il ping non scelto).
+	// P31: ogni 3 s con un gioco o l'isola aperta; isola chiusa senza gioco ogni 15 s, a batteria 30 s.
+	if im.Fa("ping") && (aperto || chiusaHa("ping")) {
 		gioco, _ := dkGiocoNome.Load().(string)
-		if gioco != "" || aperto || chiusaHa("ping") {
-			if p := dockPing(); p >= 0 {
-				out["ping"] = p
+		ogni := 3 * time.Second
+		if !aperto && gioco == "" {
+			ogni = 15 * time.Second
+			if onBattery() {
+				ogni = 30 * time.Second
 			}
+		}
+		if p := dockPingOgni(ogni); p >= 0 {
+			out["ping"] = p
 		}
 	}
 	return out
@@ -1507,7 +1516,7 @@ func clipPerche(gioco bool) string {
 // dockApriCatture: apre la cartella delle clip.
 func dockApriCatture() string {
 	d := cartellaCatture()
-	if d == "" || !fileExists(d) {
+	if d == "" || !dirExists(d) { // G2-N1: fileExists dice no per le cartelle
 		return "La cartella delle clip non c'è ancora."
 	}
 	if !openUser(d, "") {

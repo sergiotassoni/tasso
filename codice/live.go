@@ -207,33 +207,45 @@ func startLiveMonitor() {
 		n := 0
 		for {
 			time.Sleep(2 * time.Second)
-			sampleCPU()
-			// La scheda video la leggo solo se qualcuno la guarda (finestra aperta o pannellino in gioco):
-			// sui portatili leggerla sveglia la scheda video e consuma batteria.
-			// Se nessuno la guarda (solo l'avviso di caldo e il riepilogo della partita) ogni 12 s invece
-			// che ogni 4: meno avvii di nvidia-smi durante il gioco. 12 e non di più: gpuFresh tiene buona
-			// una lettura per 15 s, così il caldo e il riepilogo non restano mai senza numeri.
-			// NVIDIA: un solo nvidia-smi acceso finché serve, che legge da sé ogni 4 s (-lms), invece
-			// di un processo nuovo ogni volta: durante i giochi avviare processi sporca l'1% low
-			if nvsmi != "" {
-				if gpuWatched() {
-					nvAccendi()
-				} else {
-					nvSpegni()
-				}
-			} else if gpuWatched() && (n%2 == 0 && gpuVisto() || n%6 == 0) {
-				gpuSampleMu.Lock()
-				if nvsmi != "" {
-					sampleGPU()
-				} else {
-					sampleAMD()
-					sampleGPUPdh()
-				}
-				gpuSampleMu.Unlock()
-			}
+			liveGiro(n)
 			n++
 		}
 	}()
+}
+
+// liveGiro: una lettura (ogni 2 s). 3.3.3: un panic in una lettura (guard lo registra) non ferma più
+// i numeri dal vivo fino al riavvio di Tasso, e il lucchetto della scheda video si lascia sempre.
+func liveGiro(n int) {
+	defer guard("live.go:giro")
+	sampleCPU()
+	// La scheda video la leggo solo se qualcuno la guarda (finestra aperta o pannellino in gioco):
+	// sui portatili leggerla sveglia la scheda video e consuma batteria.
+	// Se nessuno la guarda (solo l'avviso di caldo e il riepilogo della partita) ogni 12 s invece
+	// che ogni 4: meno avvii di nvidia-smi durante il gioco. 12 e non di più: gpuFresh tiene buona
+	// una lettura per 15 s, così il caldo e il riepilogo non restano mai senza numeri.
+	// NVIDIA: un solo nvidia-smi acceso finché serve, che legge da sé ogni 4 s (-lms), invece
+	// di un processo nuovo ogni volta: durante i giochi avviare processi sporca l'1% low
+	if nvsmi != "" {
+		if gpuWatched() {
+			nvAccendi()
+		} else {
+			nvSpegni()
+			// P31: portatile a batteria, isola chiusa visibile, nessun gioco: niente nvidia-smi sempre
+			// acceso (sveglia la scheda video); una lettura sola ogni 60 s.
+			if n%30 == 0 && gpuChiusaBatteria() {
+				gpuSampleMu.Lock()
+				sampleGPU()
+				gpuSampleMu.Unlock()
+			}
+		}
+	} else if gpuWatched() && (n%2 == 0 && gpuVisto() || n%6 == 0) {
+		func() {
+			gpuSampleMu.Lock()
+			defer gpuSampleMu.Unlock()
+			sampleAMD() // G4-12-D: tolto il ramo NVIDIA che qui non poteva mai essere vero
+			sampleGPUPdh()
+		}()
+	}
 }
 
 // 3.3.2 (prova sul PC di Sergio, avvio.txt: 17 righe "chiamata senza risposta dopo 8 s: goLive"):
@@ -477,8 +489,13 @@ func sampleGPUPdh() {
 		gpuLive = map[string]interface{}{"util": sum}
 	}
 	gpuAt = time.Now()
+	gpuUtilPdhAt = gpuAt // G1-N3: quando la percentuale di Windows è stata letta davvero
 	liveMu.Unlock()
 }
+
+// gpuUtilPdhAt (G1-N3): l'ultima lettura dell'uso GPU dai contatori di Windows (sotto liveMu). Una
+// percentuale più vecchia di 15 s non vale più: si usa quella di AMD (prima restava ferma).
+var gpuUtilPdhAt time.Time
 
 // pdhLuid: la parte "luid_0x..._0x..." del nome dell'istanza ("" se manca).
 func pdhLuid(inst string) string {
@@ -545,7 +562,7 @@ func gpuWatched() bool {
 	ovMu.Lock()
 	ov := ovShown
 	ovMu.Unlock()
-	if ov || dockGuarda() {
+	if ov || dockGuarda() || telGuardaOra() { // T1-N2: anche il telefono che guarda
 		return true
 	}
 	// correzioni-10 (Sergio 13/12): anche con l'isola chiusa ma visibile sullo schermo. Prima la scheda
@@ -553,7 +570,8 @@ func gpuWatched() bool {
 	// dei buchi e all'apertura il numero arrivava qualche istante dopo gli altri. È la stessa lettura
 	// leggera dell'isola aperta (AMD/contatori di Windows ogni 4 s, NVIDIA un solo nvidia-smi che legge
 	// ogni 4 s); con l'isola nascosta o spenta non si legge, come prima.
-	if dock.GPUChiusaServe(!dockNascostaOra()) {
+	// P31: con NVIDIA a batteria l'isola chiusa da sola non tiene acceso nvidia-smi (vedi liveGiro)
+	if dock.GPUChiusaServe(!dockNascostaOra()) && !(nvsmi != "" && onBattery()) {
 		return true
 	}
 	// in partita l'isola piccola mostra °GPU, e l'avviso di caldo e il riepilogo ne hanno bisogno
@@ -566,6 +584,12 @@ func gpuWatched() bool {
 		return tassoDavanti() // 3.3.1 (fin331-07 B1): in partita Tasso conta solo se è davanti
 	}
 	return tassoVisibile() // non a icona e non nascosta nell'icona vicino all'orologio (tray.go)
+}
+
+// gpuChiusaBatteria (P31): NVIDIA, portatile a batteria, isola chiusa sullo schermo: la scheda video
+// si legge con una lettura sola ogni tanto invece del lettore sempre acceso.
+func gpuChiusaBatteria() bool {
+	return nvsmi != "" && !dockNascostaOra() && onBattery()
 }
 
 // il lettore NVIDIA che resta acceso (vedi startLiveMonitor)

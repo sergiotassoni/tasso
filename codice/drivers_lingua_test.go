@@ -33,4 +33,15 @@ func TestSitiProduttoriInLingua(t *testing.T) {
 	if g := sitoInLinguaL("https://www.nvidia.com/it-it/drivers/", "de"); g != "https://www.nvidia.com/de-de/drivers/" {
 		t.Error(g)
 	}
+	// V1 (3.3.3): le pagine Intel di perif (in inglese) si aprono nella lingua di Tasso
+	intel := "https://www.intel.com/content/www/us/en/download/18649/intel-wireless-bluetooth-drivers-for-windows-10-and-windows-11.html"
+	if g := sitoInLinguaL(intel, "it"); g != "https://www.intel.it/content/www/it/it/download/18649/intel-wireless-bluetooth-drivers-for-windows-10-and-windows-11.html" {
+		t.Error(g)
+	}
+	if g := sitoInLinguaL(intel, "en"); g != intel {
+		t.Error(g)
+	}
+	if g := sitoInLinguaL(intel, "fr"); !strings.HasPrefix(g, "https://www.intel.fr/content/www/fr/fr/download/18649/") {
+		t.Error(g)
+	}
 }

@@ -27,7 +27,7 @@ var errNoClientDLLFound = errors.New("no webview2 found")
 
 const (
 	kInstallKeyPath           = `Software\Microsoft\EdgeUpdate\ClientState\`
-	kMinimumCompatibleVersion = "86.0.616.0"
+	kMinimumCompatibleVersion = "100.0.1185.0" // Tasso (G7-15): le funzioni usate da Tasso ci sono dalla 90; prima la 86
 
 	runtimeTypeInstalled       = 0
 	runtimeTypeRedistributable = 1

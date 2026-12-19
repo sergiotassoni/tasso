@@ -25,6 +25,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 	"unsafe"
 
 	"tasso/traduce"
@@ -160,11 +162,34 @@ func steamGenres(appid string) (genres, cats []string) {
 	return
 }
 
+// nomeHaParola: p compare in n come parola intera (prima e dopo niente lettere né cifre).
+func nomeHaParola(n, p string) bool {
+	if p == "" {
+		return false
+	}
+	for i := 0; i < len(n); {
+		k := strings.Index(n[i:], p)
+		if k < 0 {
+			return false
+		}
+		a, z := i+k, i+k+len(p)
+		r1, _ := utf8.DecodeLastRuneInString(n[:a])
+		r2, _ := utf8.DecodeRuneInString(n[z:])
+		ok1 := a == 0 || !(unicode.IsLetter(r1) || unicode.IsDigit(r1))
+		ok2 := z == len(n) || !(unicode.IsLetter(r2) || unicode.IsDigit(r2))
+		if ok1 && ok2 {
+			return true
+		}
+		i = a + 1
+	}
+	return false
+}
+
 func gameKind(g gameEntry) (string, string) {
 	n := strings.ToLower(g.Name)
 	for _, k := range gameKinds {
 		for _, name := range k.names {
-			if strings.Contains(n, name) {
+			if nomeHaParola(n, name) { // 3.3.3 (G3-5): parola intera ("Trust No One" non è Rust)
 				return k.kind, "Tasso conosce questo gioco"
 			}
 		}
@@ -278,15 +303,15 @@ func gpuTier(name string) int {
 
 var tierLabel = []string{"base", "media", "alta", "top"}
 
-// screenHzNow: la frequenza dello schermo adesso (quello principale, o il più veloce), 0 se non si sa.
+// screenHzNow: la frequenza dello schermo PIÙ VELOCE acceso adesso, 0 se non si sa.
+// 3.3.3 (C1B-3): prima prendeva lo schermo principale. Con un portatile a 60 Hz e un monitor da gioco
+// a 144 Hz, "Regola con Tasso" scriveva nel gioco "limite 60 FPS": meno FPS per colpa di Tasso. Un
+// limite troppo alto non toglie niente, uno troppo basso sì: per il limite conta il più veloce.
 // Gli Hz della scheda video in hwCache si leggono una volta sola: se nel frattempo hai cambiato
 // schermo o frequenza, il limite FPS consigliato sarebbe sbagliato.
 func screenHzNow() int {
 	hz := 0
 	for _, sc := range screens() {
-		if sc.Primary && sc.Hz > 1 {
-			return sc.Hz
-		}
 		if sc.Hz > hz {
 			hz = sc.Hz
 		}
@@ -296,6 +321,47 @@ func screenHzNow() int {
 	}
 	return hz
 }
+
+// hzMisuratoGioco (3.3.3, C1B-3): la frequenza dello schermo dove il gioco girava davvero, dall'ultima
+// misura FPS di quel gioco (0 se non c'è).
+func hzMisuratoGioco(nome string) int {
+	k := strings.ToLower(strings.TrimSpace(nome))
+	if k == "" {
+		return 0
+	}
+	bMu.Lock()
+	defer bMu.Unlock()
+	list := loadBoost().History[k]
+	for i := len(list) - 1; i >= 0; i-- {
+		if list[i] != nil && list[i].Hz > 1 {
+			return list[i].Hz
+		}
+	}
+	return 0
+}
+
+// hzPerLimite: il più alto tra lo schermo più veloce e quello misurato col gioco (mai un limite
+// più basso di quello che lo schermo del gioco può mostrare).
+func hzPerLimite(hzSchermi, hzGioco int) int {
+	if hzGioco > hzSchermi {
+		return hzGioco
+	}
+	return hzSchermi
+}
+
+// limiteFPS (3.3.3, C1A-10): con G-Sync/FreeSync il limite va qualche FPS SOTTO gli Hz, così la
+// sincronizzazione variabile resta sempre attiva (niente scatti). Fino a 60 Hz resta uguale agli Hz.
+func limiteFPS(hz int) int {
+	if hz > 60 {
+		return hz - 3
+	}
+	return hz
+}
+
+// fraseVRR (3.3.3, C1A-10): una frase sola per V-Sync e G-Sync/FreeSync, uguale in "Regola con Tasso"
+// e nel Controllo FPS (prima si contraddicevano: Fast Sync / Enhanced Sync da una parte, V-Sync nel
+// pannello dall'altra).
+const fraseVRR = "Con G-Sync o FreeSync: V-Sync acceso nel pannello della scheda video, spento nel gioco, limite FPS 3 sotto gli Hz dello schermo"
 
 func pcTier() (int, string, int) {
 	hwOnce.Do(loadHwCache)
@@ -356,9 +422,13 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 		hz = 60
 	}
 	up := []string{"Prestazioni", "Bilanciato", "Qualità", "Qualità (o nativa)"}
+	limiteTxt := strconv.Itoa(limiteFPS(hz)) + " (3 sotto i " + strconv.Itoa(hz) + " Hz del monitor più veloce: niente lavoro sprecato, PC più fresco)"
+	if limiteFPS(hz) == hz {
+		limiteTxt = strconv.Itoa(hz) + " (come il monitor: niente lavoro sprecato, PC più fresco)"
+	}
 	switch preset {
 	case "competitivo":
-		r.Label = "Competitivo: più FPS e meno ritardo"
+		r.Label = "Competitivo: più fluido e meno ritardo, dipende dal gioco"
 		q := []int{0, 0, 1, 1}[tier]
 		r.Opts = tuneOpts{GpuHigh: true, Mode: "fps", InGame: true, Quality: q, VSync: false, FPSCap: 0}
 		upTxt := "spento (risoluzione nativa)"
@@ -377,12 +447,12 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 	case "grafico":
 		r.Label = "Qualità: il gioco più bello possibile, fluido"
 		q := []int{0, 1, 2, 3}[tier]
-		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: hz}
+		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: limiteFPS(hz)}
 		r.Graphics = [][]string{
 			{"Qualità generale", qualityNames[q]},
 			{"Upscaling", "FSR / DLSS / XeSS " + up[tier]},
-			{"VSync", "Spento nel gioco, con FreeSync / G-Sync acceso (se il monitor non li ha: VSync acceso)"},
-			{"Limite FPS", strconv.Itoa(hz) + " (come il monitor: niente lavoro sprecato, PC più fresco)"},
+			{"VSync", fraseVRR + " (se il monitor non li ha: VSync acceso nel gioco)"},
+			{"Limite FPS", limiteTxt},
 			{"Ray tracing", map[int]string{0: "Spento", 1: "Spento", 2: "Basso o spento", 3: "Medio/Alto"}[tier]},
 			{"Generazione di fotogrammi", "Solo se fai già almeno 60 FPS"},
 		}
@@ -391,7 +461,7 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 		r.Preset = preset
 		r.Label = "Bilanciato: stabile e senza scatti"
 		q := []int{0, 1, 2, 2}[tier]
-		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: hz}
+		r.Opts = tuneOpts{GpuHigh: true, Mode: "gaming", InGame: true, Quality: q, VSync: false, FPSCap: limiteFPS(hz)}
 		upTxt := "spento (risoluzione nativa)"
 		if tier <= 1 {
 			upTxt = "FSR / DLSS / XeSS " + up[tier+1]
@@ -400,8 +470,8 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 			{"Qualità generale", qualityNames[q]},
 			{"Distanza visiva", "Media: è quella che pesa di più nei mondi grandi"},
 			{"Upscaling", upTxt},
-			{"VSync", "Spento, con FreeSync / G-Sync acceso"},
-			{"Limite FPS", strconv.Itoa(hz) + " (come il monitor: niente lavoro sprecato, PC più fresco)"},
+			{"VSync", fraseVRR},
+			{"Limite FPS", limiteTxt},
 		}
 	}
 	comp := preset == "competitivo"
@@ -416,9 +486,8 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 		r.Driver = [][]string{
 			{"Radeon Anti-Lag", yes(comp)},
 			{"Radeon Boost", yes(comp && tier <= 1)},
-			{"Enhanced Sync (sincronizzazione ottimale)", yes(preset == "prestazionale")},
 			{"Radeon Chill", "Spento"},
-			{"Attendi sincronizzazione verticale", "Spento, a meno che l'applicazione non lo specifichi"},
+			{"Attendi sincronizzazione verticale", map[bool]string{true: "Spento, a meno che l'applicazione non lo specifichi", false: "Sempre attivo con FreeSync (nel gioco spento); senza FreeSync: spento, a meno che l'applicazione non lo specifichi"}[comp]},
 			{"AMD FreeSync", "Attivo (se il monitor lo supporta)"},
 			{"Radeon Super Resolution", yes(tier == 0 && !comp)},
 		}
@@ -429,7 +498,7 @@ func recommend(preset string, tier, hz int, vendor string) tuneRec {
 		}
 		r.Driver = [][]string{
 			{"Modalità bassa latenza", low},
-			{"Sincronizzazione verticale", map[bool]string{true: "Disattivata", false: "Veloce (Fast Sync)"}[comp]},
+			{"Sincronizzazione verticale", map[bool]string{true: "Disattivata", false: "Attivata con G-SYNC (nel gioco spenta); senza G-SYNC: Disattivata"}[comp]},
 			{"G-SYNC", "Attivo (se il monitor lo supporta)"},
 			{"Modalità di gestione energia", "Preferisci prestazioni massime"},
 		}
@@ -649,7 +718,9 @@ func writeUnrealIni(path string, o tuneOpts) error {
 	if o.VSync {
 		vs = "True"
 	}
-	want[gus] = map[string]string{"bUseVSync": vs, "FrameRateLimit": fmt.Sprintf("%.6f", float64(o.FPSCap)), "bUseDynamicResolution": "False"}
+	// 3.3.3 (C1A-11): bUseDynamicResolution non si tocca più: la risoluzione dinamica tiene gli FPS
+	// nei momenti pesanti, spegnerla poteva dare MENO FPS (e il messaggio non lo diceva).
+	want[gus] = map[string]string{"bUseVSync": vs, "FrameRateLimit": fmt.Sprintf("%.6f", float64(o.FPSCap))}
 
 	done := map[string]map[string]bool{}
 	var out []string
@@ -788,6 +859,7 @@ func gameTuneInfo(id string) {
 		kLabel = kindUnknownLabel
 	}
 	tier, tierWhy, hz := pcTier()
+	hz = hzPerLimite(hz, hzMisuratoGioco(g.Name)) // C1B-3: mai il limite di uno schermo più lento
 	vendor := gpuVendor()
 	recs := map[string]tuneRec{}
 	for _, p := range []string{"competitivo", "grafico", "prestazionale"} {
@@ -872,19 +944,21 @@ func gpuPrefOrig(path string) (string, bool) {
 // c'è ancora la scheda potente messa da Tasso: se l'hai cambiata tu, o l'ha già rimessa un'altra
 // parte di Tasso, non la tocco. Rimette solo le chiavi scritte da Tasso (gpuPrefRimessa): quello che
 // hai cambiato tu nel frattempo per quel gioco (HDR automatico, frequenza variabile) resta.
-func gpuPrefUndo(path, prev string) {
+// 3.3.3: dice se è a posto (rimessa, o niente da rimettere); false = Windows non l'ha lasciata rimettere.
+func gpuPrefUndo(path, prev string) bool {
 	if prev == "" {
-		return
+		return true
 	}
 	cur, ok := regGet(registry.CURRENT_USER, gpuPrefKey, path)
 	if !ok || !strings.Contains(cur, "GpuPreference=2") {
-		return
+		return true
 	}
 	if v, tieni := gpuPrefRimessa(cur, prev); tieni {
-		_ = regSet(registry.CURRENT_USER, gpuPrefKey, path, v)
-	} else {
-		regDel(registry.CURRENT_USER, gpuPrefKey, path)
+		return regSet(registry.CURRENT_USER, gpuPrefKey, path, v) == nil
 	}
+	regDel(registry.CURRENT_USER, gpuPrefKey, path)
+	_, resta := regGet(registry.CURRENT_USER, gpuPrefKey, path) // 3.3.3: riletto
+	return !resta
 }
 
 // gpuPrefRimessa: la stringa di UserGpuPreferences di adesso (cur) con GpuPreference com'era prima
@@ -996,17 +1070,32 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 	exes := gameExesFor(g)
 	var msgs, failed []string
 	fail := func(m string) { msgs, failed = append(msgs, m), append(failed, m) }
+	// 3.3.3 (C1A-12): la "Priorità alta del processore" non si mette più (nel Boost era già tolta: sul
+	// PC di Sergio andava uguale o peggio; e la chiave Image File Execution Options insospettisce gli
+	// antivirus). Il codice che la RIMETTE com'era (gameTuneUndoQuiet) resta, per chi l'aveva già.
+	o.Priority = false
 	// Giochi con anti-cheat: niente file del gioco e niente priorità del processore.
 	ac := gameAntiCheat(g)
-	if ac && (o.InGame || o.Priority) {
-		o.InGame, o.Priority = false, false
+	if ac && o.InGame {
+		o.InGame = false
 		msgs = append(msgs, "• Questo gioco ha un anti-cheat: Tasso non tocca i suoi file né la priorità del processore. La grafica la imposti tu dal menu del gioco.")
 	}
 	// Se c'era già una regolazione, riparto dai valori originali del registro. Il file della grafica
 	// no: la sua copia di sicurezza resta quella della prima volta.
 	oldIni := gameTuneUndoQuiet(id, true)
 	prev := map[string]string{}
+	// 3.3.3: i valori di prima che non si sono potuti rimettere restano quelli veri (non il valore di Tasso)
+	setMu.Lock()
+	if t := settings.GameTunes[id]; t != nil {
+		for k, v := range t.Prev {
+			prev[k] = v
+		}
+	}
+	setMu.Unlock()
 	remember := func(key string, root registry.Key, path, name string) {
+		if _, gia := prev[key]; gia { // 3.3.3
+			return
+		}
 		if v, ok := regGet(root, path, name); ok {
 			prev[key] = "1" + v
 		} else {
@@ -1020,6 +1109,8 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 	// Le ottimizzazioni per i giochi in finestra esistono solo da Windows 11 (build 22000), come nel
 	// Boost e in Ottimizza tutto: su Windows 10 non le scrivo e non dico di averle accese.
 	w10 := winBuild() < 22000
+	// 3.3.3 (C1B-8): "com'era" PRIMA di cambiare. Primo giro: solo i valori di prima, salvati subito in
+	// settings.json; se non si salvano non cambio niente. Secondo giro: le scritture.
 	for _, e := range exes {
 		if o.GpuHigh {
 			if v, ok := gpuPrefOrig(e); ok { // l'aveva già cambiata il Boost: mi tengo il valore vero di prima
@@ -1027,6 +1118,34 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 			} else {
 				remember("gpu|"+e, registry.CURRENT_USER, gpuPrefKey, e)
 			}
+		}
+		if o.NoFSO {
+			remember("fso|"+e, registry.CURRENT_USER, layersKey, e)
+		}
+	}
+	if len(exes) > 0 && (o.GpuHigh || o.NoFSO) {
+		prima := map[string]string{}
+		for k, v := range prev {
+			prima[k] = v
+		}
+		salvato := updateSettings(func(s *Settings) {
+			if s.GameTunes == nil {
+				s.GameTunes = map[string]*GameTune{}
+			}
+			vecchio := s.GameTunes[id]
+			gt := &GameTune{Name: g.Name, Preset: preset, Exes: exes, Prev: prima, Ini: oldIni, Applied: time.Now().Format("2006-01-02 15:04")}
+			if vecchio != nil {
+				gt.Opts = vecchio.Opts
+			}
+			s.GameTunes[id] = gt
+		})
+		if !salvato {
+			emit("onGameTuneDone", map[string]interface{}{"id": id, "ok": false, "msgs": []string{"Non riesco a salvare com'era: non cambio niente."}})
+			return
+		}
+	}
+	for _, e := range exes {
+		if o.GpuHigh {
 			// Le altre scelte di Windows per questo gioco (HDR automatico, frequenza variabile) restano.
 			// "Giochi in finestra" spenti apposta in Windows: non li riaccendo per questo gioco.
 			cur, _ := regGet(registry.CURRENT_USER, gpuPrefKey, e)
@@ -1043,7 +1162,6 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 			}
 		}
 		if o.NoFSO {
-			remember("fso|"+e, registry.CURRENT_USER, layersKey, e)
 			// Aggiungo il mio flag a quelli che c'erano già (es. "esegui come amministratore").
 			flags := []string{}
 			if old, ok := regGet(registry.CURRENT_USER, layersKey, e); ok {
@@ -1058,42 +1176,6 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 				msgs = append(msgs, "✓ Ottimizzazioni a schermo intero spente: "+filepath.Base(e))
 			} else {
 				fail("✗ Windows non mi ha lasciato spegnere le ottimizzazioni a schermo intero per " + filepath.Base(e) + ".")
-			}
-		}
-		if o.Priority {
-			base := filepath.Base(e)
-			if !ifeoNameOK(base) {
-				// La priorità di Windows vale per il NOME del programma, in tutto il PC: con un nome
-				// generico (Game.exe, nw.exe...) cambierebbe anche altri programmi.
-				fail("• Priorità del processore: il programma si chiama " + base + ", un nome troppo comune (lo usano anche altri programmi): Tasso non la cambia.")
-				continue
-			}
-			// Ricordo se la chiave del programma l'ho creata io: all'annullamento la tolgo se è vuota.
-			if _, done := prev["ifeo|"+base]; !done {
-				if ek, err := registry.OpenKey(registry.LOCAL_MACHINE, ifeoKey+base, registry.QUERY_VALUE); err == nil {
-					ek.Close()
-					prev["ifeo|"+base] = "1"
-				} else {
-					prev["ifeo|"+base] = "0"
-				}
-			}
-			k, _, err := registry.CreateKey(registry.LOCAL_MACHINE, ifeoKey+base+`\PerfOptions`, registry.SET_VALUE|registry.QUERY_VALUE)
-			if err == nil {
-				if _, done := prev["prio|"+base]; done {
-					// Stesso nome già visto (due exe del gioco con lo stesso nome): tengo il valore vero di prima.
-				} else if v, _, err2 := k.GetIntegerValue("CpuPriorityClass"); err2 == nil {
-					prev["prio|"+base] = "1" + strconv.FormatUint(v, 10)
-				} else {
-					prev["prio|"+base] = "0"
-				}
-				if k.SetDWordValue("CpuPriorityClass", 6) == nil {
-					msgs = append(msgs, "✓ Priorità del processore sopra il normale: "+base)
-				} else {
-					fail("✗ Windows non mi ha lasciato cambiare la priorità del processore per " + base + ".")
-				}
-				k.Close()
-			} else {
-				fail("✗ Windows non mi ha lasciato cambiare la priorità del processore per " + base + ".")
 			}
 		}
 	}
@@ -1232,6 +1314,18 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 	if t == nil {
 		return ""
 	}
+	// 3.3.3: i valori che Windows non ha lasciato rimettere restano in Prev (la regolazione resta e si
+	// riprova), invece di sparire con il valore di Tasso ancora scritto.
+	restaValore := func(root registry.Key, path, name string) bool {
+		k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
+		if err != nil {
+			return false
+		}
+		defer k.Close()
+		_, _, err = k.GetValue(name, nil)
+		return err == nil
+	}
+	rimasti := map[string]string{}
 	for key, v := range t.Prev {
 		parts := strings.SplitN(key, "|", 2)
 		if len(parts) != 2 {
@@ -1243,30 +1337,56 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 		}
 		switch parts[0] {
 		case "gpu":
-			gpuPrefUndo(parts[1], v)
+			if !gpuPrefUndo(parts[1], v) {
+				rimasti[key] = v
+			}
 		case "fso":
 			if had {
-				_ = regSet(registry.CURRENT_USER, layersKey, parts[1], old)
+				if regSet(registry.CURRENT_USER, layersKey, parts[1], old) != nil {
+					rimasti[key] = v
+				}
 			} else {
 				regDel(registry.CURRENT_USER, layersKey, parts[1])
+				if restaValore(registry.CURRENT_USER, layersKey, parts[1]) {
+					rimasti[key] = v
+				}
 			}
 		case "prio":
 			path := ifeoKey + parts[1] + `\PerfOptions`
 			if had {
-				if k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE); err == nil {
+				k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE)
+				if err == nil {
 					n, _ := strconv.ParseUint(old, 10, 32)
-					_ = k.SetDWordValue("CpuPriorityClass", uint32(n))
+					err = k.SetDWordValue("CpuPriorityClass", uint32(n))
 					k.Close()
+				}
+				if err != nil {
+					rimasti[key] = v
 				}
 			} else {
 				regDel(registry.LOCAL_MACHINE, path, "CpuPriorityClass")
+				if restaValore(registry.LOCAL_MACHINE, path, "CpuPriorityClass") {
+					rimasti[key] = v
+				}
 				// La chiave si cancella solo se è rimasta davvero vuota (altri programmi possono usarla).
 				deleteKeyIfEmpty(path)
+			}
+			if _, resta := rimasti[key]; resta {
+				if ifeo, ok := t.Prev["ifeo|"+parts[1]]; ok {
+					rimasti["ifeo|"+parts[1]] = ifeo // serve ancora per sapere se la chiave l'ha creata Tasso
+				}
+				break
 			}
 			// IFEO\<nome>.exe: la tolgo solo se l'aveva creata Tasso ed è rimasta vuota.
 			if t.Prev["ifeo|"+parts[1]] == "0" && !strings.ContainsAny(parts[1], `\/`) {
 				deleteKeyIfEmpty(ifeoKey + parts[1])
 			}
+		}
+	}
+	regRimasti := false
+	for k := range rimasti {
+		if !strings.HasPrefix(k, "ifeo|") {
+			regRimasti = true
 		}
 	}
 	// 3.1: il percorso viene da settings.json, che un programma qualsiasi può cambiare: rimetto il backup
@@ -1277,9 +1397,13 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 				delete(s.GameModes, strings.ToLower(strings.TrimSuffix(filepath.Base(e), filepath.Ext(e))))
 			}
 			// la regolazione resta, senza i valori del registro (già rimessi): la riscrive Applica
+			// 3.3.3: quelli non rimessi restano (Applica parte da loro, non dal valore di Tasso)
 			if cur := s.GameTunes[id]; cur != nil {
 				c := *cur
 				c.Prev = nil
+				if regRimasti {
+					c.Prev = rimasti
+				}
 				s.GameTunes[id] = &c
 			}
 		})
@@ -1294,13 +1418,24 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 			delete(s.GameModes, strings.ToLower(strings.TrimSuffix(filepath.Base(e), filepath.Ext(e))))
 		}
 		delete(s.GameTunes, id)
+		if regRimasti { // 3.3.3: resta solo quello da rimettere (il file della grafica è già sistemato o detto)
+			c := *t
+			c.Prev, c.Ini = rimasti, ""
+			s.GameTunes[id] = &c
+		}
 		autoGameTuneCleanup(s)
 	})
+	if regRimasti {
+		return "!reg" // 3.3.3: valori del registro non rimessi: la regolazione resta, lo dico
+	}
 	if iniRimasto {
 		return "!ini" // il file della grafica non l'ho potuto rimettere: lo dico
 	}
 	return "x"
 }
+
+// 3.3.3: gameTuneUndoQuiet ha restituito "!reg".
+const msgRegGiocoNonRimesso = "• Alcune impostazioni di Windows di un gioco regolato non si sono potute rimettere (Windows non me l'ha lasciato): la regolazione resta, così puoi riprovare."
 
 const msgIniNonRimesso = "• Il file della grafica del gioco non l'ho potuto rimettere (è protetto, in uso o passa da un collegamento): la copia di prima è accanto, con il nome che finisce in .tasso-backup. Le impostazioni di Windows sono rimesse."
 
@@ -1359,6 +1494,8 @@ func gameTuneUndo(id string) {
 	case "":
 	case "!ini":
 		msgs = []string{msgIniNonRimesso}
+	case "!reg": // 3.3.3
+		msgs = []string{msgRegGiocoNonRimesso}
 	default:
 		msgs = []string{"✓ Regolazione tolta: impostazioni di Windows e file della grafica rimessi com'erano."}
 	}

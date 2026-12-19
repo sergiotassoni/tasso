@@ -121,20 +121,31 @@ func selfUpdate() {
 	}
 	latest, _ := u["latest"].(string)
 	updMsg("work", "Scarico Tasso "+latest+"…")
-	sum, err := httpGet(shaURL, 200, 20*time.Second)
-	if err != nil {
-		updMsg("error", msgSenzaRete("Non riesco a scaricare l'aggiornamento: controlla la connessione e riprova.", err))
+	// P10: dalla Release l'impronta e l'indirizzo (fissato sul tag) li ha già dati l'elenco letto in checkUpdate
+	want, zipURL := "", downloadURL
+	if z, _ := u["zip"].(string); z != "" {
+		want, _ = u["sha"].(string)
+		zipURL = z
+	} else {
+		sum, err := httpGet(shaURL, 200, 20*time.Second)
+		if err != nil {
+			updMsg("error", msgSenzaRete("Non riesco a scaricare l'aggiornamento: controlla la connessione e riprova.", err))
+			return
+		}
+		f := strings.Fields(string(sum) + " x")
+		want = strings.ToLower(strings.TrimSpace(f[0]))
+		// Formato: "impronta  Tasso.zip  versione". Se la versione non è ancora quella nuova,
+		// il sito non ha finito di aggiornarsi: meglio aspettare che reinstallare la vecchia.
+		if len(f) >= 4 && f[2] != latest {
+			updMsg("error", "Il sito sta ancora preparando la versione "+latest+": riprova tra qualche minuto.")
+			return
+		}
+	}
+	if want == "" {
+		updMsg("error", "Controllo aggiornamenti non riuscito.")
 		return
 	}
-	f := strings.Fields(string(sum) + " x")
-	want := strings.ToLower(strings.TrimSpace(f[0]))
-	// Formato: "impronta  Tasso.zip  versione". Se la versione non è ancora quella nuova,
-	// il sito non ha finito di aggiornarsi: meglio aspettare che reinstallare la vecchia.
-	if len(f) >= 4 && f[2] != latest {
-		updMsg("error", "Il sito sta ancora preparando la versione "+latest+": riprova tra qualche minuto.")
-		return
-	}
-	data, err := httpGet(downloadURL, 80<<20, 5*time.Minute)
+	data, err := httpGet(zipURL, 80<<20, 5*time.Minute)
 	if err != nil {
 		updMsg("error", msgSenzaRete("Download non riuscito: controlla la connessione e riprova.", err))
 		return
@@ -418,17 +429,43 @@ type sigFull struct {
 	Issuer []string `json:"issuer"`
 }
 
+// sigConRadice (C3B-N1): sigFull più MachineRoot, cioè la radice della catena è tra le autorità del
+// COMPUTER (Cert:\LocalMachine\Root), non una aggiunta solo nei certificati dell'utente (lo può fare
+// anche un programma senza permessi). Tipo a parte per non cambiare sigFull (usato nei test).
+type sigConRadice struct {
+	sigFull
+	MachineRoot bool `json:"machineRoot"`
+}
+
 const sigCheckScript = `
 function Sig([string]$p) {
   $s = Get-AuthenticodeSignature -LiteralPath $p -ErrorAction SilentlyContinue
   if (-not $s) { return [ordered]@{ status = 'Error'; subject = ''; issuer = @() } }
-  $sub = ''; $iss = @()
+  $sub = ''; $iss = @(); $mr = $false
   if ($s.SignerCertificate) {
     $sub = [string]$s.SignerCertificate.Subject
     # Un pezzo per riga (le virgole dentro le virgolette non contano): niente trucchi col nome.
     $iss = @(($s.SignerCertificate.IssuerName.Decode([Security.Cryptography.X509Certificates.X500DistinguishedNameFlags]::UseNewLines)) -split "\r?\n" | Where-Object { $_ })
+    # C3B-N1: la radice della catena deve essere tra quelle del computer, non una aggiunta dall'utente
+    # (lo stesso controllo della firma NVIDIA, gpudriver.go).
+    try {
+      $ch = New-Object Security.Cryptography.X509Certificates.X509Chain
+      $ch.ChainPolicy.RevocationMode = 'NoCheck'
+      # F1-N4: anche i certificati intermedi che stanno dentro la firma del file (se no, senza rete
+      # verso Certum, la catena si ferma al certificato di Tasso). La radice resta quella del computer.
+      try {
+        $col = New-Object Security.Cryptography.X509Certificates.X509Certificate2Collection
+        $col.Import($p)
+        [void]$ch.ChainPolicy.ExtraStore.AddRange($col)
+      } catch { }
+      [void]$ch.Build($s.SignerCertificate)
+      if ($ch.ChainElements.Count -gt 0) {
+        $root = $ch.ChainElements[$ch.ChainElements.Count - 1].Certificate
+        $mr = [bool](Test-Path -LiteralPath ('Cert:\LocalMachine\Root\' + $root.Thumbprint))
+      }
+    } catch { $mr = $false }
   }
-  return [ordered]@{ status = [string]$s.Status; subject = $sub; issuer = $iss }
+  return [ordered]@{ status = [string]$s.Status; subject = $sub; issuer = $iss; machineRoot = $mr }
 }
 $o = [ordered]@{ cur = (Sig ([string]$A.cur)); new = (Sig ([string]$A.new)) }
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject $o -Compress -Depth 4))
@@ -438,13 +475,13 @@ $o = [ordered]@{ cur = (Sig ([string]$A.cur)); new = (Sig ([string]$A.new)) }
 func checkUpdateSignature(cur, newExe string) string {
 	r := runPSArgs(sigCheckScript, map[string]string{"cur": cur, "new": newExe}, 2*time.Minute, nil)
 	var res struct {
-		Cur sigFull `json:"cur"`
-		New sigFull `json:"new"`
+		Cur sigConRadice `json:"cur"`
+		New sigConRadice `json:"new"`
 	}
 	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &res) != nil {
 		return "Non riesco a controllare la firma digitale del nuovo Tasso: per sicurezza non aggiorno. Scarica lo zip a mano: Impostazioni, \"oppure scarica lo zip\"."
 	}
-	return firmaAggDecisione(res.Cur, res.New)
+	return firmaAggDecisioneRadice(res.Cur.sigFull, res.New.sigFull, res.New.MachineRoot)
 }
 
 // firmaAggDecisione: la regola intera per accettare il nuovo Tasso (o TassoSetup), separata per poterla
@@ -469,6 +506,21 @@ func firmaAggDecisione(cur, nw sigFull) string {
 	}
 	return issuerDecision(cur.Issuer, nw.Issuer)
 }
+
+// firmaAggDecisioneRadice (C3B-N1): la regola di firmaAggDecisione, più la radice del computer per il file
+// nuovo: "Valid" vale anche con un'autorità aggiunta solo nei certificati dell'utente.
+func firmaAggDecisioneRadice(cur, nw sigFull, radiceComputer bool) string {
+	if msg := firmaAggDecisione(cur, nw); msg != "" {
+		return msg
+	}
+	if !radiceComputer {
+		return msgRadiceUtente
+	}
+	return ""
+}
+
+// msgRadiceUtente (C3B-N1): la firma del file nuovo arriva a un'autorità che non è tra quelle del computer.
+const msgRadiceUtente = "La firma del nuovo Tasso non arriva a un'autorità fidata da Windows per tutto il computer: per sicurezza non lo installo. Scarica Tasso a mano dal sito sergiotassoni.github.io/tasso."
 
 // issuerDecision: se il certificato di questo Tasso è di Certum, anche quello del nuovo deve
 // esserlo (lo stesso nome con un certificato di un'altra autorità non basta). Se questo Tasso non
@@ -529,12 +581,13 @@ func copiaFirmata(exe []byte) bool {
 	defer os.Remove(p)
 	r := runPSArgs(sigCheckScript, map[string]string{"cur": p, "new": p}, 2*time.Minute, nil)
 	var res struct {
-		New sigFull `json:"new"`
+		New sigConRadice `json:"new"`
 	}
 	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &res) != nil {
 		return false
 	}
-	return res.New.Status == "Valid" && isCertum(res.New.Issuer) && soggettoDiTasso(res.New.Subject) // giro 4: CN esatto
+	// giro 4: CN esatto; C3B-N1: radice del computer
+	return res.New.Status == "Valid" && res.New.MachineRoot && isCertum(res.New.Issuer) && soggettoDiTasso(res.New.Subject)
 }
 
 // verificaN: aggiornamento e copia in Programmi possono verificare insieme: un file a testa.
@@ -648,8 +701,11 @@ func init() {
 			if n, _ := u["newer"].(bool); !n {
 				continue
 			}
-			// come il controllo all'apertura: "silenzioso", così la pagina parte con l'avviso
-			wv.Dispatch(func() { wv.Eval("try { UPD_QUIET = true } catch (e) {}") })
+			// come il controllo all'apertura: "silenzioso", così la pagina parte con l'avviso.
+			// 3.3.3: il "silenzioso" viaggia dentro la risposta (u.quiet), non con un Eval a parte
+			// su UPD_QUIET (variabile "let" della pagina: l'Eval separato poteva non arrivarle o
+			// restare acceso per il controllo seguente fatto a mano).
+			u["quiet"] = true
 			emit("onUpdate", u)
 		}
 	}()

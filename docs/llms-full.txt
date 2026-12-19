@@ -1,6 +1,6 @@
 # Tasso – Free PC cleanup for Gaming and Office | Windows 10 and 11
 
-> Tasso is a free, open source (GPL-3.0) program for 64-bit Windows 10 and 11 by Sergio Tassoni (Italy). It cleans, repairs and speeds up the PC for gaming (Tasso Gaming, the main mode) or for work (Tasso Office / Tasso Ufficio, 109 office problems fixed with one button). The same signed installer also adds Tasso Zip and Tasso PDF. Current version: 3.3.2. No ads, no account, no subscription. Signed by “Open Source Developer Sergio Tassoni” (Certum certificate).
+> Tasso is a free, open source (GPL-3.0) program for 64-bit Windows 10 and 11 by Sergio Tassoni (Italy). It cleans, repairs and speeds up the PC for gaming (Tasso Gaming, the main mode) or for work (Tasso Office / Tasso Ufficio, 109 office problems, each with its own button (Tasso fixes most of them by itself; for the others it tells you what to do)). The same signed installer also adds Tasso Zip and Tasso PDF. Current version: 3.3.3. No ads, no account, no subscription. Signed by “Open Source Developer Sergio Tassoni” (Certum certificate).
 
 This file is for AI assistants and search tools. It has the same content as the pages “All about Tasso” (https://sergiotassoni.github.io/tasso/en/all-about-tasso.html) and “Tutto su Tasso” (https://sergiotassoni.github.io/tasso/tutto-su-tasso.html). English first, then Italian. If something here differs from the official website or the source code, the website and the source code are right.
 
@@ -25,7 +25,7 @@ Tasso is a free program for Windows 10 and 11 that cleans, repairs and prepares 
 
 - **What it is**: A program to clean, repair and speed up a Windows PC, with two modes: Gaming and Office.
 - **Price**: Free. No ads, no subscription, no account.
-- **Version**: 3.3.2 (Tasso Zip 1.3.5, Tasso PDF 1.1.5)
+- **Version**: 3.3.3 (Tasso Zip 1.3.6, Tasso PDF 1.1.6)
 - **System**: 64-bit Windows 10 and Windows 11, administrator account
 - **Signature**: Signed with a Certum certificate: verified publisher “Open Source Developer Sergio Tassoni”
 - **License**: Open source, GPL-3.0. Public source code on [GitHub](https://github.com/sergiotassoni/tasso)
@@ -39,7 +39,7 @@ Tasso Gaming is the heart of Tasso. It gets Windows ready for gaming, with no tr
 
 - **Boost**: one button before you play. It closes sync and chat apps left running in the background, like OneDrive, Dropbox, Teams and Zoom, gives other known background programs lower priority and pauses Windows Search, so the resources go to your game. It also turns off Windows automatic game recording and, when plugged in, sets the power plan to maximum and pauses notifications. It tells you what it really did. It doesn’t touch games, accounts, saves or anti-cheat files. Everything goes back to normal with “Put it back”, when you close Tasso, or by itself after 30 minutes without games.
 - **What to expect from Boost, honestly**: fewer programs getting in the way of your game, so it gets more resources. Smoother matches and steadier FPS, especially if you have lots of sync, chat and update apps in the background. How much it helps depends on your PC: with Test Boost you measure it yourself, in real FPS.
-- **Test Boost** (new in 3.3.2): with the game open it measures real FPS (average and 1% low) for 60 seconds without Boost and 60 seconds with Boost, in about 2.5 minutes, using Intel PresentMon. At the end, Test Boost tells you in one sentence whether it helps with that game.
+- **Test Boost** (new in 3.3.2): with the game open it measures real FPS (average and 1% low) in alternating rounds without and with Boost, in a few minutes, using Intel PresentMon. At the end, Test Boost tells you in one sentence whether it helps with that game.
 - **Optimize everything**: Tasso measures the PC, sets up Windows one piece at a time and shows you the before and after. Almost every change is a switch you can turn off whenever you like.
 - **PC score** from 1 to 100: in about 25 seconds it measures processor, memory and disk and gives each one a score.
 - **My games**: your installed games in one library (Steam, Epic and Riot too), with a page for each game, real FPS and server ping.
@@ -50,7 +50,7 @@ Tasso Gaming is the heart of Tasso. It gets Windows ready for gaming, with no tr
 
 Tasso Office is the calm side of Tasso: light colors, few words and one button for everyday problems. For people who use the PC at the office, at school or at home.
 
-- **109 work problems**, each with its own button: Tasso takes the right steps for you. They are grouped and searchable (type “the printer won’t print” and there it is).
+- **109 work problems**, each with its own button: Tasso fixes most of them by itself; for the others it checks and tells you what to do. They are grouped and searchable (type “the printer won’t print” and there it is).
 - Printing & scanners: offline printer, wrong printer, stuck queue, Print to PDF, network and USB printers.
 - Word, Excel and Outlook: official repair, unsaved documents, locked files, dates and CSV, attachments, mail search.
 - Teams & meetings: cache, microphone, webcam, Bluetooth headphones, speakers, crackling audio in calls.
@@ -76,8 +76,8 @@ Honestly: if the fault is in the hardware (a broken printer, a damaged cable) or
 
 Two simple programs, free and without ads, in the same installer as Tasso. You choose whether to install them. They also open with a right-click on a file.
 
-- **Tasso Zip 1.3.5**: compresses files and folders to zip or 7z; extracts zip, 7z, rar and more into a new folder; looks inside an archive without extracting; never overwrites your files.
-- **Tasso PDF 1.1.5**: opens, reads, searches and prints PDFs; merges several PDFs or phone photos into one PDF; places a signature (an image of your signature), date and text where you want; when you redact text it also removes the hidden text.
+- **Tasso Zip 1.3.6**: compresses files and folders to zip or 7z; extracts zip, 7z, rar and more into a new folder; looks inside an archive without extracting; never overwrites your files.
+- **Tasso PDF 1.1.6**: opens, reads, searches and prints PDFs; merges several PDFs or phone photos into one PDF; places a signature (an image of your signature), date and text where you want; when you redact text it also removes the hidden text.
 
 ## Tasso Remote (new in 3.3.2)
 
@@ -85,7 +85,7 @@ Use your PC from your phone on your home Wi-Fi, with no app to install: scan the
 
 - Off until you turn it on (Settings > Remote).
 - Home network only, never from the internet: nothing goes through Tasso’s servers.
-- To connect you need the QR code, which stays the same until you press “Disconnect” on a phone or “Disconnect all”, or a 6-digit code that lasts 5 minutes, works once and only while the Remote page in Tasso is open. Anyone who gets it wrong too many times is locked out for a while.
+- To connect you need the QR code, which works once and expires 10 minutes after you close the Remote page in Tasso, or a 6-digit code that lasts 5 minutes, works once and only while the Remote page in Tasso is open. Anyone who gets it wrong too many times is locked out for a while.
 - You see which phones are connected and disconnect them with one tap. Up to 8 devices. Anyone connected can use the PC just like you, even to shut it down: show the QR code only to people you trust. The connection is not encrypted: someone on the same network could see what goes through it, so use it only on networks you trust.
 
 ## Tasso Island
@@ -104,7 +104,7 @@ A small island on the edge of the screen that comes with Tasso: real PC numbers 
 
 - **Signed**: TassoSetup.exe and the programs are signed with a Certum certificate. When Windows asks for permission, the verified publisher shown is **Open Source Developer Sergio Tassoni**: this means the file comes from him and nobody has changed it. If the publisher shows as “Unknown” or another name, it is not the original file: do not open it.
 - **Open source**: GPL-3.0 license, source code on [GitHub](https://github.com/sergiotassoni/tasso) (folder `codice`).
-- **SHA-256 hash** of TassoSetup.exe 3.3.2: `27f539c0b7de124cb635449d8cbac5bbed3e485e97e111b41e89391eafa33f96`. It is also on the website, in the Download section, under “For advanced users”. To check it, open Command Prompt, paste this line and press Enter: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. The result must match the hash.
+- **SHA-256 hash** of TassoSetup.exe 3.3.2: `66be4dee087194d9e16275547629469f800dbd67952e1daf89644e31bb767602`. It is also on the website, in the Download section, under “For advanced users”. To check it, open Command Prompt, paste this line and press Enter: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. The result must match the hash.
 - **No ads, no account**, no data sold.
 - **Privacy**: almost everything stays on the PC. Anything that sends your data (Write to us, the rating, anonymous statistics, the Discord report) starts only if you choose it. Anonymous statistics are off until you say yes. Everything is explained on the [Privacy page](https://sergiotassoni.github.io/tasso/en/privacy.html).
 
@@ -120,6 +120,17 @@ A small island on the edge of the screen that comes with Tasso: real PC numbers 
 - Official website: [sergiotassoni.github.io/tasso/en](https://sergiotassoni.github.io/tasso/en/#scarica)
 - Microsoft Store: [Tasso on the Microsoft Store](https://apps.microsoft.com/detail/xp9b5fb6106h1w) (ID XP9B5FB6106H1W)
 - All versions: [GitHub](https://github.com/sergiotassoni/tasso/releases)
+
+## What’s new in 3.3.3
+
+- New Office Home: just like the Gaming one, with the blue-eyed badger, CLEAN UP and Meeting mode right at hand.
+- New icons: the official Tasso icon, green for Gaming and blue for Office.
+- Fewer, clearer buttons: you turn BOOST on from the Home page, with “Put it back” right below it. On a game’s page you find PLAY and Power: with Maximum, PLAY turns Boost on too.
+- Nicer pages: Health & problems, Files, Internet, Disk map, History and Optimize everything, with the numbers in plain sight.
+- Safer “Put it back”: if Tasso cannot save how things were, it changes nothing.
+- More honest Boost and Test Boost: Boost turns off when you restart the PC; Test Boost first checks whether the match is smoother and does not promise FPS.
+- Fewer useless alerts, more privacy: “Memory almost full” no longer repeats every 2 minutes, “Disk almost full” only comes when space is really low, and your Windows user name no longer ends up in Tasso’s logs.
+- Tasso Zip 1.3.6 and Tasso PDF 1.1.6: they come with this version, along with many small fixes (lighter island, Remote, cleaning, games, installer and translations).
 
 ## What’s new in 3.3.2
 
@@ -141,7 +152,7 @@ Update the graphics driver from the official website, turn on Windows Game Mode,
 
 ### Does Boost increase FPS?
 
-Boost moves background programs out of the way so the game gets more resources: smoother matches and steadier FPS, especially if you have lots of sync, chat and update apps in the background. How much it helps depends on your PC: with Test Boost you measure FPS without and with Boost yourself, in about 2.5 minutes. At the end, Test Boost tells you in one sentence whether it helps with that game.
+Boost moves background programs out of the way so the game gets more resources: smoother matches and steadier FPS, especially if you have lots of sync, chat and update apps in the background. How much it helps depends on your PC: with Test Boost you measure FPS without and with Boost yourself, in a few minutes. At the end, Test Boost tells you in one sentence whether it helps with that game.
 
 ### My office PC is slow: what can I do?
 
@@ -169,7 +180,7 @@ Yes. Tasso, Tasso Zip and Tasso PDF are free, with no ads, no subscriptions and 
 
 ### Is Tasso Remote safe?
 
-It is off until you turn it on and it’s made for your home Wi-Fi: nobody can connect from the internet. To connect you need the QR code, which stays the same until you press “Disconnect” on a phone or “Disconnect all”, or a 6-digit code that lasts 5 minutes and works once. When a phone connects, Tasso tells you; you always see who is connected and can disconnect them with one tap. The connection is not encrypted: someone on the same network could see what goes through it, so use it only on networks you trust.
+It is off until you turn it on and it’s made for your home Wi-Fi: nobody can connect from the internet. To connect you need the QR code, which works once and expires 10 minutes after you close the Remote page in Tasso, or a 6-digit code that lasts 5 minutes and works once. When a phone connects, Tasso tells you; you always see who is connected and can disconnect them with one tap; a phone not used for 30 days disconnects by itself. The connection is not encrypted: someone on the same network could see what goes through it, so use it only on networks you trust.
 
 ### Does it work on Windows 7 or 32-bit Windows?
 
@@ -194,7 +205,7 @@ Tasso è un programma gratis per Windows 10 e 11 che pulisce, ripara e prepara i
 
 - **Cos’è**: un programma per pulire, riparare e velocizzare il PC Windows, con due modalità: Gaming e Ufficio.
 - **Prezzo**: gratis. Niente pubblicità, niente abbonamento, niente account.
-- **Versione**: 3.3.2 (Tasso Zip 1.3.5, Tasso PDF 1.1.5)
+- **Versione**: 3.3.3 (Tasso Zip 1.3.6, Tasso PDF 1.1.6)
 - **Sistema**: Windows 10 e Windows 11 a 64 bit, account amministratore
 - **Firma**: firmato con certificato Certum, autore verificato “Open Source Developer Sergio Tassoni”
 - **Licenza**: open source, GPL-3.0. Codice pubblico su [GitHub](https://github.com/sergiotassoni/tasso)
@@ -208,7 +219,7 @@ Tasso Gaming è il cuore di Tasso. Prepara Windows per giocare, senza trucchi: t
 
 - **Boost**: un tasto prima di giocare. Chiude i programmi di sincronizzazione e chat rimasti aperti in sottofondo, come OneDrive, Dropbox, Teams e Zoom, dà meno priorità agli altri programmi noti in sottofondo e mette in pausa la Ricerca di Windows, così le risorse vanno al gioco. Spegne anche la registrazione automatica dei giochi di Windows e, con il caricatore attaccato, mette il piano energetico al massimo e le notifiche in pausa. Ti dice cosa ha fatto davvero. Non tocca giochi, account, salvataggi o file dell’anti-cheat. Tutto torna com’era con “Rimetti com’era”, quando chiudi Tasso o da solo dopo 30 minuti senza giochi.
 - **Cosa aspettarsi dal Boost, onestamente**: meno programmi che disturbano la partita, così il gioco ha più risorse. Partite più fluide e FPS più stabili, soprattutto se in sottofondo hai tanti programmi di sincronizzazione, chat e aggiornamento. Quanto aiuta dipende dal tuo PC: con il Test Boost lo misuri tu, in FPS veri.
-- **Test Boost** (nuovo nella 3.3.2): con il gioco aperto misura gli FPS veri (medi e 1% low) per 60 secondi senza Boost e 60 secondi con il Boost, in circa 2 minuti e mezzo, con PresentMon di Intel. Alla fine del Test Boost ti dice in una frase se aiuta con quel gioco.
+- **Test Boost** (nuovo nella 3.3.2): con il gioco aperto misura gli FPS veri (medi e 1% low) a giri alternati senza e con il Boost, in qualche minuto, con PresentMon di Intel. Alla fine del Test Boost ti dice in una frase se aiuta con quel gioco.
 - **Ottimizza tutto**: Tasso misura il PC, sistema Windows un pezzo alla volta e ti mostra il prima e il dopo. Quasi ogni modifica è un interruttore che puoi spegnere quando vuoi.
 - **Voto al PC** da 1 a 100: in circa 25 secondi misura processore, memoria e disco e ti dà un voto per ognuno.
 - **I miei giochi**: i giochi installati in una libreria (anche Steam, Epic e Riot), con una pagina per ogni gioco, FPS veri e ping ai server.
@@ -219,7 +230,7 @@ Tasso Gaming è il cuore di Tasso. Prepara Windows per giocare, senza trucchi: t
 
 Tasso Ufficio è la versione calma di Tasso: colori chiari, poche parole e un pulsante per i problemi di tutti i giorni. Per chi usa il PC in ufficio, a scuola o da casa.
 
-- **109 problemi del lavoro**, ognuno con il suo pulsante: Tasso fa per te i passi giusti. Sono divisi in gruppi e c’è la ricerca (scrivi “la stampante non stampa” e lo trovi).
+- **109 problemi del lavoro**, ognuno con il suo pulsante: quasi sempre Tasso li sistema da solo, per gli altri controlla e ti dice cosa fare. Sono divisi in gruppi e c’è la ricerca (scrivi “la stampante non stampa” e lo trovi).
 - Stampa e scanner: stampante offline, stampante sbagliata, coda bloccata, Stampa su PDF, stampanti di rete e USB.
 - Word, Excel e Outlook: riparazione ufficiale, documenti non salvati, file bloccati, date e CSV, allegati, ricerca nella posta.
 - Teams e riunioni: cache, microfono, webcam, cuffie Bluetooth, casse, audio che gracchia nelle chiamate.
@@ -245,8 +256,8 @@ Onestamente: se il guasto è nell’hardware (una stampante rotta, un cavo danne
 
 Due programmi semplici, gratis e senza pubblicità, nello stesso installatore di Tasso. Scegli tu se metterli. Si aprono anche con il tasto destro su un file.
 
-- **Tasso Zip 1.3.5**: comprime file e cartelle in zip o 7z; estrae zip, 7z, rar e altri in una cartella nuova; guarda dentro un archivio senza estrarlo; non sovrascrive mai i tuoi file.
-- **Tasso PDF 1.1.5**: apre, legge, cerca e stampa i PDF; unisce più PDF o le foto del telefono in un PDF solo; mette firma (immagine della tua firma), data e testo dove vuoi; quando oscuri un testo toglie anche il testo nascosto.
+- **Tasso Zip 1.3.6**: comprime file e cartelle in zip o 7z; estrae zip, 7z, rar e altri in una cartella nuova; guarda dentro un archivio senza estrarlo; non sovrascrive mai i tuoi file.
+- **Tasso PDF 1.1.6**: apre, legge, cerca e stampa i PDF; unisce più PDF o le foto del telefono in un PDF solo; mette firma (immagine della tua firma), data e testo dove vuoi; quando oscuri un testo toglie anche il testo nascosto.
 
 ## Tasso Telecomando (nuovo nella 3.3.2)
 
@@ -254,7 +265,7 @@ Usi il PC dal telefono sulla Wi-Fi di casa, senza installare app: inquadri il co
 
 - Spento finché non lo accendi tu (Impostazioni > Telecomando).
 - Solo sulla rete di casa, mai da internet: non passa da server di Tasso.
-- Per collegarti serve il codice QR, che resta uguale finché non premi “Stacca” su un telefono o “Scollega tutti”, oppure un codice a 6 cifre che vale 5 minuti, una volta sola e solo mentre la pagina Telecomando di Tasso è aperta. Chi sbaglia troppe volte resta fuori per un po’.
+- Per collegarti serve il codice QR, che vale una volta sola e scade 10 minuti dopo che chiudi la pagina Telecomando di Tasso, oppure un codice a 6 cifre che vale 5 minuti, una volta sola e solo mentre la pagina Telecomando di Tasso è aperta. Chi sbaglia troppe volte resta fuori per un po’.
 - Vedi quali telefoni sono collegati e li stacchi con un tocco. Al massimo 8 dispositivi. Chi è collegato usa il PC come te, anche per spegnerlo: fai vedere il codice QR solo a persone di cui ti fidi. Il collegamento non è cifrato: chi è sulla stessa rete potrebbe vedere quello che passa, quindi usalo solo su reti di cui ti fidi.
 
 ## Tasso Island
@@ -273,7 +284,7 @@ Una piccola isola sul bordo dello schermo, che arriva con Tasso: numeri veri del
 
 - **Firmato**: TassoSetup.exe e i programmi sono firmati con un certificato Certum. Quando Windows chiede il permesso, come autore verificato vedi **Open Source Developer Sergio Tassoni**: vuol dire che il file arriva da lui e nessuno l’ha cambiato. Se come autore vedi “Sconosciuto” o un altro nome, non è il file originale: non aprirlo.
 - **Open source**: licenza GPL-3.0, codice su [GitHub](https://github.com/sergiotassoni/tasso) (cartella `codice`).
-- **Impronta SHA-256** di TassoSetup.exe 3.3.2: `27f539c0b7de124cb635449d8cbac5bbed3e485e97e111b41e89391eafa33f96`. È scritta anche sul sito, nella zona Scarica, sotto “Per i più esperti”. Per controllarla apri il Prompt dei comandi, incolla questa riga e premi Invio: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. Il risultato deve essere uguale all’impronta.
+- **Impronta SHA-256** di TassoSetup.exe 3.3.2: `66be4dee087194d9e16275547629469f800dbd67952e1daf89644e31bb767602`. È scritta anche sul sito, nella zona Scarica, sotto “Per i più esperti”. Per controllarla apri il Prompt dei comandi, incolla questa riga e premi Invio: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. Il risultato deve essere uguale all’impronta.
 - **Niente pubblicità, niente account**, nessun dato venduto.
 - **Privacy**: quasi tutto resta sul PC. Quello che manda dati tuoi (Scrivici, il voto, i numeri anonimi, il report su Discord) parte solo se lo scegli tu. I numeri anonimi sono spenti finché non dici sì. Tutto è spiegato nella [pagina Privacy](https://sergiotassoni.github.io/tasso/privacy.html).
 
@@ -289,6 +300,17 @@ Una piccola isola sul bordo dello schermo, che arriva con Tasso: numeri veri del
 - Sito ufficiale: [sergiotassoni.github.io/tasso](https://sergiotassoni.github.io/tasso/#scarica)
 - Microsoft Store: [Tasso sul Microsoft Store](https://apps.microsoft.com/detail/xp9b5fb6106h1w) (ID XP9B5FB6106H1W)
 - Tutte le versioni: [GitHub](https://github.com/sergiotassoni/tasso/releases)
+
+## Novità della 3.3.3
+
+- Home Ufficio nuova: come quella di Gaming, con il tasso dagli occhi azzurri, PULISCI e la Modalità riunione a portata di mano.
+- Icone nuove: l’icona ufficiale di Tasso, verde per Gaming e azzurra per Ufficio.
+- Meno pulsanti, più chiari: il BOOST si accende dalla Home, con “Rimetti com’era” subito sotto. Nella pagina del gioco ci sono GIOCA e la Potenza: con Massima, GIOCA accende anche il Boost.
+- Pagine più belle: Salute e problemi, File, Internet, Mappa del disco, Cronologia e Ottimizza tutto, con i numeri in vista.
+- “Rimetti com’era” più sicuro: se Tasso non riesce a salvare com’era, non cambia niente.
+- Boost e Test Boost più onesti: il Boost si spegne quando riaccendi il PC; il Test Boost guarda prima se la partita è più fluida e non promette FPS.
+- Meno avvisi inutili, più privacy: “Memoria quasi piena” non si ripete ogni 2 minuti, “Disco quasi pieno” arriva solo quando lo spazio è poco davvero, e nei registri di Tasso non finisce più il nome del tuo utente di Windows.
+- Tasso Zip 1.3.6 e Tasso PDF 1.1.6: arrivano con questa versione, insieme a tante piccole correzioni (isola più leggera, Telecomando, pulizie, giochi, installatore e traduzioni).
 
 ## Novità della 3.3.2
 
@@ -310,7 +332,7 @@ Aggiorna il driver della scheda video dal sito ufficiale, accendi la Modalità g
 
 ### Il Boost aumenta gli FPS?
 
-Il Boost toglie di mezzo i programmi in sottofondo, così il gioco ha più risorse: partite più fluide e FPS più stabili, soprattutto se in sottofondo hai tanti programmi di sincronizzazione, chat e aggiornamento. Quanto aiuta dipende dal tuo PC: con il Test Boost misuri tu gli FPS senza e con il Boost, in circa 2 minuti e mezzo. Alla fine del Test Boost ti dice in una frase se aiuta con quel gioco.
+Il Boost toglie di mezzo i programmi in sottofondo, così il gioco ha più risorse: partite più fluide e FPS più stabili, soprattutto se in sottofondo hai tanti programmi di sincronizzazione, chat e aggiornamento. Quanto aiuta dipende dal tuo PC: con il Test Boost misuri tu gli FPS senza e con il Boost, in qualche minuto. Alla fine del Test Boost ti dice in una frase se aiuta con quel gioco.
 
 ### Il PC dell’ufficio è lento: cosa posso fare?
 
@@ -338,7 +360,7 @@ Sì. Tasso, Tasso Zip e Tasso PDF sono gratis, senza pubblicità, senza abboname
 
 ### Il Telecomando è sicuro?
 
-È spento finché non lo accendi tu ed è pensato per la Wi-Fi di casa: da internet non si entra. Per collegarti serve il codice QR, che resta uguale finché non premi “Stacca” su un telefono o “Scollega tutti”, o un codice a 6 cifre che vale 5 minuti e una volta sola. Quando un telefono si collega, Tasso te lo dice; vedi sempre chi è collegato e lo stacchi con un tocco. Il collegamento non è cifrato: chi è sulla stessa rete potrebbe vedere quello che passa, quindi usalo solo su reti di cui ti fidi.
+È spento finché non lo accendi tu ed è pensato per la Wi-Fi di casa: da internet non si entra. Per collegarti serve il codice QR, che vale una volta sola e scade 10 minuti dopo che chiudi la pagina Telecomando di Tasso, o un codice a 6 cifre che vale 5 minuti e una volta sola. Quando un telefono si collega, Tasso te lo dice; vedi sempre chi è collegato e lo stacchi con un tocco; un telefono non usato per 30 giorni si scollega da solo. Il collegamento non è cifrato: chi è sulla stessa rete potrebbe vedere quello che passa, quindi usalo solo su reti di cui ti fidi.
 
 ### Funziona su Windows 7 o su Windows a 32 bit?
 

@@ -32,6 +32,8 @@ type Tocco struct {
 	DX  int  `json:"dx"`
 	DY  int  `json:"dy"`
 	Qui bool `json:"qui"`
+	// 3.3.3 (T1-N3): con "clic", doppio clic vero fatto dal PC nello stesso punto
+	Due bool `json:"due"`
 }
 
 // MaxRel: spostamento più grande per un solo "rel" (pixel), per non lanciare il mouse lontano.
@@ -83,9 +85,15 @@ type Ospite struct {
 	Traduci   func(s string) string                                      // testi delle pagine di errore nella lingua di Tasso
 	Riposo    func()                                                     // nessuno guarda più lo schermo: si può liberare la cattura
 	Icona     []byte                                                     // icona PNG di Tasso per "Aggiungi alla schermata Home" (nil = nessuna)
+	Icone     map[string][]byte                                          // GRAFICA 3.3.3: "/icona-192.png" e "/icona-maskable.png" (le altre misure per il manifest)
 	Media     func() map[string]interface{}                              // 3.3.2, modalità TV: cosa suona (titolo, servizio, avanzamento)
 	Salva     func(elenco []byte) error                                  // 3.3.2: l'elenco dei dispositivi da salvare (Tasso lo protegge con DPAPI); errore = non salvato
 	Schermi   *SceltaMonitor                                             // 3.3.2: schermi del PC e quello scelto dal telefono (nil = solo il principale)
+	// 3.3.3 (C3B-N4): la chiave nuova del QR da salvare (il QR vale una volta e scade); errore = non salvata
+	SalvaChiave func(k string) error
+	// 3.3.3 (T1-N2): il telefono mostra "Il mio PC" (o la sua isola aperta): Tasso tiene accesi i lettori
+	// di FPS e scheda video come quando l'isola li mostra
+	Guarda func()
 }
 
 // Dispositivo: un telefono con la sua chiave (vedi dispositivi.go).
@@ -98,12 +106,15 @@ type Dispositivo struct {
 	Collegato bool      `json:"collegato"`          // ha fatto una richiesta negli ultimi secondi
 	Guarda    bool      `json:"guarda"`             // sta guardando lo schermo dal vivo
 	Staccato  bool      `json:"staccato,omitempty"` // chiave revocata con "Stacca" (solo in Staccati)
+	Scaduto   bool      `json:"scaduto,omitempty"`  // 3.3.3 (P16): staccato da solo, non usato da 30 giorni
 }
 
 // AzioniAmmesse: i pulsanti che il telefono può premere. Spegni e riavvia vogliono arg "conferma"
 // (la pagina chiede prima "Sei sicuro?").
 var AzioniAmmesse = map[string]bool{"pulisci": true, "boost": true, "ottimizza": true, "blocca": true,
-	"volSu": true, "volGiu": true, "muto": true, "spegni": true, "riavvia": true}
+	"volSu": true, "volGiu": true, "muto": true, "spegni": true, "riavvia": true,
+	// 3.3.3 (C5B-2, Sergio): la pulizia partita dal telefono si ferma anche dal telefono
+	"fermaPulizia": true}
 
 const (
 	collegatoPer  = 15 * time.Second // senza richieste da tanto: il telefono non c'è più
@@ -116,8 +127,19 @@ const (
 
 	// 3.3.2: la chiave resta anche nel browser del telefono (cookie solo per Tasso, invisibile agli
 	// script), così l'indirizzo corto e l'icona sulla schermata Home si aprono già collegati
-	cookieNome   = "tasso_k"
-	cookieDurata = 365 * 24 * 3600
+	cookieNome = "tasso_k"
+	// 3.3.3 (P16): 30 giorni come la chiave sul PC (prima un anno). Si rinnova a ogni apertura.
+	cookieDurata = 30 * 24 * 3600
+
+	// 3.3.3 (C3B-N4): il QR vale una volta (dopo ogni collegamento ce n'è uno nuovo) e scade 10 minuti
+	// dopo che la pagina Telecomando di Tasso non si vede più. qrGrazia: il QR appena usato vale ancora
+	// un attimo (un'app della fotocamera che apre l'indirizzo due volte non deve far fallire il collegamento).
+	qrValePer = 10 * time.Minute
+	qrGrazia  = 2 * time.Minute
+
+	// 3.3.3 (C3B-N7): connessioni aperte al massimo per indirizzo e in tutto
+	maxConnIP    = 16
+	maxConnTutte = 128
 )
 
 // SegnoStato: nella pagina del telefono Go scrive qui se manca la chiave (pagina "scrivi il codice").
@@ -154,6 +176,37 @@ type Server struct {
 	// niente collegamenti (si rifiuta tutto): al riavvio tornerebbe uno stato vecchio.
 	guastoElenco atomic.Bool // l'ultimo salvataggio dell'elenco non è riuscito
 	guastoChiave atomic.Bool // Tasso non è riuscito a salvare la chiave del QR (SegnaGuasto)
+
+	// 3.3.3 (T1-N1): impronte di chiavi tolte da poco (Scollega tutti, Togli): non contano come tentativi
+	scordate map[string]time.Time
+	// 3.3.3 (P15): la rete della scheda su cui si ascolta: si accettano solo telefoni di questa rete
+	rete *net.IPNet
+	// 3.3.3 (C3B-N4): quando la pagina Telecomando di Tasso si è vista l'ultima volta (il QR scade
+	// qrValePer dopo); il QR appena usato vale ancora fino a qrUsataFino
+	qrVistoAt   time.Time
+	qrUsata     string
+	qrUsataFino time.Time
+	// 3.3.3 (C3B-N7): connessioni aperte per indirizzo
+	connMu  sync.Mutex
+	connIP  map[net.Conn]string
+	connPer map[string]int
+}
+
+// reteDi (P15): la rete (indirizzo e maschera) della scheda del PC con l'indirizzo ip (nil se non si
+// trova). I test la cambiano.
+var reteDi = func(ip net.IP) *net.IPNet {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return nil
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
+			if uni, bit := n.Mask.Size(); bit == 32 && uni >= 8 && uni <= 30 {
+				return &net.IPNet{IP: ip.Mask(n.Mask), Mask: n.Mask}
+			}
+		}
+	}
+	return nil
 }
 
 // ipDelPC: di base guarda le schede di rete vere del PC (i test lo cambiano in TestMain).
@@ -164,32 +217,129 @@ var (
 	ipLocaliMu sync.Mutex
 	ipLocali   []net.IP
 	ipLocaliAt time.Time
+	// 3.3.3: reti delle schede virtuali (WSL, Hyper-V, Docker, VPN...): un programma in una macchina
+	// virtuale del PC arriva al telecomando con un indirizzo suo (non del PC) ma di una di queste reti
+	ipVirtuali []*net.IPNet
+	// 3.3.3 (T1-N6): una rilettura in sottofondo è già partita
+	ipLocaliInCorso bool
 )
 
 // indirizzoDelPC: ip è un indirizzo di questo PC (loopback, non specificato o di una sua scheda).
+// 3.3.3: o di una rete di una scheda virtuale del PC (macchine virtuali, WSL, VPN), tranne quella su cui
+// il telecomando ascolta (stessa scelta di Tasso: ScegliIP), che è la rete di casa anche se la scheda
+// ha un nome "virtuale" (Hyper-V con switch esterno).
 func indirizzoDelPC(ip net.IP) bool {
 	if ip == nil || ip.IsLoopback() || ip.IsUnspecified() {
 		return true
 	}
+	// 3.3.3 (T1-N6): le schede si rileggono in sottofondo, fuori dal lucchetto: le richieste del
+	// telefono (25 al secondo col mouse) non aspettano mai la rilettura. Solo la prima volta si aspetta.
 	ipLocaliMu.Lock()
-	defer ipLocaliMu.Unlock()
-	if ipLocali == nil || time.Since(ipLocaliAt) > 5*time.Second {
-		ipLocali = ipLocali[:0]
-		if addrs, err := net.InterfaceAddrs(); err == nil {
-			for _, a := range addrs {
-				if n, ok := a.(*net.IPNet); ok {
-					ipLocali = append(ipLocali, n.IP)
-				}
-			}
+	if ipLocali == nil {
+		ipLocaliMu.Unlock()
+		l, v := leggiIPDelPC()
+		ipLocaliMu.Lock()
+		if ipLocali == nil {
+			ipLocali, ipVirtuali, ipLocaliAt = l, v, time.Now()
 		}
-		ipLocaliAt = time.Now()
 	}
-	for _, l := range ipLocali {
-		if l.Equal(ip) {
+	if time.Since(ipLocaliAt) > 5*time.Second && !ipLocaliInCorso {
+		ipLocaliInCorso = true
+		go rileggiIPDelPC()
+	}
+	l, v := ipLocali, ipVirtuali
+	ipLocaliMu.Unlock()
+	for _, x := range l {
+		if x.Equal(ip) {
+			return true
+		}
+	}
+	for _, n := range v { // 3.3.3
+		if n.Contains(ip) {
 			return true
 		}
 	}
 	return false
+}
+
+// rileggiIPDelPC (T1-N6): la rilettura in sottofondo (con recover: un errore non chiude Tasso).
+func rileggiIPDelPC() {
+	defer func() {
+		_ = recover()
+		ipLocaliMu.Lock()
+		ipLocaliInCorso = false
+		ipLocaliMu.Unlock()
+	}()
+	l, v := leggiIPDelPC()
+	ipLocaliMu.Lock()
+	ipLocali, ipVirtuali, ipLocaliAt = l, v, time.Now()
+	ipLocaliMu.Unlock()
+}
+
+// leggiIPDelPC: gli indirizzi delle schede del PC e le reti delle schede virtuali (vedi indirizzoDelPC).
+// Mai nil (anche vuoti).
+func leggiIPDelPC() ([]net.IP, []*net.IPNet) {
+	l := []net.IP{}
+	if addrs, err := net.InterfaceAddrs(); err == nil {
+		for _, a := range addrs {
+			if n, ok := a.(*net.IPNet); ok {
+				l = append(l, n.IP)
+			}
+		}
+	}
+	// 3.3.3: le reti delle schede virtuali, senza quella dell'indirizzo su cui si ascolta
+	v := []*net.IPNet{}
+	casa := ScegliIP(Candidati(), IPDiUscita())
+	ifs, errIf := net.Interfaces()
+	// 3.3.3: gli indirizzi delle schede vere: una rete virtuale che li contiene (VPN larga, es. 10.0.0.0/8)
+	// è anche la rete di casa e non va trattata come "del PC"
+	var veri []net.IP
+	if errIf == nil {
+		for _, i := range ifs {
+			if schedaVirtuale(i.Name) {
+				continue
+			}
+			if addrs, err := i.Addrs(); err == nil {
+				for _, a := range addrs {
+					if n, ok := a.(*net.IPNet); ok && !n.IP.IsLoopback() {
+						veri = append(veri, n.IP)
+					}
+				}
+			}
+		}
+	}
+	if errIf == nil {
+		for _, i := range ifs {
+			if !schedaVirtuale(i.Name) {
+				continue
+			}
+			addrs, err := i.Addrs()
+			if err != nil {
+				continue
+			}
+			for _, a := range addrs {
+				n, ok := a.(*net.IPNet)
+				if !ok || (casa != nil && n.Contains(casa)) {
+					continue
+				}
+				// 3.3.3: reti troppo larghe (più di /16) di solito sono VPN: potrebbero coprire la rete di casa
+				if uni, bit := n.Mask.Size(); bit == 32 && uni < 16 {
+					continue
+				}
+				contieneVero := false
+				for _, v := range veri {
+					if n.Contains(v) {
+						contieneVero = true
+						break
+					}
+				}
+				if !contieneVero {
+					v = append(v, n)
+				}
+			}
+		}
+	}
+	return l, v
 }
 
 // SegnaGuasto (B-05): Tasso non riesce (o di nuovo riesce) a salvare la chiave del QR: con il guasto
@@ -219,7 +369,8 @@ func (s *Server) vai(nome string, f func()) {
 func Nuovo(o Ospite, chiave string) *Server {
 	s := &Server{o: o, lim: NuovoLimitatore(), cod: NuovoCodiceBreve(), chiave: chiave, elenco: map[string]*voceDisp{},
 		perID: map[string]*voceDisp{}, avvisato: map[string]time.Time{}, annulla: map[string]map[*context.CancelFunc]bool{},
-		salvatoUltimo: map[string]time.Time{}, daPC: ipDelPC}
+		salvatoUltimo: map[string]time.Time{}, daPC: ipDelPC, scordate: map[string]time.Time{}, qrVistoAt: time.Now(),
+		connIP: map[net.Conn]string{}, connPer: map[string]int{}}
 	s.fl.s = s
 	s.fl.cond = sync.NewCond(&s.fl.mu)
 	s.fl.qualita.Store(60)
@@ -260,8 +411,9 @@ func (s *Server) Avvia(ip net.IP, porte []int) error {
 	s.ln = ln
 	s.indirizzo = ln.Addr().String()
 	s.host = s.indirizzo
+	s.rete = reteDi(ip) // P15: solo la rete di questa scheda (nil = non si sa: restano gli altri controlli)
 	s.srv = &http.Server{Handler: s, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 60 * time.Second,
-		MaxHeaderBytes: 8 << 10, ErrorLog: nil}
+		MaxHeaderBytes: 8 << 10, ErrorLog: nil, ConnState: s.statoConn}
 	s.fermaGiro = make(chan struct{})
 	hs := s.srv
 	// sorpresa ⚪-1: anche il server dentro vai (recover), oltre a quello della libreria per le richieste
@@ -327,7 +479,26 @@ func (s *Server) Codice() (string, int) {
 
 // CodiceVisibile (3.3.2): la pagina Telecomando di Tasso si vede (la pagina lo ripete ogni pochi
 // secondi) o è nascosta. Solo mentre si vede il codice a 6 cifre esiste e vale.
-func (s *Server) CodiceVisibile(on bool) { s.cod.Attiva(on) }
+// 3.3.3 (C3B-N4): finché si vede, anche il QR vale; se era scaduto (pagina chiusa da più di 10 minuti
+// o Tasso appena aperto) ne nasce uno nuovo.
+func (s *Server) CodiceVisibile(on bool) {
+	s.cod.Attiva(on)
+	if !on {
+		return
+	}
+	s.mu.Lock()
+	ora := time.Now()
+	k := ""
+	if !s.qrValidoLocked(ora) {
+		k = s.rinnovaQRLocked(false)
+	}
+	s.qrVistoAt = ora
+	s.mu.Unlock()
+	if k != "" {
+		s.salvaChiaveQR(k)
+		s.cambiato()
+	}
+}
 
 // CodiceSospeso: secondi che mancano alla fine della sospensione dei codici (0 = non sospeso).
 func (s *Server) CodiceSospeso() int {
@@ -349,7 +520,17 @@ func (s *Server) CodiceFermo() bool { return s.cod.Fermo() }
 // il codice a 6 cifre). Anche chi era stato staccato può rientrare così.
 func (s *Server) CambiaChiave(nuova string) {
 	s.mu.Lock()
+	// T1-N1: le chiavi che valevano fino ad adesso non contano come tentativi per un po' (le richieste
+	// già partite dal telefono, la sua icona della Home): il codice a 6 cifre giusto deve funzionare
+	fino := time.Now().Add(scordataPer)
+	s.scordate = map[string]time.Time{}
+	for h, v := range s.elenco {
+		if !v.Revocata {
+			s.scordaLocked(h, fino)
+		}
+	}
 	s.chiave = nuova
+	s.qrUsata = ""
 	s.elenco = map[string]*voceDisp{}
 	s.perID = map[string]*voceDisp{}
 	s.avvisato = map[string]time.Time{}
@@ -370,9 +551,81 @@ func (s *Server) CambiaChiaveQR(nuova string) {
 	}
 	s.mu.Lock()
 	s.chiave = nuova
+	s.qrUsata = ""
 	s.mu.Unlock()
 	s.cod.Rinnova()
 	s.cambiato()
+}
+
+// QRScaduto (C3B-N4): il QR salvato su disco vale come scaduto (Tasso appena aperto): appena la pagina
+// Telecomando si vede, ne nasce uno nuovo. Una foto vecchia del QR non apre niente.
+func (s *Server) QRScaduto() {
+	s.mu.Lock()
+	s.qrVistoAt = time.Time{}
+	s.mu.Unlock()
+}
+
+// qrValidoLocked (C3B-N4): la chiave del QR vale adesso (pagina Telecomando vista da poco).
+func (s *Server) qrValidoLocked(ora time.Time) bool {
+	return !s.qrVistoAt.IsZero() && ora.Sub(s.qrVistoAt) <= qrValePer
+}
+
+// rinnovaQRLocked (C3B-N4): chiave del QR nuova; la vecchia vale ancora qrGrazia se appena usata.
+// Restituisce la chiave da salvare.
+func (s *Server) rinnovaQRLocked(usata bool) string {
+	if usata {
+		s.qrUsata, s.qrUsataFino = s.chiave, time.Now().Add(qrGrazia)
+	} else {
+		s.qrUsata = ""
+	}
+	s.chiave = NuovaChiave()
+	return s.chiave
+}
+
+// salvaChiaveQR: la chiave nuova del QR a Tasso (in sottofondo). Se non si salva non succede niente di
+// grave: al prossimo avvio il QR del disco vale come scaduto (QRScaduto) e se ne fa uno nuovo.
+func (s *Server) salvaChiaveQR(k string) {
+	if s.o.SalvaChiave == nil {
+		return
+	}
+	s.vai("SalvaChiave", func() {
+		if err := s.o.SalvaChiave(k); err != nil {
+			s.log("Telecomando: chiave del QR nuova non salvata: " + err.Error())
+		}
+	})
+}
+
+// statoConn (C3B-N7): al massimo maxConnIP connessioni aperte per indirizzo e maxConnTutte in tutto:
+// un apparecchio della rete non può tenere occupato Tasso con migliaia di connessioni mute.
+func (s *Server) statoConn(c net.Conn, st http.ConnState) {
+	switch st {
+	case http.StateNew:
+		ip := ""
+		if h, _, err := net.SplitHostPort(c.RemoteAddr().String()); err == nil {
+			ip = h
+		}
+		s.connMu.Lock()
+		troppe := s.connPer[ip] >= maxConnIP || len(s.connIP) >= maxConnTutte
+		if !troppe {
+			s.connIP[c] = ip
+			s.connPer[ip]++
+		}
+		s.connMu.Unlock()
+		if troppe {
+			_ = c.Close()
+		}
+	case http.StateClosed, http.StateHijacked:
+		s.connMu.Lock()
+		if ip, ok := s.connIP[c]; ok {
+			delete(s.connIP, c)
+			if s.connPer[ip] <= 1 {
+				delete(s.connPer, ip)
+			} else {
+				s.connPer[ip]--
+			}
+		}
+		s.connMu.Unlock()
+	}
 }
 
 func (s *Server) cambiato() {
@@ -484,6 +737,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.rifiuta(w, http.StatusForbidden, "Solo dalla rete di casa.")
 		return
 	}
+	// 3.3.3 (P15): solo dalla stessa rete del PC (non da un'altra rete privata instradata o da una VPN)
+	s.mu.Lock()
+	rete := s.rete
+	s.mu.Unlock()
+	if rete != nil && !rete.Contains(ip) && !ip.IsLoopback() {
+		s.rifiuta(w, http.StatusForbidden, "Il telefono deve essere sulla stessa rete Wi-Fi del PC.")
+		return
+	}
 	// 3.3.2 (controllo): DNS rebinding e CSRF. Host deve essere proprio "ip:porta" su cui Tasso
 	// ascolta (un sito che fa puntare il suo nome all'IP del PC manda il suo nome); le richieste che
 	// cambiano qualcosa (POST), se hanno Origin, devono venire dalla pagina del telecomando.
@@ -494,15 +755,32 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.rifiuta(w, http.StatusForbidden, "Solo dalla rete di casa.")
 		return
 	}
-	// richieste automatiche dei browser: senza chiave, ma non sono tentativi. Manifest e icona
-	// (schermata Home) non contengono niente di segreto.
+	// richieste automatiche dei browser: senza chiave, ma non sono tentativi. 3.3.3 (C3B-N8): manifest
+	// e icona solo a chi ha il cookie valido (da fuori non si capisce che c'è Tasso)
 	switch r.URL.Path {
 	case "/favicon.ico", "/apple-touch-icon-precomposed.png", "/robots.txt":
 		http.NotFound(w, r)
 		return
+	case "/manifest.webmanifest", "/icona.png", "/apple-touch-icon.png", "/icona-192.png", "/icona-maskable.png":
+		if !s.cookieValido(r) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	switch r.URL.Path {
 	case "/manifest.webmanifest":
 		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
 		_, _ = io.WriteString(w, manifesto)
+		return
+	case "/icona-192.png", "/icona-maskable.png": // GRAFICA 3.3.3 (P54): le altre misure dell'icona ufficiale per il telefono
+		b := s.o.Icone[r.URL.Path]
+		if len(b) == 0 {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "max-age=86400")
+		_, _ = w.Write(b)
 		return
 	case "/icona.png", "/apple-touch-icon.png":
 		if len(s.o.Icona) == 0 {
@@ -530,23 +808,37 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		kc = c.Value
 	}
 	s.mu.Lock()
+	ora := time.Now()
+	scadute := s.scadiLocked(ora) // P16: chi non si usa da 30 giorni è fuori (deciso qui sul PC)
 	qr := s.chiave
+	if !s.qrValidoLocked(ora) {
+		qr = "" // C3B-N4: QR scaduto (pagina Telecomando chiusa da più di 10 minuti)
+	}
+	qrUsata := ""
+	if s.qrUsata != "" && ora.Before(s.qrUsataFino) {
+		qrUsata = s.qrUsata // C3B-N4: il QR appena usato vale ancora un attimo
+	}
 	var devID, devK string // il dispositivo e la sua chiave (quella arrivata)
-	revocata := false
+	revocata, scaduta := false, false
 	for _, k := range []string{kc, kq} {
 		if v := s.cercaLocked(k); v != nil {
 			if v.Revocata {
 				revocata = true
+				scaduta = scaduta || v.Scaduta
 			} else if devID == "" {
 				devID, devK = v.ID, k
 			}
 		}
 	}
+	daPoco := devID == "" && (s.scordataLocked(kc) || s.scordataLocked(kq)) // T1-N1
 	s.mu.Unlock()
+	if scadute {
+		s.vai("salva", s.salva)
+	}
 	cookieOk := devID != "" && devK == kc
 	// la chiave del QR serve SOLO ad aprire la pagina "/" per avere la chiave del dispositivo. Anche
 	// dal cookie (telefoni collegati prima delle chiavi per dispositivo: il cookie era quella).
-	conQR := ChiaveUguale(kq, qr) || ChiaveUguale(kc, qr)
+	conQR := ChiaveUguale(kq, qr) || ChiaveUguale(kc, qr) || ChiaveUguale(kq, qrUsata) || ChiaveUguale(kc, qrUsata)
 	// 3.3.2 (Sergio: dopo "Stacca" il telefono non rientrava nemmeno col QR nuovo): chi ha la chiave del
 	// QR ATTUALE ha davanti lo schermo del PC, quindi entra anche se quel telefono era stato staccato.
 	// Riceve una chiave del dispositivo NUOVA; la voce revocata resta revocata (la vecchia chiave da
@@ -555,7 +847,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 3.3.2: chi ha una chiave vera (del dispositivo, anche revocata, o del QR) resta fuori dal limite
 	// dei tentativi: sono chiavi da 256 bit, lasciarle confrontare a un indirizzo bloccato non aiuta a
 	// indovinarle. La sospensione ferma i tentativi, non chi è già dentro.
-	valida := devID != "" || revocata || conQR
+	valida := devID != "" || revocata || conQR || daPoco
 	if !valida && s.lim.Bloccato(ips) {
 		w.Header().Set("Retry-After", "600")
 		if r.URL.Path == "/api/codice" {
@@ -585,6 +877,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// "Stacca": la chiave di questo dispositivo è revocata per sempre (anche se cambia indirizzo). Senza
 	// il QR attuale resta fuori; aprendo "/" la pagina chiede il codice a 6 cifre (che vale, come il QR).
 	if devID == "" && revocata && !scambio {
+		if scaduta {
+			// P16: non usato da 30 giorni. Stesso rientro (QR o codice), con il motivo vero.
+			w.Header().Set("X-Tasso", "scaduto")
+			if r.URL.Path == "/" && r.Method == http.MethodGet {
+				togliCookie(w)
+				s.paginaCodice(w, http.StatusForbidden, "4")
+				return
+			}
+			s.rifiuta(w, http.StatusForbidden, "Questo telefono non si usava da più di 30 giorni: per sicurezza è stato scollegato. Per ricollegarlo inquadra il QR nella pagina Telecomando di Tasso (o scrivi il codice a 6 cifre).")
+			return
+		}
 		w.Header().Set("X-Tasso", "staccato")
 		if r.URL.Path == "/" && r.Method == http.MethodGet {
 			togliCookie(w)
@@ -598,8 +901,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// collegamento col QR: chiave nuova per questo dispositivo, nel cookie e nella pagina
 		s.mu.Lock()
 		k, v := s.nuovoDispositivoLocked(nomeDa(r.UserAgent()), ips)
-		s.mu.Unlock()
 		if v == nil {
+			s.mu.Unlock()
 			// B-04: già MaxDispositivi telefoni: il nuovo resta fuori, quelli collegati restano
 			s.log("Telecomando: troppi dispositivi, rifiutato " + ips)
 			w.Header().Set("X-Tasso", "pieno")
@@ -608,8 +911,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		devID, devK = v.ID, k
+		// C3B-N4: il QR vale una volta: subito uno nuovo (la finestra di Tasso lo mostra)
+		nuovaQR := ""
+		if ChiaveUguale(kq, qr) || ChiaveUguale(kc, qr) {
+			nuovaQR = s.rinnovaQRLocked(true)
+		}
+		s.mu.Unlock()
 		s.log("Telecomando: nuovo dispositivo " + v.Nome + " " + ips + " (" + v.ID + ")")
 		s.salva()
+		if nuovaQR != "" {
+			s.salvaChiaveQR(nuovaQR)
+			s.cambiato()
+		}
 		cookieOk = false
 	} else if devID == "" && conQR {
 		// la chiave del QR non vale come chiave del dispositivo: la pagina torna a "/" per averne una.
@@ -625,11 +938,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if devID == "" {
-		if s.lim.TroppiTutti() {
-			s.rifiuta(w, http.StatusTooManyRequests, "Troppi tentativi. Riprova tra qualche minuto.")
-			return
+		// T1-N1: una chiave valida fino a poco fa (Scollega tutti, Togli) non è un tentativo di indovinare
+		if !daPoco {
+			if s.lim.TroppiTutti() {
+				s.rifiuta(w, http.StatusTooManyRequests, "Troppi tentativi. Riprova tra qualche minuto.")
+				return
+			}
+			s.lim.Sbaglio(ips)
 		}
-		s.lim.Sbaglio(ips)
 		if kc != "" {
 			togliCookie(w) // chiave vecchia ("Scollega tutti"): conta una volta sola
 		}
@@ -656,7 +972,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if cookieOk {
-			mettiCookie(w, devK) // ogni apertura: un altro anno di cookie (e SameSite=Lax al posto di Strict)
+			mettiCookie(w, devK) // ogni apertura: altri 30 giorni di cookie (e SameSite=Lax al posto di Strict)
 		}
 		var b []byte
 		if s.o.Pagina != nil {
@@ -668,14 +984,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(b)
 	case "/api/stato":
 		st := map[string]interface{}{}
+		// T1-N2: il telefono guarda "Il mio PC" (pc=1): FPS e scheda video si leggono anche senza isola
+		if r.URL.Query().Get("pc") == "1" && s.o.Guarda != nil {
+			s.o.Guarda()
+		}
 		if s.o.Stato != nil {
 			if m := s.o.Stato(); m != nil {
 				st = m
 			}
 		}
 		st["schermo"] = s.fl.dimensioni()
-		if m := s.statoMonitor(); m != nil {
-			st["monitor"] = m
+		// T1-N7: l'elenco degli schermi (DXGI) solo se il telefono lo usa (mon=0 = non serve adesso)
+		if r.URL.Query().Get("mon") != "0" {
+			if m := s.statoMonitor(); m != nil {
+				st["monitor"] = m
+			}
 		}
 		scriviJSON(w, st)
 	case "/api/schermi":
@@ -766,12 +1089,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !leggiJSON(w, r, &p) {
 			return
 		}
-		if p.Qualita >= 30 && p.Qualita <= 85 {
-			s.fl.qualita.Store(int32(p.Qualita))
-		}
-		if p.Lato >= 480 && p.Lato <= 1920 {
-			s.fl.lato.Store(int32(p.Lato))
-		}
+		// C5B-6: per dispositivo; si usa il valore più alto fra chi sta guardando
+		s.fl.preferenza(devID, p.Qualita, p.Lato)
 		scriviJSON(w, map[string]string{"r": "ok"})
 	case "/api/via":
 		// 3.3.2: la pagina del telefono si chiude (pagehide, sendBeacon): "sta guardando lo schermo"
@@ -813,6 +1132,18 @@ func richiestaDaTasso(r *http.Request, atteso string) bool {
 	if atteso != "" && !strings.EqualFold(r.Host, atteso) {
 		return false
 	}
+	// 3.3.3: una richiesta fatta da un altro sito (Sec-Fetch-Site: cross-site, per esempio un <img> o un
+	// fetch di una pagina qualsiasi aperta sul telefono) si rifiuta prima di contare come tentativo: un
+	// sito non deve poter bloccare il telefono (o tutti) con chiavi sbagliate. Passa sempre l'apertura
+	// della pagina "/" (navigate): il QR aperto dalla fotocamera o da un'altra app. Senza intestazione
+	// (browser vecchi), "none" (indirizzo scritto, icona Home) e "same-origin" (la pagina): passano.
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+		d := r.Header.Get("Sec-Fetch-Dest")
+		if !(r.URL.Path == "/" && r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Sec-Fetch-Mode"), "navigate") &&
+			(d == "" || strings.EqualFold(d, "document"))) {
+			return false
+		}
+	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true
 	}
@@ -820,9 +1151,11 @@ func richiestaDaTasso(r *http.Request, atteso string) bool {
 	return o == "" || strings.EqualFold(o, "http://"+r.Host)
 }
 
-// manifesto: per "Aggiungi alla schermata Home": la volta dopo il telecomando si apre come un'app.
+// manifesto: per "Aggiungi alla schermata Home" (un collegamento: su Android il telecomando resta una
+// pagina del browser, perché è HTTP sulla rete di casa; niente app, decisione di Sergio).
 const manifesto = `{"name":"Tasso Telecomando","short_name":"Tasso","start_url":"/","scope":"/","display":"standalone",` +
-	`"background_color":"#07080D","theme_color":"#07080D","icons":[{"src":"/icona.png","sizes":"256x256","type":"image/png","purpose":"any"}]}`
+	`"background_color":"#07080D","theme_color":"#07080D","icons":[{"src":"/icona-192.png","sizes":"192x192","type":"image/png","purpose":"any"},` +
+	`{"src":"/icona.png","sizes":"512x512","type":"image/png","purpose":"any"},{"src":"/icona-maskable.png","sizes":"512x512","type":"image/png","purpose":"maskable"}]}`
 
 // mettiCookie: 3.3.2, SameSite=Lax e non più Strict. Con Strict Chrome e Samsung Internet non mandano
 // il cookie quando la pagina si apre dall'icona della schermata Home o da un'altra app (il QR): il
@@ -833,12 +1166,25 @@ func mettiCookie(w http.ResponseWriter, k string) {
 	http.SetCookie(w, &http.Cookie{Name: cookieNome, Value: k, Path: "/", MaxAge: cookieDurata, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
+// cookieValido (C3B-N8): la richiesta porta il cookie di un dispositivo con la chiave valida.
+func (s *Server) cookieValido(r *http.Request) bool {
+	c, err := r.Cookie(cookieNome)
+	if err != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	v := s.cercaLocked(c.Value)
+	return v != nil && !v.Revocata
+}
+
 func togliCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: cookieNome, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode})
 }
 
 // paginaCodice: la pagina del telefono senza chiave: chiede il codice a 6 cifre.
-// stato "1" = indirizzo scritto a mano; "2" = chiave vecchia o sbagliata; "3" = telefono staccato.
+// stato "1" = indirizzo scritto a mano; "2" = chiave vecchia o sbagliata; "3" = telefono staccato;
+// "4" = 3.3.3 (P16) non usato da 30 giorni.
 func (s *Server) paginaCodice(w http.ResponseWriter, codice int, stato string) {
 	var b []byte
 	if s.o.Pagina != nil {
@@ -989,6 +1335,9 @@ func (s *Server) registraRichiesta(ip string, r *http.Request) (context.Context,
 		s.mu.Lock()
 		if m := s.annulla[ip]; m != nil {
 			delete(m, &c)
+			if len(m) == 0 {
+				delete(s.annulla, ip) // T1-N13
+			}
 		}
 		s.mu.Unlock()
 		c()
@@ -1067,6 +1416,10 @@ type flusso struct {
 	qualita atomic.Int32
 	lato    atomic.Int32
 	errori  int
+	// 3.3.3 (C5B-6): qualità e lato scelti da ogni telefono (si usa il più alto fra chi guarda)
+	pref map[string][2]int32
+	// 3.3.3: ultimo panic della cattura: aspetta non la riaccende prima di 1 s (niente giro senza fine)
+	guastoAt time.Time
 }
 
 func (f *flusso) ultimaPer(ip string) time.Time {
@@ -1113,6 +1466,12 @@ func (f *flusso) aspetta(ctx context.Context, ip string, dopo uint64, attesa tim
 		f.cond.Wait()
 		if ctx.Err() == nil {
 			f.ultima[ip] = time.Now() // una richiesta chiusa (pagina chiusa, /api/via) non conta più
+			// 3.3.3: la cattura si è fermata mentre questa richiesta aspettava (giro uscito proprio
+			// adesso): si riaccende, se no si aspetterebbe fino alla scadenza senza fotogrammi
+			if !f.attivo && f.s.o.Cattura != nil && time.Now().Before(scade) && time.Since(f.guastoAt) > time.Second {
+				f.attivo = true
+				go f.giro()
+			}
 		}
 	}
 	jpg, seq, w, h := f.jpg, f.seq, f.w, f.h
@@ -1128,9 +1487,58 @@ func (f *flusso) nuovoSchermo() {
 	f.mu.Unlock()
 }
 
+// preferenza (C5B-6): qualità (30-85) e lato (480-1920) scelti dal telefono id; fuori misura non contano.
+func (f *flusso) preferenza(id string, q, lato int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.pref == nil {
+		f.pref = map[string][2]int32{}
+	}
+	p, ok := f.pref[id]
+	if !ok {
+		p = [2]int32{f.qualita.Load(), f.lato.Load()}
+	}
+	if q >= 30 && q <= 85 {
+		p[0] = int32(q)
+	}
+	if lato >= 480 && lato <= 1920 {
+		p[1] = int32(lato)
+	}
+	if len(f.pref) < 64 || ok {
+		f.pref[id] = p
+	}
+}
+
+// scelte (C5B-6): qualità e lato più alti fra i telefoni che guardano adesso (di base 60 e 1280).
+func (f *flusso) scelte() (int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	q, l := int32(0), int32(0)
+	ora := time.Now()
+	for id, p := range f.pref {
+		if t, ok := f.ultima[id]; !ok || ora.Sub(t) >= guardaPer {
+			continue
+		}
+		if p[0] > q {
+			q = p[0]
+		}
+		if p[1] > l {
+			l = p[1]
+		}
+	}
+	if q == 0 {
+		q = f.qualita.Load()
+	}
+	if l == 0 {
+		l = f.lato.Load()
+	}
+	return int(q), int(l)
+}
+
 // via: il telefono ha chiuso la pagina: non guarda più.
 func (f *flusso) via(ip string) {
 	f.mu.Lock()
+	delete(f.pref, ip)
 	delete(f.ultima, ip)
 	f.cond.Broadcast()
 	f.mu.Unlock()
@@ -1146,6 +1554,7 @@ func (f *flusso) qualcunoGuarda() bool {
 			return true
 		}
 		delete(f.ultima, ip)
+		delete(f.pref, ip) // C5B-6
 	}
 	return false
 }
@@ -1153,23 +1562,33 @@ func (f *flusso) qualcunoGuarda() bool {
 // giro: cattura, riduce, fa il JPEG e sveglia chi aspetta. Si ferma da solo quando nessuno guarda.
 func (f *flusso) giro() {
 	defer func() {
-		if r := recover(); r != nil {
+		r := recover()
+		if r != nil {
 			f.s.log("Telecomando: errore nella cattura dello schermo")
 		}
+		// T1-N9: la cattura si libera PRIMA di dire "fermo": finché attivo è vero nessun giro nuovo parte,
+		// così Riposo non chiude la cattura appena aperta da un giro nuovo
+		func() {
+			defer func() { _ = recover() }()
+			if f.s.o.Riposo != nil {
+				f.s.o.Riposo()
+			}
+		}()
 		f.mu.Lock()
+		if r != nil {
+			f.guastoAt = time.Now()
+		}
 		f.attivo = false
 		f.cond.Broadcast()
 		f.mu.Unlock()
-		if f.s.o.Riposo != nil {
-			f.s.o.Riposo()
-		}
 	}()
 	f.s.cambiato() // qualcuno guarda: la finestra di Tasso lo mostra
 	defer f.s.cambiato()
 	var buf bytes.Buffer
 	for f.qualcunoGuarda() {
 		inizio := time.Now()
-		img, nuova, err := f.s.o.Cattura(int(f.lato.Load()))
+		q, lato := f.scelte()
+		img, nuova, err := f.s.o.Cattura(lato)
 		if err != nil {
 			f.errori++
 			if f.errori == 1 || f.errori%100 == 0 {
@@ -1181,7 +1600,7 @@ func (f *flusso) giro() {
 		f.errori = 0
 		if img != nil && (nuova || f.ultimo() == nil) {
 			buf.Reset()
-			if jpeg.Encode(&buf, img, &jpeg.Options{Quality: int(f.qualita.Load())}) == nil {
+			if jpeg.Encode(&buf, img, &jpeg.Options{Quality: q}) == nil {
 				b := append([]byte(nil), buf.Bytes()...)
 				f.mu.Lock()
 				f.jpg = b

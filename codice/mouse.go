@@ -26,13 +26,18 @@ var competitiveExe = map[string]bool{
 	"fortniteclient-win64-shipping": true, "cs2": true, "csgo": true, "cod": true, "cod24-cod": true,
 	"modernwarfare": true, "blackops6": true, "rainbowsix": true, "rainbowsix_vulkan": true,
 	"rainbowsix_be": true, "tslgame": true, "rocketleague": true, "overwatch": true,
-	"marvel-win64-shipping": true, "dota2": true, "project8": true, "deadlock": true,
+	"marvel-win64-shipping": true, "project8": true, "deadlock": true,
 	"bf2042": true, "bf6": true, "escapefromtarkov": true, "huntgame": true, "deltaforceclient-win64-shipping": true,
-	"splitgate": true, "tf_win64": true, "league of legends": true,
+	"splitgate": true, "tf_win64": true,
+	// C1A-16: false = mai competitivo per il mouse (vale prima dell'elenco dei generi di giochi)
+	"league of legends": false, "dota2": false,
 	"streetfighter6": true, "tekken8": true, "mk12": true, "rustclient": true, "deadbydaylight-win64-shipping": true,
 	"halinfinite": true, "haloinfinite": true, "paladins": true, "brawlhalla": true, "aces": true,
 	"worldoftanks": true, "thefinals": true, "pioneergame": true, "pioneergame-win64-shipping": true,
 }
+
+// C1A-16 (3.3.3): niente "league of legends" e "dota2": sono giochi a puntatore (clic sulla mappa), dove
+// l'accelerazione del mouse di Windows fa parte di come uno gioca. Il Boost non la tocca più lì.
 
 // competitiveGame: il gioco (nome del programma senza .exe) è uno sparatutto/competitivo?
 func competitiveGame(name string) bool {
@@ -100,7 +105,11 @@ func mouseAccelOff(game string) string {
 	s.Mouse = &prev
 	s.MouseReg, _ = regGet(registry.CURRENT_USER, `Control Panel\Mouse`, "MouseSpeed")
 	s.MouseReg = strings.TrimSpace(s.MouseReg)
-	saveBoost() // prima mi segno com'era, poi cambio
+	// prima mi segno com'era, poi cambio. V1 (3.3.3, V04-5): se il com'era non si salva, non cambio niente
+	if !saveBoost() {
+		s.Mouse, s.MouseReg = nil, ""
+		return ""
+	}
 	if !mouseSet([3]int32{0, 0, 0}) {
 		s.Mouse = nil
 		saveBoost()

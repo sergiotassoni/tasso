@@ -94,6 +94,13 @@ func (l *Limitatore) Sbaglio(ip string) {
 	t := append(pota(l.tentativi[ip], ora.Add(-l.Finestra)), ora)
 	l.tentativi[ip] = t
 	l.tutti = append(pota(l.tutti, ora.Add(-l.Finestra)), ora)
+	if len(l.fuoriFino) > 100 { // T1-N13: i "fuori" finiti si tolgono anche se quell'indirizzo non torna
+		for k, f := range l.fuoriFino {
+			if !ora.Before(f) {
+				delete(l.fuoriFino, k)
+			}
+		}
+	}
 	if len(t) >= l.Max {
 		l.fuoriFino[ip] = ora.Add(l.Fuori)
 		delete(l.tentativi, ip)

@@ -67,7 +67,7 @@ func TestComeAvviare(t *testing.T) {
 		{"cartella scrivibile dagli utenti", pf, true, cartellaAperta, AvvioUtente},
 		{"Programmi stesso scrivibile", pf, true, func(p string) bool { return p != `C:\Program Files` }, AvvioUtente},
 		{"exe scrivibile", pf, true, func(p string) bool { return p != pf }, AvvioUtente},
-		{"copia portatile sul Desktop", `C:\Users\Sergio\Desktop\HWiNFO64.exe`, true, tutto, AvvioUtente},
+		{"copia portatile sul Desktop", `C:\Users\Mario\Desktop\HWiNFO64.exe`, true, tutto, AvvioUtente},
 		{"permessi non letti", pf, true, nil, AvvioUtente},
 	}
 	for _, c := range casi {
@@ -274,7 +274,7 @@ func TestPiuNuovaEAggiornaCopia(t *testing.T) {
 
 // G5-06
 func TestDaRiaprireUsaLaCopia(t *testing.T) {
-	desk, copia := `C:\Users\Sergio\Desktop\HWiNFO64.exe`, `C:\Program Files\Tasso\strumenti\HWiNFO\HWiNFO64.exe`
+	desk, copia := `C:\Users\Mario\Desktop\HWiNFO64.exe`, `C:\Program Files\Tasso\strumenti\HWiNFO\HWiNFO64.exe`
 	if DaRiaprire(desk, copia, true) != copia {
 		t.Error("con la copia sistemata si riapre SEMPRE la copia")
 	}

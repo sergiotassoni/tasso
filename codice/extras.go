@@ -348,7 +348,16 @@ func measureUpload(client *http.Client) float64 {
 	var total int64
 	var mu sync.Mutex
 	start := time.Now()
+	// V1 (3.3.3): anche l'upload ha un tetto (50 MB): con il download (200 MB) il test resta sotto i
+	// 250 MB scritti nella pagina, anche su una linea veloce e sull'hotspot del telefono
+	const maxUpload = 50 * 1024 * 1024
 	for ctx.Err() == nil {
+		mu.Lock()
+		inviati := total
+		mu.Unlock()
+		if inviati >= maxUpload {
+			break
+		}
 		req, err := http.NewRequestWithContext(ctx, "POST", "https://speed.cloudflare.com/__up", countingReader{bytes.NewReader(payload), &total, &mu})
 		if err != nil {
 			break
@@ -423,7 +432,14 @@ var gameDirs = []string{
 	`\steamapps\common\`, `\epic games\`, `\riot games\`, `\xboxgames\`, `\ea games\`,
 	`\ubisoft game launcher\games\`, `\gog galaxy\games\`, `\battle.net\`, `\rockstar games\`,
 	`\windowsapps\`, // solo se il nome è in knownGameExe
+	// 3.3.3 (P26): HoYoPlay (Genshin, Star Rail, Zenless), GOG senza Galaxy, Origin, Amazon Games;
+	// Roblox solo con il nome del gioco (nella stessa cartella c'è anche Roblox Studio).
+	`\hoyoplay\games\`, `\gog games\`, `\origin games\`, `\amazon games\library\`,
+	`\roblox\versions\`, // solo se il nome è in knownGameExe
 }
+
+// gameDirsSoloNoti: cartelle dove contano solo i programmi di knownGameExe.
+var gameDirsSoloNoti = map[string]bool{`\windowsapps\`: true, `\roblox\versions\`: true}
 
 // Programmi da non considerare giochi anche se stanno in quelle cartelle.
 // Cartelle che contengono servizi e programmi d'appoggio, non giochi.
@@ -445,10 +461,17 @@ var notGameExe = map[string]bool{
 	// Lossless Scaling, Soundpad e SteamVR. Presi per giochi, rubavano il posto al gioco vero.
 	"riot client.exe": true, "losslessscaling.exe": true, "soundpad.exe": true,
 	"vrmonitor.exe": true, "vrserver.exe": true, "vrcompositor.exe": true, "vrdashboard.exe": true, "vrstartup.exe": true,
+	// 3.3.3 (P25): programmi venduti su Steam che non sono giochi (stanno in steamapps\common).
+	"vtube studio.exe": true, "blender.exe": true, "blender-launcher.exe": true, "fl64.exe": true, "fl.exe": true, "krita.exe": true,
+	"aseprite.exe": true, "realitycapture.exe": true, "3dmark.exe": true, "3dmarkcpuprofile.exe": true, "3dmarkicf.exe": true,
+	"substance 3d painter.exe": true, "houdinifx.exe": true, "spine.exe": true, "wallpaper_engine.exe": true,
+	"rpg maker mz.exe": true, "rpgmv.exe": true, "unity hub.exe": true,
+	"rtss.exe": true, "msiafterburner.exe": true, "obs-browser-page.exe": true,
 }
 
 var knownGameExe = map[string]bool{
 	"minecraft.windows.exe": true, "forzahorizon5.exe": true, "forzahorizon4.exe": true, "halo infinite.exe": true,
+	"robloxplayerbeta.exe": true, // 3.3.3 (P26)
 }
 
 var (
@@ -524,6 +547,7 @@ func gameTick() {
 	forAll := autoGameForAll(&settings)
 	prev := settings.Mode
 	left := settings.ModeBeforeGame
+	leftTgt := settings.GameTarget // 3.3.3 (RIC1): la modalità messa per la partita di prima
 	setMu.Unlock()
 	if !gameResumeDone.Swap(true) && left != "" && runningGame() == "" {
 		endGameMode()
@@ -574,7 +598,9 @@ func gameTick() {
 						back = "normale"
 					}
 				}
+				partitaModo.Add(1) // 3.3.3: una partita nuova ha messo la sua modalità
 				updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = back, target })
+				segnaRimettiAlProssimoAccesso() // C1B-1-F
 				gameTarget.Store(target)
 				modoGiocoInCorso(target)
 			}
@@ -590,11 +616,23 @@ func gameTick() {
 			// Con una scelta per questo gioco la metto sempre; senza, non abbasso FPS a Gaming, e non
 			// cambio niente se la modalità automatica è accesa solo per i giochi con una loro potenza.
 			if (m != "" && prev != target) || (m == "" && forAll && prev != "gaming" && prev != "fps") {
-				back := prev
-				if _, ok := modeScripts[back]; !ok {
-					back = "normale" // es. dopo "Rimetti com'era": non è una modalità da rimettere
+				// 3.3.3: se la modalità di prima della partita precedente non si è potuta rimettere (endGameMode
+				// la tiene salvata), resta quella: prev adesso è ancora la modalità messa per il gioco.
+				// 3.3.3 (RIC1): ma solo se prev è davvero ancora quella messa per il gioco; se nel frattempo
+				// l'hai cambiata tu, la modalità da rimettere a fine partita è la tua (prev).
+				back := ""
+				if left != "" && modoDaRimettereDopoGioco(prev, leftTgt) {
+					back = left
 				}
+				if back == "" {
+					back = prev
+					if _, ok := modeScripts[back]; !ok {
+						back = "normale" // es. dopo "Rimetti com'era": non è una modalità da rimettere
+					}
+				}
+				partitaModo.Add(1) // 3.3.3: una partita nuova ha messo la sua modalità
 				updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = back, target })
+				segnaRimettiAlProssimoAccesso() // C1B-1-F
 				gameTarget.Store(target)
 				modoGiocoInCorso(target)
 			}
@@ -634,6 +672,7 @@ func gameModeTarget(name string) (target, m string) {
 
 // endGameMode rimette la modalità di prima, ma solo se nel frattempo non l'hai cambiata tu.
 func endGameMode() {
+	n := partitaModo.Load() // 3.3.3: letto prima delle impostazioni: se intanto parte un'altra partita, la sua modalità di prima non si cancella
 	setMu.Lock()
 	back := settings.ModeBeforeGame
 	cur := settings.Mode
@@ -641,22 +680,53 @@ func endGameMode() {
 	setMu.Unlock()
 	restored := ""
 	if back != "" {
-		updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = "", "" })
 		t, _ := gameTarget.Load().(string)
 		if t == "" {
 			t = saved
 		}
-		if modoDaRimettereDopoGioco(cur, t) {
-			restored = back
-			go func() { defer guard("extras.go:setModeBoost"); setModeBoost(back) }()
-		}
 		gameTarget.Store("")
+		// 3.3.3 (AZ8): una modalità scelta a mano durante la partita resta, anche se è Gaming (prima,
+		// con FPS messa per il gioco e Gaming scelta da te, a fine partita tornava quella di prima)
+		if modoDaRimettereDopoGioco(cur, t) && !(modoMano.Load() && cur != t) {
+			restored = back
+			// 3.3.3: la modalità di prima si dimentica solo se rimetterla è riuscito (come
+			// modalitaGiocoPerUscita). Se non riesce, resta salvata e si riprova chiudendo Tasso.
+			// Conta in modoGiocoAvvii: chiudendo Tasso l'uscita aspetta che finisca (niente doppio setMode).
+			modoGiocoAvvii.Add(1)
+			go func() {
+				defer modoGiocoAvvii.Add(-1)
+				defer guard("extras.go:setModeBoost")
+				if setModeBoost(back) {
+					updateSettings(func(s *Settings) {
+						if s.ModeBeforeGame == back && s.GameTarget == saved && partitaModo.Load() == n {
+							s.ModeBeforeGame, s.GameTarget = "", ""
+						}
+					})
+					rimettiAlProssimoAccesso() // C1B-1-F: niente più da rimettere -> via la voce RunOnce
+				}
+			}()
+		} else {
+			updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = "", "" })
+			segnaRimettiAlProssimoAccesso() // C1B-1-F
+		}
 	}
 	overlayGameEnded()
 	gameMu.Lock()
 	g := gameName
 	gameMu.Unlock()
 	emit("onGameMode", map[string]interface{}{"active": false, "game": g, "back": restored})
+}
+
+// segnaRimettiAlProssimoAccesso (3.3.3, C1B-1-F): la voce che fa ripartire Tasso al prossimo accesso
+// si scrive quando la modalità gioco PARTE (non solo quando Windows si spegne bene o chiudi Tasso):
+// se Tasso cade, salta la corrente o finisce la batteria in partita, al prossimo accesso Tasso
+// riparte e rimette la modalità di prima. rimettiAlProssimoAccesso toglie la voce quando non resta
+// niente da rimettere. In un filo a parte: scrive nel registro, non deve fermare il giro dei giochi.
+func segnaRimettiAlProssimoAccesso() {
+	go func() {
+		defer guard("extras.go:rimettiAlProssimoAccesso")
+		rimettiAlProssimoAccesso()
+	}()
 }
 
 // modoDaRimettereDopoGioco: la modalità di adesso è ancora quella messa per il gioco (non l'hai
@@ -668,6 +738,10 @@ func modoDaRimettereDopoGioco(cur, target string) bool {
 // modoGiocoAvvii: quante modalità per una partita (da gameTick) stanno ancora partendo. Chiudendo
 // Tasso aspetto che finiscano: se no leggerei la modalità di prima e la nuova resterebbe dopo.
 var modoGiocoAvvii atomic.Int32
+
+// partitaModo (3.3.3): cresce ogni volta che una partita mette la sua modalità (gameTick). endGameMode
+// cancella la modalità di prima solo se nel frattempo non è partita un'altra partita.
+var partitaModo atomic.Int64
 
 func modoGiocoInCorso(target string) {
 	modoGiocoAvvii.Add(1)
@@ -690,24 +764,27 @@ func aspettaModoGioco(max time.Duration) {
 // automatica (piano energetico, notifiche in pausa, Modalità Gioco di Windows) torna com'era adesso:
 // senza Tasso aperto nessuno la rimetterebbe a fine partita. Aspetta la fine (Tasso sta per chiudersi).
 // Se non riesce, ModeBeforeGame resta e la rimette il prossimo avvio di Tasso.
-func modalitaGiocoPerUscita() {
+// 3.3.3 (RIC1): false = la modalità di prima non si è potuta rimettere (Togli Tasso lo dice).
+func modalitaGiocoPerUscita() bool {
 	// correzioni-5 (gaming-B): setMode dura al massimo 2 minuti, più l'attesa della Modalità riunione (setModeOpt: al massimo 3)
 	aspettaModoGioco(5*time.Minute + 30*time.Second)
 	setMu.Lock()
 	back, cur, saved := settings.ModeBeforeGame, settings.Mode, settings.GameTarget
 	setMu.Unlock()
 	if back == "" {
-		return
+		return true
 	}
 	t, _ := gameTarget.Load().(string)
 	if t == "" {
 		t = saved
 	}
-	if modoDaRimettereDopoGioco(cur, t) && !setModeBoost(back) {
-		return
+	// 3.3.3 (AZ8): come endGameMode, una modalità scelta a mano durante la partita resta
+	if modoDaRimettereDopoGioco(cur, t) && !(modoMano.Load() && cur != t) && !setModeBoost(back) {
+		return false
 	}
 	updateSettings(func(s *Settings) { s.ModeBeforeGame, s.GameTarget = "", "" })
 	gameTarget.Store("")
+	return true
 }
 
 func setAutoGame(on bool) string {
@@ -884,14 +961,25 @@ func isGamePath(path, exe string, libDirs []string, libExes map[string]bool) boo
 	if libExes[path] {
 		return true
 	}
+	// 3.3.3 (P25): i giochi che hai NASCOSTO non contano più come giochi (Blender, Krita, 3DMark in
+	// steamapps\common...): prima "Nascondi" li toglieva solo dalla libreria. Programma esatto
+	// (libExes[path] == false) o cartella segnata con "!" da libraryGamePaths.
+	if v, ok := libExes[path]; ok && !v {
+		return false
+	}
 	for _, d := range libDirs {
-		if strings.HasPrefix(path, d) {
+		if strings.HasPrefix(d, "!") && strings.HasPrefix(path, d[1:]) {
+			return false
+		}
+	}
+	for _, d := range libDirs {
+		if !strings.HasPrefix(d, "!") && strings.HasPrefix(path, d) {
 			return true
 		}
 	}
 	for _, d := range gameDirs {
 		if strings.Contains(path, d) {
-			return d != `\windowsapps\` || knownGameExe[exe]
+			return !gameDirsSoloNoti[d] || knownGameExe[exe]
 		}
 	}
 	return false
@@ -901,6 +989,9 @@ func isGamePath(path, exe string, libDirs []string, libExes map[string]bool) boo
 // libreria. Le cartelle troppo larghe (Desktop, Download, Program Files...) non contano: lì
 // conta solo il programma esatto del gioco. Per i giochi aggiunti a mano conta sempre e solo il
 // programma esatto: la loro cartella può contenere altri programmi normali.
+// 3.3.3 (P25): anche i giochi NASCOSTI, segnati così: programma con valore false, cartella con "!"
+// davanti. isGamePath li guarda per primi e risponde "non è un gioco". Chi passa solo i due valori
+// a isGamePath (main.go, vault_compila.go) non deve cambiare niente.
 func libraryGamePaths() ([]string, map[string]bool) {
 	var dirs []string
 	exes := map[string]bool{}
@@ -908,6 +999,17 @@ func libraryGamePaths() ([]string, map[string]bool) {
 	defer libMu.Unlock()
 	for _, g := range library {
 		if g.Hidden {
+			if g.exe != "" {
+				if k := strings.ToLower(filepath.Clean(g.exe)); !exes[k] {
+					exes[k] = false
+				}
+			}
+			if g.dir != "" && !strings.HasPrefix(g.ID, "man:") {
+				d := strings.ToLower(strings.TrimRight(filepath.Clean(g.dir), `\`))
+				if len(d) > 3 && filepath.IsAbs(d) && !isBroadDir(d) {
+					dirs = append(dirs, "!"+d+`\`)
+				}
+			}
 			continue
 		}
 		if g.exe != "" && !notGameExe[strings.ToLower(filepath.Base(g.exe))] {

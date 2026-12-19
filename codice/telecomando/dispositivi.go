@@ -42,17 +42,88 @@ const (
 	MaxDispositivi  = 8  // dispositivi con la chiave valida (B-04): il nono viene rifiutato, nessuno buttato fuori
 	maxRevocati     = 32 // chiavi revocate ricordate (per dire "staccato"); oltre, si scordano le più vecchie
 	salvaUltimoOgni = 10 * time.Minute
+	// 3.3.3 (P16, decisione di Sergio): un telefono che non si usa da 30 giorni si scollega da solo.
+	// La scadenza la decide il PC (cookie e memoria del telefono non contano).
+	ScadenzaDisp = 30 * 24 * time.Hour
+	// 3.3.3 (P16): le voci scadute si ricordano ancora 60 giorni (per dire "scaduto"), poi si scordano
+	scordaScaduteDopo = 60 * 24 * time.Hour
+	// 3.3.3 (C3A-N3): un telefono nuovo con stesso nome e indirizzo di una voce ferma da più di un'ora
+	// è lo stesso telefono (altro browser, icona della Home, indirizzo del PC cambiato): prende il suo posto
+	fantasmaDopo = time.Hour
+	// 3.3.3 (T1-N1): chiavi tolte da poco (Scollega tutti, Togli, fantasmi) non contano come tentativi
+	scordataPer = 30 * time.Minute
+	maxScordate = 64
 )
 
 // voceDisp: un dispositivo nell'elenco (anche su disco, dentro DPAPI).
 type voceDisp struct {
-	ID       string    `json:"id"` // 16 cifre esadecimali casuali: si mostra alla finestra di Tasso (non è la chiave)
-	Impronta string    `json:"h"`  // SHA-256 della chiave, base64 per indirizzi
-	Nome     string    `json:"nome"`
-	Da       time.Time `json:"da"`
-	Ultimo   time.Time `json:"ultimo"`
-	IP       string    `json:"ip,omitempty"`
-	Revocata bool      `json:"rev,omitempty"`
+	ID        string    `json:"id"` // 16 cifre esadecimali casuali: si mostra alla finestra di Tasso (non è la chiave)
+	Impronta  string    `json:"h"`  // SHA-256 della chiave, base64 per indirizzi
+	Nome      string    `json:"nome"`
+	Da        time.Time `json:"da"`
+	Ultimo    time.Time `json:"ultimo"`
+	IP        string    `json:"ip,omitempty"`
+	Revocata  bool      `json:"rev,omitempty"`
+	Scaduta   bool      `json:"scad,omitempty"`   // 3.3.3 (P16): revocata perché non usata da 30 giorni
+	ScadutaIl time.Time `json:"scadil,omitempty"` // quando Tasso l'ha vista scaduta
+}
+
+// ultimoUso: l'ultimo accesso, o il collegamento se non ce n'è.
+func (v *voceDisp) ultimoUso() time.Time {
+	if v.Ultimo.IsZero() {
+		return v.Da
+	}
+	return v.Ultimo
+}
+
+// scadiLocked (P16): le chiavi valide non usate da ScadenzaDisp diventano revocate (Scaduta); le voci
+// scadute da molto si scordano. true = l'elenco è cambiato (va salvato).
+func (s *Server) scadiLocked(ora time.Time) bool {
+	cambiato := false
+	for h, v := range s.elenco {
+		uso := v.ultimoUso()
+		if !v.Revocata && !uso.IsZero() && ora.Sub(uso) > ScadenzaDisp {
+			v.Revocata, v.Scaduta, v.ScadutaIl = true, true, ora
+			delete(s.avvisato, v.ID)
+			s.chiudiFlussiLocked(v.ID)
+			cambiato = true
+		} else if v.Scaduta && (v.ScadutaIl.IsZero() || ora.Sub(v.ScadutaIl) > scordaScaduteDopo) {
+			delete(s.elenco, h)
+			delete(s.perID, v.ID)
+			delete(s.salvatoUltimo, v.ID)
+			delete(s.avvisato, v.ID)
+			cambiato = true
+		}
+	}
+	return cambiato
+}
+
+// scordaLocked (T1-N1): l'impronta h era valida fino a adesso: per un po' non conta come tentativo.
+func (s *Server) scordaLocked(h string, fino time.Time) {
+	if s.scordate == nil {
+		s.scordate = map[string]time.Time{}
+	}
+	if len(s.scordate) >= maxScordate {
+		ora := time.Now()
+		for k, f := range s.scordate {
+			if !ora.Before(f) {
+				delete(s.scordate, k)
+			}
+		}
+		if len(s.scordate) >= maxScordate {
+			return
+		}
+	}
+	s.scordate[h] = fino
+}
+
+// scordataLocked (T1-N1): la chiave k era valida fino a poco fa.
+func (s *Server) scordataLocked(k string) bool {
+	if !ChiaveValida(k) || s.scordate == nil {
+		return false
+	}
+	f, ok := s.scordate[impronta(k)]
+	return ok && time.Now().Before(f)
 }
 
 type fileElenco struct {
@@ -111,14 +182,27 @@ func (s *Server) Pieno() bool {
 // nuovoDispositivoLocked: chiave nuova per un dispositivo appena collegato (QR o codice a 6 cifre).
 // nil se ci sono già MaxDispositivi telefoni (B-04: il nuovo resta fuori).
 func (s *Server) nuovoDispositivoLocked(nome, ip string) (string, *voceDisp) {
+	ora := time.Now()
+	s.scadiLocked(ora) // P16: le scadute non contano nel limite
+	if !nomiAmmessi[nome] {
+		nome = "Telefono"
+	}
+	// C3A-N3: lo stesso telefono rientrato (altro browser, icona della Home): la voce vecchia, ferma da
+	// più di un'ora con stesso nome e indirizzo, lascia il posto alla nuova (niente "fantasmi")
+	for h, v := range s.elenco {
+		if !v.Revocata && v.Nome == nome && v.IP != "" && v.IP == ip && ora.Sub(v.ultimoUso()) > fantasmaDopo {
+			s.chiudiFlussiLocked(v.ID)
+			delete(s.elenco, h)
+			delete(s.perID, v.ID)
+			delete(s.avvisato, v.ID)
+			delete(s.salvatoUltimo, v.ID)
+			s.scordaLocked(h, ora.Add(scordataPer))
+		}
+	}
 	if s.validiLocked() >= MaxDispositivi {
 		return "", nil
 	}
 	k := NuovaChiave()
-	if !nomiAmmessi[nome] {
-		nome = "Telefono"
-	}
-	ora := time.Now()
 	v := &voceDisp{ID: nuovoID(), Impronta: impronta(k), Nome: nome, Da: ora, IP: ip}
 	for s.perID[v.ID] != nil {
 		v.ID = nuovoID()
@@ -148,6 +232,8 @@ func (s *Server) potaLocked() {
 		for _, v := range l[:len(l)-max] {
 			delete(s.elenco, v.Impronta)
 			delete(s.perID, v.ID)
+			delete(s.salvatoUltimo, v.ID) // T1-N13
+			delete(s.avvisato, v.ID)
 			s.chiudiFlussiLocked(v.ID)
 		}
 	}
@@ -191,6 +277,7 @@ func (s *Server) CaricaElenco(b []byte) {
 		s.perID[v.ID] = v
 		s.salvatoUltimo[v.ID] = v.Ultimo
 	}
+	s.scadiLocked(time.Now()) // P16: scadute anche mentre Tasso era chiuso (si salva al prossimo salvataggio)
 	s.potaLocked()
 }
 
@@ -235,6 +322,7 @@ func (s *Server) Stacca(id, nuovaQR string) bool {
 	}
 	if ChiaveValida(nuovaQR) {
 		s.chiave = nuovaQR
+		s.qrUsata = "" // C3B-N4: anche il QR appena usato smette di valere
 		s.cod.Rinnova()
 	}
 	v.Revocata = true
@@ -254,6 +342,9 @@ func (s *Server) Stacca(id, nuovaQR string) bool {
 func (s *Server) Dispositivi() []Dispositivo {
 	s.mu.Lock()
 	ora := time.Now()
+	if s.scadiLocked(ora) { // P16
+		s.vai("salva", s.salva)
+	}
 	out := []Dispositivo{}
 	for _, v := range s.elenco {
 		if v.Revocata {
@@ -283,7 +374,7 @@ func (s *Server) Staccati() []Dispositivo {
 	out := []Dispositivo{}
 	for _, v := range s.elenco {
 		if v.Revocata {
-			out = append(out, Dispositivo{ID: v.ID, IP: v.IP, Nome: v.Nome, Da: v.Da, Ultimo: v.Ultimo, Staccato: true})
+			out = append(out, Dispositivo{ID: v.ID, IP: v.IP, Nome: v.Nome, Da: v.Da, Ultimo: v.Ultimo, Staccato: true, Scaduto: v.Scaduta})
 		}
 	}
 	s.mu.Unlock()
@@ -310,6 +401,7 @@ func (s *Server) Togli(id string) bool {
 	delete(s.perID, id)
 	delete(s.avvisato, id)
 	delete(s.salvatoUltimo, id)
+	s.scordaLocked(v.Impronta, time.Now().Add(scordataPer)) // T1-N1
 	s.mu.Unlock()
 	s.log("Telecomando: tolto dall'elenco " + v.Nome + " (" + id + ")")
 	s.salva()

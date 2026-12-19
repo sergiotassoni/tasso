@@ -41,7 +41,7 @@ func pulisciJPEG(b []byte) ([]byte, error) {
 	out = append(out, 0xFF, 0xD8)
 	i := 2
 	for {
-		if i+4 > len(b) || b[i] != 0xFF {
+		if i+2 > len(b) || b[i] != 0xFF {
 			return nil, ErrRovinata
 		}
 		m := b[i+1]
@@ -49,21 +49,33 @@ func pulisciJPEG(b []byte) ([]byte, error) {
 			i++
 			continue
 		}
-		if m == 0xD9 { // fine immagine senza dati: strano, ma va bene così
-			return append(out, b[i:]...), nil
+		if m == 0xD9 { // G3-2: fine dell'immagine: quello che c'è dopo (video, dati del telefono) non si manda
+			return append(out, 0xFF, 0xD9), nil
 		}
 		if m >= 0xD0 && m <= 0xD7 || m == 0x01 { // segni senza lunghezza
 			out = append(out, b[i:i+2]...)
 			i += 2
 			continue
 		}
+		if i+4 > len(b) {
+			return nil, ErrRovinata
+		}
 		n := int(binary.BigEndian.Uint16(b[i+2 : i+4]))
 		if n < 2 || i+2+n > len(b) {
 			return nil, ErrRovinata
 		}
 		fine := i + 2 + n
-		if m == 0xDA { // SOS: da qui in poi sono i dati dell'immagine, li copio così come sono
-			return append(out, b[i:]...), nil
+		if m == 0xDA { // SOS: copio l'intestazione e i dati dell'immagine fino al prossimo segno vero
+			j := fine
+			for j+1 < len(b) && !(b[j] == 0xFF && b[j+1] != 0x00 && b[j+1] != 0xFF && !(b[j+1] >= 0xD0 && b[j+1] <= 0xD7)) {
+				j++
+			}
+			if j+1 >= len(b) { // foto tagliata, senza il segno di fine: dopo ci sono solo dati dell'immagine
+				return append(out, b[i:]...), nil
+			}
+			out = append(out, b[i:j]...)
+			i = j
+			continue
 		}
 		togli := m == 0xFE || (m >= 0xE1 && m <= 0xEF && m != 0xE2 && m != 0xEE)
 		if !togli {

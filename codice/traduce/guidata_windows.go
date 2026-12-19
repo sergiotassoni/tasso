@@ -193,7 +193,7 @@ func applicaTraduzione(nome, cartella string) {
 		})
 		cancel()
 		if err != nil {
-			fallito("Scaricamento non riuscito: " + err.Error())
+			fallito("Scaricamento non riuscito: " + erroreScaricaPerUtente("lingue", err)) // 3.3.3: frase semplice, il dettaglio nel registro
 			return
 		}
 		ricaricaMozilla()

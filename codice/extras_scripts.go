@@ -69,13 +69,31 @@ function Sicurezza-Voce([string]$stato, [int]$pts, [string]$title, [string]$tip,
 Sicurezza-Voce $TassoSicAV $TassoSicAVPunti $TassoSicAVTitolo $TassoSicAVConsiglio $TassoSicAVAzione
 
 # Aggiornamenti di Windows
+# C2A-6: la cronologia vera di Windows Update (installazioni riuscite: Operation 1, ResultCode 2), senza
+# le definizioni dell'antivirus (KB2267602, arrivano ogni giorno). LastInstallationSuccessDate spesso è
+# vuota (la voce spariva) o la data "zero" del 1899 ("46.000 giorni"): solo come riserva, e mai prima del 2001.
 try {
-  $last = (New-Object -ComObject Microsoft.Update.AutoUpdate).Results.LastInstallationSuccessDate
+  $last = $null
+  try {
+    $se = (New-Object -ComObject Microsoft.Update.Session).CreateUpdateSearcher()
+    $nh = [int]$se.GetTotalHistoryCount()
+    if ($nh -gt 0) {
+      foreach ($h in @($se.QueryHistory(0, [math]::Min($nh, 200)))) {
+        if ([int]$h.Operation -ne 1 -or [int]$h.ResultCode -ne 2 -or [string]$h.Title -match 'KB2267602') { continue }
+        $d = [datetime]$h.Date
+        if ($d.Year -gt 2000 -and (-not $last -or $d -gt $last)) { $last = $d }
+      }
+    }
+  } catch {}
+  if (-not $last) {
+    $r = (New-Object -ComObject Microsoft.Update.AutoUpdate).Results.LastInstallationSuccessDate
+    if ($r -and ([datetime]$r).Year -gt 2000) { $last = [datetime]$r }
+  }
   if ($last) {
-    $days = [int]((Get-Date) - [datetime]$last).TotalDays
+    $days = [int]((Get-Date) - $last).TotalDays
     if ($days -gt 45) { Bad 10 ('Windows non si aggiorna da ' + $days + ' giorni') 'Gli aggiornamenti chiudono falle di sicurezza: premi Aggiorna.' 'winupdate' }
     else { Good 'Windows aggiornato' }
-  }
+  } else { Bad 0 'Aggiornamenti di Windows: non riesco a controllarli' 'Guarda in Impostazioni > Windows Update.' 'winupdate' }
 } catch { Bad 0 'Aggiornamenti di Windows: non riesco a controllarli' 'Guarda in Impostazioni > Windows Update.' 'winupdate' }
 
 # Riavvio in sospeso
@@ -138,7 +156,11 @@ foreach ($a in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $
   $kind = 'Cavo'
   if ($a.PhysicalMediaType -match '802\.11|Wireless' -or $a.InterfaceDescription -match 'Wi-?Fi|Wireless') { $kind = 'Wi-Fi' }
   elseif (($a.Name + ' ' + $a.InterfaceDescription) -match 'VPN|WireGuard|Wintun|TAP-|OpenVPN|Tunnel|TUN\b') { $kind = 'VPN' }
-  [void]$list.Add([pscustomobject]@{ name = $a.Name; kind = $kind; speed = [string]$a.LinkSpeed; down = [long]$st.ReceivedBytes; up = [long]$st.SentBytes })
+  # P66-GO: le schede virtuali (Tailscale, VPN, Hyper-V, WSL) dicono una velocità finta ("100 Gbps"):
+  # niente velocità, e la pagina scrive "virtuale".
+  $virt = ($kind -eq 'VPN') -or [bool]$a.Virtual -or (($a.Name + ' ' + $a.InterfaceDescription) -match '(?i)Tailscale|ZeroTier|Hamachi|VirtualBox|VMware|Hyper-V|Virtual Ethernet|vEthernet|WSL|Docker')
+  $spd = [string]$a.LinkSpeed; if ($virt) { $spd = '' }
+  [void]$list.Add([pscustomobject]@{ name = $a.Name; kind = $kind; speed = $spd; virtuale = $virt; down = [long]$st.ReceivedBytes; up = [long]$st.SentBytes })
 }
 $ssid = ''; $band = ''; $signal = $null; $locOff = $false
 try {
@@ -185,7 +207,15 @@ $o = [pscustomobject]@{ hours = [math]::Round($up.TotalHours, 1); adapters = @($
 // OneDrive e degli altri servizi cloud: sono sul server, non occupano il disco. Oltre al disco di
 // sistema misura le cartelle principali degli altri dischi interni (D:, E:...), finché c'è tempo.
 const diskMapScript = `
+# V1 (3.3.3): ogni misura ha un tempo massimo (runPS ferma tutto a 20 minuti e la pagina perdeva quello
+# che era già misurato). $script:fine è il limite di tutto il controllo; -1 = cartella non misurata in tempo.
+$script:fine = [DateTime]::UtcNow.AddMinutes(15)
+function Get-Attesa {
+  $ms = [int](($script:fine - [DateTime]::UtcNow).TotalMilliseconds)
+  return [Math]::Min($ms, 8 * 60 * 1000) # al massimo 8 minuti per una cartella sola
+}
 function Measure-Dir([string]$p) {
+  $pr = $null
   try {
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = 'robocopy.exe'
@@ -193,7 +223,10 @@ function Measure-Dir([string]$p) {
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
     $pr = [System.Diagnostics.Process]::Start($psi)
     $err = $pr.StandardError.ReadToEndAsync()
-    $out = $pr.StandardOutput.ReadToEnd(); $pr.WaitForExit()
+    $outT = $pr.StandardOutput.ReadToEndAsync()
+    $ms = Get-Attesa
+    if ($ms -le 0 -or -not $pr.WaitForExit($ms)) { try { $pr.Kill() } catch {}; return [long]-1 }
+    $out = $outT.Result
     foreach ($line in ($out -split "\r?\n")) {
       $parts = @($line.Trim() -split '\s+')
       if ($parts.Count -ge 7 -and $line -match ':\s+\d+\s+\d+') {
@@ -219,7 +252,9 @@ function Measure-Cloud([string]$p) {
   $tot = [long]0
   $pila = New-Object System.Collections.Stack
   $pila.Push($p)
+  $lim = [DateTime]::UtcNow.AddMilliseconds([Math]::Max(0, (Get-Attesa)))
   while ($pila.Count) {
+    if ([DateTime]::UtcNow -gt $lim) { return [long]-1 }
     $c = [string]$pila.Pop()
     foreach ($it in @(Get-ChildItem -LiteralPath $c -Force -ErrorAction SilentlyContinue)) {
       if ($it.PSIsContainer) { if (-not (Test-Collegamento $it)) { $pila.Push($it.FullName) }; continue }
@@ -235,11 +270,11 @@ $targets = New-Object System.Collections.ArrayList
 foreach ($d in @(Get-ChildItem -LiteralPath $sys -Directory -Force -ErrorAction SilentlyContinue)) {
   if ($skip -contains $d.Name -or (Test-Collegamento $d)) { continue }
   if ($d.FullName -ieq (Split-Path $env:USERPROFILE -Parent)) { continue }
-  [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $env:SystemDrive; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+  [void]$targets.Add(@{ path = $d.FullName; group = 'Disco ' + $env:SystemDrive; dl = $env:SystemDrive; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 }
 foreach ($d in @(Get-ChildItem -LiteralPath $env:USERPROFILE -Directory -Force -ErrorAction SilentlyContinue)) {
   if (Test-Collegamento $d) { continue }
-  [void]$targets.Add(@{ path = $d.FullName; group = 'Cartella utente'; cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
+  [void]$targets.Add(@{ path = $d.FullName; group = 'Cartella utente'; dl = (Split-Path -Qualifier $env:USERPROFILE); cloud = [bool]($d.Attributes -band [IO.FileAttributes]::ReparsePoint) })
 }
 $altri = @()
 try { $altri = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction Stop | Where-Object { $_.DeviceID -and $_.DeviceID -ne $env:SystemDrive } | ForEach-Object { [string]$_.DeviceID }) } catch {}
@@ -256,11 +291,31 @@ foreach ($t in $targets) {
   $i++
   # gli altri dischi solo se c'è ancora tempo (il disco di sistema viene sempre per primo).
   # Il segno "altro" non è un testo: i testi tra apici li traduce trPS e un confronto con 'Disco *' in inglese non scatterebbe mai.
-  if ($t.altro -and ([DateTime]::UtcNow - $t0).TotalMinutes -gt 12) { if ($saltati -notcontains $t.dl) { $saltati += $t.dl }; continue }
+  if (($t.altro -and ([DateTime]::UtcNow - $t0).TotalMinutes -gt 12) -or [DateTime]::UtcNow -gt $script:fine) { if ($saltati -notcontains $t.dl) { $saltati += $t.dl }; continue }
   Say ('Misuro ' + $i + ' di ' + $targets.Count + ': ' + (Split-Path $t.path -Leaf))
   if ($t.cloud) { $size = Measure-Cloud $t.path } else { $size = Measure-Dir $t.path }
+  if ($size -lt 0) { if ($saltati -notcontains $t.dl) { $saltati += $t.dl }; continue }
   if ($size -gt 50MB) { [void]$roots.Add([pscustomobject]@{ path = $t.path; name = (Split-Path $t.path -Leaf); group = $t.group; size = $size }) }
 }
+# C2B-13: lo spazio degli altri account del PC (C:\Users senza il tuo profilo) e i file di Windows sciolti
+# in C:\ (ibernazione e memoria virtuale, spesso 10-40 GB): prima mancavano e la somma non tornava.
+$uDir = Split-Path $env:USERPROFILE -Parent
+if ($uDir -and ([DateTime]::UtcNow - $t0).TotalMinutes -lt 12) {
+  Say 'Misuro gli altri account del PC'
+  $altriU = [long]0
+  foreach ($u in @(Get-ChildItem -LiteralPath $uDir -Directory -Force -ErrorAction SilentlyContinue)) {
+    if ($u.FullName -ieq $env:USERPROFILE -or (Test-Collegamento $u) -or $u.Name -in @('Default', 'Default User', 'All Users')) { continue }
+    $m = [long](Measure-Dir $u.FullName)
+    if ($m -lt 0) { if ($saltati -notcontains $env:SystemDrive) { $saltati += $env:SystemDrive }; break }
+    $altriU += $m
+  }
+  if ($altriU -gt 50MB) { [void]$roots.Add([pscustomobject]@{ path = $uDir; name = 'Altri account'; group = 'Disco ' + $env:SystemDrive; size = $altriU }) }
+}
+$fw = [long]0
+foreach ($n in @('hiberfil.sys', 'pagefile.sys', 'swapfile.sys')) {
+  try { $fi = New-Object IO.FileInfo (Join-Path $sys $n); if ($fi.Exists) { $fw += [long]$fi.Length } } catch {}
+}
+if ($fw -gt 50MB) { [void]$roots.Add([pscustomobject]@{ path = $sys; name = 'File di Windows (ibernazione, memoria virtuale)'; group = 'Disco ' + $env:SystemDrive; size = $fw }) }
 $d = Get-CimInstance Win32_LogicalDisk -Filter ("DeviceID='" + $env:SystemDrive + "'")
 $sorted = @($roots | Sort-Object -Property size -Descending)
 $dischi = @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ id = [string]$_.DeviceID; total = [long]$_.Size; free = [long]$_.FreeSpace } })

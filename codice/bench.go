@@ -56,6 +56,10 @@ type benchResult struct {
 	Report    *votopc.Risultato `json:"report,omitempty"`
 	// WinNome: "Windows 10" o "Windows 11", scritto in piccolo accanto alla Leggerezza nel biglietto.
 	WinNome string `json:"winNome,omitempty"`
+	// C1B-6 (3.3.3): misura fatta a batteria o in modalità Silenziosa (il voto esce più basso) e la
+	// modalità di Tasso in quel momento: la pagina lo può segnare, il confronto prima/dopo lo può evitare.
+	Batteria bool   `json:"batteria,omitempty"`
+	Modo     string `json:"modo,omitempty"`
 }
 
 // Valori di riferimento (= 1000 punti).
@@ -140,7 +144,7 @@ func alignedBuf(n int) ([]byte, func()) {
 }
 
 // diskScoreMB: scrittura e lettura vere sul disco di Windows (senza la cache), poi lettura casuale
-// 4K, più la lettura sequenziale in MB/s (da mostrare). Usa un file temporaneo di 256 MB che poi cancella.
+// 4K, più la lettura sequenziale in MB/s (da mostrare). Usa un file temporaneo di 256 MB che Windows cancella alla chiusura.
 func diskScoreMB() (float64, int, bool) {
 	var free, total, tf uint64
 	root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + "\\")
@@ -149,8 +153,26 @@ func diskScoreMB() (float64, int, bool) {
 	}
 	const size = 256 << 20
 	const chunk = 4 << 20
+	// 3.3.3: il file di prova sta nella cartella dati dell'utente e Tasso gira come amministratore:
+	// un programma qualsiasi poteva metterci al suo posto un collegamento (o una giunzione al posto di
+	// una cartella) e far scrivere 256 MB sopra un file di Windows (CREATE_ALWAYS lo seguiva), e poi
+	// os.Remove lo cancellava. Ora: percorso controllato, vecchio file tolto senza seguire collegamenti,
+	// file creato NUOVO (CREATE_NEW, collegamento non seguito), controllo dove sta davvero, scrittura e
+	// lettura con la stessa maniglia, e Windows lo cancella da solo alla chiusura (niente os.Remove).
+	if appDir == "" {
+		return 0, 0, false
+	}
 	path := filepath.Join(appDir, "voto-disco.tmp")
-	defer os.Remove(path)
+	if controllaPercorsoApp(path) != nil {
+		return 0, 0, false
+	}
+	radice, err := radiceVeraApp(appDir)
+	if err != nil {
+		return 0, 0, false
+	}
+	if err := togliFileApp(path); err != nil && !os.IsNotExist(err) {
+		return 0, 0, false // un avanzo che non si toglie: niente prova (CREATE_NEW fallirebbe comunque)
+	}
 	buf, release := alignedBuf(chunk)
 	if buf == nil {
 		return 0, 0, false
@@ -161,27 +183,32 @@ func diskScoreMB() (float64, int, bool) {
 	}
 	p16, _ := windows.UTF16PtrFromString(path)
 	const noBuf, writeThrough = 0x20000000, 0x80000000
-	h, err := windows.CreateFile(p16, windows.GENERIC_WRITE, 0, nil, windows.CREATE_ALWAYS, windows.FILE_ATTRIBUTE_TEMPORARY|noBuf|writeThrough, 0)
+	h, err := windows.CreateFile(p16, windows.GENERIC_READ|windows.GENERIC_WRITE|windows.DELETE, 0, nil, windows.CREATE_NEW,
+		windows.FILE_ATTRIBUTE_TEMPORARY|noBuf|writeThrough|windows.FILE_FLAG_OPEN_REPARSE_POINT|windows.FILE_FLAG_DELETE_ON_CLOSE, 0)
 	if err != nil {
+		return 0, 0, false
+	}
+	defer windows.CloseHandle(h) // 3.3.3: alla chiusura Windows cancella il file (DELETE_ON_CLOSE)
+	// 3.3.3: il file appena creato deve stare davvero dentro la cartella dati (una cartella scambiata
+	// con una giunzione tra il controllo e la creazione lo porterebbe altrove: allora non scrivo niente,
+	// e il file vuoto appena creato sparisce alla chiusura).
+	if vero := percorsoFinale(h); vero == "" || !dentroDi(vero, radice) {
 		return 0, 0, false
 	}
 	start := time.Now()
 	var n uint32
 	for done := 0; done < size; done += chunk {
 		if windows.WriteFile(h, buf, &n, nil) != nil {
-			windows.CloseHandle(h)
 			return 0, 0, false
 		}
 	}
 	_ = windows.FlushFileBuffers(h)
 	w := float64(size) / time.Since(start).Seconds()
-	windows.CloseHandle(h)
 
-	h, err = windows.CreateFile(p16, windows.GENERIC_READ, windows.FILE_SHARE_READ, nil, windows.OPEN_EXISTING, noBuf, 0)
-	if err != nil {
+	// 3.3.3: lettura con la stessa maniglia (riaprire per nome rifarebbe il giro dei collegamenti).
+	if _, err := windows.Seek(h, 0, 0); err != nil {
 		return 0, 0, false
 	}
-	defer windows.CloseHandle(h)
 	start = time.Now()
 	for done := 0; done < size; done += chunk {
 		if windows.ReadFile(h, buf, &n, nil) != nil || n == 0 {
@@ -244,20 +271,31 @@ func runBenchPassi(label string, passo func(int)) benchResult {
 	defer benchMu.Unlock()
 	defer passo(6)
 	res := benchResult{When: time.Now().Format("2006-01-02 15:04"), Label: label, Cores: runtime.NumCPU()}
+	setMu.Lock()
+	res.Modo = settings.Mode
+	setMu.Unlock()
+	res.Batteria = onBattery()
+	// 3.3.3: le righe "Misuro…" sono della schermata del Voto al PC; la misura prima/dopo della
+	// pulizia (label non vuota) ha il suo avanzamento (passo) e non deve scrivere in quella schermata.
+	progresso := func(msg string) {
+		if label == "" {
+			emit("onBenchProgress", msg)
+		}
+	}
 	passo(0)
-	emit("onBenchProgress", "Misuro il processore su un core…")
+	progresso("Misuro il processore su un core…")
 	c1 := cpuScore(1, 2*time.Second)
 	passo(1)
-	emit("onBenchProgress", "Misuro il processore su tutti i core…")
+	progresso("Misuro il processore su tutti i core…")
 	cn := cpuScore(runtime.NumCPU(), 2*time.Second)
 	passo(2)
-	emit("onBenchProgress", "Misuro la memoria…")
+	progresso("Misuro la memoria…")
 	ram := ramScore()
 	passo(3)
-	emit("onBenchProgress", "Misuro il disco (256 MB di prova, poi li cancello)…")
+	progresso("Misuro il disco (256 MB di prova, poi li cancello)…")
 	dk, diskMB, ok := diskScoreMB()
 	passo(4)
-	emit("onBenchProgress", "Guardo la scheda video…")
+	progresso("Guardo la scheda video…")
 	schede := schedeVideo()
 	tempMax := 0.0
 	if label == "" { // prima e dopo la pulizia niente prova di temperatura: lì il biglietto non serve
@@ -280,7 +318,7 @@ func runBenchPassi(label string, passo func(int)) benchResult {
 	res.Score = int(math.Round(math.Exp(lg / wsum)))
 
 	passo(5)
-	emit("onBenchProgress", "Guardo quanto è leggero Windows…")
+	progresso("Guardo quanto è leggero Windows…")
 	ls := liveStats()
 	rt, _ := ls["ramTotal"].(uint64)
 	ru, _ := ls["ramUsed"].(uint64)
@@ -309,9 +347,11 @@ func runBenchPassi(label string, passo func(int)) benchResult {
 		res.JunkBytes = int64(vJ)
 	}
 	light := 100.0
-	light -= math.Max(0, math.Min(25, float64(res.RAMPct-40)*0.6))  // memoria occupata da ferma
-	light -= math.Max(0, math.Min(15, float64(res.Procs-130)*0.15)) // processi in background
-	light -= math.Max(0, math.Min(20, float64(res.Startup-4)*2.5))  // programmi all'avvio
+	light -= math.Max(0, math.Min(25, float64(res.RAMPct-40)*0.6)) // memoria occupata da ferma
+	// C2A-2: un Windows 11 normale ha 200-300 processi: prima da 130 a 230 quasi tutti perdevano già
+	// tutti i 15 punti e la pulizia non poteva cambiare il voto. Ora da 220 (massimo -15 a 370).
+	light -= math.Max(0, math.Min(15, float64(res.Procs-220)*0.1)) // processi in background
+	light -= math.Max(0, math.Min(20, float64(res.Startup-4)*2.5)) // programmi all'avvio
 	// spazio libero sotto il 20% (disco non letto: nessun voto inventato, prima valeva come "0% libero")
 	if dt > 0 {
 		light -= math.Max(0, math.Min(20, float64(20-res.FreePct)*1.25))
@@ -373,6 +413,15 @@ func leggerezzaVoto(light int) int {
 
 // benchNow: il pulsante "Misura il voto".
 func benchNow() {
+	// C1B-6: detto prima, non dopo: a batteria o in Silenziosa processore e scheda video vanno più piano.
+	setMu.Lock()
+	silenziosa := settings.Mode == "silenzioso"
+	setMu.Unlock()
+	if onBattery() {
+		emit("onBenchProgress", "Sei a batteria: il voto esce più basso. Collega il caricatore per una misura giusta.")
+	} else if silenziosa {
+		emit("onBenchProgress", "Sei in modalità Silenziosa: il voto esce più basso. Per una misura giusta usa la modalità Normale.")
+	}
 	r := runBench("")
 	emit("onBench", map[string]interface{}{"result": r, "history": benchHistory()})
 }

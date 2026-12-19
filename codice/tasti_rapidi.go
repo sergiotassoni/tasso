@@ -9,7 +9,7 @@ import "tasso/traduce"
 
 const (
 	ovKeyBase = 6<<16 | 0x7B // Ctrl+Maiusc+F12
-	acKeyBase = 0x75         // F6
+	acKeyBase = 2<<16 | 0x75 // Ctrl+F6 (P39/P84: F6 da solo dava fastidio ai giochi)
 
 	nomeTastoAc    = "Autoclick"
 	nomeTastoOv    = "Pannellino in gioco"
@@ -93,6 +93,8 @@ func setOverlayKey(c uint32) string {
 	if r, _, _ := pSendMessage.Call(h, wmOvUpdate+3, 0, 0); r == 0 {
 		save(old)
 		pSendMessage.Call(h, wmOvUpdate+3, 0, 0)
+		// 3.3.3: il tentativo ha già liberato il tasto di prima: ovApply lo riprende se il pannellino lo usa.
+		pSendMessage.Call(h, wmOvUpdate, 0, 0)
 		return trGo(traduce.EtichettaTasto(c) + " lo usa già Windows o un altro programma: scegline un altro.")
 	}
 	return "ok"

@@ -369,7 +369,25 @@ func pingTips(res []pingResult) []string {
 	if lossBad {
 		tips = append(tips, "Si perde qualche pacchetto: nei giochi si sente come teletrasporti o colpi che non contano. Prova col cavo e, se resta, segnalalo al tuo operatore.")
 	}
-	if len(tips) == 0 {
+	// V1 (3.3.3): "stabile" non vuol dire "vicino": se in un gruppo di giochi anche il server migliore
+	// ha il ping alto (rosso), non dico solo "stabile"
+	migliore := map[string]float64{}
+	for _, r := range res {
+		if r.OK && r.Group != "base" {
+			if m, ok := migliore[r.Group]; !ok || r.Avg < m {
+				migliore[r.Group] = r.Avg
+			}
+		}
+	}
+	lontano := false
+	for _, m := range migliore {
+		if m > 90 {
+			lontano = true
+		}
+	}
+	if len(tips) == 0 && lontano {
+		tips = append(tips, "Connessione stabile, ma alcuni server di gioco sono lontani: il ping resta alto. Nel gioco scegli la regione più vicina a te.")
+	} else if len(tips) == 0 {
 		tips = append(tips, "Connessione stabile: nessun pacchetto perso e ping regolare.")
 	}
 	return tips

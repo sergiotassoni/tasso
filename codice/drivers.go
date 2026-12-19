@@ -12,6 +12,8 @@ import (
 	"time"
 	"unsafe"
 
+	"tasso/perif"
+
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -72,6 +74,8 @@ var sitiInLingua = [][5]string{
 	{"https://www.playstation.com/it-it/", "https://www.playstation.com/en-us/", "https://www.playstation.com/es-es/", "https://www.playstation.com/fr-fr/", "https://www.playstation.com/de-de/"},
 }
 
+const sitiIntelIt = "https://www.intel.it/content/www/it/it/"
+
 // sitoInLingua: l'indirizzo nella lingua di Tasso.
 func sitoInLingua(u string) string { return sitoInLinguaL(u, curLang()) }
 
@@ -79,6 +83,11 @@ func sitoInLinguaL(u, l string) string {
 	i, ok := map[string]int{"it": 0, "en": 1, "es": 2, "fr": 3, "de": 4}[l]
 	if !ok {
 		i = 1 // le altre lingue: inglese, come il resto di Tasso
+	}
+	// V1 (3.3.3): le pagine Intel di "Una periferica non va" (perif) sono scritte in inglese: le porto
+	// all'inizio italiano, così anche loro si aprono nella lingua di Tasso
+	if p := "https://www.intel.com/content/www/us/en/"; strings.HasPrefix(u, p) {
+		u = sitiIntelIt + u[len(p):]
 	}
 	for _, s := range sitiInLingua {
 		if strings.HasPrefix(u, s[0]) {
@@ -121,6 +130,27 @@ func driversInstall(ids []string) {
 	var msgs []string
 	reboot := false
 	if all || len(ok) > 0 {
+		fine := func(m string) {
+			emit("onDriversDone", map[string]interface{}{"msgs": []string{m}, "reboot": false})
+		}
+		// P23: sul PC dell'ufficio (dominio, WSUS, Intune) i driver li decide l'assistenza: Tasso non li
+		// prende da Microsoft Update scavalcando le sue regole. L'elenco resta da guardare.
+		if pcGestito() {
+			fine("I driver di questo PC li gestisce l'ufficio: chiedi all'assistenza.")
+			return
+		}
+		// C1B-2: come per la scheda video, il posto delle pulizie (nessuna pulizia programmata nel mezzo),
+		// niente a batteria (un firmware interrotto può rovinare il PC) e niente con un gioco aperto
+		// (un driver di rete o audio stacca la connessione o il suono).
+		if !claimRun() {
+			fine("Sta girando una pulizia o un aggiornamento di Tasso: aspetta che finisca.")
+			return
+		}
+		defer releaseRun()
+		if b := gdBlocker(onBattery(), safeName(runningGame()), false, false); b != "" {
+			fine(b)
+			return
+		}
 		// Prima un punto di ripristino (come per i driver della scheda video): un driver di rete o audio
 		// sbagliato può lasciare il PC senza internet o senza suono. Senza, non installo.
 		emit("onDriversProgress", "Creo il punto di ripristino…")
@@ -215,12 +245,21 @@ func setDriversAuto(on bool) string {
 	v := uint32(0)
 	if on {
 		v = 1
+	} else {
+		// V1 (3.3.3): prima di spegnere salvo com'erano i due valori di Windows, così "Togli Tasso" li
+		// rimette come li aveva l'utente (e non ai valori di base di Windows).
+		salvaDriverPrima()
 	}
 	if err := setDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig", v); err != nil {
 		return "Windows non mi ha lasciato cambiare questa impostazione."
 	}
 	_ = setDword(registry.LOCAL_MACHINE, drvMetaKey, "PreventDeviceMetadataFromNetwork", 1-v)
+	// G2-N8: la traccia in settings.json che il blocco dei driver l'ha messo il tasto di Tasso (solo
+	// allora "Togli Tasso" può adottare una regola senza segno, vedi adottaRegolaDriver32).
+	updateSettings(func(s *Settings) { s.DriverAutoDaTasso = !on })
 	if on {
+		// riacceso a mano: vale la scelta di adesso, il "com'era" salvato non serve più
+		dimenticaDriverPrima()
 		if haRegola && ex == 1 && !drvRegolaDiTasso() && !pcGestito() {
 			// regola scritta dalla 3.2 (senza segno) su un PC di casa: è di Tasso, la segno e la tolgo
 			_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvSegnoTasso, 1)
@@ -264,31 +303,53 @@ func pcGestito() bool {
 
 // togliRegolaDriverTasso: toglie la regola dei driver solo se l'ha scritta Tasso (anche da "Togli
 // Tasso dal PC": prima restava per sempre dopo la disinstallazione).
-func togliRegolaDriverTasso() {
+// S10 (3.3.3): false = Windows non ha lasciato rimettere la ricerca dei driver (né com'era né come di base).
+func togliRegolaDriverTasso() bool {
+	// V1 (3.3.3): se Tasso ha salvato com'erano SearchOrderConfig e PreventDeviceMetadataFromNetwork,
+	// tornano quelli (anche se la regola dei criteri non è di Tasso: questi due li ha scritti Tasso).
+	cera, rimessi := rimettiDriverPrima()
 	if !drvRegolaDiTasso() {
-		return
+		return rimessi || !cera
 	}
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvPolicyKey, registry.SET_VALUE); err == nil {
 		_ = k.DeleteValue("ExcludeWUDriversInQualityUpdate")
 		k.Close()
 	}
-	// anche gli altri due valori del tasto tornano come di base in Windows (cerca i driver, scarica le icone)
-	_ = setDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig", 1)
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvMetaKey, registry.SET_VALUE); err == nil {
-		_ = k.DeleteValue("PreventDeviceMetadataFromNetwork")
-		k.Close()
+	// anche gli altri due valori del tasto tornano come di base in Windows (cerca i driver, scarica le
+	// icone), se non c'era il "com'era" salvato (Tasso di prima della 3.3.3) o se Windows non l'ha
+	// accettato (S10)
+	ok := true
+	if !rimessi {
+		ok = setDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig", 1) == nil
+		if k, err := registry.OpenKey(registry.LOCAL_MACHINE, drvMetaKey, registry.SET_VALUE); err == nil {
+			if err := k.DeleteValue("PreventDeviceMetadataFromNetwork"); err != nil && err != registry.ErrNotExist {
+				ok = false
+			}
+			k.Close()
+		} else if err != registry.ErrNotExist {
+			ok = false
+		}
 	}
 	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, registry.SET_VALUE); err == nil {
 		_ = k.DeleteValue(drvSegnoTasso)
 		k.Close()
 	}
+	return ok
 }
 
 // adottaRegolaDriver32: "Togli Tasso" su un PC aggiornato dalla 3.2, che scriveva la regola senza il
-// segno. Solo su un PC non gestito e con SearchOrderConfig=0, il valore gemello che scrive solo il
-// tasto di Tasso: allora la regola è di Tasso e si toglie come le altre.
+// segno. Solo su un PC non gestito, con SearchOrderConfig=0 e con la traccia DriverAutoDaTasso (G2-N8):
+// allora la regola è di Tasso e si toglie come le altre.
 func adottaRegolaDriver32() {
 	if drvRegolaDiTasso() || pcGestito() {
+		return
+	}
+	// G2-N8: SearchOrderConfig=0 lo scrivono anche Windows ("Impostazioni installazione dispositivi → No")
+	// e altri programmi: si adotta solo se settings.json dice che il blocco l'ha messo il tasto di Tasso.
+	setMu.Lock()
+	daTasso := settings.DriverAutoDaTasso
+	setMu.Unlock()
+	if !daTasso {
 		return
 	}
 	ex, ok := regDword(registry.LOCAL_MACHINE, drvPolicyKey, "ExcludeWUDriversInQualityUpdate")
@@ -367,7 +428,7 @@ try {
     if ([string]$u.DriverClass -eq 'Display') { $video++; continue }
     $d = ''; try { if ($u.DriverVerDate) { $d = ([datetime]$u.DriverVerDate).ToString('yyyy-MM-dd') } } catch {}
     $mb = 0; try { $mb = [math]::Round([double]$u.MaxDownloadSize / 1MB, 1) } catch {}
-    [void]$out.Add([ordered]@{ id = [string]$u.Identity.UpdateID; title = [string]$u.Title; cls = [string]$u.DriverClass; model = [string]$u.DriverModel; maker = [string]$u.DriverManufacturer; date = $d; mb = $mb; optional = [bool]$u.BrowseOnly })
+    [void]$out.Add([ordered]@{ id = [string]$u.Identity.UpdateID; title = [string]$u.Title; cls = [string]$u.DriverClass; model = [string]$u.DriverModel; maker = [string]$u.DriverManufacturer; date = $d; mb = $mb; optional = [bool]$u.BrowseOnly; firmware = [bool](([string]$u.DriverClass -eq 'Firmware') -or ([string]$u.Title -match '(?i)\b(BIOS|UEFI|firmware)\b')) })
   }
   Say ('Driver nuovi trovati: ' + $out.Count)
   [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ ok = $true; items = @($out); video = $video }) -Compress -Depth 4))
@@ -382,17 +443,27 @@ try {
   $se = $s.CreateUpdateSearcher()
   try { $se.ServerSelection = 2 } catch {}
   Say 'Preparo i driver da installare...'
+  $saltati = 0; $firmware = 0
+  $solo = (-not $A.all) -and (@($A.ids).Count -eq 1)
   $res = $se.Search("IsInstalled=0 and Type='Driver' and IsHidden=0")
   $want = @{}; foreach ($i in @($A.ids)) { $want[[string]$i] = 1 }
   $coll = New-Object -ComObject Microsoft.Update.UpdateColl
   foreach ($u in $res.Updates) {
     if ([string]$u.DriverClass -eq 'Display') { continue } # scheda video: solo dal suo riquadro
-    if (($A.all -and -not $u.BrowseOnly) -or $want[[string]$u.Identity.UpdateID]) {
+    # C1B-2: BIOS e firmware (portatile, SSD, dock) mai con "Installa tutti": solo scelti uno per uno.
+    $fw = ([string]$u.DriverClass -eq 'Firmware') -or ([string]$u.Title -match '(?i)\b(BIOS|UEFI|firmware)\b')
+    $scelto = [bool]$want[[string]$u.Identity.UpdateID]
+    # La pagina manda gli id spuntati (anche tutti insieme): il firmware parte solo se è l'unico scelto.
+    if ($fw -and -not ($scelto -and $solo)) { if ($A.all -or $scelto) { $saltati++ }; continue }
+    if (($A.all -and -not $u.BrowseOnly) -or $scelto) {
       if (-not $u.EulaAccepted) { $u.AcceptEula() }
+      if ($fw) { $firmware++ }
       [void]$coll.Add($u)
     }
   }
-  if ($coll.Count -eq 0) { Say 'Niente da installare: i driver sono già aggiornati.'; return }
+  if ($saltati) { Say ('Aggiornamenti del BIOS o del firmware non installati: ' + $saltati + '. Si installano solo da soli: spunta solo quello e installalo con il caricatore collegato.') }
+  if ($coll.Count -eq 0) { if (-not $saltati) { Say 'Niente da installare: i driver sono già aggiornati.' }; return }
+  if ($firmware) { Say 'Aggiornamento del BIOS o del firmware: collega il caricatore e non spegnere il PC finché non ho finito.' }
   Say ('Scarico ' + $coll.Count + ' driver da Windows Update...')
   $dl = $s.CreateUpdateDownloader(); $dl.Updates = $coll; [void]$dl.Download()
   Say 'Installo (lo schermo o l''audio possono spegnersi un attimo: è normale)...'
@@ -408,29 +479,75 @@ try {
 } catch { Say ('Windows Update non ha risposto: ' + $_.Exception.Message) }
 `
 
-const driverFixScript = `
-$id = [string]$A.id
-if ($id) {
-  Say 'Riavvio la periferica...'
-  $code = Run-Hidden 'pnputil.exe' ('/restart-device "' + $id + '"')
-  if ($code -eq 3010) { Say 'Windows chiede di riavviare il PC per far ripartire questa periferica.'; [Console]::Out.WriteLine('REBOOT') }
-  elseif ($code -ne 0) {
-    # Windows vecchio senza /restart-device: spengo e riaccendo, ma mai dischi, controller, sistema,
-    # tastiere e mouse (se non si riaccendessero resteresti senza).
-    $dev = Get-PnpDevice -InstanceId $id -ErrorAction SilentlyContinue
-    if ($dev -and [string]$dev.Class -notmatch '^(DiskDrive|SCSIAdapter|HDC|System|Keyboard|Mouse|Volume|Processor|Computer)$') {
-      try { Disable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop; Start-Sleep -Seconds 2 } catch {}
-      finally { try { Enable-PnpDevice -InstanceId $id -Confirm:$false -ErrorAction Stop } catch { Say 'ATTENZIONE: non sono riuscito a riaccendere la periferica: riavvia il PC e tornerà a posto.'; [Console]::Out.WriteLine('REBOOT') } }
-    }
-  }
+// 3.3.3: lo script sta in perif (perif.FixScript): lo stesso filtro Test-PerifSicura di "Una periferica
+// non va" prima di ogni riavvio (prima riavviava anche tastiere USB, controller e hub), provato su Linux.
+var driverFixScript = perif.FixScript()
+
+// V1 (3.3.3): com'erano SearchOrderConfig e PreventDeviceMetadataFromNetwork prima che il tasto
+// "Impedisci i driver da Windows Update" li cambiasse. Stanno in HKLM\SOFTWARE\Tasso (scrivono solo gli
+// amministratori); drvNonCera vuol dire "il valore non c'era" (allora si cancella).
+const (
+	drvPrimaRicerca = "DriverPrimaRicerca"
+	drvPrimaIcone   = "DriverPrimaIcone"
+	drvNonCera      = 0xFFFFFFFF
+)
+
+// salvaDriverPrima: salva solo la prima volta (premere di nuovo il tasto non deve salvare come "com'era"
+// i valori già messi da Tasso).
+func salvaDriverPrima() {
+	if _, ok := regDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvPrimaRicerca); ok {
+		return
+	}
+	so, ok := regDword(registry.LOCAL_MACHINE, drvSearchKey, "SearchOrderConfig")
+	if !ok {
+		so = drvNonCera
+	}
+	pm, ok := regDword(registry.LOCAL_MACHINE, drvMetaKey, "PreventDeviceMetadataFromNetwork")
+	if !ok {
+		pm = drvNonCera
+	}
+	if setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvPrimaIcone, pm) == nil {
+		_ = setDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvPrimaRicerca, so)
+	}
 }
-Say 'Faccio cercare a Windows i driver mancanti...'
-[void](Run-Hidden 'pnputil.exe' '/scan-devices')
-Start-Sleep -Seconds 3
-if ($id) {
-  $e = Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.PNPDeviceID -eq $id } | Select-Object -First 1
-  if ($e -and [int]$e.ConfigManagerErrorCode -eq 0) { Say 'Fatto: ora la periferica funziona.' }
-  elseif ($e) { Say ('La periferica ha ancora un problema (codice ' + $e.ConfigManagerErrorCode + '). Prova "Cerca driver nuovi" qui sopra o il sito del produttore.') }
-  else { Say 'Fatto. Se la periferica è scollegata, ricollegala.' }
-} else { Say 'Fatto.' }
-`
+
+func dimenticaDriverPrima() {
+	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, registry.SET_VALUE); err == nil {
+		_ = k.DeleteValue(drvPrimaRicerca)
+		_ = k.DeleteValue(drvPrimaIcone)
+		k.Close()
+	}
+}
+
+// rimettiDriverPrima: rimette i due valori salvati. cera = c'era il "com'era" salvato; rimessi = Windows
+// li ha accettati (S10, 3.3.3: prima diceva true anche se Windows rifiutava). Il "com'era" si cancella
+// solo se Windows ha accettato i valori di prima.
+func rimettiDriverPrima() (cera, rimessi bool) {
+	so, ok := regDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvPrimaRicerca)
+	if !ok {
+		return false, false
+	}
+	pm, okPm := regDword(registry.LOCAL_MACHINE, `SOFTWARE\Tasso`, drvPrimaIcone)
+	rimetti := func(path, name string, v uint32) bool {
+		if v == drvNonCera {
+			k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.SET_VALUE)
+			if err != nil {
+				return err == registry.ErrNotExist
+			}
+			defer k.Close()
+			if err := k.DeleteValue(name); err != nil && err != registry.ErrNotExist {
+				return false
+			}
+			return true
+		}
+		return setDword(registry.LOCAL_MACHINE, path, name, v) == nil
+	}
+	tutto := rimetti(drvSearchKey, "SearchOrderConfig", so)
+	if okPm {
+		tutto = rimetti(drvMetaKey, "PreventDeviceMetadataFromNetwork", pm) && tutto
+	}
+	if tutto {
+		dimenticaDriverPrima()
+	}
+	return true, tutto
+}

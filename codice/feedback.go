@@ -269,21 +269,51 @@ func sendFeedback(kind, text, contact, pc string, photos []string, stars int, pu
 
 // feedbackMailOpen apre l'email già scritta (le foto si allegano a mano).
 func feedbackMailOpen(kind, text, pc string) string {
+	// 3.3.3: il ripiego per email aggiunge le stelline al testo: oltre 3000 caratteri fbCheck lo
+	// rifiutava e l'email non si apriva. L'email ne porta comunque 1500: taglio prima del controllo.
+	text = strings.TrimSpace(strings.ToValidUTF8(text, ""))
+	if utf8.RuneCountInString(text) > 1500 {
+		text = string([]rune(text)[:1500]) + "…"
+	}
 	kind, text, _, pc, err := fbCheck(kind, text, "", pc, nil)
 	if err != nil {
 		return err.Error()
 	}
-	if utf8.RuneCountInString(text) > 1500 {
-		text = string([]rune(text)[:1500]) + "…"
-	}
-	body := text
-	if pc != "" {
-		body += "\n\n---\n" + pc
-	}
-	body += "\nTasso " + appVersion
-	u := "mailto:" + feedbackMail + "?subject=" + url.PathEscape("Tasso "+appVersion+" · "+trGo(fbKinds[kind])) + "&body=" + url.PathEscape(body)
+	u := mailtoFeedback(kind, text, pc)
 	openURL(u)
 	return "ok"
+}
+
+// mailtoFeedback (G3-8): l'indirizzo mailto: al massimo di 1.800 caratteri GIÀ codificati (ogni spazio
+// diventa %20 e ogni lettera accentata 6 caratteri: 1.500 caratteri di testo erano 2.000-3.000, e Windows
+// oltre i 2.000 circa non apre l'email). Si tolgono parole in fondo al testo e si mette "…".
+func mailtoFeedback(kind, text, pc string) string {
+	// 3.3.3: PathEscape lasciava "&", "=" e "+" come sono: con una "&" nel messaggio l'email si
+	// apriva tagliata lì. QueryEscape li codifica; il suo "+" per lo spazio in mailto non vale: %20.
+	esc := func(x string) string { return strings.ReplaceAll(url.QueryEscape(x), "+", "%20") }
+	fai := func(t, pc string) string {
+		body := t
+		if pc != "" {
+			body += "\n\n---\n" + pc
+		}
+		body += "\nTasso " + appVersion
+		return "mailto:" + feedbackMail + "?subject=" + esc("Tasso "+appVersion+" · "+trGo(fbKinds[kind])) + "&body=" + esc(body)
+	}
+	const limite = 1800
+	u := fai(text, pc)
+	r := []rune(text)
+	for len(u) > limite && len(r) > 0 {
+		n := len(r) - max(1, len(r)/10) // un decimo alla volta, poi fino all'ultima parola intera
+		if i := strings.LastIndexAny(string(r[:n]), " \n\t"); i > 0 {
+			n = utf8.RuneCountInString(string(r[:n])[:i])
+		}
+		r = r[:n]
+		u = fai(strings.TrimSpace(string(r))+"…", pc)
+	}
+	if len(u) > limite { // anche senza testo è troppo lungo: niente dati del PC
+		u = fai(strings.TrimSpace(string(r))+"…", "")
+	}
+	return u
 }
 
 func feedbackAsked() string {

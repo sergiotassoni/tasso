@@ -193,6 +193,11 @@ func FilmDaFinestra(exe, titolo string) (servizio, nome string) {
 			if s == "" {
 				continue
 			}
+			// G2: "netflix - Cerca con Google", "Netflix - Wikipedia": il nome del servizio per primo, poi un
+			// trattino e un altro sito. I servizi veri scrivono "Servizio | Titolo" o "Servizio: Titolo".
+			if i == 0 && len(p) > 1 && pulisciNome(p[1]) != "" && !dopoBarraODuePunti(titolo, x) {
+				continue
+			}
 			if i > 0 { // "Stranger Things | Netflix"
 				nome = pulisciNome(p[i-1])
 			}
@@ -281,4 +286,14 @@ func FilmDalleFinestre(app, titolo, artista, stato string, ff []FinestraFilm) (s
 		}
 	}
 	return "", ""
+}
+
+// dopoBarraODuePunti: nel titolo, subito dopo il nome del servizio, c'è " | " o ": ".
+func dopoBarraODuePunti(titolo, servizio string) bool {
+	i := strings.Index(titolo, servizio)
+	if i < 0 {
+		return false
+	}
+	resto := strings.TrimLeft(titolo[i+len(servizio):], " ")
+	return strings.HasPrefix(resto, "|") || strings.HasPrefix(resto, ":")
 }

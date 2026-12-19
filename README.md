@@ -2,7 +2,7 @@
 
 **Pulisce, ripara e spinge il tuo PC. In un clic.**
 
-Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). Si installa con un solo file, **TassoSetup.exe**, che può mettere anche **Tasso Zip** e **Tasso PDF**. Parla **italiano, inglese, spagnolo, francese e tedesco**: la lingua si sceglie nell'installatore o in Impostazioni.
+Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). Versione attuale: **3.3.3**. Si installa con un solo file, **TassoSetup.exe**, che può mettere anche **Tasso Zip 1.3.6** e **Tasso PDF 1.1.6**. Parla **italiano, inglese, spagnolo, francese e tedesco**: la lingua si sceglie nell'installatore o in Impostazioni.
 
 🇬🇧 *English below.*
 
@@ -33,23 +33,24 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 - 🏝️ **Tasso Island** (3.3): una piccola isola sul bordo dello schermo con numeri veri del PC, musica, notifiche e i tuoi pannelli. Si apre passandoci sopra con il mouse o con Ctrl+Alt+B. Notifiche, giochi gratis e offerte sono spenti all'inizio.
 - 🗜️ **Tasso Zip** e 📄 **Tasso PDF**: comprimere ed estrarre file; aprire, modificare, unire e firmare i PDF (con l'immagine della tua firma, non con la firma digitale).
 - 🔎 **Rileva i problemi**: un clic e Tasso controlla il PC in circa un minuto (stampanti, internet, Word, Excel, Outlook, OneDrive, periferiche, Windows e giochi: solo le cose della modalità che usi). Non cambia niente: ti mostra solo i problemi trovati davvero, ognuno con il suo **Risolvi**.
-- 💼 **109 problemi dell'ufficio** risolti con un pulsante, divisi in gruppi e con la ricerca: stampanti, Wi-Fi, VPN, Word, Excel, Outlook, Teams, riunioni, OneDrive, tastiera, schermo…
-- ⬆️ **Aggiorna con un clic**: quando esce una versione nuova, Tasso te lo dice e si aggiorna da solo.
+- 💼 **109 problemi del lavoro**: Tasso li controlla e quasi tutti li risolve con un clic, divisi in gruppi e con la ricerca: stampanti, Wi-Fi, VPN, Word, Excel, Outlook, Teams, riunioni, OneDrive, tastiera, schermo…
+- ⬆️ **Aggiorna con un clic**: quando esce una versione nuova, Tasso te lo dice; aggiorni con un clic (o da solo, se lo scegli nelle Impostazioni). Le tue impostazioni restano.
 - 🧹 **Pulizia a 5 livelli**: Classica, Normale, Media, Profonda, Eccezionale, con **pulizia programmata** ogni 1 o 2 settimane (anche Profonda o Eccezionale, se le vuoi) e **voto al PC** da 1 a 100 prima e dopo.
 - 🎮 **Giochi**: **profilo gioco** con un interruttore che resta acceso anche dopo il riavvio, **potenza per ogni gioco**, **ping ai server dei giochi**, Regola con Tasso, comandi gaming spiegati in parole semplici, pannellino in gioco, autoclick, libreria Steam/Epic/Riot.
-- 🔧 **Risolvi problemi**: audio, internet, Windows Update, stampante e **27 problemi dei giocatori** con un pulsante (scatti, pochi FPS, ping alto, gioco che non parte, Steam/Epic, schermo nero, controller e cuffie, Xbox e Game Pass, anti-cheat, Discord).
+- 🔧 **Risolvi problemi**: audio, internet, Windows Update, stampante e i **problemi più comuni dei giocatori** con un pulsante (scatti, ping alto, gioco che non parte, Steam/Epic, schermo nero, controller e cuffie, Xbox e Game Pass, anti-cheat, Discord).
 - 🔌 **Driver di tutto il PC**: scheda video AMD Radeon, NVIDIA o Intel, audio, mouse, tastiera, rete… da Windows Update e dai siti ufficiali.
 - 📦 **Programmi**: aggiornamento con winget, disinstallazione completa, app preinstallate, icone vere.
 - 📂 **File**: doppi e grandi anche su altri dischi, distruggi file.
 - 🔑 **Portachiavi**: password cifrate solo sul PC, con PIN da 4 a 12 numeri o senza PIN.
-- ↩️ **Torna indietro**: tutto quello che Tasso cambia resta anche dopo il riavvio, e torna com'era solo quando lo decidi tu.
-- 🌐 **La tua connessione** con consigli utili (rete a 5 GHz, segnale, cavo), 🩺 **Salute del PC**, 💬 **Stato del PC su Discord**, 🎨 **20 temi** (11 per il Gaming e 9 per l'Ufficio).
+- ↩️ **Torna indietro**: prima di cambiare qualcosa in Windows, Tasso salva com'era. Quasi ogni modifica si rimette com'era con un tasto; se Tasso non riesce a salvare com'era, non cambia niente.
+- 🌐 **La tua connessione** con consigli utili (rete a 5 GHz, segnale, cavo), 🩺 **Salute del PC**, 💬 **Stato del PC su Discord**, 🎨 **temi scuri** per il Gaming e **9 temi** per l'Ufficio.
 
 ## Versioni
 
 | Versione | Novità |
 |---|---|
-| **3.3.2** | **Tasso Telecomando**: usi il PC dal telefono sulla Wi-Fi di casa, senza app (spento finché non lo accendi tu). Isola più veloce: i valori compaiono subito e non balla più quando cambia misura. Film e serie nell'isola con il loro nome (Netflix, Prime Video, Disney+, Paramount+). Carte dei giochi gratis e in offerta più leggibili. Boost per partite più stabili, che si rimette sempre com'era (anche da solo dopo 30 minuti senza giochi), con il Test Boost per misurare se aiuta. Aggiornamenti dei programmi con la barra, il perché di quelli che non si aggiornano e il pulsante "Escludi". **Tasso Zip 1.3.5** e **Tasso PDF 1.1.5** nello stesso installatore. Il collegamento si chiama "Tasso". |
+| **3.3.3** | **Versione di correzioni.** "Rimetti com'era" più sicuro: se Tasso non riesce a salvare com'era, non cambia niente. Boost e Test Boost più onesti, isola più leggera, tante piccole correzioni a Telecomando, pulizie, giochi, installatore e traduzioni. Più privacy: nei registri di Tasso non finisce più il nome del tuo utente di Windows. **Tasso Zip 1.3.6** e **Tasso PDF 1.1.6** nello stesso installatore. |
+| 3.3.2 | **Tasso Telecomando**: usi il PC dal telefono sulla Wi-Fi di casa, senza app (spento finché non lo accendi tu). Isola più veloce: i valori compaiono subito e non balla più quando cambia misura. Film e serie nell'isola con il loro nome (Netflix, Prime Video, Disney+, Paramount+). Carte dei giochi gratis e in offerta più leggibili. Boost che chiude sincronizzazione e chat mentre giochi e torna com'era con "Rimetti com'era", chiudendo Tasso o dopo 30 minuti senza giochi, con il Test Boost per misurare se aiuta sul tuo PC. Aggiornamenti dei programmi con la barra, il perché di quelli che non si aggiornano e il pulsante "Escludi". **Tasso Zip 1.3.5** e **Tasso PDF 1.1.5** nello stesso installatore. Il collegamento si chiama "Tasso". |
 | **3.3.1** | Il **Tasso vivo** nell'isola, che cambia faccia secondo quello che succede (si spegne nelle impostazioni dell'isola). Isola nera piena solo per chi installa adesso: chi aggiorna tiene le sue scelte. Notifiche dell'isola più ordinate (al massimo 30, vanno via da sole dopo 2 ore, niente doppioni). Un tocco su "Serve HWiNFO aperto" apre HWiNFO, se è installato. Nell'isola gli ultimi 5 giochi più "Tutti". **Tasso Zip 1.3.4** e **Tasso PDF 1.1.4** nello stesso installatore, con finestre al centro e della misura giusta. Tante correzioni grafiche e di traduzione. |
 | **3.3** | **Tasso Island** sul bordo dello schermo. Traduttore dei giochi (Beta) migliorato e spento finché non lo scegli. Giochi gratis e in offerta (Epic Games, Steam, GOG). Temperatura del processore da HWiNFO, LibreHardwareMonitor o OpenHardwareMonitor. Sospensione ed energia nelle Impostazioni. Un solo installatore con **Tasso Zip 1.3.3** e **Tasso PDF 1.1.3**. Alla prima apertura Tasso chiede **una volta** se vuoi che si apra subito, senza la domanda di Windows ogni volta (si cambia poi nelle Impostazioni; l'installatore non lo decide da solo). **Tolto il bot di Discord** (il comando `!stato`): il report su Discord con l'indirizzo (webhook) del tuo canale resta, in Impostazioni. |
 | 3.2 | **Ottimizza tutto** con la misura prima e dopo, biglietto con il risultato, Tasso ti chiama per nome, Modalità riunione sulla Home, sfondi abbinati al tema, nuovo Voto al PC, Fai aiutare un amico. |
@@ -73,7 +74,7 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 
 **Cleans, repairs and boosts your PC. In one click.**
 
-Tasso is a free program for **Windows 10 and 11** (64-bit). It installs with a single file, **TassoSetup.exe**, which can also add **Tasso Zip** and **Tasso PDF**. It speaks **English, Italian, Spanish, French and German**: pick the language in the installer or in Settings.
+Tasso is a free program for **Windows 10 and 11** (64-bit). Current version: **3.3.3**. It installs with a single file, **TassoSetup.exe**, which can also add **Tasso Zip 1.3.6** and **Tasso PDF 1.1.6**. It speaks **English, Italian, Spanish, French and German**: pick the language in the installer or in Settings.
 
 👉 **[Download Tasso from the website](https://sergiotassoni.github.io/tasso/en/#scarica)** (or from the [releases page on GitHub](https://github.com/sergiotassoni/tasso/releases))
 
@@ -83,7 +84,9 @@ Tasso is a free program for **Windows 10 and 11** (64-bit). It installs with a s
 
 For offices: `TassoSetup.exe /S` installs with no windows and `"Disinstalla Tasso.exe" /S` removes it.
 
-**New in 3.3.2:** Tasso Remote: use your PC from your phone on your home Wi-Fi, no app needed (off until you turn it on); a faster island, with values shown right away and no more jumping when its size changes; movies and series on the island with their name (Netflix, Prime Video, Disney+, Paramount+); easier-to-read free games and deals cards; Boost for steadier games, which always puts everything back (also by itself after 30 minutes without games), with Test Boost to measure whether it helps; program updates with a progress bar, the reason why some programs do not update and an "Exclude" button; Tasso Zip 1.3.5 and Tasso PDF 1.1.5 in the same installer; the shortcut is called "Tasso".
+**New in 3.3.3:** a fixes release: safer "put it back as it was" (if Tasso cannot save how things were, it changes nothing); more honest Boost and Test Boost; a lighter island; many small fixes to Remote, cleaning, games, installer and translations; more privacy: your Windows user name no longer ends up in Tasso's logs; Tasso Zip 1.3.6 and Tasso PDF 1.1.6 in the same installer.
+
+**New in 3.3.2:** Tasso Remote: use your PC from your phone on your home Wi-Fi, no app needed (off until you turn it on); a faster island, with values shown right away and no more jumping when its size changes; movies and series on the island with their name (Netflix, Prime Video, Disney+, Paramount+); easier-to-read free games and deals cards; Boost, which closes sync and chat apps while you play and goes back to normal with "Put it back", when you close Tasso, or after 30 minutes without games, with Test Boost to measure whether it helps on your PC; program updates with a progress bar, the reason why some programs do not update and an "Exclude" button; Tasso Zip 1.3.5 and Tasso PDF 1.1.5 in the same installer; the shortcut is called "Tasso".
 
 **New in 3.3.1:** Living Tasso on the island, who changes face depending on what happens (you can turn it off in the island settings); a solid black island only for new installs, while those who update keep their choices; tidier island notifications (at most 30, they go away by themselves after 2 hours, no duplicates); one tap on "Needs HWiNFO open" opens HWiNFO, if it is installed; the last 5 games plus "All" on the island; Tasso Zip 1.3.4 and Tasso PDF 1.1.4 in the same installer, with windows centered and the right size; many visual and translation fixes.
 

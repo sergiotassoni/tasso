@@ -34,7 +34,8 @@ func init() {
 				ac := haAntiCheat(c)
 				cosa := "si può tradurre dentro il gioco (se è Unity) o sullo schermo"
 				if ac {
-					cosa = "ANTI-CHEAT: Applica traduce sullo schermo; dentro il gioco solo spuntando 'Ho capito il rischio di ban'"
+					// 3.3.3: la spunta "rischio di ban" non c'è più: con l'anti-cheat mai file dentro il gioco
+					cosa = "ANTI-CHEAT: Applica traduce solo sullo schermo, mai file dentro il gioco"
 				}
 				fmt.Fprintf(&b, "%-45s anti-cheat=%-5v %s\n", v.Name(), ac, cosa)
 			}

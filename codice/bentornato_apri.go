@@ -43,12 +43,13 @@ func apriBentornatoAllAvvio(partitoNascosto, puliziaAutomatica bool) {
 		time.Sleep(7 * time.Second)
 		for i := 0; i < 40; i++ {
 			setMu.Lock()
-			gaming := settings.Mode == "gaming"
+			// 3.3.3: anche la modalità FPS è da gioco, e conta anche una partita col Boost (giocoAperto)
+			gaming := settings.Mode == "gaming" || settings.Mode == "fps"
 			setMu.Unlock()
 			schermo := primoPianoSchermoIntero()
 			gioco := false
 			if gaming && !schermo {
-				gioco = runningGame() != ""
+				gioco = giocoAperto()
 			}
 			if bentornatoFinestra(true, true, false, schermo, gaming, gioco) == bentFinestraApri {
 				if wv != nil {

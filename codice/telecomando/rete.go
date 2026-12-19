@@ -52,21 +52,41 @@ func schedaVirtuale(nome string) bool {
 	return false
 }
 
+// schedaVPN (3.3.3, P15): schede di VPN e reti "sovrapposte" (Tailscale, WireGuard, ZeroTier...): il
+// telefono di casa non c'è, ci sono altri PC della VPN. Il telecomando non ascolta mai lì.
+func schedaVPN(nome string) bool {
+	n := strings.ToLower(nome)
+	for _, p := range []string{"tap-", "tun", "wintun", "wireguard", "zerotier", "hamachi", "tailscale",
+		"vpn", "nordlynx", "openvpn", "anyconnect", "fortinet", "forticlient", "globalprotect", "pangp",
+		"cloudflare warp", "mullvad", "radmin"} {
+		if strings.Contains(n, p) {
+			return true
+		}
+	}
+	return false
+}
+
 // ScegliIP sceglie l'indirizzo su cui ascoltare: deve essere privato. Se preferito (l'indirizzo
-// che Windows usa per uscire, vedi IPDiUscita) è tra i candidati privati vince lui; se no il primo
-// di una scheda vera (Wi-Fi, Ethernet), preferendo 192.168 (le reti di casa) a 10 e 172.
-// nil = nessuna rete di casa.
+// che Windows usa per uscire, vedi IPDiUscita) è tra i candidati privati vince lui, ma solo se è di
+// una scheda vera (3.3.3, P15: con una VPN accesa l'uscita è la VPN); se no il primo di una scheda vera
+// (Wi-Fi, Ethernet), preferendo 192.168 (le reti di casa) a 10 e 172. Le schede di VPN non si scelgono
+// mai. nil = nessuna rete di casa.
 func ScegliIP(c []Candidato, preferito net.IP) net.IP {
 	var priv []Candidato
+	vere := false
 	for _, x := range c {
-		if x.IP == nil || !IPPrivato(x.IP) {
+		if x.IP == nil || !IPPrivato(x.IP) || schedaVPN(x.Scheda) {
 			continue
 		}
 		priv = append(priv, x)
+		if !schedaVirtuale(x.Scheda) {
+			vere = true
+		}
 	}
 	if preferito != nil && IPPrivato(preferito) {
 		for _, x := range priv {
-			if x.IP.Equal(preferito) {
+			// una scheda virtuale (Hyper-V con switch esterno) vince solo se non c'è nessuna scheda vera
+			if x.IP.Equal(preferito) && (!schedaVirtuale(x.Scheda) || !vere) {
 				return x.IP.To4()
 			}
 		}

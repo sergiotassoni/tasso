@@ -51,48 +51,55 @@ var (
 	ggOffAt   time.Time
 	ggErrG    []string // negozi che non hanno risposto
 	ggErrO    []string
+	ggLangG   string // lingua dei titoli letti (G3-13): cambiando lingua si rileggono
+	ggLangO   string
 )
 
 // giochiGratis: la lista (letta al massimo ogni ora; fresca=true la rilegge subito).
 func giochiGratis(fresca bool) map[string]interface{} {
+	lang := curLang() // prima di ggMu: curLang prende setMu
 	ggMu.Lock()
-	vecchia := fresca || ggGratAt.IsZero() || time.Since(ggGratAt) > time.Hour || prossimaFine(ggGratis).Before(time.Now()) ||
+	vecchia := fresca || ggLangG != lang || ggGratAt.IsZero() || time.Since(ggGratAt) > time.Hour || prossimaFine(ggGratis).Before(time.Now()) ||
 		(len(ggErrG) > 0 && time.Since(ggGratAt) > 10*time.Minute) // un negozio non ha risposto: riprovo presto
 	ggMu.Unlock()
 	if vecchia {
 		l, errs := leggiNegozi(map[string]func() ([]giocoNegozio, error){"Epic": epicGratisGiochi, "Steam": steamGratis, "GOG": gogGratis})
 		ggMu.Lock()
 		l = tieniNonRisposti(l, ggGratis, errs)
-		ggGratis, ggErrG, ggGratAt = l, errs, time.Now()
+		ggGratis, ggErrG, ggGratAt, ggLangG = l, errs, time.Now(), lang
 		ggMu.Unlock()
 		go preparaCopertineGratis(l)
 	}
 	ggMu.Lock()
 	defer ggMu.Unlock()
-	return map[string]interface{}{"lista": ancoraAttivi(ggGratis), "errori": ggErrG, "letta": ggGratAt.Unix(), "app": negoziApp()}
+	return map[string]interface{}{"lista": ancoraAttivi(ggGratis), "errori": ggErrG, "letta": ggGratAt.Unix(), "app": negoziApp(), "negozio": "IT"}
 }
 
 // giochiInOfferta: le offerte di Steam e GOG (lette al massimo ogni ora).
 func giochiInOfferta(fresca bool) map[string]interface{} {
+	lang := curLang() // prima di ggMu: curLang prende setMu
 	ggMu.Lock()
-	vecchia := fresca || ggOffAt.IsZero() || time.Since(ggOffAt) > time.Hour || (len(ggErrO) > 0 && time.Since(ggOffAt) > 10*time.Minute)
+	vecchia := fresca || ggLangO != lang || ggOffAt.IsZero() || time.Since(ggOffAt) > time.Hour || (len(ggErrO) > 0 && time.Since(ggOffAt) > 10*time.Minute)
 	ggMu.Unlock()
 	if vecchia {
 		l, errs := leggiNegozi(map[string]func() ([]giocoNegozio, error){"Steam": steamOfferte, "GOG": gogOfferte})
 		ggMu.Lock()
 		l = tieniNonRisposti(l, ggOfferte, errs)
-		ggOfferte, ggErrO, ggOffAt = l, errs, time.Now()
+		ggOfferte, ggErrO, ggOffAt, ggLangO = l, errs, time.Now(), lang
 		ggMu.Unlock()
 		go preparaCopertineGratis(offertePerIsola(l)) // le copertine delle offerte che l'isola mostra
 	}
 	ggMu.Lock()
 	defer ggMu.Unlock()
-	return map[string]interface{}{"lista": ancoraAttivi(ggOfferte), "errori": ggErrO, "letta": ggOffAt.Unix(), "app": negoziApp()}
+	return map[string]interface{}{"lista": ancoraAttivi(ggOfferte), "errori": ggErrO, "letta": ggOffAt.Unix(), "app": negoziApp(), "negozio": "IT"}
 }
 
 // tieniNonRisposti: se un negozio questa volta non risponde, tengo i suoi giochi letti prima
 // (ancoraAttivi toglie comunque quelli scaduti) invece di farli sparire per un'ora.
 func tieniNonRisposti(nuovi, prima []giocoNegozio, errs []string) []giocoNegozio {
+	if len(errs) == 0 {
+		return nuovi
+	}
 	for _, n := range errs {
 		for _, g := range prima {
 			if g.Negozio == n {
@@ -100,6 +107,9 @@ func tieniNonRisposti(nuovi, prima []giocoNegozio, errs []string) []giocoNegozio
 			}
 		}
 	}
+	// V1 (3.3.3, V05-4): sempre l'ordine Epic, Steam, GOG (come leggiNegozi), anche con i giochi tenuti
+	ordine := map[string]int{"Epic": 0, "Steam": 1, "GOG": 2}
+	sort.SliceStable(nuovi, func(i, j int) bool { return ordine[nuovi[i].Negozio] < ordine[nuovi[j].Negozio] })
 	return nuovi
 }
 
@@ -184,9 +194,39 @@ func epicGratisGiochi() ([]giocoNegozio, error) {
 
 var steamAppDaLogo = regexp.MustCompile(`/(?:apps|subs|bundles)/([0-9]{1,10})/`)
 
+// 3.3.3 (G3-13): i titoli nella lingua di Tasso. Il negozio resta quello italiano (prezzi in euro,
+// "negozio" = "IT" nella risposta): la pagina può scrivere "prezzi del negozio italiano".
+func steamLingua(l string) string {
+	switch l {
+	case "en":
+		return "english"
+	case "es":
+		return "spanish"
+	case "fr":
+		return "french"
+	case "de":
+		return "german"
+	}
+	return "italian"
+}
+
+func gogLocale(l string) string {
+	switch l {
+	case "en":
+		return "en-US"
+	case "es":
+		return "es-ES"
+	case "fr":
+		return "fr-FR"
+	case "de":
+		return "de-DE"
+	}
+	return "it-IT"
+}
+
 // steamGratis: i giochi scontati al 100% (gratis da tenere) dalla ricerca del negozio di Steam.
 func steamGratis() ([]giocoNegozio, error) {
-	b, err := httpGet("https://store.steampowered.com/search/results/?maxprice=free&specials=1&category1=998&json=1&cc=it&l=italian", 2<<20, 20*time.Second)
+	b, err := httpGet("https://store.steampowered.com/search/results/?maxprice=free&specials=1&category1=998&json=1&cc=it&l="+steamLingua(curLang()), 2<<20, 20*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +256,7 @@ func steamGratis() ([]giocoNegozio, error) {
 
 // steamOfferte: la vetrina delle offerte del negozio di Steam (prezzi in euro per l'Italia).
 func steamOfferte() ([]giocoNegozio, error) {
-	b, err := httpGet("https://store.steampowered.com/api/featuredcategories/?cc=it&l=italian", 4<<20, 20*time.Second)
+	b, err := httpGet("https://store.steampowered.com/api/featuredcategories/?cc=it&l="+steamLingua(curLang()), 4<<20, 20*time.Second)
 	if err != nil {
 		return nil, err
 	}
@@ -287,7 +327,7 @@ type gogProdotto struct {
 var gogPerc = regexp.MustCompile(`([0-9]{1,3})`)
 
 func gogCatalogo(filtro string) ([]gogProdotto, error) {
-	q := "https://catalog.gog.com/v1/catalog?limit=24&productType=in:game,pack&countryCode=IT&locale=it-IT&currencyCode=EUR&" + filtro
+	q := "https://catalog.gog.com/v1/catalog?limit=24&productType=in:game,pack&countryCode=IT&locale=" + gogLocale(curLang()) + "&currencyCode=EUR&" + filtro
 	b, err := httpGet(q, 4<<20, 20*time.Second)
 	if err != nil {
 		return nil, err
@@ -380,6 +420,9 @@ func gogPrezzo(s string) string {
 
 // ---------------------------------------------------------------- aprire
 
+// 3.3.3: pagine del negozio Epic in tutte le lingue di Tasso.
+var epicPaginaRe = regexp.MustCompile(`^/(it|en-US|es-ES|fr|de)/(p/(.+)|free-games)$`)
+
 // apriGiocoNegozio: il clic su un gioco gratis o in offerta. Se c'è l'app del negozio si apre
 // lì (Steam, Epic), altrimenti la pagina del negozio nel browser. Solo indirizzi dei negozi.
 func apriGiocoNegozio(u string) string {
@@ -398,8 +441,9 @@ func apriGiocoNegozio(u string) string {
 			return "ok"
 		}
 	case "store.epicgames.com":
-		if strings.HasPrefix(p.Path, "/it/p/") || p.Path == "/it/free-games" {
-			if s := strings.TrimPrefix(p.Path, "/it/p/"); epicInstallato() && s != p.Path && slugOk(s) {
+		// 3.3.3: anche le pagine Epic nelle altre lingue (en-US, es-ES, fr, de), non solo /it/.
+		if m := epicPaginaRe.FindStringSubmatch(p.Path); m != nil {
+			if s := m[3]; epicInstallato() && s != "" && slugOk(s) {
 				openURL("com.epicgames.launcher://store/p/" + s)
 				return "ok"
 			}

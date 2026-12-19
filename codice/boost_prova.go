@@ -1,15 +1,19 @@
 package main
 
-// "Test Boost" (3.3.2): con il gioco aperto misura 60 secondi SENZA Boost e 60 secondi CON il Boost
-// (dopo l'accensione scarta i primi 10 secondi: il tempo che priorità e memoria si sistemino),
-// con lo stesso misuratore di FPS di sempre (PresentMon, fpsMeasure in boost.go), e mostra il confronto
-// onesto (fpsCompare con boostpiu.Giudizio, giro 9: tra -10% e +5% "Nessuna differenza misurabile";
-// i numeri veri nei "Dettagli" della finestra). Serve al collaudo sul PC
-// vero. Alla fine il Boost resta acceso: si spegne con "Rimetti com'era" o da solo. Se il test si
-// annulla, il Boost torna com'era prima del test; il Boost automatico e la scheda video non si toccano.
+// "Test Boost" (3.3.2, rifatto nella 3.3.3 per P24 e P91): con il gioco aperto misura 4 giri da 45 secondi,
+// SENZA, CON, SENZA, CON il Boost (dopo ogni cambio un'attesa scartata), con lo stesso misuratore di FPS di
+// sempre (PresentMon, fpsMeasureCtx in boost.go), e dà un giudizio onesto (boostpiu.GiudizioGiri): stima che
+// annulla la deriva, soglia uguale nei due sensi legata al rumore, prima i cali e gli scatti, "rifallo" se
+// il gioco è cambiato troppo; i numeri veri nei "Dettagli" della finestra. Durante i giri il Boost tocca
+// solo le parti che valgono subito. MAI MENO FPS (P91): se con il Boost va peggio, Tasso lo spegne e non
+// lo accende più con quel gioco (finché non rifai il test). Se no il Boost resta acceso: si spegne con
+// "Rimetti com'era" o da solo. Se il test si annulla, il Boost torna com'era prima del test; il Boost
+// automatico e la scheda video non si toccano.
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -18,19 +22,24 @@ import (
 	"tasso/boostpiu"
 )
 
-// Tempi del Test Boost (decisi con Sergio): 60 s per misura, 10 s per tornare nel gioco prima della
-// prima misura e 10 s di riscaldamento scartati dopo l'accensione del Boost. In tutto circa 2 minuti e mezzo.
+// Tempi del Test Boost. 3.3.3 (P24, E7 M1): 4 giri da 45 s (senza, con, senza, con) e un'attesa scartata
+// dopo ogni cambio: 15 s dopo l'accensione, 30 s dopo uno spegnimento (riapre programmi, riaccende la
+// ricerca), 45 s se all'inizio il Boost era acceso. 10 s per tornare nel gioco prima del primo giro.
+// In tutto circa 4 minuti.
 const (
-	provaSecondi       = 60
+	provaSecondi       = 45
 	provaAttesa        = 10
-	provaRiscaldamento = 10
+	provaRiscaldamento = 15
+	provaCalmaGiro     = 30
+	provaCalma         = 45
+	provaFotogrammiMin = 1000 // un giro vale solo con almeno 1000 fotogrammi
 )
 
 // provaAnnullata: la frase per un test fermato perché il gioco si è chiuso o non era più davanti.
 const provaAnnullata = "Test annullato: il gioco si è chiuso o non è più davanti. Riapri il gioco, tienilo davanti per tutto il test e riprova."
 
-// msgProvaTrovato: il gioco è tornato davanti dopo l'attesa: parte il test (10 s e poi la misura).
-const msgProvaTrovato = "Gioco trovato. Test Boost: dura circa 2 minuti e mezzo. Resta in gioco e gioca normalmente, sempre nella stessa zona: fra 10 secondi misuro 60 secondi SENZA Boost. Un bip quando inizio, due quando ho finito."
+// msgProvaTrovato: il gioco è tornato davanti dopo l'attesa: parte il test (minuti, attesa, secondi di misura).
+const msgProvaTrovato = "Gioco trovato. Test Boost: dura circa %d minuti. Resta in gioco e gioca normalmente, sempre nella stessa zona: fra %d secondi misuro %d secondi SENZA Boost (giro 1 di 4). Un bip quando inizia ogni misura, due quando finisce."
 
 // provaFerma: durante l'attesa del gioco Tasso è stato spento o messo in Ufficio: niente test.
 func provaFerma() bool {
@@ -245,81 +254,190 @@ func boostProva() {
 		}
 		return m != ""
 	}
+	// P24 (E7-3): una misura automatica del Boost in corso si ferma (e non entra nella cronologia)
+	fermaMisuraAuto()
+	attesa0 := provaAttesa
 	if attivo {
+		// P24 (E7-1): spegnere il Boost riapre programmi e riaccende la ricerca: il PC lavora di più per un
+		// po'. Aspetto che si calmi, se no la misura "senza" pende a favore del Boost.
+		attesa0 = provaCalma
 		boostProvaManda("spengo", "Spengo il Boost per la misura senza Boost. Boost automatico e scheda video scelta restano come li hai messi.", nil)
+		msgs := boostOffProva()
+		emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+	}
+	// la misura automatica fermata libera il misuratore in un attimo: la aspetto (al massimo 5 s)
+	for n := 0; n < 50; n++ {
+		if fpsMu.TryLock() {
+			fpsMu.Unlock()
+			break
+		}
+		if !provaAspetta(ctx, 100*time.Millisecond) {
+			break
+		}
+	}
+	if fermato() {
+		return
+	}
+	// P24 (E7 M1): 4 giri alternati S1 C1 S2 C2, con un'attesa scartata dopo ogni cambio.
+	giri := []struct {
+		con    bool
+		attesa int
+		msg    string
+	}{
+		{false, attesa0, ""},
+		{true, provaRiscaldamento, "Boost acceso. Aspetto %d secondi che si sistemi, poi misuro %d secondi CON il Boost (giro 2 di 4): resta in gioco, sempre nella stessa zona."},
+		{false, provaCalmaGiro, "Boost spento. Aspetto %d secondi che il PC si calmi, poi misuro %d secondi SENZA Boost (giro 3 di 4): resta in gioco, sempre nella stessa zona."},
+		{true, provaRiscaldamento, "Boost acceso. Aspetto %d secondi che si sistemi, poi misuro %d secondi CON il Boost (giro 4 di 4): resta in gioco, sempre nella stessa zona."},
+	}
+	var misure [4]*fpsResult
+	for n, g := range giri {
+		msg := fmt.Sprintf(g.msg, g.attesa, provaSecondi)
+		switch {
+		case n == 0:
+			msg = fmt.Sprintf("Test Boost: dura circa %d minuti. Torna nel gioco, resta in gioco e gioca normalmente, sempre nella stessa zona. Fra %d secondi misuro %d secondi SENZA Boost (giro 1 di 4). Un bip quando inizia ogni misura, due quando finisce.", provaMinuti(attesa0), g.attesa, provaSecondi)
+			if aspettato { // sei già nel gioco: la frase senza il ritorno nel gioco
+				msg = fmt.Sprintf(msgProvaTrovato, provaMinuti(attesa0), g.attesa, provaSecondi)
+			}
+		case g.con:
+			// G11-01: prima di accendere, Tasso deve essere acceso, in Gaming e il test non fermato.
+			if m, puo := provaPuoAccendere(toccata); !puo {
+				boostProvaManda("errore", m, nil)
+				return
+			}
+			boostProvaManda("accendo", "Accendo il Boost: resta nel gioco.", nil)
+			msgs, ok := boostOnProva()
+			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+			if fermato() { // fermato proprio mentre si accendeva: il defer lo rispegne
+				return
+			}
+			if !ok {
+				m := "Non sono riuscito ad accendere il Boost."
+				if len(msgs) > 0 {
+					m = msgs[0]
+				}
+				boostProvaManda("errore", m, nil)
+				return
+			}
+		default:
+			boostProvaManda("spengo", "Spengo il Boost per la misura senza Boost: resta nel gioco.", nil)
+			msgs := boostOffProva()
+			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+			if fermato() {
+				return
+			}
+		}
+		if !strings.EqualFold(safeName(runningGame()), gioco) {
+			boostProvaManda("errore", provaAnnullata, nil)
+			return
+		}
+		fase := "senza"
+		if g.con {
+			fase = "con"
+		}
+		boostProvaManda(fase, msg, map[string]interface{}{"attesa": g.attesa, "durata": provaSecondi, "giro": n + 1, "giri": len(giri)})
+		r, err := fpsMeasureCtx(ctx, g.attesa, provaSecondi, g.con, true, gioco)
+		if fermato() {
+			return
+		}
+		if err != nil {
+			boostProvaManda("errore", provaErrore(err, gioco), nil)
+			return
+		}
+		if provaToccata(g.con) { // giro 10 (G10-04): durante la misura qualcuno ha acceso o spento il Boost
+			toccata = true
+			boostProvaManda("errore", boostpiu.MsgProvaToccata, nil)
+			return
+		}
+		if r.Frames < provaFotogrammiMin { // E7 M1: un giro vale solo con abbastanza fotogrammi
+			boostProvaManda("errore", "Test annullato: il gioco ha dato troppo pochi fotogrammi per una misura sicura. Riprova restando in partita (non nei menu o nei caricamenti).", nil)
+			return
+		}
+		misure[n] = r
+	}
+	hz := misure[3].Hz
+	if hz <= 0 {
+		hz = misure[1].Hz
+	}
+	esito := boostpiu.GiudizioGiri(misuraBoost(misure[0]), misuraBoost(misure[1]), misuraBoost(misure[2]), misuraBoost(misure[3]), hz)
+	finito = true
+	nota := "Il Boost resta acceso. Alcune regolazioni del Boost (giochi in finestra, registrazione in background) valgono solo dal prossimo avvio del gioco."
+	spento := false
+	if esito.Tipo == "" { // F2-7: una misura non valida: niente giudizio vuoto, si rifà (e non si toglie il "no Boost")
+		esito.Tipo, esito.Frase = boostpiu.GiudizioRifai, boostpiu.FraseRifai
+	}
+	switch esito.Tipo {
+	case boostpiu.GiudizioNonAiuta:
+		// P91 (MAI MENO FPS): con questo gioco il Boost fa andare peggio: lo spengo (rimette tutto com'era,
+		// come lo spegnimento del test: Boost automatico e scheda video scelta restano) e lo ricordo per
+		// questo gioco. Rifacendo il Test Boost si riprova.
+		boostSegnaNoGioco(gioco, true)
 		msgs := boostOffOpt(false, true)
 		emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
-		provaAspetta(ctx, 5*time.Second)
+		nota, spento = "", true
+	case boostpiu.GiudizioRifai:
+		boostProvaCompleta(gioco) // risposta onesta: non so; il Boost resta acceso come prima del giudizio
+	default:
+		boostSegnaNoGioco(gioco, false) // il Boost non fa andare peggio: si può usare di nuovo con questo gioco
+		boostProvaCompleta(gioco)
 	}
-	if fermato() {
-		return
+	senza, con := mediaMisure(misure[0], misure[2]), mediaMisure(misure[1], misure[3])
+	compare := map[string]interface{}{
+		"sameGame": true, "esito": esito.Tipo, "tipo": esito.Tipo, "verdict": esito.Frase, "hz": hz, "rumore": math.Round(esito.RumoreMedia*10) / 10,
+		"sopraHz":      hz > 0 && con.Avg > float64(hz),
+		"effettoMedia": math.Round(esito.EffettoMedia*10) / 10, "effettoCali": math.Round(esito.EffettoCali*10) / 10,
+		"rumoreMedia": math.Round(esito.RumoreMedia*10) / 10, "rumoreCali": math.Round(esito.RumoreCali*10) / 10,
+		"scattiSenza": esito.ScattiSenza, "scattiCon": esito.ScattiCon,
+		"dettagli": boostpiu.Dettagli(senza.Avg, con.Avg), "spento": spento,
 	}
-	senzaMsg := "Test Boost: dura circa 2 minuti e mezzo. Torna nel gioco entro 10 secondi, resta in gioco e gioca normalmente, sempre nella stessa zona: misuro 60 secondi SENZA Boost. Un bip quando inizio, due quando ho finito."
-	if aspettato { // sei già nel gioco: la frase senza il ritorno nel gioco
-		senzaMsg = msgProvaTrovato
-	}
-	boostProvaManda("senza", senzaMsg, map[string]interface{}{"attesa": provaAttesa, "durata": provaSecondi})
-	senza, err := fpsMeasureCtx(ctx, provaAttesa, provaSecondi, false, true, gioco)
-	if fermato() {
-		return
-	}
-	if err != nil {
-		boostProvaManda("errore", provaErrore(err, gioco), nil)
-		return
-	}
-	if provaToccata(false) { // giro 10 (G10-04): la misura SENZA è stata fatta con il Boost acceso
-		toccata = true
-		boostProvaManda("errore", boostpiu.MsgProvaToccata, nil)
-		return
-	}
-	if !strings.EqualFold(safeName(runningGame()), gioco) {
-		boostProvaManda("errore", provaAnnullata, nil)
-		return
-	}
-	// G11-01: prima di accendere, Tasso deve essere acceso, in Gaming e il test non fermato.
-	if m, puo := provaPuoAccendere(toccata); !puo {
-		boostProvaManda("errore", m, nil)
-		return
-	}
-	boostProvaManda("accendo", "Accendo il Boost: resta nel gioco.", nil)
-	msgs, ok := boostOnOK()
-	emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
-	if fermato() { // fermato proprio mentre si accendeva: il defer lo rispegne
-		return
-	}
-	if !ok {
-		m := "Non sono riuscito ad accendere il Boost."
-		if len(msgs) > 0 {
-			m = msgs[0]
-		}
-		boostProvaManda("errore", m, nil)
-		return
-	}
-	if !strings.EqualFold(safeName(runningGame()), gioco) {
-		boostProvaManda("errore", provaAnnullata, nil)
-		return
-	}
-	// I primi 10 secondi dopo l'accensione non contano (riscaldamento): fpsMeasure aspetta prima di misurare.
-	boostProvaManda("con", "Boost acceso. Aspetto 10 secondi che si sistemi, poi misuro 60 secondi CON il Boost: resta in gioco e continua a giocare nella stessa zona.",
-		map[string]interface{}{"attesa": provaRiscaldamento, "durata": provaSecondi})
-	con, err := fpsMeasureCtx(ctx, provaRiscaldamento, provaSecondi, true, true, gioco)
-	if fermato() {
-		return
-	}
-	if err != nil {
-		boostProvaManda("errore", provaErrore(err, gioco), nil)
-		return
-	}
-	if provaToccata(true) { // giro 10 (G10-04): durante la misura CON il Boost è stato spento
-		toccata = true
-		boostProvaManda("errore", boostpiu.MsgProvaToccata, nil)
-		return
-	}
-	finito = true
 	boostProvaManda("fine", "", map[string]interface{}{
-		"senza": senza, "con": con, "compare": fpsCompare(senza, con),
-		"nota": "Alcune regolazioni del Boost (giochi in finestra, registrazione in background) valgono solo dal prossimo avvio del gioco: per vederle tutte, riapri il gioco e rifai il test. Il Boost resta acceso.",
+		"senza": senza, "con": con, "giri": misure, "compare": compare, "nota": nota,
 	})
+}
+
+// provaMinuti: quanto dura il test, in minuti interi arrotondati (per la frase iniziale).
+func provaMinuti(attesa0 int) int {
+	sec := attesa0 + 2*provaRiscaldamento + provaCalmaGiro + 4*provaSecondi
+	return (sec + 30) / 60
+}
+
+// mediaMisure: la media di due giri (per la riga "Senza Boost" / "Con Boost" della finestra).
+func mediaMisure(a, b *fpsResult) *fpsResult {
+	m := *a
+	m.pid, m.path = "", ""
+	m.Seconds = a.Seconds + b.Seconds
+	m.Frames = a.Frames + b.Frames
+	m.Avg = math.Round((a.Avg+b.Avg)/2*10) / 10
+	m.Low1 = math.Round((a.Low1+b.Low1)/2*10) / 10
+	m.Stutter = a.Stutter + b.Stutter
+	m.StutterPM = math.Round((a.StutterPM+b.StutterPM)/2*10) / 10
+	m.GpuBusy = math.Round((a.GpuBusy+b.GpuBusy)/2*10) / 10
+	m.Spread = math.Round((a.Spread+b.Spread)/2*10) / 10
+	return &m
+}
+
+// boostProvaCompleta: a fine test, con il Boost acceso, mette anche le parti lasciate fuori durante i
+// giri (regolazioni che valgono dal prossimo avvio del gioco, mouse), così il Boost è quello di sempre.
+func boostProvaCompleta(gioco string) {
+	bMu.Lock()
+	acceso := loadBoost().On
+	bMu.Unlock()
+	if !acceso {
+		return
+	}
+	var msgs []string
+	conBoostOp(func() {
+		if ids := boostCmdsOn(); len(ids) > 0 {
+			msgs = append(msgs, boostCmdsText(ids))
+			boostSessione(func(r *boostpiu.Sessione) { r.Regolazioni = boostpiu.AggiungiNomi(r.Regolazioni, ids...) })
+		}
+		if m := mouseAccelOff(gioco); m != "" {
+			msgs = append(msgs, m)
+			boostSessione(func(r *boostpiu.Sessione) { r.Mouse = true })
+		}
+	})
+	if len(msgs) > 0 {
+		emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+	}
 }
 
 // provaRimetti: il Test Boost si è fermato prima della fine. Il Boost torna com'era prima del test:

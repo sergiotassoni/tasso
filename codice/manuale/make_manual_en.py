@@ -113,7 +113,6 @@ def cover(c, doc):
     c.setFont('PopB', 54)
     c.drawCentredString(W / 2, H / 2 - 18 * mm, 'TASSO')
     c.setFont('PopM', 13)
-    c.setFillColor(colors.HexColor('#2FF3A6'))
     c.setFillColor(colors.HexColor('#C9CDE0'))
     c.setFont('Pop', 15)
     c.drawCentredString(W / 2, H / 2 - 48 * mm, "User manual")
@@ -121,7 +120,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Cleans, repairs and boosts your PC. In one click.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.2  ·  Windows 10 and 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.3  ·  Windows 10 and 11  ·  2026')
     c.restoreState()
 
 
@@ -141,7 +140,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.2 manual')
+                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.3 manual')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -575,7 +574,7 @@ S += [P('Turning off or restarting the PC doesn\'t put anything back: changes st
 S += [P('<b>Going back with the Windows restore point</b>', 'h2')]
 S += steps(['Press the <b>Windows</b> key, type <b>Create a restore point</b> and open it.',
             'Click <b>System Restore</b> and then <b>Next</b>.',
-            'Choose the point <b>"Tasso - prima della manutenzione"</b> and confirm. The PC restarts as it was at that moment; your documents are not touched.'])
+            'Choose the point <b>"Tasso - before maintenance"</b> and confirm. The PC restarts as it was at that moment; your documents are not touched.'])
 S += [P('<b>Removing Tasso</b>', 'h2'),
       P('In Tasso settings press <b>Remove Tasso from this PC</b>. Tasso removes starting with Windows and automatic cleanups, the translations put into games (only the files it added), its folders and the Desktop shortcut; if you leave the tick, it also puts the Windows settings back as they were. The Vault is deleted: first copy the passwords you need. Restore points and registry backups stay, in Documents &gt; Tasso - copie di sicurezza. Tasso Zip and Tasso PDF stay on the PC. Then Tasso\'s uninstaller opens.')]
 S += [box('What Tasso doesn\'t do, on purpose', ['<b>Registry cleaning</b>, <b>constant "free RAM"</b>, miracle <b>internet boosters</b>, <b>drivers from unknown sites</b>, <b>overclocking</b> and <b>automatic BIOS updates</b>: either they don\'t really help or they are too risky to do automatically.'], RED, RED_BG)]
@@ -585,10 +584,10 @@ S += chapter(12, 'FAQ', 'quick answers')
 faq = [
     ('The antivirus, Windows or the browser shows a warning: what do I do?', 'Check that the publisher is <b>Open Source Developer Sergio Tassoni</b>. If it says Unknown publisher, don\'t open it: download Tasso again from the website. "Not commonly downloaded" only means few people have downloaded it so far. If an antivirus quarantines it, you can report it as a false positive to the antivirus maker; for Microsoft Defender go to microsoft.com/wdsi/filesubmission.'),
     ('How do I put it on another PC?', 'Download <b>TassoSetup.exe</b> from <b>sergiotassoni.github.io/tasso/en</b> and install it. Vault passwords don\'t move: they stay on the PC where you saved them.'),
-    ('Does it slow down the PC while I play?', 'No. Tasso reads the sensors every 2 seconds only while it is open and works only when you start something. While you play with Boost, only temperature and drive health alerts arrive.'),
+    ('Does it slow down the PC while I play?', 'Very little. While you play, Tasso only reads the numbers it shows and does no cleanups or updates. With Boost, only temperature and drive health alerts arrive.'),
     ('If I turn off the PC, do the settings go back?', 'No. They stay as Tasso set them. They go back only if you ask, from <b>Tasso settings &gt; Undo</b> or by turning Tasso off with "Turn off and restore everything as it was".'),
     ('How does Tasso update?', 'By itself, if <b>Update Tasso automatically</b> is on (it warns you first). Or in <b>Tasso settings &gt; Tasso updates</b>: <b>Check for updates</b> and <b>Update now</b>. Tasso checks the file\'s fingerprint and signature before using it. Your settings stay.'),
-    ('Where does it save its stuff?', 'In the <b>%LOCALAPPDATA%\\Tasso</b> folder: settings, logs of every cleanup and the encrypted Vault.'),
+    ('Where does it save its stuff?', 'In the <b>%LOCALAPPDATA%\\Tasso</b> folder: settings, logs of every cleanup and the encrypted Vault. The program and its tools (for example PresentMon) are in <b>Program Files\\Tasso</b>; the registry copies made before changes are in <b>Documents &gt; Tasso - copie di sicurezza</b>.'),
     ('A cleanup takes a long time: is that normal?', 'Yes for Deep and Extreme: Windows updates, repair and defragmentation can take time. If a step hangs too long, Tasso skips it and moves on.'),
     ('A white window or a message about WebView2 appears.', 'A free Microsoft component is missing: agree to open the official page, install it, then reopen Tasso.'),
     ('Can I use the PC from my phone?', 'Yes, with <b>Tasso Remote</b> (new in 3.3.2). You find it in the menu on the left, under <b>Settings &gt; Remote</b>: it is off until you turn it on and it only works with Tasso open with administrator permissions. When it is on, Tasso shows a QR code: scan it with your phone camera (on the same Wi-Fi network) and you see the PC screen live, and you touch it with your fingers; there are also a mouse, a keyboard, a remote for Netflix and YouTube and Tasso\'s buttons. Every phone has its own key: <b>Disconnect</b> logs it out at once and changes the QR code (it can only come back by scanning the new QR code or typing the 6-digit code), <b>Disconnect all</b> logs everyone out and changes the QR code. At most 8 devices. If the PC has several screens, at the top of the phone you choose which one to see and use. Don\'t show the QR code live or in photos: it is like a key.'),
@@ -597,7 +596,7 @@ faq = [
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3.2', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.3', 'small')]
 
 # GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
 # subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).

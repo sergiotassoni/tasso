@@ -34,7 +34,10 @@ var dkSitiDove = map[string][]string{
 	"mail.proton.me":     {"https://mail.proton.me/assets/favicon.ico", "https://account.proton.me/assets/favicon.ico", "https://proton.me/favicon.ico"},
 }
 
-func dkSitiCartella() string { return filepath.Join(cartellaTasso(), "lavoro", "icone-siti") }
+// C3B-N9: le icone dei siti nella cartella dei dati di Tasso (%LOCALAPPDATA%\Tasso\icone-siti), non in
+// Programmi (cartella leggibile da tutti gli account); si scrivono con scriviFileApp (niente percorsi
+// che passano da collegamenti).
+func dkSitiCartella() string { return filepath.Join(appDir, "icone-siti") }
 
 // hostSicuro: solo lettere, numeri, punti e trattini (diventa anche il nome del file)
 func hostSicuro(h string) bool {
@@ -111,7 +114,7 @@ func dockIconaSitoChiedi(host string) {
 				}
 				img = "data:" + t + ";base64," + base64.StdEncoding.EncodeToString(b)
 				if os.MkdirAll(dkSitiCartella(), 0o755) == nil {
-					_ = os.WriteFile(f, b, 0o644)
+					_ = scriviFileApp(f, b, 0o644)
 				}
 				break
 			}
