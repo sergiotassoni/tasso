@@ -132,7 +132,7 @@
 
 /* Domande: se apri una risposta, si apre uguale anche nell'altra metà (così le due metà restano allineate) */
 (function(){
-  var g=[].slice.call(document.querySelectorAll('.s-dl .face.g details.kv-x,.s-faq .face.g details.q')),o=[].slice.call(document.querySelectorAll('.s-dl .face.o details.kv-x,.s-faq .face.o details.q'));
+  var g=[].slice.call(document.querySelectorAll('.s-dl .face.g details.kv-x,.s-faq .face.g details.q,.s-wp .face.g details.wp-more')),o=[].slice.call(document.querySelectorAll('.s-dl .face.o details.kv-x,.s-faq .face.o details.q,.s-wp .face.o details.wp-more'));
   function lega(a,b){a.forEach(function(d,i){d.addEventListener('toggle',function(){if(b[i]&&b[i].open!==d.open)b[i].open=d.open;});});}
   lega(g,o);lega(o,g);
 })();
