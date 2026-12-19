@@ -9,6 +9,7 @@ Key facts:
 - Windows 10 and 11, 64-bit, administrator account; about 85 MB
 - Languages: Italian, English, Spanish, French, German (installer also Portuguese and Polish)
 - Tasso Island: a small island on the screen edge with real PC numbers, always installed with Tasso
+- Tasso Translate (Beta): in-game translator that runs on your PC, off until you turn it on
 - Tasso Remote: use the PC from your phone on the home Wi-Fi; off by default, never reachable from the internet
 - Program updates have their own page in Tasso; automatic updates are on by default and can be turned off
 - Logs no longer contain the Windows user name
