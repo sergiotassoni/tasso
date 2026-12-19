@@ -6,7 +6,7 @@ Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). Versione attual
 
 🇬🇧 *English below.*
 
-Alla prima apertura scegli come lo vuoi: **🎮 Gaming** (tutto Tasso, con giochi, FPS e ping) oppure **💼 Ufficio** (più semplice, colori chiari, i problemi di tutti i giorni). Lo cambi quando vuoi.
+Alla prima apertura scegli come lo vuoi: **🎮 Gaming** (tutto Tasso, con i tuoi giochi, Boost e numeri dal vivo del PC) oppure **💼 Ufficio** (più semplice, colori chiari, i problemi di tutti i giorni). Lo cambi quando vuoi.
 
 ## 📥 Scarica
 
