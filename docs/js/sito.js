@@ -201,3 +201,36 @@
   var vv=[].slice.call(document.querySelectorAll('video.tel-v'));
   vv.forEach(function(v){v.addEventListener('play',function(){vv.forEach(function(x){if(x!==v&&!x.paused)x.pause();});});});
 })();
+
+/* Menu in alto: la sezione scelta si vede intera e centrata (3.3.3) */
+(function(){
+  var IDS=['telecomando','gaming','ufficio','island','sfondi','domande'];
+  function box(id){
+    var t=document.getElementById(id); if(!t) return null;
+    var c=(t.tagName==='SPAN'&&!t.offsetHeight)?t.nextElementSibling:t;
+    var ws=[].filter.call(c.querySelectorAll('.wrap'),function(w){return w.offsetHeight>0;});
+    var w=ws[0]||c, top=1e9, bot=-1e9;
+    [].forEach.call(w.children,function(k){ if(!k.offsetHeight) return; var r=k.getBoundingClientRect(); if(r.top<top) top=r.top; if(r.bottom>bot) bot=r.bottom; });
+    if(top>bot){ var r=c.getBoundingClientRect(); top=r.top; bot=r.bottom; }
+    return {top:top+window.scrollY, h:bot-top};
+  }
+  function meta(id){
+    var b=box(id); if(!b) return null;
+    var n=document.querySelector('nav.navbar'), nh=n?n.getBoundingClientRect().height:0;
+    var top=nh+14, avail=window.innerHeight-top-14, y=b.top-top;
+    if(b.h<avail) y-=(avail-b.h)/2;
+    return Math.max(0,Math.round(y));
+  }
+  function vai(id,liscio){
+    var y=meta(id); if(y===null) return false;
+    try{ window.scrollTo({top:y,behavior:liscio?'smooth':'instant'}); }catch(e){ window.scrollTo(0,y); }
+    setTimeout(function(){ var y2=meta(id); if(y2!==null&&Math.abs(y2-window.scrollY)>8){ try{ window.scrollTo({top:y2,behavior:'instant'}); }catch(e){ window.scrollTo(0,y2); } } },900);
+    return true;
+  }
+  document.addEventListener('click',function(e){
+    var a=e.target.closest&&e.target.closest('a[href^="#"]'); if(!a) return;
+    var id=a.getAttribute('href').slice(1); if(IDS.indexOf(id)<0) return;
+    var liscio=!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if(vai(id,liscio)){ e.preventDefault(); try{ history.pushState(null,'','#'+id); }catch(_){} }
+  });
+})();
