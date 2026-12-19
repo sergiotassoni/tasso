@@ -223,8 +223,11 @@
   }
   function vai(id,liscio){
     var y=meta(id); if(y===null) return false;
-    try{ window.scrollTo({top:y,behavior:liscio?'smooth':'instant'}); }catch(e){ window.scrollTo(0,y); }
-    setTimeout(function(){ var y2=meta(id); if(y2!==null&&Math.abs(y2-window.scrollY)>8){ try{ window.scrollTo({top:y2,behavior:'instant'}); }catch(e){ window.scrollTo(0,y2); } } },900);
+    var lontano=Math.abs(y-window.scrollY)>2.5*window.innerHeight;
+    function salta(v){ try{ window.scrollTo({top:v,behavior:'instant'}); }catch(e){ window.scrollTo(0,v); } }
+    if(liscio&&!lontano){ try{ window.scrollTo({top:y,behavior:'smooth'}); }catch(e){ salta(y); } } else salta(y);
+    function ricontrolla(){ var y2=meta(id); if(y2!==null&&Math.abs(y2-window.scrollY)>8) salta(y2); }
+    setTimeout(ricontrolla,lontano?120:900); setTimeout(ricontrolla,lontano?600:1500);
     return true;
   }
   document.addEventListener('click',function(e){
