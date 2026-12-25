@@ -364,6 +364,10 @@ func gpuDrvCheck() {
 		st.Reboot, st.Tick, st.Mark = false, 0, 0
 		saveGpuDrvState(st)
 	}
+	if dopo := gdStatoDopoRitorno(st, g.Ver); dopo != st { // 3.3.4: ritorno al driver di prima arrivato
+		st = dopo
+		saveGpuDrvState(st)
+	}
 	gdMu.Lock()
 	gdVendor = "nvidia"
 	gdMu.Unlock()
@@ -385,6 +389,73 @@ func gpuDrvCheck() {
 	}
 	gdMu.Unlock()
 	emit("onGpuDrvInfo", out)
+}
+
+// gdStatoDopoRitorno (3.3.4): "Torna al driver di prima" finito con "serve un riavvio" lasciava lo stato
+// a metà: dopo il riavvio la pagina offriva ancora "torna al driver di prima" (verso il driver nuovo,
+// senza indirizzo) e il tasto rispondeva che non si può. Uno stato di ritorno si riconosce da solo:
+// il "driver di prima" è più NUOVO di quello installato (un aggiornamento normale va solo in avanti).
+// Quando il ritorno è arrivato (cur = versione di adesso, nessun riavvio in attesa) lo stato si
+// svuota, come quando il ritorno riesce subito.
+func gdStatoDopoRitorno(st gpuDrvState, cur string) gpuDrvState {
+	if !st.Reboot && st.NewVer == cur && nvNewer(st.PrevVer, st.NewVer) {
+		return gpuDrvState{}
+	}
+	return st
+}
+
+// gdPacchettoTiene (3.3.4): per quanto resta sul disco il pacchetto scaricato (~1 GB) quando
+// l'installazione si ferma su una cosa che si sistema in un attimo (la domanda "senza punto di
+// ripristino?", il caricatore da collegare, il gioco da chiudere): se riprovi subito non lo riscarico.
+const gdPacchettoTiene = 30 * time.Minute
+
+// gdGiro (sotto gdMu): cambia a ogni installazione che parte. Un pacchetto messo da parte da un giro
+// di prima non scade sotto i piedi a quello nuovo.
+var gdGiro int
+
+// gdTogliPacchetti: toglie dalla cartella dei driver i pacchetti NVIDIA scaricati da Tasso (solo i
+// suoi nomi, anche i download a metà) fermi da più di eta. Restituisce quanti ne ha tolti.
+func gdTogliPacchetti(dir string, eta time.Duration, ora time.Time) int {
+	tolti := 0
+	old, _ := filepath.Glob(filepath.Join(dir, "nvidia-*.exe*"))
+	for _, f := range old {
+		fi, err := os.Lstat(f)
+		if err != nil || !fi.Mode().IsRegular() || ora.Sub(fi.ModTime()) < eta {
+			continue
+		}
+		if os.Remove(f) == nil {
+			tolti++
+		}
+	}
+	return tolti
+}
+
+// gdPacchettoVecchio: all'avvio di Tasso. Un pacchetto rimasto da una volta scorsa (Tasso chiuso con
+// la domanda aperta, PC spento a metà download) non serve più a nessuno: lo tolgo. Uno appena
+// scaricato resta (un'installazione partita da un Tasso che poi si è chiuso lo sta ancora usando).
+func gdPacchettoVecchio() {
+	defer guard("gpudriver.go:pacchettoVecchio")
+	dir, err := gpuDrvDir()
+	if err != nil {
+		return
+	}
+	gdMu.Lock()
+	defer gdMu.Unlock()
+	if gdCancel != nil { // sto già scaricando o installando
+		return
+	}
+	gdTogliPacchetti(dir, gdPacchettoTiene, time.Now())
+}
+
+// gdPacchettoScaduto: toglie il pacchetto messo da parte dal giro `giro`, se da allora non è partita
+// un'altra installazione (che lo riusa, o l'ha già tolto lei).
+func gdPacchettoScaduto(p string, giro int) bool {
+	gdMu.Lock()
+	defer gdMu.Unlock()
+	if gdGiro != giro || gdCancel != nil {
+		return false
+	}
+	return os.Remove(p) == nil
 }
 
 // freeBytes: spazio libero sul disco della cartella.
@@ -726,6 +797,8 @@ func gpuDrvInstall(undo, noBackup bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	gdMu.Lock()
 	gdCancel = cancel
+	gdGiro++
+	giro := gdGiro
 	gdMu.Unlock()
 	defer func() {
 		gdMu.Lock()
@@ -743,6 +816,22 @@ func gpuDrvInstall(undo, noBackup bool) {
 		fail(err.Error())
 		return
 	}
+	// 3.3.4: il pacchetto (~1 GB) non resta più sul disco quando ci si ferma dopo il download (Annulla
+	// dopo la firma, installazione non partita...): da qui OGNI uscita lo toglie. Solo dove può servire
+	// ancora tra un attimo (tieni: domanda sul punto di ripristino, caricatore, gioco aperto) resta per
+	// gdPacchettoTiene e poi va via da solo. Questo defer gira DOPO quello che chiude la maniglia del
+	// file (finché è aperta Windows non lo lascia cancellare).
+	tieni := false
+	defer func() {
+		if !tieni {
+			_ = os.Remove(p)
+			return
+		}
+		time.AfterFunc(gdPacchettoTiene, func() {
+			defer guard("gpudriver.go:pacchettoScaduto")
+			gdPacchettoScaduto(p, giro)
+		})
+	}()
 	gdEmit("verify", "Controllo la firma digitale di NVIDIA…", nil)
 	h, err := gdLockVerify(p)
 	if err != nil {
@@ -769,6 +858,7 @@ func gpuDrvInstall(undo, noBackup bool) {
 			backupMsg = " Uso il punto di ripristino creato poco fa." + nota
 		default:
 			if ctx.Err() == nil {
+				tieni = true // serve ancora se rispondi di sì
 				gdEmit("nobackup", "Non sono riuscito a creare il punto di ripristino. Vuoi installare lo stesso?", map[string]interface{}{"undo": undo, "undoURL": !undo && nvPrevURL(u, ver, g.Ver) != ""})
 				return
 			}
@@ -780,6 +870,7 @@ func gpuDrvInstall(undo, noBackup bool) {
 	}
 	// Controllo di nuovo poco prima di installare: nel frattempo può essere partito un gioco.
 	if b := gdBlocker(onBattery(), safeName(runningGame()), false, false); b != "" {
+		tieni = true // colleghi il caricatore o chiudi il gioco e riprovi: non lo riscarico
 		fail(b)
 		return
 	}

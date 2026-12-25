@@ -17,6 +17,7 @@ package pulizia
 
 import (
 	"hash/fnv"
+	"sort"
 	"strings"
 )
 
@@ -278,3 +279,20 @@ function Get-BrowserSwDirs($b) {
   return @($out | Select-Object -Unique)
 }
 `
+
+// radiciConto: le cartelle dei browser interni dei programmi che si possono trovare dentro i temporanei
+// o le cache di un'app (vedi tipoRadice: queste valgono dovunque, qualunque sia la cartella sopra). La
+// cancellazione sicura, arrivandoci da sopra, si ferma lì (PercorsoPersonale) e le lascia intere.
+var radiciConto = []string{"ebwebview", "htmlcache", "opera software", "user data"}
+
+// PSRegoleConto (3.3.4): per lo script dell'analisi, i nomi che la cancellazione sicura salta sempre,
+// così "Da liberare" non promette quello che poi resta. I nomi scritti come impronta (impronteSempre)
+// restano fuori: sono rarissimi.
+func PSRegoleConto() string {
+	nomi := append([]string{}, radiciConto...)
+	for n := range nomiSempre {
+		nomi = append(nomi, n)
+	}
+	sort.Strings(nomi)
+	return "\n$TassoNomiSempre = @('" + strings.Join(nomi, "', '") + "')\n"
+}

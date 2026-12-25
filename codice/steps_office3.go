@@ -208,10 +208,14 @@ if ($m.Success) { $s.plan = $m.Value }
 $s | ConvertTo-Json | Set-Content -LiteralPath $f -Encoding UTF8
 # 3.3.3: se il file non si è scritto, premendo di nuovo non potrei rimettere com'era: non cambio niente
 if (-not (Test-Path -LiteralPath $f)) { Say 'Non riesco a salvare com''era: non cambio niente.'; return }
-if (-not (Test-Path -LiteralPath $n)) { New-Item -Path $n -ErrorAction SilentlyContinue | Out-Null }
+foreach ($c in @($n, $t)) { if (-not (Test-Path -LiteralPath $c)) { New-Item -Path $c -Force -ErrorAction SilentlyContinue | Out-Null } }
 Set-ItemProperty -LiteralPath $n -Name 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' -Value 0 -Type DWord
 Set-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -Value 0 -Type DWord
-Say 'Notifiche di Windows: spente (niente fumetti che coprono lo schermo condiviso).'
+# 3.3.4: "spente" solo se rileggendo Windows le ha spente davvero
+$nOff = $true
+foreach ($kv in @(@($n, 'NOC_GLOBAL_SETTING_TOASTS_ENABLED'), @($t, 'ToastEnabled'))) { $ora = $null; try { $ora = (Get-Item -LiteralPath $kv[0] -ErrorAction Stop).GetValue($kv[1], $null) } catch {}; if ($null -eq $ora -or [string]$ora -ne '0') { $nOff = $false } }
+if ($nOff) { Say 'Notifiche di Windows: spente (niente fumetti che coprono lo schermo condiviso).' }
+else { Say 'ATTENZIONE  Notifiche: Windows non me le ha lasciate spegnere. Spegnile tu in Impostazioni > Sistema > Notifiche.' }
 $hp = '8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c'
 # Piano energetico deciso dall'azienda (criterio ActivePowerScheme): non provo, e dico il motivo vero.
 $polPlan = [string](Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Policies\Microsoft\Power\PowerSettings' -Name ActivePowerScheme -ErrorAction SilentlyContinue).ActivePowerScheme

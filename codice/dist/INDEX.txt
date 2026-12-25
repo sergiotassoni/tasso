@@ -1,4 +1,4 @@
-﻿TASSO 3.3.3 - FEATURE INDEX
+﻿TASSO 3.3.4 - FEATURE INDEX
 =================================
 
 1. CLEANUP
@@ -207,6 +207,12 @@
      by itself
    - Start with Windows
    - Smart alerts (while you play with the Boost only temperature and disk health)
+
+WHAT'S NEW IN 3.3.4
+   - A version of fixes: Discord ("Send a test"), Remote ("Disconnect" and "Disconnect all"),
+     cleanup with clearer numbers and messages, games, Office and island
+   - Program updates: you can see whether Tasso is downloading or installing
+   - Tasso Zip 1.3.7 and Tasso PDF 1.1.7 in the same installer
 
 WHAT'S NEW IN 3.3.3
    - A fixes release: safer "put it back as it was" (if it cannot save how things were,

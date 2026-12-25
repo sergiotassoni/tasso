@@ -107,7 +107,8 @@ func TestMessaggiVeriPulizia(t *testing.T) {
 	if !strings.Contains(passo(t, "backup").Script, ricontrollo) || !strings.Contains(nvRestoreScript, ricontrollo) {
 		t.Error("dopo Enable-ComputerRestore va ricontrollato che Protezione sistema sia accesa davvero")
 	}
-	if !strings.Contains(passo(t, "privacy_traces").Script, "if (-not (Test-Path -LiteralPath $_.FullName)) { $n++ }") {
+	// 3.3.4: lo script ora toglie i file tutti insieme (Remove-SafeMany) e poi conta quelli spariti
+	if !strings.Contains(passo(t, "privacy_traces").Script, "[void](Remove-SafeMany $rl); $n = @($rl | Where-Object { -not (Test-Path -LiteralPath $_) }).Count") {
 		t.Error("i file recenti tolti si contano solo se sono spariti")
 	}
 	if !strings.Contains(passo(t, "of_office_addins").Script, "if ($TassoRifiuto)") {

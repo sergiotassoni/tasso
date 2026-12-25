@@ -57,3 +57,67 @@ func setTvGiorno(g string) string {
 	}
 	return trGo(msgSalvaImpossibile)
 }
+
+// ventoleVisteMax: quante ventole si ricordano al massimo (come nella pagina dell'isola).
+const ventoleVisteMax = 40
+
+// ventolaNomeValido: il nome di una ventola come arriva dai sensori: corto e senza caratteri di controllo.
+func ventolaNomeValido(n string) bool {
+	if n == "" || len(n) > 80 {
+		return false
+	}
+	for _, r := range n {
+		if r < 0x20 || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// setVentolaVista (3.3.4): l'isola ha visto girare questa ventola: da adesso la mostra anche quando è
+// ferma (0 giri), anche dopo un riavvio di Tasso. Una scrittura per ogni ventola nuova, al massimo 40.
+func setVentolaVista(n string) string {
+	if !ventolaNomeValido(n) {
+		return "no"
+	}
+	setMu.Lock()
+	gia, piene := false, len(settings.VentoleViste) >= ventoleVisteMax
+	for _, v := range settings.VentoleViste {
+		if v == n {
+			gia = true
+		}
+	}
+	setMu.Unlock()
+	if gia {
+		return "ok"
+	}
+	if piene {
+		return "no"
+	}
+	if updateSettings(func(s *Settings) {
+		for _, v := range s.VentoleViste {
+			if v == n {
+				return
+			}
+		}
+		if len(s.VentoleViste) < ventoleVisteMax {
+			s.VentoleViste = append(append([]string(nil), s.VentoleViste...), n)
+		}
+	}) {
+		return "ok"
+	}
+	return trGo(msgSalvaImpossibile)
+}
+
+// ventoleViste: l'elenco per la pagina dell'isola (solo nomi validi: settings.json si può scrivere da fuori).
+func ventoleViste() []string {
+	setMu.Lock()
+	defer setMu.Unlock()
+	out := []string{}
+	for _, v := range settings.VentoleViste {
+		if ventolaNomeValido(v) && len(out) < ventoleVisteMax {
+			out = append(out, v)
+		}
+	}
+	return out
+}

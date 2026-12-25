@@ -1,4 +1,4 @@
-TASSO 3.3.3
+TASSO 3.3.4
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
@@ -41,6 +41,18 @@ DOVE SALVA LE SUE COSE
 Il manuale completo, con le spiegazioni passo passo, è nel file Manuale_Tasso.pdf.
 L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.3.4
+------------------------------------------------------------
+- Versione di correzioni. Discord: "Invia una prova" non blocca più
+  Tasso. Telecomando: "Stacca" e "Scollega tutti" funzionano di nuovo.
+- Pulizia: "Da liberare" conta solo quello che si può togliere davvero,
+  e alla fine Tasso ti dice cosa è rimasto e perché.
+- Aggiornamenti dei programmi: vedi se Tasso sta scaricando o
+  installando.
+- Più sicurezza quando Tasso rimette le impostazioni di HWiNFO.
+- Tasso Zip 1.3.7 e Tasso PDF 1.1.7 nello stesso installatore.
 
 ------------------------------------------------------------
 NOVITÀ DELLA 3.3.3
@@ -113,7 +125,7 @@ NOVITÀ DELLA 3.3.2
   cifre vere. Non tocca la priorità del gioco. Si rimette sempre com'era
   (con "Rimetti com'era", chiudendo Tasso o dopo 30 minuti senza giochi).
 - Test Boost: con il gioco aperto misura gli FPS veri senza e con il
-  Boost (circa 2 minuti e mezzo) e ti dice in una frase se aiuta. I
+  Boost (circa 4 minuti) e ti dice in una frase se aiuta. I
   numeri veri sono in "Dettagli".
 - Ti piace Tasso?: dai un voto con le facce del tasso (anche da
   Impostazioni). Parte solo la faccina, la nota, la versione e la lingua.

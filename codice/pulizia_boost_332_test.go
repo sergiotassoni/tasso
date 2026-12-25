@@ -44,7 +44,7 @@ func TestPulizia332Script(t *testing.T) {
 		{"browser", "Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0) { Say ($b.Label + ' è aperto: lo salto."},
 		{"browser", "if (@(Get-MyProcess $b.Proc).Count -eq 0) { foreach ($p in $sw) { $f += Clear-Folder $p 168 } }"},
 		{"app_cache", "$AppCaches"},
-		{"app_cache", "if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { Say ($a.Label + ' è aperto: lo salto.'); continue }"},
+		{"app_cache", "if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { Say ($a.Label + ' è aperto: lo salto.'); $aperti++; [Console]::Out.WriteLine('APERTO ' + $a.Label); continue }"},
 		{"game_cache", `SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data`},
 		{"extra_junk", `DiagOutputDir'); Age = 168`},
 		{"cleanmgr", `'Logs\MoSetup'`},

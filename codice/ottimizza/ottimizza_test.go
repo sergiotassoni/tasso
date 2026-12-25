@@ -361,6 +361,15 @@ func TestSchedaVideoGiochi(t *testing.T) {
 	m, _ := Trova("gpupref")
 	st := &Stato{}
 	n := 0
+	// 3.3.4: "a scelta" (come fpscheck.go: scheda video potente MAI da sola): nel giro di Ottimizza tutto
+	// resta com'è, con la sua frase, e nel registro non si scrive niente
+	if es := Esegui(m, a, st, salvaFinto(&n)); es.Stato != VoceSaltata || es.Motivo != MsgASceltaGPU {
+		t.Fatalf("a scelta, nel giro: %+v", es)
+	}
+	if v, _ := r.Leggi(HKCU, ChiaveGPU, a.PC.Giochi[0]); v.Testo != "SwapEffectUpgradeEnable=1;" {
+		t.Fatalf("scritto da solo: %q", v.Testo)
+	}
+	a.AScelta = true // l'utente la accende con il suo interruttore
 	if es := Esegui(m, a, st, salvaFinto(&n)); es.Stato != VoceFatta {
 		t.Fatalf("%+v", es)
 	}
@@ -751,5 +760,50 @@ func TestSuoniRitirataUfficio(t *testing.T) {
 	}
 	if v, _ := r.Leggi(HKCU, kNotifiche, "NOC_GLOBAL_SETTING_ALLOW_NOTIFICATION_SOUND"); v.Esiste {
 		t.Fatalf("il suono delle notifiche non è tornato com'era: %+v", v)
+	}
+}
+
+// 3.3.4 (controllo): chi aveva già la scheda video potente messa da Tasso (3.3.3) e poi ha cambiato
+// la scelta di UN gioco: il giro di Ottimizza tutto, ora che la voce è "a scelta", non deve togliere
+// la scelta agli altri giochi (meno FPS senza averlo chiesto). La voce resta sua, con il suo com'era,
+// e "Rimetti com'era" funziona ancora.
+func TestSchedaVideoASceltaGiaFattaCambiataInParte(t *testing.T) {
+	a, r, _, _ := ambienteFinto()
+	due := `C:\Giochi\Due\due.exe`
+	a.PC.Giochi = append(a.PC.Giochi, due)
+	uno := a.PC.Giochi[0]
+	m, _ := Trova("gpupref")
+	st := &Stato{}
+	n := 0
+	a.AScelta = true
+	if es := Esegui(m, a, st, salvaFinto(&n)); es.Stato != VoceFatta {
+		t.Fatalf("%+v", es)
+	}
+	a.AScelta = false
+	// ancora com'era stata messa: già a posto
+	if es := Esegui(m, a, st, salvaFinto(&n)); es.Stato != VoceAPosto || es.Motivo != MsgGiaFatta {
+		t.Fatalf("già fatta: %+v", es)
+	}
+	// l'utente cambia in Windows la scelta di un gioco
+	r.metti(sz(HKCU, ChiaveGPU, due, "GpuPreference=1;"))
+	es := Esegui(m, a, st, salvaFinto(&n))
+	if es.Stato != VoceSaltata || es.Motivo != MsgLasciata {
+		t.Fatalf("cambiata in parte, nel giro: %+v", es)
+	}
+	if v, _ := r.Leggi(HKCU, ChiaveGPU, uno); v.Testo != "GpuPreference=2;" {
+		t.Fatalf("il giro ha tolto la scheda potente all'altro gioco: %q", v.Testo)
+	}
+	if v := st.Voce("gpupref"); v == nil || !v.Attiva() {
+		t.Fatal("la voce deve restare attiva, con il suo com'era")
+	}
+	// "Rimetti com'era": torna com'era il gioco che ha ancora il valore di Tasso, l'altro resta dell'utente
+	if es := Rimetti("gpupref", a, st, salvaFinto(&n)); es.Stato == VoceErrore {
+		t.Fatalf("rimetti: %+v", es)
+	}
+	if v, _ := r.Leggi(HKCU, ChiaveGPU, uno); v.Esiste && v.Testo != "" {
+		t.Fatalf("non rimesso: %q", v.Testo)
+	}
+	if v, _ := r.Leggi(HKCU, ChiaveGPU, due); v.Testo != "GpuPreference=1;" {
+		t.Fatalf("toccata la scelta dell'utente: %q", v.Testo)
 	}
 }

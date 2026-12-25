@@ -60,6 +60,13 @@ func TestE2_DiscoEsterno(t *testing.T) {
 
 // T1-N14: la cartella lavoro\telecomando fra quelle "mai"; C2B-6-E2: le cartelle .old di Windows Update ammesse.
 func TestE2_AmmessiTelecomandoEOld(t *testing.T) {
+	// 3.3.4: nelle prove le cartelle di Windows non sono state chieste (cartelleVere vuoto) e l'elenco
+	// usciva senza quelle di Windows: le metto come fa cancella_sicura_test.go
+	vecchie := cartelleVere
+	defer func() { cartelleVere = vecchie }()
+	if cartelleVere.Win == "" {
+		cartelleVere.Win = `C:\Windows`
+	}
 	a := elencoAmmessi()
 	tel := filepath.Join(cartellaTasso(), "lavoro", "telecomando")
 	trovato := false

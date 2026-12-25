@@ -112,6 +112,29 @@ func (s *Stato) Attive() []string {
 	return out
 }
 
+// AttiveIn (3.3.4): quante voci accese riguardano una modalità, per la riga della Home. Restano fuori solo
+// quelle che fa soltanto l'altra modalità; le comuni e le ritirate contano in tutte e due.
+func (s *Stato) AttiveIn(modo string) int {
+	altro := ModoUfficio
+	if modo == ModoUfficio {
+		altro = ModoGioco
+	}
+	qui, la := map[string]bool{}, map[string]bool{}
+	for _, m := range Elenco(modo) {
+		qui[m.ID] = true
+	}
+	for _, m := range Elenco(altro) {
+		la[m.ID] = true
+	}
+	n := 0
+	for _, id := range s.Attive() {
+		if qui[id] || !la[id] {
+			n++
+		}
+	}
+	return n
+}
+
 // Codifica: il file da scrivere (sempre JSON valido, ordinato).
 func (s *Stato) Codifica() ([]byte, error) {
 	if s.Versione == 0 {

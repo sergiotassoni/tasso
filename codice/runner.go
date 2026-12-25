@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,10 +38,12 @@ type psResult struct {
 	Reboot  bool
 	JSON    string
 	Err     error
-	TooSlow bool // fermato (tutto o in parte) perché superava il tempo massimo
-	Skipped bool // il passaggio dice di essersi saltato (riga SKIPPED), es. Windows aspetta già un riavvio
-	Failed  bool // il passaggio dice di non essere riuscito (riga FAILED), anche se PowerShell finisce bene
-	WUInst  int  // aggiornamenti di Windows installati (riga WUINST n)
+	TooSlow bool     // fermato (tutto o in parte) perché superava il tempo massimo
+	Skipped bool     // il passaggio dice di essersi saltato (riga SKIPPED), es. Windows aspetta già un riavvio
+	Failed  bool     // il passaggio dice di non essere riuscito (riga FAILED), anche se PowerShell finisce bene
+	InParte bool     // fatto in parte senza errori (riga PARTE), es. la deframmentazione che finisce Windows da solo
+	Aperti  []string // programmi aperti che il passaggio ha saltato (righe APERTO nome)
+	WUInst  int      // aggiornamenti di Windows installati (riga WUINST n)
 }
 
 var scriptSeq atomic.Int64
@@ -410,6 +413,10 @@ func runPSInfoJob(parent context.Context, script string, timeout time.Duration, 
 			res.Reboot = true
 		case line == "SLOW": // una parte lunga del passaggio è stata fermata perché troppo lenta
 			res.TooSlow = true
+		case line == "PARTE": // 3.3.4: fatto in parte, il resto lo finisce Windows da solo (non è un errore)
+			res.InParte = true
+		case strings.HasPrefix(line, "APERTO "): // 3.3.4: un programma aperto che ho saltato (la pagina dice quali chiudere)
+			res.Aperti = append(res.Aperti, strings.TrimSpace(strings.TrimPrefix(line, "APERTO ")))
 		case line == "SKIPPED":
 			res.Skipped = true
 		case line == "FAILED":
@@ -684,7 +691,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 	if !winupdate && len(sel) > 1 {
 		sel = senzaPasso(sel, "winupdate")
 	}
-	sel = winupdatePerUltimo(sel) // 3.1.1: Windows Update sempre per ultimo
+	sel = componentiPrimaDeiDriver(winupdatePerUltimo(sel)) // 3.1.1: Windows Update sempre per ultimo
 	if len(sel) == 0 {
 		return "nessun passaggio"
 	}
@@ -783,6 +790,14 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			}
 			emit("onLog", s)
 		}
+		// 3.3.4: il titolo di un passaggio. Il nome si traduce da solo ("» Cestino" intero non è nel
+		// dizionario e nel file restava in italiano); la pagina riceve il nome originale e lo traduce lei.
+		logPasso := func(nome string) {
+			if lf != nil {
+				fmt.Fprintln(lf, time.Now().Format("15:04:05")+"  » "+trGo(nome))
+			}
+			emit("onLog", "» "+nome)
+		}
 
 		list := make([]map[string]interface{}, 0, len(sel))
 		for _, s := range sel {
@@ -836,23 +851,144 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 		var passi []passoFatto // per il "Bentornato"
 		wuInst := 0
 		wuCacheSaltata := false
+		stati := make([]string, len(sel)) // com'è andato ogni passaggio (statoPasso), per il riepilogo
+		daRifare := map[string]bool{}     // 3.3.4: cache di Windows Update e componenti: lasciati perché Windows aggiorna?
+		var aperti []string               // 3.3.4: programmi aperti saltati
 		// 3.3.2: passaggi saltati perché Windows Update lavorava, da riprovare a fine pulizia
 		type daRiprovare struct {
 			indice, passo int
 			problema      bool // contato fra i problemi al primo giro
 		}
 		var riprova []daRiprovare
+		riavvioPrima := wuRiavvioInAttesa() // c'era già prima di partire: riprovare senza riavviare non serve
+		// 3.3.4: Windows sta lavorando ai suoi aggiornamenti (spesso solo una ricerca): prima di saltare
+		// "Cache di Windows Update" e "Pulizia componenti" aspetto un po'. Non lo fermo mai: interrompere
+		// un'installazione può rovinare Windows. Con un riavvio in attesa aspettare non serve.
+		attesaWU := func(idx int, max time.Duration) string {
+			m := windowsUpdateOccupato()
+			if m != wuocc.Lavora {
+				return m
+			}
+			t := fmt.Sprintf(trGo("Windows sta lavorando ai suoi aggiornamenti: aspetto che finisca (al massimo %d min)."), int(max/time.Minute))
+			logLine("   " + t)
+			emit("onStepInfo", map[string]interface{}{"index": idx, "text": t})
+			m = aspettaWindowsUpdate(max, func() bool { return cancelReq.Load() || runCtx().Err() != nil })
+			emit("onStepInfo", map[string]interface{}{"index": idx, "text": ""})
+			return m
+		}
+		// riprovaWU: rifà i passaggi lasciati per dopo. Si prova prima dei passaggi che riaccendono Windows
+		// Update o chiedono un riavvio (chiedeWindowsUpdate) e poi in fondo. ultimo: quello che resta è saltato.
+		riprovaWU := func(max time.Duration, ultimo bool) {
+			if len(riprova) == 0 || (cancelReq.Load() && !ultimo) {
+				return
+			}
+			if cancelReq.Load() { // fermata da te: non si riprova, e sullo schermo non resta "ci riprovo dopo"
+				for _, rp := range riprova {
+					emit("onStepDone", map[string]interface{}{"index": rp.indice, "freed": 0, "stato": "saltato"})
+				}
+				riprova = nil
+				return
+			}
+			primo := riprova[0].indice
+			emit("onStepStart", map[string]interface{}{"index": primo})
+			logLine("Riprovo i passaggi lasciati per dopo.")
+			m := attesaWU(primo, max)
+			// Un riavvio "in attesa" comparso durante la pulizia può essere solo un segno di passaggio della
+			// riparazione di Windows (visto sul PC di Sergio il 25/12: c'era alle 02:31 e alle 02:50 non più).
+			for i := 0; ultimo && m == wuocc.Riavvio && !riavvioPrima && !reboot && i < 12 && !cancelReq.Load(); i++ {
+				time.Sleep(5 * time.Second)
+				m = attesaWU(primo, max)
+			}
+			var ancora []daRiprovare
+			if m != wuocc.Libero || cancelReq.Load() {
+				if ultimo && m == wuocc.Riavvio {
+					reboot = true
+					logLine("Windows aspetta un riavvio per finire un aggiornamento: riavvia il PC e rifai questi passaggi.")
+				} else if ultimo && m == wuocc.Lavora {
+					logLine("Windows Update lavora ancora: lascio questi passaggi per la prossima pulizia.")
+				}
+				if !ultimo {
+					emit("onStepDone", map[string]interface{}{"index": primo, "freed": 0, "stato": "dopo"})
+					return
+				}
+				ancora = riprova
+			} else {
+				for n, rp := range riprova {
+					s := sel[rp.indice]
+					idx := rp.indice
+					if cancelReq.Load() { // 3.3.4: fermata da te mentre riprovo: gli altri restano saltati
+						ancora = append(ancora, riprova[n:]...)
+						break
+					}
+					emit("onStepStart", map[string]interface{}{"index": idx})
+					logPasso(s.Name)
+					r := eseguiPasso(runCtx(), s, func(m string) { logLine("   " + m) }, func(f float64) {
+						emit("onStepProgress", map[string]interface{}{"index": idx, "frac": f})
+					}, func(t string) {
+						emit("onStepInfo", map[string]interface{}{"index": idx, "text": t})
+					})
+					total += r.Freed
+					liberati.Store(total)
+					if r.Reboot {
+						reboot = true
+					}
+					stato := statoPasso(r, cancelReq.Load())
+					passi[rp.passo] = passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato == "saltato" || stato == "errore", InParte: stato == "parte"}
+					stati[idx] = stato
+					wuOcc := ""
+					if r.Skipped && !r.Failed {
+						wuOcc = windowsUpdateOccupato()
+					}
+					// fermata da te: quello che Windows aveva fatto saltare resta da rifare
+					daRifare[s.ID] = wuOcc != "" || (stato == "saltato" && cancelReq.Load())
+					if s.ID == "wu_cache" && stato == "ok" {
+						wuCacheSaltata = false
+					}
+					problema := statoProblema(s.ID, stato, r, wuOcc)
+					if problema != rp.problema {
+						if problema {
+							problemi++
+						} else {
+							problemi--
+						}
+						probl.Store(int32(problemi))
+					}
+					if stato == "errore" && passoChePulisce[s.ID] {
+						errori++
+					}
+					if wuOcc != wuocc.Libero && !ultimo {
+						rp.problema = problema
+						ancora = append(ancora, rp)
+						emit("onStepDone", map[string]interface{}{"index": idx, "freed": r.Freed, "stato": "dopo"})
+						continue
+					}
+					soloFile("   → " + stato)
+					emit("onStepDone", map[string]interface{}{"index": idx, "freed": r.Freed, "stato": stato})
+				}
+			}
+			if ultimo {
+				for _, rp := range ancora { // sullo schermo erano "ci riprovo dopo"
+					emit("onStepDone", map[string]interface{}{"index": rp.indice, "freed": 0, "stato": "saltato"})
+				}
+				ancora = nil
+			}
+			riprova = ancora
+		}
 		for i, s := range sel {
 			if cancelReq.Load() {
 				logLine("Interrotto da te: i passaggi rimanenti sono stati saltati.")
 				break
 			}
+			if chiedeWindowsUpdate[s.ID] {
+				riprovaWU(time.Minute, false)
+			}
 			emit("onStepStart", map[string]interface{}{"index": i})
-			logLine("» " + s.Name)
+			logPasso(s.Name)
 			if passoConFoto[s.ID] && s.ID != "backup" && !snapOK {
 				// Senza la foto di com'era Windows non si potrebbe tornare indietro: lo salto.
 				logLine("   Saltato: non sono riuscito a salvare com'era Windows, quindi per sicurezza non cambio niente.")
 				passi = append(passi, passoFatto{Nome: s.Name, Saltato: true})
+				stati[i] = "saltato"
 				done++
 				fatti.Store(int32(done))
 				problemi++
@@ -862,6 +998,9 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				continue
 			}
 			idx := i
+			if s.ID == "wu_cache" || s.ID == "dism_cleanup" {
+				attesaWU(idx, 2*time.Minute)
+			}
 			lastProg := -1.0
 			r := eseguiPasso(runCtx(), s, func(m string) { logLine("   " + m) }, func(f float64) {
 				if f-lastProg >= 0.01 || f >= 1 { // al massimo 100 aggiornamenti per passaggio
@@ -880,6 +1019,7 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			}
 			total += r.Freed
 			liberati.Store(total)
+			rebootGia := reboot
 			if r.Reboot {
 				reboot = true
 			}
@@ -893,19 +1033,31 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			fatti.Store(int32(done))
 			doneNames = append(doneNames, s.Name)
 			// Stato onesto del passaggio: la spunta verde solo se è andato davvero.
-			stato := "ok"
-			if r.TooSlow || r.Skipped || (r.Err != nil && cancelReq.Load()) {
-				stato = "saltato" // anche quello fermato a metà da te
-			} else if r.Failed || (r.Err != nil && r.Freed == 0) {
-				stato = "errore"
-			}
+			stato := statoPasso(r, cancelReq.Load())
 			// Nel "Bentornato" un passaggio non riuscito non compare tra quelli fatti.
-			passi = append(passi, passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato != "ok"})
-			// la cache di Windows Update lasciata apposta (Windows sta aggiornando) non è un passaggio
+			passi = append(passi, passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato == "saltato" || stato == "errore", InParte: stato == "parte"})
+			stati[i] = stato
+			// quello lasciato apposta (Windows sta aggiornando, programmi aperti) non è un passaggio
 			// "non andato": il riepilogo lo spiega già con la sua nota
-			if stato != "ok" && !(s.ID == "wu_cache" && r.Skipped && !r.Failed) {
+			wuOcc := ""
+			if s.ID == "wu_cache" || s.ID == "dism_cleanup" {
+				if r.Skipped && !r.Failed {
+					wuOcc = windowsUpdateOccupato()
+				}
+				// fermata da te prima di farlo: non è "fatto", quello lasciato da una pulizia di prima resta da rifare
+				if wuOcc != "" || stato == "ok" || !cancelReq.Load() {
+					daRifare[s.ID] = wuOcc != ""
+				}
+			}
+			problema := statoProblema(s.ID, stato, r, wuOcc)
+			if problema {
 				problemi++
 				probl.Store(int32(problemi))
+			}
+			for _, n := range r.Aperti {
+				if !slices.Contains(aperti, n) {
+					aperti = append(aperti, n)
+				}
 			}
 			// Per la data dell'ultima pulizia contano solo i passaggi che puliscono: un punto di
 			// ripristino che Windows non permette (es. criterio aziendale) o una riparazione/controllo
@@ -914,66 +1066,19 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 				errori++
 			}
 			soloFile("   → " + stato) // fin331-17 (6): l'esito di ogni passaggio anche nel file
-			emit("onStepDone", map[string]interface{}{"index": i, "freed": r.Freed, "stato": stato})
-			if (s.ID == "wu_cache" || s.ID == "dism_cleanup") && r.Skipped && !r.Failed && windowsUpdateOccupato() == wuocc.Lavora {
-				riprova = append(riprova, daRiprovare{indice: i, passo: len(passi) - 1, problema: stato != "ok" && s.ID != "wu_cache"})
+			mostra := stato
+			rifaro := wuOcc == wuocc.Lavora || (wuOcc == wuocc.Riavvio && !riavvioPrima)
+			if rifaro && !cancelReq.Load() {
+				reboot = rebootGia // il riavvio può essere solo di passaggio: se serve davvero lo dice l'ultimo tentativo
+				mostra = "dopo"    // niente punto esclamativo: ci riprovo io più avanti
+				logLine("   Lo lascio per dopo: ci riprovo io prima di finire.")
+			}
+			emit("onStepDone", map[string]interface{}{"index": i, "freed": r.Freed, "stato": mostra})
+			if rifaro {
+				riprova = append(riprova, daRiprovare{indice: i, passo: len(passi) - 1, problema: problema})
 			}
 		}
-		// 3.3.2: cache di Windows Update e pulizia dei componenti saltate perché Windows Update stava
-		// lavorando: a fine pulizia aspetto che finisca (al massimo 2 minuti) e le riprovo. Se lavora
-		// ancora le lascio, e il riepilogo lo dice come prima.
-		if len(riprova) > 0 && !cancelReq.Load() {
-			primo := riprova[0].indice
-			emit("onStepStart", map[string]interface{}{"index": primo})
-			logLine("Windows Update stava lavorando: aspetto che finisca (al massimo 2 minuti) e riprovo.")
-			emit("onStepInfo", map[string]interface{}{"index": primo, "text": trGo("Windows Update stava lavorando: aspetto che finisca (al massimo 2 minuti) e riprovo.")})
-			m := aspettaWindowsUpdate(func() bool { return cancelReq.Load() || runCtx().Err() != nil })
-			if m != wuocc.Libero || cancelReq.Load() {
-				logLine("Windows Update lavora ancora: lascio questi passaggi per la prossima pulizia.")
-				emit("onStepDone", map[string]interface{}{"index": primo, "freed": 0, "stato": "saltato"})
-			} else {
-				for _, rp := range riprova {
-					s := sel[rp.indice]
-					idx := rp.indice
-					emit("onStepStart", map[string]interface{}{"index": idx})
-					logLine("» " + s.Name)
-					r := eseguiPasso(runCtx(), s, func(m string) { logLine("   " + m) }, func(f float64) {
-						emit("onStepProgress", map[string]interface{}{"index": idx, "frac": f})
-					}, func(t string) {
-						emit("onStepInfo", map[string]interface{}{"index": idx, "text": t})
-					})
-					total += r.Freed
-					liberati.Store(total)
-					if r.Reboot {
-						reboot = true
-					}
-					stato := "ok"
-					if r.TooSlow || r.Skipped || (r.Err != nil && cancelReq.Load()) {
-						stato = "saltato"
-					} else if r.Failed || (r.Err != nil && r.Freed == 0) {
-						stato = "errore"
-					}
-					passi[rp.passo] = passoFatto{Nome: s.Name, Liberato: r.Freed, Saltato: stato != "ok"}
-					if s.ID == "wu_cache" && stato == "ok" {
-						wuCacheSaltata = false
-					}
-					problema := stato != "ok" && !(s.ID == "wu_cache" && r.Skipped && !r.Failed)
-					if problema != rp.problema {
-						if problema {
-							problemi++
-						} else {
-							problemi--
-						}
-						probl.Store(int32(problemi))
-					}
-					if stato == "errore" && passoChePulisce[s.ID] {
-						errori++
-					}
-					soloFile("   → " + stato)
-					emit("onStepDone", map[string]interface{}{"index": idx, "freed": r.Freed, "stato": stato})
-				}
-			}
-		}
+		riprovaWU(5*time.Minute, true)
 		// Spazio liberato onesto: oltre alla somma di quello che i passaggi dicono di aver tolto,
 		// misuro lo spazio libero dei dischi prima e dopo (DISM, Ottimizzazione recapito, punti di
 		// ripristino e Windows stesso liberano spazio che i passaggi non sanno contare). Aspetto un
@@ -1034,6 +1139,8 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			}
 		}
 		cancelled := cancelReq.Load()
+		rifare := segnaDaRifare(daRifare)
+		nonCompleti, inParte := contaStati(stati)
 		shutdown, restart, fineErr := false, false, false
 		if fine != fineAcceso && !cancelled {
 			riavvia := fine == fineRiavvia
@@ -1074,28 +1181,75 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			})
 		}
 		emit("onRunDone", map[string]interface{}{
-			"freed":     total,
-			"seconds":   int(dur.Seconds()),
-			"reboot":    reboot,
-			"cancelled": cancelled,
-			"done":      done,
-			"problemi":  problemi,
-			"total":     len(sel),
-			"log":       logPath,
-			"shutdown":  shutdown,
-			"restart":   restart,
-			"end":       fine,
-			"endErr":    fineErr,
-			"endSecs":   fineSecondi,
-			"updates":   wuInst,
-			"wuSkipped": wuCacheSaltata,
-			"settings":  getSettings(),
+			"freed":       total,
+			"seconds":     int(dur.Seconds()),
+			"reboot":      reboot,
+			"cancelled":   cancelled,
+			"done":        done,
+			"problemi":    problemi,
+			"total":       len(sel),
+			"log":         logPath,
+			"shutdown":    shutdown,
+			"restart":     restart,
+			"end":         fine,
+			"endErr":      fineErr,
+			"endSecs":     fineSecondi,
+			"updates":     wuInst,
+			"wuSkipped":   wuCacheSaltata,
+			"nonCompleti": nonCompleti, // passaggi non finiti del tutto (saltati, non riusciti, in parte)
+			"inParte":     inParte,
+			"daRifare":    rifare,
+			"aperti":      aperti,
+			"settings":    getSettings(),
 		})
 		go func() { defer guard("numeri"); statsRun(level, doneNames, total, int(dur.Seconds()), cancelled) }()
 		autoRiavvioServe.Store(reboot && !restart && !shutdown)
 		go func() { defer guard("runner.go:maybeAutoExit"); maybeAutoExit() }()
 	}()
 	return "ok"
+}
+
+// statoPasso: com'è andato un passaggio, detto com'è. "ok" (spunta verde) solo se è finito davvero.
+// 3.3.4: "parte" se si è fermato prima della fine (errore, troppo lento, fermato da te) ma qualcosa
+// l'ha fatto, o se lo script dice PARTE. Prima un errore con dei byte liberati aveva la spunta verde.
+func statoPasso(r psResult, annullato bool) string {
+	fermato := r.TooSlow || r.Skipped || (r.Err != nil && annullato)
+	fatto := r.Freed > 0 || r.WUInst > 0
+	switch {
+	case (fermato || r.Err != nil) && !r.Failed && fatto:
+		return "parte"
+	case fermato:
+		return "saltato"
+	case r.Failed || r.Err != nil:
+		return "errore"
+	case r.InParte:
+		return "parte"
+	}
+	return "ok"
+}
+
+// statoProblema: il passaggio va contato fra quelli "non andati"? No se è andato (anche in parte) o se
+// l'ho lasciato apposta e il riepilogo lo spiega: Windows sta aggiornando, o i programmi sono aperti.
+func statoProblema(id, stato string, r psResult, wuOccupato string) bool {
+	if stato == "ok" || stato == "parte" {
+		return false
+	}
+	apposta := r.Skipped && !r.Failed && (id == "wu_cache" || wuOccupato != "" || len(r.Aperti) > 0)
+	return !apposta
+}
+
+// contaStati: quanti passaggi non sono finiti del tutto e, fra questi, quanti sono fatti in parte.
+func contaStati(stati []string) (nonCompleti, inParte int) {
+	for _, s := range stati {
+		switch s {
+		case "parte":
+			nonCompleti++
+			inParte++
+		case "saltato", "errore":
+			nonCompleti++
+		}
+	}
+	return
 }
 
 // soloPassiRisolvi: true se tutti i passaggi sono di Risolvi (livello 0, nessuna pulizia).

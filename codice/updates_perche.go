@@ -23,8 +23,8 @@ type esitoAgg struct {
 }
 
 // esitiDaSpiegare: gli esiti che lasciano il programma da aggiornare (ok, gia e riavvio no: lì è fatto).
-var esitiDaSpiegare = map[string]bool{"nonapplicabile": true, "impronta": true, "tecnologia": true, "inuso": true,
-	"altra": true, "riavvioprima": true, "disco": true, "rete": true, "admin": true, "no": true}
+var esitiDaSpiegare = map[string]bool{"nonapplicabile": true, "impronta": true, "tecnologia": true, "inuso": true, "nonattivo": true,
+	"altra": true, "riavvioprima": true, "disco": true, "rete": true, "admin": true, "lento": true, "no": true}
 
 // chiaveDaSel: dall'argomento passato a winget (--id "X" o --name "N") la chiave della lista
 // (come updKey della pagina): l'id in minuscolo, o "n:" + nome esatto.

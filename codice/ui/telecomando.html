@@ -1074,7 +1074,11 @@ segnaModoTasso();
 const num = (v) => typeof v === 'number' && isFinite(v);
 const STORIA = { cpu: [], ram: [], temp: [], gpu: [], gpuTemp: [], fps: [], ping: [] }, STORIA_N = 30;
 let ST = {};
-function livello(t){ return !num(t) ? '' : (t >= 90 ? 'rovente' : (t >= 80 ? 'caldo' : '')); }
+// 3.3.4: le stesse soglie dell'isola sul PC (dock.html: CALDO_CPU 90, CALDO_GPU 85, AVVISO_GPU 80), sul numero che si vede:
+// processore "caldo" oltre 80 e "molto caldo" oltre 90; scheda video "calda" da 80 e "molto calda" da 85 (prima qui da 90).
+function livello(t, gpu){ if (!num(t)) return ''; const r = Math.round(t); return gpu ? (r >= 85 ? 'rovente' : (r >= 80 ? 'caldo' : '')) : (r > 90 ? 'rovente' : (r > 80 ? 'caldo' : '')); }
+// il peggiore dei due (processore e scheda video), per lo stato in alto e la faccia del tasso
+function livelloPC(tp){ const a = livello(tp.c), b = livello(tp.g, true); return a === 'rovente' || b === 'rovente' ? 'rovente' : (a || b); }
 /* 3.3.3: come nell'isola: virgola fuori dall'inglese, Go/To in francese; % con lo spazio in francese e tedesco */
 const LG = window.__LINGUA__ || 'it', PCT = LG === 'fr' ? '\u202f%' : LG === 'de' ? '\u00a0%' : '%';
 function gb(b){ const g = b / 1073741824; return g >= 1000 ? (g / 1024).toFixed(g >= 10240 ? 0 : 1).replace('.', LG === 'en' ? '.' : ',') + (LG === 'fr' ? ' To' : ' TB') : Math.round(g) + (LG === 'fr' ? ' Go' : ' GB'); }
@@ -1088,13 +1092,13 @@ function mostraDati(st){
   if (typeof ST.tema === 'string' || typeof ST.ufficio === 'boolean') mettiTema(ST.tema || '', !!ST.ufficio);
   const tp = tempi(ST), gioco = ST.gioco && num(ST.fps) && ST.fps > 0;
   // Tasso vivo: occhi strizzati e rossi col PC caldo, gialli col gioco aperto (come nell'isola sul PC)
-  const faccia = tp.max >= 85 ? 'f-caldo' : (ST.gioco ? 'f-gioco' : '');
+  const faccia = livelloPC(tp) === 'rovente' ? 'f-caldo' : (ST.gioco ? 'f-gioco' : '');
   TASSI.forEach(el => { el.classList.toggle('f-caldo', faccia === 'f-caldo'); el.classList.toggle('f-gioco', faccia === 'f-gioco'); });
   // isola chiusa: temperature (o il processore, se Tasso non legge le temperature) e FPS col gioco
   const pezzi = [];
   const pezzo = (v, u, cls) => '<span class="t' + (cls ? ' ' + cls : '') + '"><span>' + v + '</span><small>' + u + '</small></span>';
   if (tp.c !== null) pezzi.push(pezzo(Math.round(tp.c) + '°', 'CPU', livello(tp.c)));
-  if (tp.g !== null) pezzi.push(pezzo(Math.round(tp.g) + '°', 'GPU', livello(tp.g)));
+  if (tp.g !== null) pezzi.push(pezzo(Math.round(tp.g) + '°', 'GPU', livello(tp.g, true)));
   if (!pezzi.length && num(ST.cpu)) pezzi.push(pezzo(Math.round(ST.cpu) + PCT, 'CPU')); /* 3.3.3 */
   if (gioco) pezzi.push(pezzo(String(Math.round(ST.fps)), 'FPS', 'acc'));
   const html = pezzi.join('<i class="sep"></i>');
@@ -1118,7 +1122,7 @@ function segnaBoost(){
 function scriviChips(tp, gioco){
   const v = [
     ['temp', T('Temp. CPU'), tp.c !== null ? Math.round(tp.c) : null, '°C', livello(tp.c)],
-    ['gpuT', T('Temp. GPU'), tp.g !== null ? Math.round(tp.g) : null, '°C', livello(tp.g)],
+    ['gpuT', T('Temp. GPU'), tp.g !== null ? Math.round(tp.g) : null, '°C', livello(tp.g, true)],
     ['pc', T('Processore'), num(ST.cpu) ? Math.round(ST.cpu) : null, '%', ''],
     ['ram', T('Memoria'), num(ST.ram) ? Math.round(ST.ram) : null, '%', ''],
     ['fps', T('FPS'), gioco ? Math.round(ST.fps) : null, '', ''],
@@ -1179,7 +1183,7 @@ function disegnaPC(){
   const st = ST, tp = tempi(st), gioco = st.gioco && num(st.fps) && st.fps > 0;
   const r = (v) => num(v) ? String(Math.round(v)) : '—';
   tessera('temp', tp.c !== null ? r(tp.c) : '—', '°C', livello(tp.c), STORIA.temp, 30, 90);
-  tessera('gpuTemp', tp.g !== null ? r(tp.g) : '—', '°C', livello(tp.g), STORIA.gpuTemp, 30, 90);
+  tessera('gpuTemp', tp.g !== null ? r(tp.g) : '—', '°C', livello(tp.g, true), STORIA.gpuTemp, 30, 90);
   // senza temperatura del processore: come nell'isola, "Serve HWiNFO aperto"
   // 3.3.3 (P53): il suggerimento solo con dati veri dal PC (non quando il PC non risponde)
   const hw = tp.c === null && ULTIMO_OK > 0 && !PERSO && num(st.cpu);
@@ -1203,12 +1207,12 @@ function disegnaPC(){
   if (gioco) {
     $('pcGiocoNome').textContent = st.gioco;
     tessera('fps', r(st.fps), '', '', STORIA.fps, 0, 60);
-    tessera('ping', num(st.ping) ? r(st.ping) : '—', 'ms', num(st.ping) && st.ping >= 120 ? 'caldo' : '', STORIA.ping, 0, 60);
+    tessera('ping', num(st.ping) ? r(st.ping) : '—', 'ms', num(st.ping) && st.ping >= 100 ? 'caldo' : '' /* 3.3.4: lento da 100 ms, come nell'isola (prima 120) */, STORIA.ping, 0, 60);
   }
   // stato in alto a destra, come "Tutto ok" nell'isola
   const p = $('pcStato');
   if (p) {
-    const l = livello(tp.max || null);
+    const l = livelloPC(tp);
     p.className = 'pill' + (l ? ' ' + l : '');
     // 3.3.3 (T1-N10): senza nessuna temperatura Tasso non sa se è "tutto ok": dice solo che è collegato
     p.querySelector('span').textContent = l === 'rovente' ? T('Molto caldo') : (l === 'caldo' ? T('Caldo') : (tp.c === null && tp.g === null ? T('Collegato') : T('Tutto ok')));

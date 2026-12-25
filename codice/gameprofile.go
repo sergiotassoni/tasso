@@ -319,6 +319,15 @@ func profileSet(on bool, mode string, cmds []string, overlay, autoGame, standby 
 	emit("onProfile", info)
 }
 
+// profiloFraseModo (3.3.4): cosa dice profileCheck dopo aver rimesso la modalità del profilo. Del
+// piano energetico parla solo se era davvero sceso; se era cambiata solo la modalità dice quello.
+func profiloFraseModo(pianoGiu bool) string {
+	if pianoGiu {
+		return "Il piano energetico non era più al massimo (di solito lo cambia un aggiornamento di Windows o il programma del produttore del PC): rimesso."
+	}
+	return "La modalità del PC non era più quella del tuo profilo: rimessa."
+}
+
 // profileCheck: all'accensione del PC rimette quello che è cambiato. Restituisce cosa ha sistemato.
 func profileCheck() []string {
 	profileMu.Lock()
@@ -332,10 +341,11 @@ func profileCheck() []string {
 		return nil
 	}
 	var fixed []string
-	serve := cur != p.Mode || !highPlanActive()
+	pianoGiu := !highPlanActive()
+	serve := cur != p.Mode || pianoGiu
 	// la rimetto sempre: è veloce e non cambia niente se era già giusta. 3.3.3: "rimesso" solo se ci è riuscita
 	if setMode(p.Mode) && serve {
-		fixed = append(fixed, "Il piano energetico non era più al massimo (di solito lo cambia un aggiornamento di Windows o il programma del produttore del PC): rimesso.")
+		fixed = append(fixed, profiloFraseModo(pianoGiu))
 	}
 	st := gamingState()
 	for _, id := range p.Cmds {

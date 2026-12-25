@@ -59,7 +59,7 @@ function Get-DiskKind([string]$letter) {
   try {
     $part = Get-Partition -DriveLetter $letter.Trim(':') -ErrorAction Stop | Select-Object -First 1
     $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$part.DiskNumber } | Select-Object -First 1
-    if ($pd) { return [string]$pd.MediaType }
+    if ($pd) { return $(switch ([string]$pd.MediaType) { '3' { 'HDD' } '4' { 'SSD' } default { $_ } }) }
   } catch {}
   return ''
 }

@@ -380,7 +380,13 @@ func misuraOtt(ctx context.Context, modo string, prima bool, logf func(string)) 
 		if prima {
 			prog(pct, "Leggo il tempo di accensione…")
 			l, motivo := leggiAccensioniOtt()
-			if u, ok := ottimizza.UltimaAccensione(l); ok {
+			u, ok := ottimizza.UltimaAccensione(l)
+			// 3.3.4: Windows può smettere di scrivere quel tempo (sul PC di Sergio da ottobre 2025): un numero vecchio
+			// non si confronta con niente
+			if ok && ottimizza.AccensioneFerma(l, avviiOtt(), u.Inizio, time.Now()) {
+				ok, motivo = false, msgAccFerma
+			}
+			if ok {
 				m.Accensione, m.AccQuando = u.Ms, u.Inizio.Format(time.RFC3339)
 				valori["acc"] = math.Round(float64(u.Ms)/100) / 10
 				logf(fmt.Sprintf("Accensione del PC: %s s", secondiUnaCifra(float64(u.Ms)/1000)))
@@ -549,8 +555,53 @@ var (
 const (
 	msgAccAdmin   = "Per leggere il tempo di accensione serve Tasso aperto come amministratore: lo salto."
 	msgAccNoLog   = "Windows su questo PC non registra il tempo di accensione: lo salto."
+	msgAccFerma   = "Windows su questo PC non registra più il tempo di accensione: non si può confrontare."
 	msgAccNessuna = "Windows non ha ancora registrato un'accensione da leggere (lo fa qualche minuto dopo l'accensione): lo salto."
 )
+
+// eventiOtt: gli ultimi eventi (al massimo 30, dal più nuovo) di un registro di Windows, in XML.
+func eventiOtt(registro, domanda string) ([]string, error) {
+	canale, _ := windows.UTF16PtrFromString(registro)
+	query, _ := windows.UTF16PtrFromString(domanda)
+	const channelPath, reverse = 0x1, 0x200
+	h, _, errQ := pEvtQuery.Call(0, uintptr(unsafe.Pointer(canale)), uintptr(unsafe.Pointer(query)), channelPath|reverse)
+	if h == 0 {
+		return nil, errQ
+	}
+	defer pEvtClose.Call(h)
+	var out []string
+	for giri := 0; giri < 3; giri++ {
+		var ev [10]uintptr
+		var n uint32
+		if r, _, _ := pEvtNext.Call(h, 10, uintptr(unsafe.Pointer(&ev[0])), 2000, 0, uintptr(unsafe.Pointer(&n))); r == 0 || n == 0 {
+			break
+		}
+		for i := uint32(0); i < n; i++ {
+			if x := renderEventoOtt(ev[i]); x != "" {
+				out = append(out, x)
+			}
+			pEvtClose.Call(ev[i])
+		}
+	}
+	return out, nil
+}
+
+// avviiOtt: quando si è acceso il PC (Kernel-Boot 27). Windows li scrive sempre, anche quando non misura più il
+// tempo di accensione (evento 100).
+func avviiOtt() []time.Time {
+	defer guard("ottimizza:avvii")
+	if pEvtQuery.Find() != nil {
+		return nil
+	}
+	ev, _ := eventiOtt("System", "*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and (EventID=27)]]")
+	var out []time.Time
+	for _, x := range ev {
+		if t, ok := ottimizza.OraEvento(x); ok && !ottimizza.Risveglio(x) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 // leggiAccensioniOtt: le ultime accensioni dal registro eventi Diagnostics-Performance (evento
 // 100, il tempo di accensione che misura Windows stesso). Nessun testo nella lingua di Windows.
@@ -559,31 +610,16 @@ func leggiAccensioniOtt() ([]ottimizza.Accensione, string) {
 	if pEvtQuery.Find() != nil {
 		return nil, msgAccNoLog
 	}
-	canale, _ := windows.UTF16PtrFromString("Microsoft-Windows-Diagnostics-Performance/Operational")
-	query, _ := windows.UTF16PtrFromString("*[System[(EventID=100)]]")
-	const channelPath, reverse = 0x1, 0x200
-	h, _, errQ := pEvtQuery.Call(0, uintptr(unsafe.Pointer(canale)), uintptr(unsafe.Pointer(query)), channelPath|reverse)
-	if h == 0 {
-		if errQ == windows.ERROR_ACCESS_DENIED {
-			return nil, msgAccAdmin
-		}
+	ev, errQ := eventiOtt("Microsoft-Windows-Diagnostics-Performance/Operational", "*[System[(EventID=100)]]")
+	if errQ == windows.ERROR_ACCESS_DENIED {
+		return nil, msgAccAdmin
+	} else if errQ != nil {
 		return nil, msgAccNoLog
 	}
-	defer pEvtClose.Call(h)
 	var out []ottimizza.Accensione
-	for giri := 0; giri < 3 && len(out) < 10; giri++ {
-		var ev [10]uintptr
-		var n uint32
-		if r, _, _ := pEvtNext.Call(h, 10, uintptr(unsafe.Pointer(&ev[0])), 2000, 0, uintptr(unsafe.Pointer(&n))); r == 0 || n == 0 {
-			break
-		}
-		for i := uint32(0); i < n; i++ {
-			if x := renderEventoOtt(ev[i]); x != "" {
-				if a, err := ottimizza.LeggiEvento100(x); err == nil {
-					out = append(out, a)
-				}
-			}
-			pEvtClose.Call(ev[i])
+	for _, x := range ev {
+		if a, err := ottimizza.LeggiEvento100(x); err == nil {
+			out = append(out, a)
 		}
 	}
 	if len(out) == 0 {
@@ -634,7 +670,8 @@ func accensioneDopoOtt() bool {
 	}
 	l, _ := leggiAccensioniOtt()
 	a, ok := ottimizza.AccensioneDopo(l, fatto)
-	if !ok {
+	ferma := !ok && ottimizza.AccensioneFerma(l, avviiOtt(), fatto, time.Now())
+	if !ok && !ferma {
 		return false
 	}
 	ottMu.Lock()
@@ -643,6 +680,10 @@ func accensioneDopoOtt() bool {
 	r = st.Risultati[ottimizza.ModoUfficio]
 	if r == nil || r.Dopo == nil {
 		return false
+	}
+	if ferma { // 3.3.4: PC riacceso ma Windows non ha misurato: niente "al prossimo riavvio" per sempre
+		r.Prima.Accensione, r.Prima.AccQuando, r.Prima.AccMotivo, r.AccInAttesa = 0, "", msgAccFerma, false
+		return salvaOtt(st) == nil
 	}
 	r.Dopo.Accensione, r.Dopo.AccQuando, r.AccInAttesa = a.Ms, a.Inizio.Format(time.RFC3339), false
 	return salvaOtt(st) == nil

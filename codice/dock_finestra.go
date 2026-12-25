@@ -377,9 +377,10 @@ func dockFinestraLoop() {
 	// mi arrendo: le Impostazioni lo dicono. Il gioco aperto lo segue sempre dockControlloLoop
 	// (dockAggiornaGioco gira anche senza finestra), così le ore di gioco restano vere.
 	scriviAvvio("Tasso Dock: WebView2 caduto troppe volte, la finestra non si rifà")
+	motivoCaduta := trGo("WebView2 si è chiuso troppe volte") // 3.3.4: tradotto prima (trGo prende setMu: mai con dk.mu in mano)
 	dk.mu.Lock()
 	if dk.errore == "" {
-		dk.errore = trGo("WebView2 si è chiuso troppe volte")
+		dk.errore = motivoCaduta
 	}
 	dk.mu.Unlock()
 	emitRaw("onDock", dockInfo())
@@ -448,10 +449,11 @@ func dockBoot() map[string]interface{} {
 	tema, temaU, tvGiorno := settings.Theme, settings.ThemeOffice, settings.TvGiorno
 	setMu.Unlock()
 	return map[string]interface{}{
-		"tvGiorno":  tvGiorno, // 3.3.2: giorno dell'ultimo "Buongiorno" (era nel localStorage)
-		"imp":       im,
-		"ufficio":   officeMode(),
-		"temaTasso": tema, "temaUfficio": temaU,
+		"tvGiorno":     tvGiorno,       // 3.3.2: giorno dell'ultimo "Buongiorno" (era nel localStorage)
+		"ventoleViste": ventoleViste(), // 3.3.4: le ventole già viste girare (erano nel localStorage)
+		"imp":          im,
+		"ufficio":      officeMode(),
+		"temaTasso":    tema, "temaUfficio": temaU,
 		"lang":     curLang(),
 		"app":      dock.Apps,
 		"versione": appVersion,
@@ -824,13 +826,13 @@ var (
 	dkUltimoGioco time.Time
 )
 
-// dockControlloLoop: ogni 120 ms guarda il mouse (filo e barra aperta), ogni secondo cosa c'è
+// dockControlloLoop: ogni 50 ms (con il mouse vicino) guarda il mouse (filo e barra aperta), ogni secondo cosa c'è
 // davanti (film, giochi) e ogni 5 secondi se c'è un gioco aperto. Con la barra chiusa costa
 // pochissimo: GetCursorPos e qualche confronto.
 func dockControlloLoop() {
 	var st dkCtrlStato
 	for !dockChiusura.Load() {
-		time.Sleep(dockPausaControllo()) // P72: 120 ms solo quando serve, se no 400 ms
+		time.Sleep(dockPausaControllo()) // P72: svelto solo quando serve
 		// V1 (3.3.3): ogni giro ha il suo guard (come liveGiro): un panic in un giro non ferma più per
 		// sempre l'isola (mouse, giochi, dati). Dopo un panic aspetto 2 s, per non riempire crash.txt.
 		if !dockControlloGiro(&st) {
@@ -892,12 +894,13 @@ func dockControlloGiro(st *dkCtrlStato) (ok bool) {
 	return true
 }
 
-// dockPausaControllo (P72, A7-6): quanto aspetta il giro di dockControlloLoop. 120 ms solo quando il
-// mouse conta davvero: isola aperta, trascinata, oppure chiusa con il mouse vicino (200 px) e senza un
-// gioco davanti. Nascosta, sopra un gioco o con il mouse lontano: 400 ms (prima sempre 120 ms, circa
-// 8 risvegli al secondo tutto il giorno). Il Tasso vivo non cambia: lo muove la pagina.
+// dockPausaControllo (P72, A7-6): quanto aspetta il giro di dockControlloLoop. 25 ms col mouse sull'isola chiusa, 50 ms solo quando il
+// mouse conta davvero: isola chiusa con il mouse vicino (400 px) e senza un gioco davanti; 120 ms aperta o
+// trascinata; 250 ms con il mouse lontano. Nascosta o sopra un gioco: 400 ms, come prima.
+// 3.3.4 (Sergio: "rapida, veloce"): prima 120 ms entro 200 px e 400 ms lontano, e un mouse veloce arrivava
+// sull'isola prima del giro. Il Tasso vivo non cambia: lo muove la pagina.
 func dockPausaControllo() time.Duration {
-	const svelto, calmo = 120 * time.Millisecond, 400 * time.Millisecond
+	const sopra, vicino, svelto, lontano, calmo = 25 * time.Millisecond, 50 * time.Millisecond, 120 * time.Millisecond, 250 * time.Millisecond, 400 * time.Millisecond
 	if dk.trascina.Load() {
 		return svelto
 	}
@@ -909,15 +912,19 @@ func dockPausaControllo() time.Duration {
 	}
 	switch stato {
 	case dkAperto:
-		return svelto // chiusura dopo 0,8 s fuori, clic fuori
+		return svelto // chiusura dopo dkFuoriChiude, clic fuori
 	case dkFilo:
 		if giocoDav {
 			return calmo // sopra un gioco il passaggio del mouse non apre l'isola
 		}
 		var p struct{ X, Y int32 }
-		if ok, _, _ := dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 && r.Dentro(p.X, p.Y, 200) {
-			return svelto // il mouse si avvicina: l'isola si apre puntuale come prima
+		if ok, _, _ := dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok != 0 && r.Dentro(p.X, p.Y, 400) {
+			if r.Dentro(p.X, p.Y, 24) {
+				return sopra // sta per aprirsi: ogni giro in meno è un'attesa in meno
+			}
+			return vicino // il mouse si avvicina: l'isola si apre puntuale
 		}
+		return lontano
 	}
 	return calmo
 }
@@ -1072,8 +1079,8 @@ func dockGuardaMouse() {
 	}
 	switch stato {
 	case dkFilo:
-		// il mouse sopra l'isola per un attimo (0,2 s: chi va solo verso la barra del titolo di una
-		// finestra non la apre per sbaglio)
+		// il mouse sopra l'isola per un attimo: chi va solo verso la barra del titolo di una finestra non la
+		// apre per sbaglio. Fermo o quasi bastano 0,1 s, in movimento 0,2 come prima (dockSopraPronto)
 		// Sopra un gioco no: nei MOBA e negli RTS il mouse va sul bordo alto per scorrere la mappa.
 		// Lì l'isola si apre col clic o con Ctrl+Alt+B.
 		dk.mu.Lock()
@@ -1085,6 +1092,7 @@ func dockGuardaMouse() {
 		premuto := false
 		if v, _, _ := dkGetAsyncKey.Call(tastoSinistro()); v&0x8000 != 0 { // tasto premuto: forse la trascini
 			premuto = true
+			dk.asciuga = true // chi trascina una finestra fin lassù per ingrandirla non la apre lasciando il tasto
 		}
 		if !r.Dentro(p.X, p.Y, 0) {
 			dk.asciuga = false // il mouse è uscito: passandoci sopra si riapre
@@ -1097,9 +1105,12 @@ func dockGuardaMouse() {
 		if dk.sopraDa.IsZero() {
 			dk.sopraDa = time.Now()
 		}
-		pronto := time.Since(dk.sopraDa) >= 200*time.Millisecond
+		mosso := max(absI32(p.X-dkSopraX), absI32(p.Y-dkSopraY))
+		dkSopraX, dkSopraY = p.X, p.Y
+		pronto := dockSopraPronto(time.Since(dk.sopraDa), mosso)
 		dk.mu.Unlock()
-		if pronto {
+		// ricontrollato adesso: se nel frattempo il mouse è già andato via l'isola non si apre
+		if ok, _, _ := dkGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); pronto && ok != 0 && r.Dentro(p.X, p.Y, 0) {
 			dockApri(false)
 		}
 	case dkAperto:
@@ -1126,6 +1137,7 @@ func dockGuardaMouse() {
 		}
 		dk.mu.Lock()
 		if dentro {
+			dkEntrato.Store(true)
 			dk.fuoriDa = time.Time{}
 			dk.mu.Unlock()
 			return
@@ -1149,8 +1161,9 @@ func dockGuardaMouse() {
 				}
 			}
 		}
-		// Aperta col mouse: rientra dopo 0,8 secondi fuori. Aperta col tasto: rientra con un clic fuori.
-		if (!fisso && fuori >= 800*time.Millisecond) || (fisso && premuto && !r.Dentro(p.X, p.Y, 0)) {
+		// Aperta col mouse: rientra dopo mezzo secondo fuori (0,8 fino alla 3.3.3). Aperta col tasto: rientra con un clic fuori.
+		// Chi ci è solo passato sopra (mai dentro dopo l'apertura): rientra subito, senza un lampo del pannello.
+		if (!fisso && (fuori >= dkFuoriChiude || !dkEntrato.Load())) || (fisso && premuto && !r.Dentro(p.X, p.Y, 0)) {
 			dockChiudi()
 		}
 	}
@@ -1158,11 +1171,25 @@ func dockGuardaMouse() {
 
 // ------------------------------------------------------------------ aprire, chiudere, muovere
 
+// dkFuoriChiude: aperta passandoci sopra, rientra quando il mouse è fuori (di 24 punti) da questo tempo.
+const dkFuoriChiude = 450 * time.Millisecond
+
+// dkSopraX, dkSopraY: dov'era il mouse sopra l'isola al giro di prima (solo dal filo del controllo).
+var dkSopraX, dkSopraY int32
+
+// dockSopraPronto: il mouse è sopra l'isola chiusa da da e dal giro di prima si è spostato di mosso punti: si apre?
+func dockSopraPronto(da time.Duration, mosso int32) bool {
+	return da >= 200*time.Millisecond || (da >= 90*time.Millisecond && mosso <= 3)
+}
+
 // dkUltimoRettAperto: il posto dell'isola aperta al giro di prima (solo dal filo del controllo).
 var dkUltimoRettAperto dock.Rett
 
 // dkGiriAperto: giri del controllo del mouse fatti con l'isola aperta (0 = appena aperta).
 var dkGiriAperto atomic.Int32
+
+// dkEntrato: da quando è aperta, il mouse è stato visto dentro almeno una volta.
+var dkEntrato atomic.Bool
 
 // dkFgIsola: da quando è aperta, l'isola è stata la finestra davanti (ha preso la tastiera).
 var dkFgIsola atomic.Bool
@@ -1175,6 +1202,7 @@ func dockApri(fisso bool) {
 	dk.mu.Unlock()
 	dkGiriAperto.Store(0)
 	dkFgIsola.Store(false)
+	dkEntrato.Store(false)
 	dockVai(dkAperto)
 	// aperta apposta (clic, Ctrl+Alt+B) e senza giochi aperti: prende la tastiera (Esc la chiude),
 	// chiudendola torna al programma di prima. Vale anche in Gaming: senza gioco non c'è niente da
@@ -1959,6 +1987,9 @@ func dockDopoCambio(prima, im dock.Impostazioni) {
 	dockManda("imp", dockBoot())
 	emitRaw("onDock", dockInfo())
 	dockFzColoreGioco(im) // "Colore per gioco" scelto o tolto durante la partita: l'isola cambia subito
+	if im.Fa("mirino") {
+		startMirino() // 3.3.4: se la sua finestra non era nata si riprova adesso (se c'è già non fa niente)
+	}
 	if (!prima.Fa("sconti") && im.Fa("sconti")) || (!prima.Fa("gratis") && im.Fa("gratis")) {
 		negoziSveglia() // appena accesi: la prima lettura (o il motivo per cui non arriva) subito
 	}

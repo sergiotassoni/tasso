@@ -836,7 +836,7 @@ func listHeavy() []heavyProc {
 		mb := int64(pmc.WorkingSetSize / (1024 * 1024))
 		hp := byName[ln]
 		if hp == nil {
-			hp = &heavyProc{Pid: pe.ProcessID, Name: strings.TrimSuffix(name, ".exe"), path: path, Exe: path, Suggest: suggestClose[ln] && !inChiamata(ln, chiamata)}
+			hp = &heavyProc{Pid: pe.ProcessID, Name: senzaExe(name), path: path, Exe: path, Suggest: suggestClose[ln] && !inChiamata(ln, chiamata)}
 			byName[ln] = hp
 		}
 		hp.MB += mb
@@ -907,7 +907,9 @@ func boostStart(names []string) {
 	boostClosed = append(boostClosed, closed...)
 	boostMu.Unlock()
 	if prev != "gaming" && prev != "fps" {
-		if _, ok := modeScripts[prev]; !ok {
+		// 3.3.4: "originale" non ha uno script suo ma resta "originale" (come boostOnOpt): a fine
+		// partita setModeBoost la rimette e la modalità torna a chiamarsi com'era.
+		if _, ok := modeScripts[prev]; !ok && prev != "originale" {
 			prev = "normale"
 		}
 		updateSettings(func(s *Settings) { s.ModeBeforeBoost = prev })
@@ -948,7 +950,7 @@ func boostEnd() {
 		if p == "" {
 			continue
 		}
-		nome := strings.TrimSuffix(filepath.Base(p), ".exe")
+		nome := senzaExe(filepath.Base(p))
 		// Riaperto tramite Esplora file, così parte come un programma normale e non da amministratore.
 		if fileExists(p) && openPath(explorerExe(), "\""+p+"\"") {
 			msgs = append(msgs, "Riaperto: "+nome)

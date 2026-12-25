@@ -84,9 +84,20 @@ func TestAZ1TempConHWiNFO(t *testing.T) {
 
 // AZ7 🟡3: mailto con "&", "+" e spazi.
 func TestAZ7MailtoCodifica(t *testing.T) {
-	f := g5funzione(t, g5leggi(t, "feedback.go"), "feedbackMailOpen")
-	if strings.Contains(f, "url.PathEscape(") || !strings.Contains(f, `strings.ReplaceAll(url.QueryEscape(x), "+", "%20")`) {
-		t.Error("feedbackMailOpen: QueryEscape con %20")
+	// 3.3.4: la codifica è passata da feedbackMailOpen a mailtoFeedback (G3-8, limite di 1.800 caratteri):
+	// il controllo sul testo la segue, e in più si prova l'indirizzo vero.
+	src := g5leggi(t, "feedback.go")
+	f := g5funzione(t, src, "mailtoFeedback")
+	if strings.Contains(src, "url.PathEscape(") || !strings.Contains(f, `strings.ReplaceAll(url.QueryEscape(x), "+", "%20")`) {
+		t.Error("mailtoFeedback: QueryEscape con %20")
+	}
+	if !strings.Contains(g5funzione(t, src, "feedbackMailOpen"), "mailtoFeedback(kind, text, pc)") {
+		t.Error("feedbackMailOpen deve aprire l'indirizzo fatto da mailtoFeedback")
+	}
+	u := mailtoFeedback("idea", "Tom & Jerry 1+1=2 ok", "")
+	_, corpo, ok := strings.Cut(u, "&body=")
+	if !ok || !strings.Contains(corpo, "Tom%20%26%20Jerry%201%2B1%3D2%20ok") || strings.ContainsAny(corpo, "&+ ") {
+		t.Errorf("mailto non codificato bene: %s", u)
 	}
 }
 

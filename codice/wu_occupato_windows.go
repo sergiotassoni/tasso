@@ -116,9 +116,12 @@ func psWUOccupato(script string) string {
 	return "\n$TassoWUOccupato = " + psQuote(windowsUpdateOccupato())
 }
 
-// aspettaWindowsUpdate: a fine pulizia aspetta che Windows Update finisca (al massimo 2 minuti,
-// guardando ogni 10 secondi). "" = libero, si può riprovare.
-func aspettaWindowsUpdate(stop func() bool) string {
+// aspettaWindowsUpdate: aspetta che Windows Update finisca (al massimo max, guardando ogni 5
+// secondi). "" = libero, si può riprovare.
+func aspettaWindowsUpdate(max time.Duration, ferma func() bool) string {
+	// 3.3.4: anche ogni misura dura (2 secondi): conto il tempo vero, se no "al massimo 2 min" diventavano quasi 3
+	da := time.Now()
+	stop := func() bool { return ferma() || time.Since(da) >= max }
 	return wuocc.AspettaLibero(func() string {
 		wuOccMu.Lock()
 		wuOccDa = time.Time{} // misura sempre nuova
@@ -128,5 +131,5 @@ func aspettaWindowsUpdate(stop func() bool) string {
 		for i := time.Duration(0); i < d && !stop(); i += time.Second {
 			time.Sleep(time.Second)
 		}
-	}, stop, 2*time.Minute, 10*time.Second)
+	}, stop, max, 5*time.Second)
 }

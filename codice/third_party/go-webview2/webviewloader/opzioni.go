@@ -23,7 +23,11 @@ type opzioniAmbiente struct{}
 // Il disegno dei pezzi lo fa il processore; la composizione e lo scorrimento restano alla scheda video.
 // Stesso valore per tutte le finestre di Tasso (finestra, isola, motore del traduttore): usano la stessa
 // cartella dati e WebView2 rifiuta argomenti diversi sulla stessa cartella.
-const argomentiBrowser = "--disable-gpu-rasterization"
+//
+// 3.3.4 (Sergio 25/12): visto in una sola sessione, e mai più ricomparso, che con la rotella la pagina si fermava prima
+// del fondo e restavano pezzi vecchi. Causa NON trovata. RasterInducingScroll (scorrere senza passare dal filo della
+// pagina) è spenta solo per precauzione: se dà fastidio basta togliere il secondo argomento.
+const argomentiBrowser = "--disable-gpu-rasterization --disable-features=RasterInducingScroll"
 
 func (o *opzioniAmbiente) AdditionalBrowserArguments() string     { return argomentiBrowser }
 func (o *opzioniAmbiente) Language() string                       { return "" }

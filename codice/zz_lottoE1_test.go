@@ -61,8 +61,15 @@ func passoE1(t *testing.T, id string) Step {
 
 // C2A-1: il passaggio apps non aggiorna più tutto (anche gli esclusi).
 func TestLottoE1AppsSenzaUpgradeAll(t *testing.T) {
-	s := passoE1(t, "apps").Script
-	if strings.Contains(s, "upgrade --all") || !strings.Contains(s, "SKIPPED") {
+	// 3.3.4: "upgrade --all" ora è scritto solo nel commento che spiega perché non c'è più: conta il
+	// codice vero (le righe che non sono commenti), dove non deve esserci nemmeno winget
+	s := ""
+	for _, r := range strings.Split(passoE1(t, "apps").Script, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(r), "#") {
+			s += r + "\n"
+		}
+	}
+	if strings.Contains(s, "upgrade --all") || strings.Contains(s, "winget") || !strings.Contains(s, "[Console]::Out.WriteLine('SKIPPED')") {
 		t.Fatal("apps: niente upgrade --all, e SKIPPED")
 	}
 }

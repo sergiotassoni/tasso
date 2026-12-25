@@ -685,13 +685,14 @@ $imap = @(); foreach ($h in @('imap.gmail.com', 'imaps.aruba.it', 'imapmail.libe
 if ($imap.Count) { Say 'Le porte della posta IMAP (Gmail, Aruba, Libero...) sono aperte: la rete non blocca la posta.' } else { Say 'ATTENZIONE: la rete blocca le porte della posta IMAP (993). Se usi Gmail, Aruba o Libero in Outlook, chiedi a chi gestisce la rete o prova con un''altra connessione.' }
 $c = Get-PSDrive -Name ($env:SystemDrive.Trim(':')) -ErrorAction SilentlyContinue
 if ($c -and $c.Free -lt 2GB) { Say ('Il disco C: è quasi pieno (' + (Fmt $c.Free) + ' liberi): Outlook non riesce a scaricare la posta. Fai una pulizia in Pulizia.') }
-$ost = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Outlook') -Include *.ost,*.pst -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 45GB })
+$ost = @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Microsoft\Outlook') -Recurse -File -ErrorAction SilentlyContinue | Where-Object { @('.ost', '.pst') -contains $_.Extension -and $_.Length -gt 45GB })
 if ($ost.Count) { Say 'Un file della posta è quasi al limite di 50 GB: usa "Outlook lento: la casella è troppo grande".' }
 Say 'Cose da controllare in Outlook: in alto scheda "Invia/Ricevi" > "Lavora offline" deve essere SPENTO. In basso a destra deve esserci "Connesso". Se una email resta nella Posta in uscita, aprila e rimandala (gli allegati sopra 20 MB spesso vengono bloccati).'
 `)},
 	{ID: "of_outlook_size", Profilo: true, Name: "Outlook lento: la casella è troppo grande", Desc: "Misura i file della posta di Outlook e ti dice se sono troppo grandi e cosa fare per alleggerirli. Non cancella email.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
 $dirs = @((Join-Path $env:LOCALAPPDATA 'Microsoft\Outlook'), (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'File di Outlook'), (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Outlook Files'))
-$fs = @(); foreach ($d in $dirs) { if (Test-Path -LiteralPath $d) { $fs += @(Get-ChildItem -LiteralPath $d -Recurse -File -Include *.ost,*.pst -ErrorAction SilentlyContinue) } }
+# 3.3.4: guardo l'estensione qui: con -LiteralPath il PowerShell 5.1 di Windows ignora -Include (uscivano tutti i file)
+$fs = @(); foreach ($d in $dirs) { if (Test-Path -LiteralPath $d) { $fs += @(Get-ChildItem -LiteralPath $d -Recurse -File -ErrorAction SilentlyContinue | Where-Object { @('.ost', '.pst') -contains $_.Extension }) } }
 if (-not $fs.Count) { Say 'Non trovo file della posta di Outlook classico su questo PC (con il "nuovo Outlook" la posta resta sul server).'; return }
 $big = $false
 foreach ($f in ($fs | Sort-Object Length -Descending)) {
@@ -837,7 +838,7 @@ Say ('Liberati ' + (Fmt $f) + '. Riapro Teams: il primo avvio è un po'' più le
 if (Test-Path -LiteralPath (Join-Path $env:LOCALAPPDATA 'Packages\MSTeams_8wekyb3d8bbwe')) { Open-User 'shell:AppsFolder\MSTeams_8wekyb3d8bbwe!MSTeams' }
 else { $up = Join-Path $env:LOCALAPPDATA 'Microsoft\Teams\Update.exe'; if (Test-Path -LiteralPath $up) { [void](Start-AsUser $up '--processStart "Teams.exe"') } }
 `)},
-	{ID: "of_meet_mic", Profilo: true, Name: "In riunione non mi sentono", Desc: "Toglie il muto al microfono e alza il volume se è a zero, controlla che Windows non blocchi il microfono a Teams, Zoom e Meet e, solo se non lo vede, riavvia l'audio.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
+	{ID: "of_meet_mic", Profilo: true, Name: "In riunione non mi sentono", Desc: "Toglie il muto al microfono e alza il volume se è troppo basso, controlla che Windows non blocchi il microfono a Teams, Zoom e Meet e, solo se non lo vede, riavvia l'audio.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
 $n = Restart-BadDevices 'AudioEndpoint|MEDIA'
 if (Use-Audio) {
   $st = [TassoAudio]::State(1, 2)
@@ -905,7 +906,7 @@ else { Say 'Fatto. Se le cuffie non si collegano: tienile vicine al PC, spegnile
 Say 'Da sapere: in chiamata le cuffie Bluetooth passano in modalità "vivavoce" per usare il loro microfono e la musica si sente peggio. È normale per il Bluetooth: per un audio migliore usa le cuffie con la chiavetta USB o con il filo.'
 Open-User 'ms-settings:bluetooth'
 `)},
-	{ID: "of_meet_speaker", Name: "Non sento gli altri in riunione", Desc: "Toglie il muto alle casse e alza il volume se è a zero, riavvia l'audio solo se Windows non le vede e ti dice dove scegliere le cuffie giuste.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
+	{ID: "of_meet_speaker", Name: "Non sento gli altri in riunione", Desc: "Toglie il muto alle casse e alza il volume se è troppo basso, riavvia l'audio solo se Windows non le vede e ti dice dove scegliere le cuffie giuste.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
 $n = Restart-BadDevices 'AudioEndpoint|MEDIA'
 if (Use-Audio) {
   $st = [TassoAudio]::State(0, 0)
@@ -1188,7 +1189,7 @@ Say 'Cerco porte USB e dispositivi bloccati...'
 $n = Restart-BadDevices 'USB|DiskDrive|WPD|Volume|HIDClass|Net'
 [void](Run-Hidden 'pnputil.exe' '/scan-devices')
 Start-Sleep -Seconds 3
-$usb = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { [string]$_.BusType -match 'USB|SD|MMC' })
+$usb = @(Get-Disk -ErrorAction SilentlyContinue | Where-Object { [string]$_.BusType -match '^(USB|SD|MMC|7|12|13)$' })
 $net = @(Get-ChildItem -LiteralPath 'HKCU:\Network' -ErrorAction SilentlyContinue | ForEach-Object { $_.PSChildName.ToUpper() })
 foreach ($d in $usb) {
   if ($d.IsOffline) {
@@ -1355,7 +1356,7 @@ if ($st.Count -gt 8) { Say 'Sono tanti: in Pulisci e ripara > Avvio del PC spegn
 $sys = Get-PSDrive -Name ($env:SystemDrive.Trim(':')) -ErrorAction SilentlyContinue
 if ($sys -and $sys.Free -lt 10GB) { Say ('Il disco C: ha solo ' + (Fmt $sys.Free) + ' liberi: anche questo rallenta. Fai una pulizia.') }
 $sd = Get-Partition -DriveLetter ($env:SystemDrive.Trim(':')) -ErrorAction SilentlyContinue | Get-Disk -ErrorAction SilentlyContinue
-$hdd = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $sd -and [string]$_.DeviceId -eq [string]$sd.Number -and [string]$_.MediaType -eq 'HDD' })
+$hdd = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { $sd -and [string]$_.DeviceId -eq [string]$sd.Number -and [string]$_.MediaType -in @('HDD', '3') })
 if ($hdd.Count) { Say 'Questo PC ha un disco "meccanico" (HDD): è la causa principale della lentezza. Passare a un SSD lo rende 3-4 volte più veloce ad accendersi.' }
 $up = (Get-Date) - (Get-CimInstance Win32_OperatingSystem).LastBootUpTime
 if ($up.TotalDays -gt 7) { Say ('Il PC non si riavvia da ' + [int]$up.TotalDays + ' giorni (con "Arresta" Windows non si spegne del tutto): ogni tanto fai Riavvia, aiuta molto.') }

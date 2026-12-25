@@ -27,7 +27,7 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
-const appVersion = "3.3.3"
+const appVersion = "3.3.4"
 
 var (
 	wv       webview2.WebView
@@ -373,6 +373,7 @@ func main() {
 	go togliCopiaRimasta() // hwinfo_admin_windows.go (giro 6, G6-04): il file di prova rimasto da una copia non riuscita
 	go func() { defer guard("main.go:refreshScheduledTasks"); refreshScheduledTasks() }()
 	go func() { defer guard("main.go:cleanOldExe"); cleanOldExe() }()
+	go gdPacchettoVecchio() // gpudriver.go (3.3.4): pacchetto NVIDIA scaricato e rimasto lì da una volta scorsa
 	go guardiaBloccoVault() // vault_blocco.go: fin331-10, il portachiavi si chiude con Win+L
 	go potaBackup()         // registro_rimetti.go: fin331-17 (10), backup e backup-registro non crescono per sempre
 	// Resto di un "Cancella lo spazio libero" interrotto (per es. PC spento a metà): può occupare tanti GB.
@@ -951,7 +952,19 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goStartSteps", func(ids []string, fine interface{}, wu ...bool) string {
 		return startSteps(ids, 0, sceltaFine(fine), len(wu) == 0 || wu[0])
 	})
+	// 3.3.4: "Chiudi tutto e pulisci". Risponde (onBg) con l'elenco JSON dei programmi rimasti aperti.
+	_ = w.Bind("goChiudiProgrammi", func(id string, nomi []string) string {
+		if isRunning() {
+			return "busy"
+		}
+		return bgCall("chiudiprogrammi", id, func() string {
+			b, _ := json.Marshal(chiudiProgrammi(nomi, giocoAlClic() != "" /* anche un gioco ridotto a icona */, micInUso()))
+			return string(b)
+		})
+	})
 	_ = w.Bind("goBattery", func() map[string]interface{} { return statoBatteria() })
+	_ = w.Bind("goDaRifare", func() string { go chiediDaRifare(); return "ok" })  // 3.3.4: risponde con onDaRifare
+	_ = w.Bind("goDaRifareTolto", func() string { togliDaRifare(); return "ok" }) // 3.3.4: "No, grazie"
 	_ = w.Bind("goBentornato", func() map[string]interface{} { return leggiBentornato() })
 	// "Riavvia adesso" / "Spegni adesso" (banner di fine pulizia, o quando il riavvio non è partito).
 	_ = w.Bind("goEndNow", func(kind string) string {

@@ -106,8 +106,8 @@ func TestShutdownConRiprova(t *testing.T) {
 }
 
 func TestPassiInVista(t *testing.T) {
-	p := []passoFatto{{"a", 10, false}, {"b", 500, false}, {"c", 0, true}, {"d", 300, false}, {"e", 0, false},
-		{"f", 7, false}, {"g", 1, false}, {"h", 2, false}, {"i", 0, true}}
+	p := []passoFatto{{"a", 10, false, false}, {"b", 500, false, false}, {"c", 0, true, false}, {"d", 300, false, false}, {"e", 0, false, false},
+		{"f", 7, false, false}, {"g", 1, false, false}, {"h", 2, false, false}, {"i", 0, true, false}}
 	v, altri, salt := passiInVista(p, 6)
 	if g := []string{v[0].Nome, v[1].Nome, v[2].Nome}; !reflect.DeepEqual(g, []string{"b", "d", "a"}) || len(v) != 6 || altri != 1 {
 		t.Errorf("vista %v altri %d", v, altri)
@@ -276,5 +276,35 @@ func TestBentornatoFinestra(t *testing.T) {
 		if g := bentornatoFinestra(c.pronto, c.nascosto, c.auto, c.schermo, c.gaming, c.gioco); g != c.vuole {
 			t.Errorf("caso %d: %d, voleva %d", i, g, c.vuole)
 		}
+	}
+}
+
+// 3.3.4: "Pulizia componenti" prima di chi sveglia Windows Update, in tutti i livelli; nessun passaggio perso.
+func TestComponentiPrimaDeiDriver(t *testing.T) {
+	for lv := 1; lv <= 5; lv++ {
+		var sel []Step
+		for _, s := range allSteps {
+			if s.Level > 0 && s.Level <= lv {
+				sel = append(sel, s)
+			}
+		}
+		o := componentiPrimaDeiDriver(winupdatePerUltimo(sel))
+		if len(o) != len(sel) {
+			t.Fatalf("livello %d: %d passaggi, erano %d", lv, len(o), len(sel))
+		}
+		visti := map[string]bool{}
+		for _, s := range o {
+			if visti[s.ID] {
+				t.Errorf("livello %d: %s due volte", lv, s.ID)
+			}
+			if s.ID == "dism_cleanup" && (visti["drivers"] || visti["repair"] || visti["winupdate"]) {
+				t.Errorf("livello %d: pulizia componenti dopo Windows Update: %v", lv, ids(o))
+			}
+			visti[s.ID] = true
+		}
+	}
+	uguale := []Step{{ID: "a"}, {ID: "dism_cleanup"}, {ID: "drivers"}}
+	if g := ids(componentiPrimaDeiDriver(uguale)); !reflect.DeepEqual(g, ids(uguale)) {
+		t.Errorf("già in ordine: %v", g)
 	}
 }

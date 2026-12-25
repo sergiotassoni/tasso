@@ -86,10 +86,11 @@ function Stop-Tree([int]$id) {
   } catch {}
   try { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue } catch {}
 }
-function Run-Watch([string]$file, [string]$argline, [string]$label = '', [int]$maxSec = 0, [double]$progFrom = 0, [double]$progTo = 1) {
+function Run-Watch([string]$file, [string]$argline, [string]$label = '', [int]$maxSec = 0, [double]$progFrom = 0, [double]$progTo = 1, [switch]$InParte) {
   # Come Run-Hidden, ma legge l'uscita mentre il programma lavora: la percentuale (DISM 37%, SFC,
   # defrag) va nella barra di Tasso e ogni tanto nel registro; se passa il tempo massimo chiude il
   # programma con tutti i suoi figli e restituisce -2 ($TassoLento = $true). -1 = non partito.
+  # -InParte (3.3.4): fermarsi per il tempo non è un problema (il resto lo finisce Windows da solo): lo dice chi mi chiama.
   $script:TassoLento = $false
   $lim = Get-Limit $maxSec
   if (-not [IO.Path]::IsPathRooted($file) -and $TassoSys32) { $c = Join-Path $TassoSys32 $file; if ([IO.File]::Exists($c)) { $file = $c } }
@@ -144,7 +145,7 @@ function Run-Watch([string]$file, [string]$argline, [string]$label = '', [int]$m
     if ($el -ge $lim) {
       Stop-Tree $p.Id
       $script:TassoLento = $true
-      if ($label) { Say ('{0}: troppo lento, l''ho fermato dopo {1} minuti e vado avanti.' -f $label, [int][math]::Round($el / 60)); [Console]::Out.WriteLine('SLOW') }
+      if ($label -and -not $InParte) { Say ('{0}: troppo lento, l''ho fermato dopo {1} minuti e vado avanti.' -f $label, [int][math]::Round($el / 60)); [Console]::Out.WriteLine('SLOW') }
       return -2
     }
     if ($label -and ([DateTime]::UtcNow - $lastSay).TotalSeconds -ge 90) { $lastSay = [DateTime]::UtcNow; Say ('{0}: ancora al lavoro ({1} min, al massimo {2}).' -f $label, [int][math]::Floor($el / 60), [int][math]::Ceiling($lim / 60)) }
@@ -227,13 +228,21 @@ function Get-FolderSizeQuick([string]$p, [int]$maxSec = 30) {
 function Wait-Servicing([int]$maxSec = 120) {
   # Se Windows sta installando aggiornamenti (TiWorker), DISM resterebbe ad aspettarlo: aspetto al
   # massimo $maxSec secondi. $true = libero, si può partire.
+  # 3.3.4: TiWorker resta acceso qualche minuto anche quando ha finito: conta solo se usa il processore (come wuocc).
   $t0 = [DateTime]::UtcNow; $said = $false
-  while (Get-Process -Name TiWorker -ErrorAction SilentlyContinue) {
+  while ($true) {
+    $p1 = @(Get-Process -Name TiWorker -ErrorAction SilentlyContinue)
+    if (-not $p1.Count) { return $true }
+    $c1 = ($p1 | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+    Start-Sleep -Seconds 3
+    $p2 = @(Get-Process -Name TiWorker -ErrorAction SilentlyContinue)
+    if (-not $p2.Count) { return $true }
+    $c2 = ($p2 | ForEach-Object { $_.TotalProcessorTime.TotalSeconds } | Measure-Object -Sum).Sum
+    if ($c1 -gt 0 -and $c2 -ge $c1 -and ($c2 - $c1) -lt 0.15) { return $true }
     if (([DateTime]::UtcNow - $t0).TotalSeconds -ge $maxSec) { return $false }
     if (-not $said) { Say 'Windows sta installando aggiornamenti: aspetto che finisca (al massimo 2 minuti)...'; $said = $true }
-    Start-Sleep -Seconds 5
+    Start-Sleep -Seconds 2
   }
-  return $true
 }
 function SteamHtmlCache {
   # La cache del negozio e della comunità di Steam (browser interno): le versioni vecchie la tengono
@@ -352,8 +361,16 @@ function Reset-Rimasti { $script:TassoTotInUso = 0; $script:TassoTotProtetti = 0
 function Test-Rimasti { return ($TassoTotInUso -gt 0 -or $TassoTotProtetti -gt 0 -or $TassoTotFermato -or [bool]$TassoTotRifiuto) }
 function Say-Rimasti {
   # Il perché di "solo in parte", con parole semplici (una frase per motivo).
+  # $tolti: i byte tolti da un passaggio della pulizia sui file di Windows e temporanei. Lì qualche file in uso
+  # c'è sempre ed è normale: lo dico così, senza far chiudere programmi o riavviare. Senza (riparazioni,
+  # browser, app) resta il consiglio di chiudere il programma e riprovare.
+  param([long]$tolti = -1)
   if ($TassoTotRifiuto) { Say ('Una cartella non l''ho toccata (' + $TassoTotRifiuto + ').') }
-  if ($TassoTotInUso -gt 0) { Say 'Qualche file era in uso o bloccato da Windows ed è rimasto: chiudi il programma (o riavvia il PC) e riprova.' }
+  if ($TassoTotInUso -gt 0 -and $tolti -ge 0) {
+    if ($tolti -lt 1024 -and -not $TassoTotFermato -and -not $TassoTotRifiuto) { Say 'Niente altro da togliere: i file rimasti sono in uso o bloccati da Windows. È normale.' }
+    else { Say 'Qualche file è rimasto perché in uso o bloccato da Windows. È normale.' }
+  }
+  elseif ($TassoTotInUso -gt 0) { Say 'Qualche file era in uso o bloccato da Windows ed è rimasto: chiudi il programma (o riavvia il PC) e riprova.' }
   if ($TassoTotProtetti -gt 0) { Say 'Alcuni file sono rimasti apposta perché protetti (dati personali o salvataggi).' }
   if ($TassoTotFermato) { Say 'Mi sono fermato prima di finire perché ci voleva troppo tempo: riprova per togliere il resto.' }
 }
@@ -976,7 +993,7 @@ $f = Clear-Folder $TassoTempUtente 24
 if ($TassoTempOriginale) { $f += Clear-Folder $TassoTempOriginale 24 }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 # 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
-Say-Rimasti
+Say-Rimasti $f
 if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "temp_win", Name: "File temporanei di Windows", Desc: "Svuota C:\\Windows\\Temp (solo i file più vecchi di un giorno).", Level: 1, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
@@ -984,7 +1001,7 @@ Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
 $f = Clear-Folder ($TassoWin + '\Temp') 24
 Freed $f; Say ('Liberati ' + (Fmt $f))
 # 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
-Say-Rimasti
+Say-Rimasti $f
 if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "recycle", Name: "Cestino", Desc: "Toglie dal Cestino solo quello che è lì da più di 7 giorni: le cose buttate di recente restano, nel caso ti servano.", Level: 1, Minutes: 0.3, Timeout: 5 * time.Minute, Script: `
@@ -994,6 +1011,7 @@ if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 # C2B-4: non più due Tasso.exe per ogni elemento (con migliaia di elementi superava i 5 minuti e il
 # conto andava perso): li tolgo a gruppi di 200 con Remove-SafeMany e dico lo spazio a ogni gruppo.
 & {
+  Reset-Rimasti  # 3.3.4: per Say-Rimasti alla fine
   $limit = (Get-Date).AddDays(-7); $script:binF = [long]0; $script:binN = 0; $kept = 0
   $gruppo = New-Object System.Collections.ArrayList
   function Flush-Bin {
@@ -1023,7 +1041,14 @@ if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
   } catch {}
   try { Flush-Bin } catch {}
   $f = $script:binF; $n = $script:binN
-  Say ('Cestino: tolti ' + $n + ' elementi buttati più di 7 giorni fa (' + (Fmt $f) + '). Quelli più recenti (' + $kept + ') restano, nel caso ti servano.')
+  # 3.3.4: "1 elemento", non "1 elementi"; quelli recenti si nominano solo se ci sono
+  $m = 'Cestino: tolti ' + $n + ' elementi buttati più di 7 giorni fa ('
+  if ($n -eq 1) { $m = 'Cestino: tolto 1 elemento buttato più di 7 giorni fa (' }
+  $m += (Fmt $f) + ').'
+  if ($kept -eq 1) { $m += ' Quello più recente resta, nel caso ti serva.' }
+  elseif ($kept -gt 1) { $m += ' Quelli più recenti (' + $kept + ') restano, nel caso ti servano.' }
+  Say $m
+  Say-Rimasti
 }
 `},
 	{ID: "recycle_all", Name: "Svuota tutto il Cestino", Desc: "Svuota il Cestino di tutte le unità, comprese le cose buttate oggi: quello che c'è dentro non si potrà più recuperare. Non fa parte di nessuna pulizia: parte solo se lo scegli tu.", Level: 0, Minutes: 0.3, Timeout: 5 * time.Minute, Script: `
@@ -1046,10 +1071,12 @@ if ($tc.Count) { $f += Remove-SafeMany $tc }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
 	{ID: "browser", Name: "Cache dei browser", Desc: "Chrome, Edge, Brave, Vivaldi, Opera, Opera GX e Firefox: solo la cache (pagine, immagini e grafica salvate). Password, cookie, cronologia e preferiti restano.", Level: 1, Minutes: 0.8, Timeout: 10 * time.Minute, Script: psBrowserRoots + `
+$aperti = 0; $puliti = 0
 foreach ($b in $BrowserRoots) {
   if (-not (Test-Path -LiteralPath $b.Root)) { continue }
   # Conta solo se ha una finestra aperta: Edge e Chrome spesso restano accesi in background senza finestre.
-  if (@(Get-MyProcess $b.Proc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0) { Say ($b.Label + ' è aperto: lo salto. Chiudilo e ripeti per pulirlo.'); continue }
+  if (@(Get-MyProcess $b.Proc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0) { Say ($b.Label + ' è aperto: lo salto. Chiudilo e ripeti per pulirlo.'); $aperti++; [Console]::Out.WriteLine('APERTO ' + $b.Label); continue }
+  $puliti++
   $f = [long]0
   Reset-Rimasti
   foreach ($p in @(Get-BrowserCacheDirs $b)) { $f += Clear-Folder $p }
@@ -1063,19 +1090,22 @@ foreach ($b in $BrowserRoots) {
   Freed $f; Say ('Cache ' + $b.Label + ': ' + (Fmt $f))
   Say-Rimasti  # giro 3: se qualcosa è rimasto (in uso, cartella rifiutata) lo dico
 }
+# 3.3.4: tutto aperto e niente pulito = passaggio saltato, non "fatto"
+if ($aperti -gt 0 -and $puliti -eq 0) { [Console]::Out.WriteLine('SKIPPED') }
 `},
 	{ID: "dns", Name: "Cache DNS", Desc: "Svuota la memoria degli indirizzi dei siti (cache DNS): aiuta se qualche sito non si apre bene.", Level: 1, Minutes: 0.1, Timeout: 2 * time.Minute, Script: `
 # giro 4: "svuotata" solo se Windows l'ha fatto davvero (errore o troppo lento = non svuotata)
 $dnsR = Invoke-Limited { try { Clear-DnsClientCache -ErrorAction Stop; 'ok' } catch { 'no' } } 60
-if ($TassoLento -or [string]$dnsR -notmatch 'ok') { Say 'Il servizio DNS non risponde: salto, non è importante.' } else { Say 'Cache DNS svuotata.' }
+if ($TassoLento -or [string]$dnsR -notmatch 'ok') { Say 'Il servizio DNS non risponde: salto, non è importante.'; [Console]::Out.WriteLine('SKIPPED') } else { Say 'Cache DNS svuotata.' }
 `},
 	{ID: "app_cache", Name: "Cache delle app", Desc: "Discord, Steam, Teams (anche il nuovo) ed Epic Games: solo la cache, accessi, chat e impostazioni restano. Un'app aperta si salta.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: psAppCaches + `
-$any = $false
+$any = $false; $aperti = 0; $puliti = 0
 foreach ($a in $AppCaches) {
   $exist = @($a.Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
   if ($exist.Count -eq 0) { continue }
   $any = $true
-  if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { Say ($a.Label + ' è aperto: lo salto.'); continue }
+  if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) { Say ($a.Label + ' è aperto: lo salto.'); $aperti++; [Console]::Out.WriteLine('APERTO ' + $a.Label); continue }
+  $puliti++
   $f = [long]0
   Reset-Rimasti
   foreach ($p in $exist) { $f += Clear-Folder $p }
@@ -1083,6 +1113,8 @@ foreach ($a in $AppCaches) {
   Say-Rimasti  # giro 3: se qualcosa è rimasto (in uso, cartella rifiutata) lo dico
 }
 if (-not $any) { Say 'Nessuna di queste app trovata.' }
+# 3.3.4: tutto aperto e niente pulito = passaggio saltato, non "fatto"
+if ($aperti -gt 0 -and $puliti -eq 0) { [Console]::Out.WriteLine('SKIPPED') }
 `},
 	{ID: "gpu_cache", Name: "Cache della scheda video", Desc: "File temporanei della grafica dei giochi (DirectX, NVIDIA, AMD e Intel). Usala solo se i giochi danno errori grafici dopo un aggiornamento del driver: dopo, le prime partite scattano un po' finché le cache si rifanno.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
 Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
@@ -1097,7 +1129,7 @@ if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 # 3.3.2: $TassoWUOccupato lo decide Tasso (wu_occupato_windows.go): riavvio in attesa, o TiWorker /
 # MoUsoCoreWorker che lavorano davvero. TrustedInstaller acceso da solo non basta più.
 if ($TassoWUOccupato -eq 'riavvio') { Say 'Windows aspetta un riavvio per finire un aggiornamento: salto, per non disturbarlo. Rifallo dopo il riavvio.'; [Console]::Out.WriteLine('SKIPPED'); return }
-if ($TassoWUOccupato) { Say 'Windows sta installando degli aggiornamenti proprio adesso: salto, per non disturbarlo. Rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
+if ($TassoWUOccupato) { Say 'Windows sta ancora lavorando ai suoi aggiornamenti: adesso non tocco la sua cache.'; [Console]::Out.WriteLine('SKIPPED'); return }
 # Stop-Service aspetterebbe per sempre un servizio bloccato: al massimo 45 secondi ciascuno.
 if (-not (Stop-ServiceLimited @('wuauserv', 'bits') 45)) { Start-ServiceQuick @('wuauserv', 'bits'); Say 'Windows Update non si ferma (forse sta lavorando): salto, rifallo più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 Reset-Rimasti  # 3.3.3: per Say-Rimasti alla fine
@@ -1105,7 +1137,7 @@ $f = Clear-Folder (Join-Path $TassoWin 'SoftwareDistribution\Download')
 Start-ServiceQuick @('wuauserv', 'bits')
 Freed $f; Say ('Liberati ' + (Fmt $f))
 # 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
-Say-Rimasti
+Say-Rimasti $f
 if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 # C2B-6: le copie vecchie lasciate da "Risolvi problemi di Windows Update" (spesso alcuni GB): le tolgo
 # dopo 7 giorni, quando è chiaro che Windows Update va senza. Le toglie Tasso (Remove-Safe), e lo dico
@@ -1149,7 +1181,7 @@ try {
 } catch {}
 Freed $f; Say ('Liberati ' + (Fmt $f))
 # 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
-Say-Rimasti
+Say-Rimasti $f
 if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "downloads", Name: "Riordino della cartella Download", Desc: "Mette i file sciolti in sottocartelle di Download (Immagini, Documenti, Video, Musica, Programmi, Archivi). Si può annullare.", Level: 0, Minutes: 0.5, Timeout: 10 * time.Minute, Script: `
@@ -1236,7 +1268,7 @@ $logDir = Join-Path $dl 'Tasso - riordini'
 if ((Test-Path -LiteralPath $logDir) -and -not (Test-NoReparse $logDir $dl)) { Say 'La cartella con gli elenchi dei riordini è un collegamento: per sicurezza non la uso.'; return }
 $last = @(Get-ChildItem -LiteralPath $logDir -Filter 'riordino-*.tsv' -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*-annullato.tsv' -and -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | Sort-Object Name -Descending | Select-Object -First 1)
 if (-not $last.Count) { Say 'Non trovo nessun riordino dei Download fatto da Tasso da annullare.'; return }
-$back = 0; $skip = 0
+$back = 0; $skip = 0; $nonMossi = 0
 $coppieU = New-Object System.Collections.ArrayList
 $linee = @([IO.File]::ReadAllLines($last[0].FullName))
 # Cartelle ammesse: quelle della lingua di adesso più quelle scritte dal riordino nella prima riga
@@ -1258,6 +1290,9 @@ foreach ($r in $linee) {
   # cartelle (Immagini, Documenti...). Qualunque altra riga (scritta da un altro programma) la salto.
   $toDir = [IO.Path]::GetDirectoryName($to)
   if (-not ([IO.Path]::GetDirectoryName($from) -ieq $dl) -or -not (@($nomi | Where-Object { $toDir -ieq (Join-Path $dl $_) }).Count)) { $skip++; continue }
+  # 3.3.4: già tornato in Download (rimesso da un "Annulla" di prima, riuscito solo in parte): niente da fare e
+  # niente da dire. Se no, riprovando, finiva fra i "lasciati dove sono perché li avevi spostati tu".
+  if (-not (Test-Path -LiteralPath $to -PathType Leaf) -and (Test-Path -LiteralPath $from -PathType Leaf)) { continue }
   if (-not (Test-Path -LiteralPath $to -PathType Leaf) -or (Test-Path -LiteralPath $from)) { $skip++; continue }
   # File e cartelle veri (niente collegamenti) fino a Download, controllati subito prima di spostare.
   if (-not (Test-NoReparse $to $dl)) { $skip++; continue }
@@ -1267,15 +1302,21 @@ foreach ($r in $linee) {
 if ($coppieU.Count) {
   $okU = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
   foreach ($o in @(Invoke-TassoFile 'sposta' ([string[]]$coppieU.ToArray()))) { [void]$okU.Add([string]$o) }
-  for ($i = 0; $i + 1 -lt $coppieU.Count; $i += 2) { if ($okU.Contains([string]$coppieU[$i + 1])) { $back++ } else { $skip++ } }
+  for ($i = 0; $i + 1 -lt $coppieU.Count; $i += 2) { if ($okU.Contains([string]$coppieU[$i + 1])) { $back++ } else { $nonMossi++ } }
 }
-[void](Rename-Safe $last[0].FullName ($last[0].BaseName + '-annullato.tsv'))
+# 3.3.4: l'elenco si segna "annullato" solo se non resta niente da rimettere. Prima lo era sempre: se i
+# file erano in uso (o Tasso non li aveva spostati) non si poteva più riprovare.
+if ($nonMossi -eq 0) { [void](Rename-Safe $last[0].FullName ($last[0].BaseName + '-annullato.tsv')) }
 # Le cartelle create dal riordino che sono rimaste vuote le tolgo (mai un collegamento).
 foreach ($c in $nomi) {
   $d = Join-Path $dl $c
   if ((Test-Path -LiteralPath $d -PathType Container) -and (Test-NoReparse $d $dl) -and -not (Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) { [void](Invoke-TassoFile 'togli' @($d)) }
 }
 Say ('Rimessi nella cartella Download: ' + $back + ' file.')
+if ($nonMossi) {
+  Say ('File che non sono riuscito a spostare: ' + $nonMossi + '. Chiudi i programmi che li usano e ripeti "Annulla il riordino dei Download".')
+  if ($back -gt 0) { [Console]::Out.WriteLine('PARTE') } else { [Console]::Out.WriteLine('FAILED') }
+}
 if ($skip) { Say ('Lasciati dove sono: ' + $skip + ' (li avevi già spostati, rinominati o cancellati, oppure al loro posto c''è un file nuovo con lo stesso nome).') }
 `},
 	{ID: "apps", Name: "Aggiornamento programmi", Desc: "Gli aggiornamenti dei programmi si scelgono in Programmi › Aggiornamenti: lì restano fuori quelli che hai escluso.", Level: 0, Minutes: 0.1, Timeout: 1 * time.Minute, Script: `
@@ -1319,6 +1360,8 @@ if ($on.Count -gt 5) { Say 'Consiglio: Tasso > Pulisci e ripara > Avvio del PC >
 # Un disco esterno o un lettore difettoso può far restare appesa la lettura: al massimo 90 secondi.
 $disks = Invoke-Limited { Get-PhysicalDisk | ForEach-Object { [pscustomobject]@{ D = $_; R = ($_ | Get-StorageReliabilityCounter) } } } 90 'Salute dei dischi'
 if ($TassoLento) { Say 'Windows non risponde sulla salute dei dischi: salto, riprova più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
+# 3.3.4: nessun disco letto = controllo non fatto (prima restava la spunta verde senza una parola)
+if (-not @($disks | Where-Object { $_ -and $_.D }).Count) { Say 'Windows non mi dice niente sui dischi: controllo non fatto, riprova più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
 foreach ($x in @($disks)) {
   if (-not $x) { continue }
   $r = $x.R; $d = $x.D
@@ -1327,9 +1370,11 @@ foreach ($x in @($disks)) {
   $esterna = ([string]$d.BusType -match '^(USB|SD|MMC|7|12|13)$')
   $w = ''; if ($r.Wear -ne $null -and -not $esterna) { $w = ', usura ' + $r.Wear + '%' }
   $h = [string]$d.HealthStatus
-  if ($h -eq 'Healthy') { $h = 'in salute' } elseif ($h -eq 'Warning') { $h = 'ATTENZIONE, da tenere d''occhio' } elseif ($h -eq 'Unhealthy') { $h = 'A RISCHIO: fai subito un backup dei tuoi file' }
+  # 3.3.4: letti da Invoke-Limited arrivano i numeri di Windows (0, 1, 2), non le parole: si leggeva "Disco: 0" e un
+  # disco a rischio non aveva l'avviso.
+  if ($h -in @('Healthy', '0')) { $h = 'in salute' } elseif ($h -in @('Warning', '1')) { $h = 'ATTENZIONE, da tenere d''occhio' } elseif ($h -in @('Unhealthy', '2')) { $h = 'A RISCHIO: fai subito un backup dei tuoi file' } else { $h = 'stato non detto da Windows' }
   $mt = [string]$d.MediaType; $tipo = ''
-  if ($mt -eq 'SSD') { $tipo = ' (SSD)' } elseif ($mt -eq 'HDD') { $tipo = ' (' + 'disco meccanico (HDD)' + ')' }
+  if ($mt -in @('SSD', '4')) { $tipo = ' (SSD)' } elseif ($mt -in @('HDD', '3')) { $tipo = ' (' + 'disco meccanico (HDD)' + ')' }
   Say ($d.FriendlyName + $tipo + ': ' + $h + $w + $t)
 }
 `},
@@ -1339,7 +1384,7 @@ $drive = Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))
 $before = [long]$drive.Free
 # 3.3.2: stesso controllo della cache di Windows Update ($TassoWUOccupato, deciso da Tasso).
 if ($TassoWUOccupato -eq 'riavvio') { Say 'Windows sta aspettando un riavvio per finire un aggiornamento: adesso questo passaggio non funzionerebbe bene. Riavvia il PC e poi rifallo.'; [Console]::Out.WriteLine('REBOOT'); [Console]::Out.WriteLine('SKIPPED'); return }
-if ($TassoWUOccupato) { Say 'Windows sta ancora installando aggiornamenti: salto la pulizia dei componenti, rifalla più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
+if ($TassoWUOccupato) { Say 'Windows sta ancora lavorando ai suoi aggiornamenti: adesso la pulizia dei componenti non si può fare.'; [Console]::Out.WriteLine('SKIPPED'); return }
 Say 'Pulizia componenti in corso (5-20 minuti)...'
 $code = Run-Watch 'dism.exe' '/Online /English /Cleanup-Image /StartComponentCleanup' 'DISM' 2280
 $after = [long](Get-PSDrive -Name ($TassoSysDrive.TrimEnd(':'))).Free
@@ -1457,7 +1502,7 @@ Say 'Ottimizzo i dischi (sui dischi meccanici può volerci un po'')...'
 $letters = Invoke-Limited {
   $vols = @(Get-Volume -ErrorAction SilentlyContinue | Where-Object { $_.DriveType -eq 'Fixed' -and $_.DriveLetter -and $_.FileSystem -match 'NTFS|ReFS' })
   $usb = @{}
-  try { foreach ($d in @(Get-Disk -ErrorAction Stop | Where-Object { [string]$_.BusType -eq 'USB' })) { foreach ($pp in @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue)) { if ($pp.DriveLetter) { $usb[[string]$pp.DriveLetter] = $true } } } } catch {}
+  try { foreach ($d in @(Get-Disk -ErrorAction Stop | Where-Object { [string]$_.BusType -in @('USB', '7') })) { foreach ($pp in @(Get-Partition -DiskNumber $d.Number -ErrorAction SilentlyContinue)) { if ($pp.DriveLetter) { $usb[[string]$pp.DriveLetter] = $true } } } } catch {}
   foreach ($v in $vols) { if (-not $usb.ContainsKey([string]$v.DriveLetter)) { [string]$v.DriveLetter } }
 } 90
 if ($TassoLento) { Say 'Windows non risponde sull''elenco dei dischi: salto, riprova più tardi.'; [Console]::Out.WriteLine('SKIPPED'); return }
@@ -1465,12 +1510,13 @@ $letters = @($letters | Where-Object { $_ })
 $n = 0; $i = 0; $optErr = $false
 foreach ($l in $letters) {
   # Ogni disco al massimo 20 minuti (un disco meccanico molto pieno può metterci ore): /U per la percentuale.
-  $code = Run-Watch 'defrag.exe' ($l + ': /O /U') ('Disco ' + $l) 1200 ($i / $letters.Count) (($i + 1) / $letters.Count)
+  $code = Run-Watch 'defrag.exe' ($l + ': /O /U') ('Disco ' + $l) 1200 ($i / $letters.Count) (($i + 1) / $letters.Count) -InParte
   $i++; $n++
-  if ($TassoLento) { Say ('Disco ' + $l + ': fermato perché troppo lento, lo finisce Windows da solo con la sua ottimizzazione automatica.') }
+  if ($TassoLento) { Say ('Disco ' + $l + ': fatto in parte, lo finisce Windows da solo con la sua ottimizzazione automatica.'); [Console]::Out.WriteLine('PARTE') }
   elseif ($code -eq 0) { Say ('Disco ' + $l + ': ottimizzato.') }
   else { Say ('Disco ' + $l + ': l''ottimizzazione non è riuscita (codice ' + $code + ').'); $optErr = $true }
-  if ((Time-Left) -lt 60) { break }
+  # 3.3.4: tempo finito con altri dischi da fare: lo dico, non li lascio indietro in silenzio
+  if ((Time-Left) -lt 60) { if ($i -lt $letters.Count) { Say ('Gli altri dischi (' + (@($letters | Select-Object -Skip $i) -join ', ') + ') li fa Windows da solo con la sua ottimizzazione automatica.'); [Console]::Out.WriteLine('PARTE') }; break }
 }
 if ($n -eq 0) { Say 'Nessun disco interno da ottimizzare.' }
 if ($optErr) { [Console]::Out.WriteLine('FAILED') }
@@ -1741,7 +1787,7 @@ else { Say 'Windows Update ripristinato: riprova ad aggiornare da Impostazioni >
 `},
 	{ID: "wipe_free", Name: "Cancella lo spazio libero", Desc: "Sovrascrive lo spazio libero del disco di Windows (di solito C:), così i file già cancellati non si recuperano con i programmi di recupero. Restano le copie nei punti di ripristino di Windows. Può durare ore.", Level: 0, Minutes: 90, Timeout: 8 * time.Hour, Script: `
 $ssd = $false
-try { $pn = (Get-Partition -DriveLetter ($TassoSysDrive.TrimEnd(':')) -ErrorAction Stop | Get-Disk -ErrorAction Stop).Number; $ssd = [string](Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$pn } | Select-Object -First 1).MediaType -eq 'SSD' } catch {}
+try { $pn = (Get-Partition -DriveLetter ($TassoSysDrive.TrimEnd(':')) -ErrorAction Stop | Get-Disk -ErrorAction Stop).Number; $ssd = [string](Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$pn } | Select-Object -First 1).MediaType -in @('SSD', '4') } catch {}
 if ($ssd) { Say 'Nota onesta: il tuo disco è un SSD. Sugli SSD Windows cancella già i file per davvero da solo (TRIM), quindi questo passaggio serve poco e consuma un po'' il disco. Lo faccio lo stesso, visto che l''hai chiesto.' }
 Say ('Sovrascrivo lo spazio libero di ' + $TassoSysDrive + ' (può durare molto: meglio chiudere gli altri programmi, perché per qualche tempo il disco resta pieno e non si possono salvare file)...')
 $code = Run-Hidden 'cipher.exe' ('/w:' + $TassoSysDrive + '\')
@@ -1793,7 +1839,7 @@ if ($messo) { Say 'Quando non ti serve più, Windows File Recovery si toglie da 
 	{ID: "privacy_undo", Name: "Privacy: ripristina", Desc: "Rimette le impostazioni di privacy com'erano prima di Tasso.", Level: 0, Minutes: 0.2, Timeout: 3 * time.Minute},
 }
 
-const analyzeScript = psBrowserRoots + psAppCaches + `
+var analyzeScript = psBrowserRoots + psAppCaches + pulizia.PSRegoleConto() + `
 # L'anteprima conta con le stesse regole dei passaggi di pulizia (Tasso 3.1.1): se no promette spazio
 # che la pulizia poi lascia apposta (file nuovi o in uso, Cestino recente, Windows Update al lavoro).
 # Prova "in uso" come la pulizia (che apre il file per cancellarlo e, se un altro programma lo tiene
@@ -1812,11 +1858,13 @@ function Test-InUso([string]$p, [switch]$Sempre) {
     return ($e -is [IO.IOException] -and ($hr -eq 0x20 -or $hr -eq 0x21))
   }
 }
-function Get-SizePulibile([string]$p, [double]$hours) {
+function Get-SizePulibile([string]$p, [double]$hours, [switch]$InUso) {
   # fin331-11: conta solo quello che Clear-Folder toglierebbe davvero. Le stesse prove della pulizia
   # (cartella fra quelle che Tasso pulisce, niente percorsi di rete, niente giunzioni dalla radice
   # fidata) e, misurando, non entra nelle giunzioni (la pulizia toglie solo il collegamento).
   # $hours > 0: solo i file con modifica E creazione più vecchie di $hours ore, e non in uso.
+  # 3.3.4: niente cartelle che la pulizia salta sempre ($TassoNomiSempre: salvataggi, browser interni dei
+  # programmi); -InUso: la prova "in uso" anche senza limite di età.
   if (-not $p -or -not (Test-Path -LiteralPath $p)) { return [long]0 }
   $root = Get-SafeRoot $p
   if (-not $root) { return [long]0 }
@@ -1829,12 +1877,18 @@ function Get-SizePulibile([string]$p, [double]$hours) {
     $d = $st.Pop()
     try {
       foreach ($f in $d.EnumerateFiles()) {
+        if ($TassoNomiSempre -contains $f.Name) { continue }
         if ($lim -and ($f.LastWriteTime -ge $lim -or $f.CreationTime -ge $lim)) { continue }
-        if ($lim -and (Test-InUso $f.FullName)) { continue }
+        if (($lim -or $InUso) -and (Test-InUso $f.FullName)) { continue }
         $t += [long]$f.Length
       }
     } catch {}
-    try { foreach ($s in $d.EnumerateDirectories()) { if (-not ($s.Attributes -band [IO.FileAttributes]::ReparsePoint)) { $st.Push($s) } } } catch {}
+    try {
+      foreach ($s in $d.EnumerateDirectories()) {
+        if (($s.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $TassoNomiSempre -contains $s.Name) { continue }
+        $st.Push($s)
+      }
+    } catch {}
   }
   return $t
 }
@@ -1856,20 +1910,31 @@ $junk += $cat.temp_user + $cat.temp_win
 # (o aspetta il riavvio) la pulizia la salta: la cifra va a parte (wuBusy), non nei file da togliere.
 $wuBusy = [long]0
 $wuSize = Get-FolderSize (Join-Path $TassoWin 'SoftwareDistribution\Download')
+# 3.3.4: anche le copie .old che lo stesso passaggio toglie dopo 7 giorni (prima si liberavano senza essere promesse).
+foreach ($o in @((Join-Path $TassoWin 'SoftwareDistribution.old'), (Join-Path $TassoWin 'System32\catroot2.old'))) {
+  $di = Get-Item -LiteralPath $o -Force -ErrorAction SilentlyContinue
+  if (-not $di -or -not $di.PSIsContainer -or $di.LastWriteTime -gt (Get-Date).AddDays(-7)) { continue }
+  $wuSize += [math]::Max([long]0, (Get-FolderSizeQuick $o 20))
+}
 if ($TassoWUOccupato) { $wuBusy = $wuSize } else { $junk += $wuSize; $cat.wu_cache = $wuSize }
 # Le cache della scheda video (shader) non si contano: nessun livello di pulizia le toglie (solo il passaggio a mano gpu_cache).
 # Cache dei browser: un browser con una finestra aperta viene saltato dal passaggio "browser" (stesso test): a parte (browserOpen).
 $browserOpen = [long]0
 # I programmi aperti che la pulizia salta (browser e app con la loro cache): la Home dice quali chiudere e quanto si libera.
-$apertiNomi = @(); $appOpen = [long]0
+# $apertiDett: programma, passaggio che lo salta e byte che resterebbero, così la finestra della pulizia nomina solo quelli del livello scelto.
+$apertiNomi = @(); $appOpen = [long]0; $apertiDett = @()
 foreach ($b in $BrowserRoots) {
   if (-not (Test-Path -LiteralPath $b.Root)) { continue }
   $aperto = @(Get-MyProcess $b.Proc | Where-Object { $_.MainWindowHandle -ne 0 }).Count -gt 0
   $bs = [long]0
+  # 3.3.4: acceso in sottofondo senza finestre (Edge e Chrome lo fanno spesso): la pulizia lo pulisce ma
+  # i file che tiene aperti restano: provo se sono in uso (altri 6 secondi al massimo per ogni browser).
+  $sotto = -not $aperto -and @(Get-MyProcess $b.Proc).Count -gt 0
+  if ($sotto) { $inUsoFino = [DateTime]::UtcNow.AddSeconds(6) }
   # le stesse cartelle del passaggio "browser" (Get-BrowserCacheDirs, e i siti installati solo a browser spento del tutto)
-  foreach ($p in @(Get-BrowserCacheDirs $b)) { $bs += Get-CacheSize $p }
+  foreach ($p in @(Get-BrowserCacheDirs $b)) { $bs += Get-SizePulibile $p 0 -InUso:$sotto }
   if (@(Get-MyProcess $b.Proc).Count -eq 0) { foreach ($p in @(Get-BrowserSwDirs $b)) { $bs += Get-OldTempSize $p 168 } }
-  if ($aperto) { $browserOpen += $bs; if ($bs -gt 0 -and $apertiNomi -notcontains $b.Label) { $apertiNomi += $b.Label } } else { $junk += $bs; $cat.browser += $bs }
+  if ($aperto) { $browserOpen += $bs; if ($bs -gt 0) { $apertiDett += [ordered]@{ nome = $b.Label; passo = 'browser'; byte = $bs }; if ($apertiNomi -notcontains $b.Label) { $apertiNomi += $b.Label } } } else { $junk += $bs; $cat.browser += $bs }
 }
 # Cestino: recycle resta il totale; nei file da togliere solo quello buttato più di 7 giorni fa (come il passaggio "recycle").
 $rb = [long]0; $rbOld = [long]0; $rbNew = 0
@@ -1885,6 +1950,7 @@ try {
 $junk += $rbOld; $cat.recycle = $rbOld
 # Resti dei driver: le stesse cartelle del passaggio driver_leftovers (anche Intel\Logs ed ExtremeGraphics),
 # e niente se un installatore di driver è aperto (la pulizia in quel caso salta il passaggio).
+$inUsoFino = [DateTime]::UtcNow.AddSeconds(8) # tempo nuovo per le prove "in uso" che restano
 $drvBusy = $false
 $drvRoots = @((Join-Path ($TassoSysDrive + '\') 'AMD\'), (Join-Path ($TassoSysDrive + '\') 'NVIDIA\'))
 foreach ($pr in @(Get-Process -ErrorAction SilentlyContinue)) {
@@ -1912,7 +1978,7 @@ $cat.app_cache = [long]0
 foreach ($a in $AppCaches) {
   if (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue) {
     $as = [long]0; foreach ($p in @($a.Paths | Where-Object { $_ })) { $as += Get-CacheSize $p }
-    if ($as -gt 0) { $appOpen += $as; if ($apertiNomi -notcontains $a.Label) { $apertiNomi += $a.Label } }
+    if ($as -gt 0) { $appOpen += $as; $apertiDett += [ordered]@{ nome = $a.Label; passo = 'app_cache'; byte = $as }; if ($apertiNomi -notcontains $a.Label) { $apertiNomi += $a.Label } }
     continue
   }
   foreach ($p in @($a.Paths | Where-Object { $_ })) { $cat.app_cache += Get-CacheSize $p }
@@ -1923,19 +1989,23 @@ $cat.game_cache = [long]0
 $gcSteam = $TassoSteam
 $gcPf86 = ${env:ProgramFiles(x86)}
 $gcApps = @(
-  @{ Proc = 'Battle.net';   Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Battle.net\Cache'), (Join-Path $env:LOCALAPPDATA 'Battle.net\BrowserCaches')) },
-  @{ Proc = 'EADesktop';    Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Electronic Arts\EA Desktop\CEF\BrowserCache')) },
-  @{ Proc = @('UbisoftConnect', 'upc'); Age = 0; Paths = @($(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\http' }), $(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\assets' })) },
-  @{ Proc = 'GalaxyClient'; Age = 0;  Paths = @((Join-Path $env:ProgramData 'GOG.com\Galaxy\webcache')) },
+  @{ Label = 'Battle.net'; Proc = 'Battle.net';   Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Battle.net\Cache'), (Join-Path $env:LOCALAPPDATA 'Battle.net\BrowserCaches')) },
+  @{ Label = 'EA app'; Proc = 'EADesktop';    Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Electronic Arts\EA Desktop\CEF\BrowserCache')) },
+  @{ Label = 'Ubisoft Connect'; Proc = @('UbisoftConnect', 'upc'); Age = 0; Paths = @($(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\http' }), $(if ($gcPf86) { Join-Path $gcPf86 'Ubisoft\Ubisoft Game Launcher\cache\assets' })) },
+  @{ Label = 'GOG Galaxy'; Proc = 'GalaxyClient'; Age = 0;  Paths = @((Join-Path $env:ProgramData 'GOG.com\Galaxy\webcache')) },
   @{ Proc = '';             Age = 48; Paths = @((Join-Path $env:LOCALAPPDATA 'Riot Games\Riot Client\Logs')) },
-  @{ Proc = 'Spotify';      Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data'), (Join-Path $env:LOCALAPPDATA 'Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data')) }
+  @{ Label = 'Spotify'; Proc = 'Spotify';      Age = 0;  Paths = @((Join-Path $env:LOCALAPPDATA 'Spotify\Data'), (Join-Path $env:LOCALAPPDATA 'Packages\SpotifyAB.SpotifyMusic_zpdnekdrzrea0\LocalCache\Spotify\Data')) }
 )
 if ($gcSteam) {
   $gcApps += @{ Proc = '';      Age = 168; Paths = @((Join-Path $gcSteam 'dumps'), (Join-Path $gcSteam 'logs')) }
-  $gcApps += @{ Proc = 'steam'; Age = 0;   Paths = @((Join-Path $gcSteam 'appcache\httpcache')) }
+  $gcApps += @{ Label = 'Steam'; Proc = 'steam'; Age = 0;   Paths = @((Join-Path $gcSteam 'appcache\httpcache')) }
 }
 foreach ($a in $gcApps) {
-  if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) { continue }
+  if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) {
+    $as = [long]0; foreach ($p in @($a.Paths | Where-Object { $_ })) { $as += Get-CacheSize $p }
+    if ($as -gt 0) { $appOpen += $as; $apertiDett += [ordered]@{ nome = $a.Label; passo = 'game_cache'; byte = $as }; if ($apertiNomi -notcontains $a.Label) { $apertiNomi += $a.Label } }
+    continue
+  }
   foreach ($p in @($a.Paths | Where-Object { $_ })) { if ($a.Age -gt 0) { $cat.game_cache += Get-OldTempSize $p $a.Age } else { $cat.game_cache += Get-CacheSize $p } }
 }
 # Pulizia file di sistema (cleanmgr): rapporti errori e dump, minidump e log più vecchi di 14 giorni.
@@ -1957,9 +2027,9 @@ foreach ($f in @(Get-ChildItem -LiteralPath (Join-Path $env:LOCALAPPDATA 'Micros
 }
 $startup = @(Get-TassoStartup | Where-Object { $_.enabled }).Count
 $badDev = @(Get-CimInstance Win32_PnPEntity -ErrorAction SilentlyContinue | Where-Object { $_.ConfigManagerErrorCode -ne 0 -and $_.ConfigManagerErrorCode -ne 22 -and $_.ConfigManagerErrorCode -ne 45 -and -not ($_.ConfigManagerErrorCode -eq 24 -and $_.Present -eq $false) }).Count
-$diskWarn = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { [string]$_.HealthStatus -in @('Warning', 'Unhealthy') }).Count
-$o = [ordered]@{ junk = $junk; recycle = $rb; recycleRecent = $rbNew; wuBusy = $wuBusy; browserOpen = $browserOpen; appOpen = $appOpen; aperti = @($apertiNomi); cat = $cat; startup = $startup; badDevices = $badDev; diskWarnings = $diskWarn }
-[Console]::Out.WriteLine('JSON ' + ($o | ConvertTo-Json -Compress))
+$diskWarn = @(Get-PhysicalDisk -ErrorAction SilentlyContinue | Where-Object { [string]$_.HealthStatus -in @('Warning', 'Unhealthy', '1', '2') }).Count
+$o = [ordered]@{ junk = $junk; recycle = $rb; recycleRecent = $rbNew; wuBusy = $wuBusy; wuOcc = [string]$TassoWUOccupato; browserOpen = $browserOpen; appOpen = $appOpen; aperti = @($apertiNomi); apertiDett = @($apertiDett); cat = $cat; startup = $startup; badDevices = $badDev; diskWarnings = $diskWarn }
+[Console]::Out.WriteLine('JSON ' + ($o | ConvertTo-Json -Compress -Depth 4))
 `
 
 const hardwareScript = `
@@ -1975,7 +2045,7 @@ if (-not $speed) { $speed = ($mem | Measure-Object -Property Speed -Maximum).Max
 $disks = @()
 foreach ($d in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
   $r = $d | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
-  $disks += [ordered]@{ name = $d.FriendlyName; type = [string]$d.MediaType; bus = [string]$d.BusType; size = [long]$d.Size; health = [string]$d.HealthStatus; temp = $r.Temperature; wear = $r.Wear }
+  $disks += [ordered]@{ name = $d.FriendlyName; type = $(switch ([string]$d.MediaType) { '3' { 'HDD' } '4' { 'SSD' } '5' { 'SCM' } '0' { 'Unspecified' } default { $_ } }); bus = $(switch ([string]$d.BusType) { '3' { 'ATA' } '7' { 'USB' } '8' { 'RAID' } '10' { 'SAS' } '11' { 'SATA' } '12' { 'SD' } '13' { 'MMC' } '17' { 'NVMe' } default { $_ } }); size = [long]$d.Size; health = $(switch ([string]$d.HealthStatus) { '0' { 'Healthy' } '1' { 'Warning' } '2' { 'Unhealthy' } '5' { 'Unknown' } default { $_ } }); temp = $r.Temperature; wear = $r.Wear }
 }
 $gl = @()
 foreach ($g in $gpus) {

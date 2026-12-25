@@ -932,7 +932,7 @@ foreach ($l in @($A)) {
   try {
     $dn = (Get-Partition -DriveLetter $l -ErrorAction Stop).DiskNumber
     $pd = Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.DeviceId -eq [string]$dn } | Select-Object -First 1
-    if ([string]$pd.MediaType -eq 'SSD') { Optimize-Volume -DriveLetter $l -ReTrim -ErrorAction SilentlyContinue | Out-Null }
+    if ([string]$pd.MediaType -in @('SSD', '4')) { Optimize-Volume -DriveLetter $l -ReTrim -ErrorAction SilentlyContinue | Out-Null }
   } catch {}
 }
 `

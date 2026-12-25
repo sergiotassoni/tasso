@@ -16,7 +16,7 @@ func TestGiro10Motore(t *testing.T) {
 		{"fix_net", "if (Test-Portale) { Say 'Questo Wi-Fi chiede di accedere"},
 		{"fix_net", "if (-not $TassoAdmin) { Say 'Internet non va. Rinnovare"},
 		{"of_wifi_conn", "if (Test-Portale) { Say 'Questo Wi-Fi chiede di accedere"},
-		{"of_proxy", "if ($proxyMorto) { Say 'Il PC raggiunge internet senza proxy"},
+		{"of_proxy", "if ($proxyMorto) { if (Test-Internet) { Say 'Il PC raggiunge internet senza proxy"},
 		// sorpresa-18: criterio dell'ufficio, copia dei soli 3 valori, ora senza copia
 		{"of_win_key", "if (Test-PcGestito) { Say 'Il blocco del tasto Windows"},
 		{"of_blurry", "Save-Undo 'HKCU\\Control Panel\\Desktop' @('EnablePerProcessSystemDPI', 'FontSmoothing', 'FontSmoothingType')"},
@@ -42,7 +42,7 @@ func TestGiro10Motore(t *testing.T) {
 			t.Errorf("%s: manca %q", c.id, c.deve)
 		}
 	}
-	for _, p := range []string{`'LocalLow\NVIDIA\PerDriverVersion\DXCache'`, `'LocalLow\Intel\ShaderCache'`} {
+	for _, p := range []string{`'AppData\LocalLow\NVIDIA\PerDriverVersion\DXCache')`, `'AppData\LocalLow\Intel\ShaderCache')`} {
 		if !strings.Contains(psPrelude, p) {
 			t.Errorf("$GpuCaches: manca %s", p)
 		}

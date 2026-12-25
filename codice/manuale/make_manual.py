@@ -120,7 +120,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Pulisce, ripara e spinge il tuo PC. In un clic.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.3  ·  Windows 10 e 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.4  ·  Windows 10 e 11  ·  2026')
     c.restoreState()
 
 
@@ -140,7 +140,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.3')
+                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.4')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -441,7 +441,7 @@ S += [box('Autoclick e giochi online', ['Nei giochi online (anche server di Mine
 
 # 4 Ottimizza tutto
 S += chapter(4, 'Ottimizza tutto', 'un pulsante solo')
-S += steps(['<b>Prima misura</b>: Tasso misura il PC (in Gaming con una sua scena di prova, in Ufficio l\'accensione del PC e l\'apertura dei programmi di tutti i giorni) e fa il Voto al PC completo. Ci vogliono circa 1-2 minuti. Chiudi giochi e browser e salva il lavoro aperto: la misura viene più giusta.',
+S += steps(['<b>Prima misura</b>: Tasso misura il PC (in Gaming con una sua scena di prova, in Ufficio l\'accensione del PC) e fa il Voto al PC completo. Ci vogliono circa 1-2 minuti. Chiudi giochi e browser e salva il lavoro aperto: la misura viene più giusta.',
             'Tasso <b>sistema Windows</b> per giocare (Gaming) o per lavorare (Ufficio), solo con impostazioni sicure e reversibili. Te le mostra una per una, con quelle già a posto.',
             '<b>Prima e dopo</b>: rifà le stesse prove, così vedi la differenza vera, e ti dà il <b>biglietto</b> con il risultato, da copiare o salvare come immagine.'])
 S += [P('Ogni modifica si rimette com\'era, una alla volta o tutte insieme. I programmi all\'avvio Tasso te li propone soltanto: decidi tu quali togliere. La scena di prova serve solo a confrontare prima e dopo: non sono gli FPS dei tuoi giochi.', 'p')]
@@ -592,7 +592,7 @@ faq = [
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3.3', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.4', 'small')]
 
 # GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
 # subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).

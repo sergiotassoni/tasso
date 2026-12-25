@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -39,7 +40,9 @@ func TestCaldoProcessore(t *testing.T) {
 	if !ok {
 		t.Fatal("manca fix_game_heat")
 	}
-	for _, f := range []string{"$TassoCpuTemp", "root/OpenHardwareMonitor", "root/LibreHardwareMonitor", "$c -ge 20 -and $c -le 110", "$ct -gt 90", "$ct -gt 80", tempcpu.MessaggioNessunaFonte} {
+	for _, f := range []string{"$TassoCpuTemp", "root/OpenHardwareMonitor", "root/LibreHardwareMonitor", "$c -ge 20 -and $c -le 110",
+		// 3.3.3 (C1A-15): le soglie del caldo sono le stesse del controllo FPS (cpuLimiteC, cpuCaldoC)
+		fmt.Sprintf("$ct -ge %d", cpuLimiteC), fmt.Sprintf("$ct -ge %d", cpuCaldoC), "$ct -gt 80", tempcpu.MessaggioNessunaFonte} {
 		if !strings.Contains(s.Script, f) {
 			t.Errorf("fix_game_heat: manca %q", f)
 		}

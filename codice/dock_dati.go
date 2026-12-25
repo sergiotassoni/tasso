@@ -56,6 +56,7 @@ func init() {
 func dockBind(w webview2.WebView) {
 	// 3.3.2: il giorno dell'ultimo "Buongiorno" del tasso, in settings.json (il localStorage con SetHtml non c'è)
 	_ = w.Bind("goDockTvGiorno", func(g string) string { return setTvGiorno(g) })
+	_ = w.Bind("goDockVentolaVista", func(n string) string { return setVentolaVista(n) }) // 3.3.4
 	_ = w.Bind("goDockPronta", func() string {
 		dk.mu.Lock()
 		dk.pronta = true

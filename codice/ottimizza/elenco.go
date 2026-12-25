@@ -45,7 +45,9 @@ type Modifica struct {
 	// non la fa da sola (resta spenta, con la frase MsgAScelta): la accende solo l'utente, con il suo
 	// interruttore (Ambiente.AScelta = true).
 	AScelta bool
-	G       Gestore
+	// MotivoScelta (3.3.4): la frase di una voce "a scelta" quando MsgAScelta non è la sua ("" = MsgAScelta).
+	MotivoScelta string
+	G            Gestore
 }
 
 // Categoria: una riga a sinistra nella finestra. Chiedi = l'utente decide (programmi all'avvio):
@@ -307,7 +309,12 @@ func Elenco(modo string) []Modifica {
 		{ID: "primopiano", Categoria: "cpu", G: nuovaPrimoPiano()},
 		{ID: "riapertura", Categoria: "ram", Utente: true, G: nuovaRiapertura()},
 		{ID: "hags", Categoria: "gpu", Riavvio: true, AScelta: true, G: nuovaHAGS()},
-		{ID: "gpupref", Categoria: "gpu", Utente: true, G: &gpuGest{}},
+		// 3.3.4: "a scelta" come dice fpscheck.go (scheda video potente MAI da sola): dove Windows non ha
+		// una scelta decide il pannello NVIDIA/AMD, e lì puoi aver scelto tu la scheda per un gioco (Tasso
+		// non lo può leggere): scriverla in Windows le passerebbe sopra. Nel giro resta "Saltata" con la sua
+		// frase; la scegli tu gioco per gioco ("Regola con Tasso", o "Sistemalo" dopo la misura degli FPS).
+		// Chi l'aveva già fatta la tiene, e dal suo interruttore la può rimettere e riaccendere.
+		{ID: "gpupref", Categoria: "gpu", Utente: true, AScelta: true, MotivoScelta: MsgASceltaGPU, G: &gpuGest{}},
 		{ID: "finestra", Categoria: "gpu", Utente: true, Boost: true, LivelloB: true, AlGioco: true, G: &finestraGest{}},
 		{ID: "recapito", Categoria: "net", G: nuovoRecapito()},
 		{ID: "orari", Categoria: "net", VerificaLenta: true, G: nuoviOrari()},

@@ -56,6 +56,33 @@ func winupdatePerUltimo(sel []Step) []Step {
 	return append(out, wu...)
 }
 
+// chiedeWindowsUpdate: i passaggi che accendono Windows Update o possono lasciare un riavvio in attesa. Dopo
+// di loro "Pulizia componenti" spesso non si può più fare: quello che era rimasto per dopo si riprova prima.
+var chiedeWindowsUpdate = map[string]bool{"drivers": true, "repair": true, "winupdate": true}
+
+// componentiPrimaDeiDriver (3.3.4): "Pulizia componenti di Windows" subito prima di "Aggiornamento driver". La
+// ricerca dei driver teneva occupato Windows Update e la pulizia dei componenti, pochi secondi dopo, si saltava
+// (visto sul PC di Sergio il 25/12); un driver installato può anche chiedere un riavvio, che la blocca.
+func componentiPrimaDeiDriver(sel []Step) []Step {
+	d, c := -1, -1
+	for i, s := range sel {
+		switch s.ID {
+		case "drivers":
+			d = i
+		case "dism_cleanup":
+			c = i
+		}
+	}
+	if d < 0 || c < d {
+		return sel
+	}
+	out := make([]Step, 0, len(sel))
+	out = append(out, sel[:d]...)
+	out = append(out, sel[c])
+	out = append(out, sel[d:c]...)
+	return append(out, sel[c+1:]...)
+}
+
 // senzaPasso toglie un passaggio dalla lista (es. "Aggiorna anche Windows" tolto).
 func senzaPasso(sel []Step, id string) []Step {
 	out := make([]Step, 0, len(sel))
@@ -153,6 +180,7 @@ type passoFatto struct {
 	Nome     string `json:"name"`
 	Liberato int64  `json:"freed"`
 	Saltato  bool   `json:"skipped,omitempty"`
+	InParte  bool   `json:"partial,omitempty"` // 3.3.4: fatto solo in parte
 }
 
 // riepilogoPulizia: quello che il "Bentornato" mostra al prossimo avvio dopo il riavvio/spegnimento
@@ -180,7 +208,13 @@ func passiInVista(passi []passoFatto, n int) (vista []passoFatto, altri int, sal
 		}
 		ok = append(ok, p)
 	}
-	sort.SliceStable(ok, func(i, j int) bool { return ok[i].Liberato > ok[j].Liberato })
+	// 3.3.4: prima quelli fatti in parte: non devono finire fra gli "altri passaggi" con la spunta
+	sort.SliceStable(ok, func(i, j int) bool {
+		if ok[i].InParte != ok[j].InParte {
+			return ok[i].InParte
+		}
+		return ok[i].Liberato > ok[j].Liberato
+	})
 	if len(ok) > n {
 		return ok[:n], len(ok) - n, saltati
 	}

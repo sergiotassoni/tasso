@@ -29,7 +29,10 @@ func TestTemiUfficioRitiratiMigrati(t *testing.T) {
 		}
 		var su map[string]interface{}
 		b, _ = os.ReadFile(filepath.Join(app, "settings.json"))
-		if json.Unmarshal(b, &su) != nil || su["themeOffice"] != c.dopo {
+		// 3.3.4: un tema vuoto nel file non c'è proprio (omitempty): vale come ""
+		errFile := json.Unmarshal(b, &su)
+		nelFile, _ := su["themeOffice"].(string)
+		if errFile != nil || nelFile != c.dopo {
 			t.Errorf("%q: nel file %v, voglio %q", c.prima, su["themeOffice"], c.dopo)
 		}
 		if fixSettingsDefaults() {

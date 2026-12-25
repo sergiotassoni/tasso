@@ -287,3 +287,28 @@ func TestG7RiapreSoloDopoUnOra(t *testing.T) {
 		t.Errorf("di Tasso da 2 ore: %q", e)
 	}
 }
+
+// 3.3.4: dopo un riavvio di Tasso il ricordo in memoria non c'è più. L'HWiNFO acceso si riapre solo se è la
+// copia di Tasso o se l'utente aveva già toccato "Temp. CPU".
+func TestAdottabile(t *testing.T) {
+	ora := time.Date(2026, 12, 24, 16, 55, 0, 0, time.UTC)
+	copia := func(p string) bool { return StessoFile(p, `C:\Program Files\Tasso\strumenti\HWiNFO\HWiNFO64.exe`) }
+	c := Processo{PID: 7, Creato: ora, Percorso: `C:\Program Files\Tasso\strumenti\HWiNFO\HWiNFO64.exe`}
+	d := Processo{PID: 8, Creato: ora, Percorso: `C:\Users\u\Desktop\HWiNFO64.exe`}
+	for i, x := range []struct {
+		l        []Processo
+		consenso bool
+		pid      uint32
+	}{{nil, true, 0}, {[]Processo{c}, false, 7}, {[]Processo{d}, false, 0}, {[]Processo{d}, true, 8}, {[]Processo{c, d}, true, 0}, {[]Processo{{PID: 9, Percorso: d.Percorso}}, true, 0}} {
+		q, ok := Adottabile(x.l, copia, func(Processo) bool { return x.consenso })
+		if q.PID != x.pid || ok != (x.pid != 0) {
+			t.Errorf("caso %d: %v %v", i, q, ok)
+		}
+	}
+	// da lì in poi vale la regola di sempre: acceso da almeno un'ora, poi si riapre
+	var g Guardiano
+	f, o := nuovoFinto(), nuovoOrologio()
+	cs := casoAcceso(true)
+	cs.DiTasso, cs.PartitoDiTasso = true, o.ora().Add(-12*time.Hour)
+	controlla(t, g.Esegui(cs, f.passi(), o.ora), AutoRiavviato)
+}

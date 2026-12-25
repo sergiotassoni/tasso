@@ -130,6 +130,8 @@ body.office .log{background:color-mix(in srgb,var(--bg) 97%,#000)}
 .tool{display:flex;align-items:center;gap:12px;padding:13px 14px;border-radius:16px;background:var(--panel);border:1px solid var(--line)}
 .tag{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-weight:700;font-size:12px;flex:0 0 38px;color:var(--ct,var(--c));background:color-mix(in srgb,var(--c) 15%,var(--panel))}
 .tool .x{flex:1;min-width:0;overflow-wrap:anywhere;display:flex;flex-direction:column;gap:2px}
+/* 3.3.4: con un pulsante largo il testo restava schiacciato (parole spezzate): nel riquadro stretto il pulsante va sotto */
+.tool.vai{flex-wrap:wrap}.tool.vai .x{flex:1 1 200px}.tool.vai .btn{flex:0 0 auto}
 .tool .x b{font-size:14px}.tool .x span{font-size:12px;color:var(--muted)}
 .play{width:42px;height:42px;border-radius:11px;background:var(--panel2);border:1px solid var(--line);color:var(--a1t);display:flex;align-items:center;justify-content:center;flex:0 0 42px}
 .play:hover{background:var(--hover)}
@@ -200,7 +202,22 @@ body.office #themeCards>.theme{flex:0 0 calc((100% - 48px) / 5);min-width:0}
 .modal h2{font-size:22px}
 .modal ul{margin:0;padding-left:20px;color:var(--soft);line-height:1.7;font-size:13px}
 .fine-opt[aria-checked="true"]{border-color:var(--a1);box-shadow:inset 0 0 0 1px var(--a1);color:var(--text)}
-.modal .lvcount{font-size:13px;margin-bottom:-8px}
+.modal .lvcount{font-size:13px;font-weight:700;cursor:pointer;width:max-content}
+.modal .lvdet ul.lvlist{margin-top:8px}
+/* 3.3.4: i due contatori della pulizia: verde = adesso, ambra = in più se chiudi i programmi */
+.ctnrow{display:flex;flex-wrap:wrap;gap:10px}
+.ctn{flex:1 1 200px;min-width:0;display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:14px;background:var(--panel2);border:1px solid color-mix(in srgb,var(--cc) 55%,var(--line))}
+.ctn.ora{--cc:var(--a1)}.ctn.piu{--cc:var(--a4)}
+.ctn b{font-size:27px;line-height:1.15;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ctn.ora b{color:var(--a1t)}.ctn.piu b{color:var(--a4)}
+.ctn span{font-size:13px;color:var(--soft)}
+.ctnbox{margin-top:10px;padding:10px 14px 12px;border-radius:14px;background:color-mix(in srgb,var(--a4) 8%,var(--panel2));border:1px solid color-mix(in srgb,var(--a4) 45%,var(--line))}
+.modal .ctnbox ul{list-style:none;margin:0 0 10px;padding:0;display:block;max-height:none;overflow:visible}
+.modal .ctnbox li{display:flex;justify-content:space-between;gap:12px;margin:0;padding:6px 0;font-size:13.5px;color:var(--text);border-bottom:1px solid var(--line)}
+.ctnbox li b{color:var(--a4);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ctnfine{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.ctnfine .btn{border:1.5px solid var(--a4);background:color-mix(in srgb,var(--a4) 20%,var(--panel2));color:var(--text)}
+.ctnfine span{font-size:13px;color:var(--soft)}
 .modal ul.lvlist{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;max-height:220px;overflow:auto}
 #modalBox ul{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 @media (max-width:640px){.modal ul.lvlist{grid-template-columns:1fr}}
@@ -304,6 +321,8 @@ body .banner.banner.upd{background:color-mix(in srgb,var(--a3) 12%,var(--panel))
 #updList .pic,#bloatList .pic{flex:0 0 28px;width:28px;height:28px;margin:0;border-radius:50%;font-size:13px;line-height:1;box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
 /* assemblaggio 3.3.2: perché un programma non si è aggiornato (sotto il suo nome) e gli esclusi in fondo */
 #updList .li.check:has(+ .updko){border-bottom:0}
+#updList .x span.updno{white-space:normal;overflow:visible}
+#updList .updno button{background:none;border:0;padding:0;font:inherit;color:var(--a1t);text-decoration:underline;cursor:pointer}
 #updList .updko{min-height:0;padding:0 4px 10px 64px;gap:10px;flex-wrap:wrap}
 #updList .updkot{flex:1 1 240px;min-width:0;font-size:13px;line-height:1.4;color:var(--text);overflow-wrap:anywhere}
 #updList .updko .btn{flex:0 0 auto;white-space:normal;text-align:center}
@@ -355,6 +374,7 @@ body:not(.office) #homeMore{border-top:0}
 .ghero{display:grid;grid-template-columns:minmax(140px,220px) 1fr;gap:clamp(24px,4vw,56px);align-items:center}
 .ghero>*{min-width:0}
 .gmask{display:block;width:100%;height:auto;isolation:isolate} /* 3.3.3: gli occhi restano animati, ma senza il livello grande 980x1087 sopra la Home */
+.view:not(.on) .gmask .eye{animation:none!important} /* pagine non aperte: gli occhi non lavorano da nascosti */
 .gmask .eye{animation:gblink 6s infinite;transform-box:fill-box;transform-origin:center;filter:drop-shadow(0 0 10px color-mix(in srgb,var(--a1) 60%,transparent))}
 @keyframes gblink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
 @media (prefers-reduced-motion:reduce){.gmask .eye{animation:gblink 7s infinite}}
@@ -387,12 +407,15 @@ h1.gname::after{content:"";display:block;width:48px;height:3px;background:var(--
 .mhB.va{border-style:dashed;border-color:var(--a1)}
 .mhB.va svg{animation:mhVa 1s ease-in-out infinite alternate}
 @keyframes mhVa{from{color:var(--a1t)}to{color:color-mix(in srgb,var(--a1t) 30%,transparent)}} /* giro 11 bis: cambia il colore, non l'opacità (l'opacità animata in WebView2 mette l'icona su un livello a parte nella Home) */
-.mhD{grid-column:2;margin:0;color:var(--muted);font-size:13.5px;line-height:1.45;min-height:1.45em}
+.mhDs{grid-column:2;display:grid;min-width:0}
+.mhDs>*{grid-area:1/1;min-width:0}
+.mhF{visibility:hidden;pointer-events:none}
+.mhD{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45;min-height:1.45em}
 body.office .mhK{font-family:var(--body);letter-spacing:.06em}
 body.office .mhome{padding:16px 20px;border:1px solid var(--line);border-radius:22px;background:var(--panel)}
 body.office .mhB{background:var(--bg)}
 body.office .mhB.on{background:color-mix(in srgb,var(--a1) 12%,var(--panel))}
-@media (max-width:760px){.mhome{grid-template-columns:1fr}.mhD{grid-column:1}}
+@media (max-width:760px){.mhome{grid-template-columns:1fr}.mhDs{grid-column:1}}
 @media (prefers-reduced-motion:reduce){.mhB,.mhB svg{transition:none}.mhB.va svg{animation:none;opacity:.5}}
 .gspecs>div{padding:18px 16px 18px 0;min-width:0;display:grid;grid-template-rows:auto auto 1fr;align-content:start}
 .gspecs .gsh{align-self:start}
@@ -867,8 +890,8 @@ nav button[data-go="opt"]{--ic:#2FF3A6}
 /* 3.2: anche le schede "Novità della …" di Info e indice si vedono solo in quei 14 giorni */
 body:not(.novita-on) .novita-sez:not(.novita-patch){display:none}
 body:not(.novita-on):not(.novita-patch-on) .novita-patch{display:none} /* fin331-18: la scheda della 3.3.1 ha i suoi giorni (BOOT.novitaPatchFino) */
-#novita332>details>summary,#novita331>details>summary{cursor:pointer;padding:10px 0;line-height:1.4} /* la 3.3.2 e la 3.3.1 chiuse sotto la 3.3.3 */
-#novita332>details>summary:focus-visible,#novita331>details>summary:focus-visible{outline:2px solid var(--a1);outline-offset:2px;border-radius:8px}
+#novita333>details>summary,#novita332>details>summary,#novita331>details>summary{cursor:pointer;padding:10px 0;line-height:1.4} /* le versioni di prima chiuse sotto la 3.3.4 */
+#novita333>details>summary:focus-visible,#novita332>details>summary:focus-visible,#novita331>details>summary:focus-visible{outline:2px solid var(--a1);outline-offset:2px;border-radius:8px}
 #v-opt{margin:0 auto;width:100%;min-height:100%;position:relative;padding:96px 34px 60px}
 #v-opt .opt-head{position:absolute;top:26px;left:34px;right:34px}
 @media (max-width:760px){
@@ -1050,8 +1073,11 @@ body.office .cardmodo{font-weight:700;font-stretch:normal;letter-spacing:-.02em;
 #runLog{overflow:hidden!important}
 #doneLog{max-height:none!important;overflow:visible!important}
 /* 10: Programmi e Programmi all'avvio */
-#progList{min-height:430px}
-#progList>.pgrp{content-visibility:visible}#progList .pgrp:not(:last-child)>.li:last-child{border-bottom:1px solid var(--line)}
+/* 3.3.4 (Sergio 25/12: "non creare quella pagina super lunga"): 10 programmi per volta, con Indietro e Avanti. Con più
+   pagine l'altezza resta quella di 10 righe, così i pulsanti non si spostano nemmeno nell'ultima. */
+#progList{min-height:430px}#progList.pag{min-height:570px}
+#progPag{display:flex;align-items:center;justify-content:center;gap:14px}#progPag[hidden]{display:none}
+#progPag span{min-width:110px;text-align:center}
 #progList .pic,#startupList .pic{margin-right:0}
 .list{scrollbar-width:thin;scrollbar-color:var(--line) transparent}
 /* 3.3.2: la lista degli aggiornamenti non si "sgrana" mentre scorri con la rotella durante l'aggiornamento (WebView2 ridisegnava male i pezzi): sfondo pieno e disegno isolato */
@@ -1619,6 +1645,7 @@ try{Promise.all(["TassoArchivo","TassoOnest","TassoMono"].map(function(n){return
       <div class="banner on" style="margin:0;background:transparent;border:1px solid var(--line)"><span class="small gm">💡 <b>Non disinstallare da qui i tuoi giochi, Discord, Steam, Epic Games o Riot</b>: potresti perdere partite salvate e dati. Toglili dal loro launcher. Qui conviene togliere solo i programmi che non usi più.</span><span class="small om">💡 <b>Non disinstallare da qui Office, Teams, la VPN e i programmi del lavoro</b>: se il PC è dell'ufficio, chiedi prima all'assistenza. Qui conviene togliere solo i programmi che non usi più.</span></div>
       <input class="search" id="progSearch" placeholder="Cerca un programma…" aria-label="Cerca un programma">
       <div class="list" id="progList"><div class="li"><span class="muted">Lettura…</span></div></div>
+      <div id="progPag" hidden><button class="btn ghost" id="progPrima">Indietro</button><span class="small muted" id="progDove" role="status"></span><button class="btn ghost" id="progDopo">Avanti</button></div>
     </div>
     <div class="card" style="flex:2 1 320px;display:flex;flex-direction:column;gap:12px">
       <h2>App preinstallate</h2>
@@ -1986,8 +2013,20 @@ try{Promise.all(["TassoArchivo","TassoOnest","TassoMono"].map(function(n){return
       <div class="row wrap" style="gap:8px"><button class="btn primary" data-fb="idea">Scrivici</button><button class="btn ghost" id="btnDisc">Scrivi una email</button><button class="btn ghost" id="btnCaffe" style="display:none" title="Tasso resta gratis per tutti: se ti piace, puoi offrirmi un caffè">Offrimi un caffè ☕</button></div>
     </div>
   </div>
-  <!-- I1-4 + E8-11 + E4-23: in evidenza la 3.3.3; la 3.3.2 resta, chiusa (si apre con un tocco). Da ricontrollare quando tutti i lotti sono uniti. -->
-  <div class="card idx novita-sez novita-patch" id="novita333" style="--c:var(--a1);--cx:var(--a1x)"><h3>Novità della 3.3.3</h3><ul>
+  <!-- I1-4 + E8-11 + E4-23: in evidenza la 3.3.4; le altre restano, chiuse (si apre con un tocco). Da ricontrollare quando tutti i lotti sono uniti. -->
+  <div class="card idx novita-sez novita-patch" id="novita334" style="--c:var(--a1);--cx:var(--a1x)"><h3>Novità della 3.3.4</h3><ul>
+    <li><b>Discord</b>: "Invia una prova" non blocca più Tasso quando l'invio automatico è spento.</li>
+    <li><b>Telecomando</b>: "Stacca" e "Scollega tutti" funzionano di nuovo.</li>
+    <li><b>Pulizia più chiara</b>: "Da liberare" conta solo quello che si può togliere davvero, e alla fine Tasso ti dice cosa è rimasto e perché.</li>
+    <li><b>Chiudi tutto e pulisci</b>: nella finestra della pulizia vedi due numeri: quanto si toglie adesso e quanto in più se chiudi i programmi aperti. Un pulsante li chiude tutti, dopo la tua conferma, e pulisce.</li>
+    <li><b>Pulizia che aspetta Windows</b>: se Windows sta aggiornando, Tasso aspetta e riprova prima di finire. Se serve un riavvio te lo dice prima di partire.</li>
+    <li><b>Temperatura che torna da sola</b>: se HWiNFO smette di dare la temperatura del processore, Tasso lo riapre da solo, anche dopo aver riavviato Tasso.</li>
+    <li><b>Wi-Fi che si stacca</b>: Tasso conta solo le volte in cui è stata la scheda, non quando cambi rete tu.</li>
+    <li><b>Aggiornamenti dei programmi</b>: vedi se Tasso sta scaricando o installando, anche con i programmi grandi.</li>
+    <li><b>Più sicurezza</b>: prima di rimettere le impostazioni di HWiNFO, Tasso controlla che i dati salvati siano i suoi.</li>
+    <li><b>Tante piccole correzioni</b>: giochi, Ufficio, isola e portachiavi.</li>
+    <li><b>Tasso Zip 1.3.7 e Tasso PDF 1.1.7</b>: con più archivi insieme Tasso Zip ti dice quali hanno avuto problemi, e in Tasso PDF puoi inserire pagine più volte di fila senza perderne.</li></ul></div>
+  <div class="card idx novita-sez novita-patch" id="novita333" style="--c:var(--a1);--cx:var(--a1x)"><details><summary><b>Novità della 3.3.3</b> <span class="small muted">(versione precedente)</span></summary><ul>
     <li><b>Il BOOST ora è nella Home</b>: lo accendi con il pulsante BOOST, senza cercarlo in Giochi. Nella pagina di ogni gioco, accanto a GIOCA, scegli la Potenza.</li>
     <li><b>«Rimetti com'era» più sicuro</b>: se Tasso non riesce a salvare com'era, non cambia niente.</li>
     <li><b>Boost e Test Boost più onesti</b>: il Boost si spegne quando riaccendi il PC; il Test Boost guarda prima se la partita è più fluida e non promette FPS.</li>
@@ -1996,7 +2035,7 @@ try{Promise.all(["TassoArchivo","TassoOnest","TassoMono"].map(function(n){return
     <li><b>Nomi dei programmi</b>: in inglese, spagnolo, francese e tedesco restano scritti come sono.</li>
     <li><b>Più privacy</b>: nei registri di Tasso non finisce più il nome del tuo utente di Windows.</li>
     <li><b>Tante piccole correzioni</b>: isola più leggera, Telecomando, pulizie, giochi, installatore e traduzioni.</li>
-    <li><b>Tasso Zip 1.3.6 e Tasso PDF 1.1.6</b>: arrivano con questa versione.</li></ul></div>
+    <li><b>Tasso Zip 1.3.6 e Tasso PDF 1.1.6</b>: arrivano con questa versione.</li></ul></details></div>
   <div class="card idx novita-sez novita-patch" id="novita332" style="--c:var(--a1);--cx:var(--a1x)"><details><summary><b>Novità della 3.3.2</b> <span class="small muted">(versione precedente)</span></summary><ul>
     <li><b>Tasso Telecomando</b>: usa il PC dal telefono, sulla rete Wi-Fi di casa. Inquadri il codice QR e vedi lo schermo del PC, che tocchi con le dita come lo schermo del telefono. Resta spento finché non lo accendi tu: lo trovi nel menu a sinistra, in Impostazioni → Telecomando.</li>
     <li><b>Aggiornamenti dei programmi</b>: una barra mostra a che punto sei. Se accendi Aggiorna tutto da solo, Tasso installa da solo i programmi spuntati.</li>
@@ -2012,7 +2051,7 @@ try{Promise.all(["TassoArchivo","TassoOnest","TassoMono"].map(function(n){return
     <li><b>Isola più ferma</b>: non balla più quando cambia la misura di quello che mostra.</li>
     <li><b>Pulizia più completa</b>: pulisce più browser e più app. Password, cookie e salvataggi dei giochi non si toccano mai.</li>
     <li><b>Boost più forte</b>: rallenta i programmi noti in sottofondo, mette in pausa la Ricerca di Windows e ti dice cosa ha fatto davvero. Non tocca la priorità del gioco e si rimette sempre com'era.</li>
-    <li><b>Test Boost</b>: con il gioco aperto misura gli FPS veri senza e con il Boost e ti dice in una frase se aiuta. I numeri veri sono in «Dettagli». Dura circa 2 minuti e mezzo.</li>
+    <li><b>Test Boost</b>: con il gioco aperto misura gli FPS veri senza e con il Boost e ti dice in una frase se aiuta. I numeri veri sono in «Dettagli». Dura circa 4 minuti.</li>
     <li><b>Ti piace Tasso?</b>: dai un voto con le facce del tasso.</li>
     <li><b>Tasso Zip 1.3.5 e Tasso PDF 1.1.5</b>: arrivano con questa versione. In Tasso Zip il menu del tasto destro e il doppio clic restano spenti se li avevi spenti, ed Estrai qui non sovrascrive i file con lo stesso nome. In Tasso PDF Oscura toglie anche il testo nascosto e Ripara toglie gli script e i link pericolosi.</li></ul></details></div>
   <div class="grid g2" id="indexCards"></div>
@@ -2712,7 +2751,9 @@ const LEVELS = [
 // 3.1.1: gli aggiornamenti di Windows sempre per ultimi (come in runner.go, winupdatePerUltimo).
 const wuLast = (l) => l.filter(s => s.id !== 'winupdate').concat(l.filter(s => s.id === 'winupdate'));
 // in Ufficio niente cache dei giochi (come startLevel in runner.go)
-const levelSteps = (n) => wuLast(STEPS.filter(s => s.level > 0 && s.level <= n && !(S && isOffice() && s.id === 'game_cache')));
+// 3.3.4: "Pulizia componenti" prima dei driver, come nella pulizia vera (componentiPrimaDeiDriver, fine_logica.go)
+const compPrima = (l) => { const d = l.findIndex(s => s.id === 'drivers'), c = l.findIndex(s => s.id === 'dism_cleanup'); if (d >= 0 && c > d) l.splice(d, 0, l.splice(c, 1)[0]); return l; };
+const levelSteps = (n) => compPrima(wuLast(STEPS.filter(s => s.level > 0 && s.level <= n && !(S && isOffice() && s.id === 'game_cache'))));
 const levelMinutes = (n) => levelSteps(n).reduce((a, s) => a + s.minutes, 0);
 const RECOMMENDED = 3;
 function levelCard(L){
@@ -2960,6 +3001,8 @@ function modal(html, buttons){
 let MODAL_BACK = null;
 // C4B-N2: per mezzo secondo dopo la chiusura di una finestra il secondo clic di un doppio clic si butta (non preme quello che c'è sotto)
 let MODAL_CHIUSA = 0;
+// 3.3.4: anche le finestre degli altri script (conferma del Telecomando) segnano la chiusura da qui: MODAL_CHIUSA vive solo in questa funzione
+window.__tassoModalChiusa = () => { MODAL_CHIUSA = performance.now(); };
 document.addEventListener('click', (e) => { if (e.detail > 1 && performance.now() - MODAL_CHIUSA < 500) { e.stopPropagation(); e.preventDefault(); } }, true);
 function closeModal(){ MODAL_CHIUSA = performance.now(); $('#modal').classList.remove('on'); $$('#modal .cardmodo').forEach(x => x.remove()); document.body.classList.remove('cardsfondo'); const b = MODAL_BACK; MODAL_BACK = null; if (b && b.isConnected && typeof b.focus === 'function') { try { b.focus(); } catch (e) {} } }
 /* fix331 (gra331-22): Esc nella pagina di un gioco torna a tutti i giochi (se nessuna finestra è aperta e non stai scrivendo) */
@@ -2998,42 +3041,77 @@ function fineWire(){
   call('goBattery').then(b => { const n = box.querySelector('#fineBatt'); if (!n || !b || !b.battery) return; n.innerHTML = '<b>' + esc(_t('🔌 Il portatile è a batteria ({0}%).').replace('{0}', b.pct >= 0 ? b.pct : '?')) + '</b> ' + esc(_t('Attacca il caricatore prima di uscire.')); n.style.display = ''; }).catch(() => {});
 }
 function fineRead(box){ const b = box.querySelector('[data-fine][aria-checked="true"]'), wu = box.querySelector('#chkWU'); return {fine: b ? b.dataset.fine : 'acceso', wu: wu ? wu.checked : true}; }
+// AN_ATTESA: un'analisi è in corso: la finestra della pulizia lo dice, finché i numeri non sono di adesso
+let AN_ATTESA = false;
+function chiediAnalisi(riusa){ AN_ATTESA = true; const al = $('#modal.on #antLiv'); if (al) al.innerHTML = anteprimaLivello(+al.dataset.n); return riusa ? call('goAnalyze', true) : call('goAnalyze'); }
 function anteprimaLivello(n){
-  // 3.1.1: l'anteprima conta come la pulizia. A parte (AN.wuBusy, AN.browserOpen) quello che questa
-  // pulizia lascia per forza adesso: lo dico qui, così il numero alla fine non sembra un errore.
-  const ids = levelSteps(n).map(s => s.id);
-  const wuB = (AN && ids.includes('wu_cache') && AN.wuBusy > 0) ? AN.wuBusy : 0, brO = (AN && ids.includes('browser') && AN.browserOpen > 0) ? AN.browserOpen : 0;
-  // 3.1.1: con AN.cat (byte per passaggio, chiavi = id dei passaggi) sommo solo quello che il livello
-  // scelto tocca: la Classica non promette la cache dei browser o di Windows Update. Senza AN.cat
-  // (anteprima vecchia) resta il totale. La Home e il voto continuano a usare AN.junk.
+  // 3.3.4 (prova di Sergio): in grande SOLO quello che questa pulizia toglie adesso. Quello che resta per forza
+  // (programmi aperti, Windows Update al lavoro) sta sotto, a parte: sommato in grande sembrava lavoro non fatto.
+  const livIds = levelSteps(n).map(s => s.id);
+  const wuB = (AN && livIds.includes('wu_cache') && AN.wuBusy > 0) ? AN.wuBusy : 0;
+  // con AN.cat (byte per passaggio, chiavi = id dei passaggi) sommo solo quello che il livello scelto tocca.
   const cat = (AN && AN.cat && typeof AN.cat === 'object') ? AN.cat : null;
-  const base = cat ? ids.reduce((a, id) => a + (cat[id] > 0 ? cat[id] : 0), 0) : (AN && AN.junk > 0 ? AN.junk : 0);
-  const tot = base + wuB + brO;
-  const rbN = (AN && ids.includes('recycle') && AN.recycleRecent > 0) ? AN.recycleRecent : 0;
-  const resta = (wuB ? '<div class="muted" style="margin-top:6px">' + esc(_t('Di cui {0} restano perché Windows sta installando degli aggiornamenti (rifai la pulizia dopo il riavvio).').replace('{0}', fmtBytes(wuB))) + '</div>' : '') +
-    (brO ? '<div class="muted" style="margin-top:6px">' + esc(_t('Di cui {0} restano perché il browser è aperto (chiudilo per toglierli).').replace('{0}', fmtBytes(brO))) + '</div>' : '') +
-    (rbN ? '<div class="muted" style="margin-top:6px">' + esc(_t('Il Cestino ha {0} elementi più recenti di 7 giorni: restano, nel caso ti servano.').replace('{0}', rbN)) + '</div>' : '');
-  // Il testo tra parentesi segue quello che il livello tocca (Classica e Normale non toccano Windows Update).
-  const cosa = !cat ? _t('</b> di file inutili (temporanei, cache, Cestino, aggiornamenti vecchi).</div>') :
-    ids.includes('wu_cache') ? _t('</b> di file inutili (temporanei, cache, Cestino, aggiornamenti vecchi).</div>') :
-    ids.includes('browser') ? _t('</b> di file inutili (temporanei, cache dei browser, Cestino, miniature).</div>') :
-    (ids.includes('temp_user') && ids.includes('recycle') && ids.includes('thumbs')) ? _t('</b> di file inutili (temporanei, Cestino, miniature).</div>') : _t('</b> di file inutili.</div>');
-  const found = tot >= 1048576 ? _t('<div class="note" style="border-color:color-mix(in srgb,var(--a1) 40%,var(--line))">Anteprima: Tasso ha trovato circa <b style="color:var(--a1t)">') + fmtBytes(tot) + cosa + resta : (rbN ? resta : '');
-  return found;
+  const tot = cat ? livIds.reduce((a, id) => a + (cat[id] > 0 ? Number(cat[id]) : 0), 0) : (AN && AN.junk > 0 ? AN.junk : 0);
+  // programmi aperti che questo livello salta, sommati per nome (Steam sta in due passaggi); sotto 1 MB non li nomino
+  const ap = {};
+  (AN && Array.isArray(AN.apertiDett) ? AN.apertiDett : []).forEach(x => { if (x && x.nome && x.byte > 0 && livIds.includes(x.passo)) { const o = ap[x.nome] || (ap[x.nome] = {b: 0, app: false, br: false}); o.b += Number(x.byte); if (x.passo === 'browser') o.br = true; else o.app = true; } });
+  const aperti = Object.keys(ap).filter(k => ap[k].b >= 1048576).sort((x, y) => ap[y].b - ap[x].b);
+  // si sommano i numeri che si leggono: 27 MB + 23 MB fa 50 MB, non 49
+  aperti.forEach(k => { const u = ap[k].b >= 1073741824 ? 107374182.4 : 1048576; ap[k].b = Math.round(ap[k].b / u) * u; });
+  const apTot = aperti.reduce((a, k) => a + ap[k].b, 0);
+  const rbN = (AN && livIds.includes('recycle') && AN.recycleRecent > 0) ? AN.recycleRecent : 0;
+  const riga = (t) => '<div class="muted" style="margin-top:10px">' + esc(t) + '</div>';
+  const resta = (rbN ? riga(rbN === 1 ? _t('Il Cestino ha 1 elemento più recente di 7 giorni: resta, nel caso ti serva.') : _t('Il Cestino ha {0} elementi più recenti di 7 giorni: restano, nel caso ti servano.').replace('{0}', rbN)) : '');
+  // Due contatori (chiesti da Sergio il 25/12): verde = si toglie adesso, ambra = in più se chiudi i programmi dell'elenco.
+  const conta = (cls, num, sotto) => '<div class="ctn ' + cls + '"><b>' + esc(num) + '</b><span>' + esc(sotto) + '</span></div>';
+  const uno = aperti.length === 1;
+  const inPiu = aperti.length ? conta('piu', '+' + fmtBytes(apTot), uno ? _t('in più, se chiudi {0}').replace('{0}', () => aperti[0]) : _t('in più, se chiudi questi programmi')) : '';
+  const elenco = aperti.length ? '<div class="ctnbox">' + (uno ? '' : '<ul>' + aperti.map(k => '<li><span>' + esc(k) + '</span><b>' + fmtBytes(ap[k].b) + '</b></li>').join('') + '</ul>') +
+    '<div class="ctnfine"><button type="button" class="btn" data-chiudibr="' + esc(aperti.join('|')) + '">' + esc(uno ? _t('Chiudi {0} e pulisci').replace('{0}', () => aperti[0]) : _t('Chiudi tutto e pulisci')) + '</button><span>' + esc(_t('Toglie in tutto circa {0}').replace('{0}', fmtBytes((tot >= SOGLIA_PULITO ? tot : 0) + apTot))) + '</span></div></div>' : '';
+  // Windows aspetta un riavvio: aspettare non basta, quindi lo dico PRIMA di partire (chiesto da Sergio), con i passaggi che salterebbero.
+  // Se invece Windows sta solo lavorando, Tasso aspetta e ci riprova da solo.
+  const wuS = levelSteps(n).filter(s => ['wu_cache', 'dism_cleanup', 'repair', 'winupdate'].includes(s.id)).map(s => s.name), wo = AN && wuS.length ? AN.wuOcc : '';
+  const avviso = wo === 'riavvio' ? '<div class="note" style="margin-bottom:8px;border-color:color-mix(in srgb,var(--a4) 55%,var(--line))"><b>' + esc(_t('Prima riavvia il PC')) + '</b><br>' + esc(_t('Windows aspetta un riavvio per finire un aggiornamento. Se parti adesso, questi passaggi possono saltare: {0}.').replace('{0}', wuS.join(', '))) + (wuB ? ' ' + esc(_t('Restano anche {0} di aggiornamenti già scaricati.').replace('{0}', fmtBytes(wuB))) : '') + '<div style="margin-top:8px"><button type="button" class="btn ghost" data-riavviaprima>' + esc(_t('Riavvia adesso')) + '</button></div></div>' :
+    wo === 'lavora' ? '<div class="muted" style="margin-bottom:8px">' + esc(_t('Windows sta lavorando ai suoi aggiornamenti: se serve aspetto qualche minuto e riprovo prima di finire.')) + '</div>' : '';
+  // "Tutto pulito" solo se è vero: analisi arrivata e nessun passaggio che toglie file senza essere misurato
+  const pulito = cat && !livIds.some(id => PASSI_PULISCONO.indexOf(id) >= 0 && !(id in cat));
+  const adesso = tot >= SOGLIA_PULITO ? conta('ora', pulito ? fmtBytes(tot) : _t('almeno {0}').replace('{0}', fmtBytes(tot).replace(' ', '\u00a0')), _t('si tolgono adesso')) : pulito ? conta('ora', _t('Tutto pulito'), _t('adesso non c\'è altro da togliere')) : '';
+  return avviso + (adesso || inPiu ? '<div class="ctnrow">' + adesso + inPiu + '</div>' : '') + elenco + resta + (AN_ATTESA ? '<div class="muted" role="status">' + esc(_t('Controllo il PC…')) + '</div>' : '');
 }
-function confirmLevel(n){
+// "Chiudi tutto e pulisci" (chiesto da Sergio): una conferma sola per tutti, poi Go chiude i programmi dell'elenco e
+// parte la pulizia. Chi non si chiude resta aperto e la pulizia lo salta. f = quello che avevi scelto in "Quando ha finito".
+// CHIUDI_DEL_TUTTO: come chiudiAppSpegni in chiudi_browser.go (senza finestre restano accesi vicino all'orologio).
+const CHIUDI_DEL_TUTTO = ['Discord', 'Discord PTB', 'Discord Canary', 'Teams', 'Spotify'];
+function chiudiEPulisci(n, brs, f){
+  const nomi = brs.join(', '), vivo = (id) => _t(id).split('{0}').join(nomi), giu = brs.filter(x => CHIUDI_DEL_TUTTO.includes(x));
+  modal('<h2>' + esc(brs.length > 1 ? _t('Chiudo tutto?') : vivo('Chiudo {0}?')) + '</h2><p class="muted" style="margin:0;line-height:1.5">' + esc(vivo('Tasso chiude {0} e poi avvia la pulizia.')) + '</p><div class="note" style="border-color:color-mix(in srgb,var(--a4) 55%,var(--line))">' + esc(_t('Se stai scrivendo qualcosa, sei in chiamata o hai un download in corso, finisci prima: potresti perderlo.')) + '</div><p class="muted" style="margin:0;line-height:1.5">' + esc((giu.length ? _t('Se restano accesi vicino all\'orologio, spengo del tutto: {0}.').replace('{0}', () => giu.join(', ')) + ' ' : '') + _t('Se un programma non si chiude, resta aperto e lo salto.')) + '</p>',
+    [{label:_t('Annulla'), focus:true, fn: () => { confirmLevel(n, f); return 'keep'; }}, {label:_t('Sì, chiudi e pulisci'), cls:'primary', risky:true, fn: () => {
+      if (RUN) { toast(_t('Una pulizia è già in corso.'), 'var(--a4)'); return; }
+      modal('<h2>' + esc(brs.length > 1 ? _t('Chiudo tutto…') : vivo('Chiudo {0}…')) + '</h2><p class="muted" style="margin:0">' + esc(_t('Aspetto al massimo 30 secondi, poi parte la pulizia.')) + '</p>', []);
+      callBg('goChiudiProgrammi', brs).then(r => {
+        closeModal();
+        let x = null; try { x = JSON.parse(r); } catch (e) {}
+        if (!Array.isArray(x)) { toast(r ? String(r) : _t('Tasso non ha risposto: riprova.'), 'var(--a4)'); return; }
+        if (x.length) toast(_t('Non si è chiuso, quindi lo salto: {0}.').replace('{0}', x.join(', ')), 'var(--a4)');
+        startLevel(n, f.fine, f.wu);
+      });
+      return 'keep';
+    }}]);
+}
+document.addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#antLiv [data-riavviaprima]')) { rebootChiedi(); return; } const b = e.target.closest && e.target.closest('#antLiv [data-chiudibr]'); if (b) chiudiEPulisci(+$('#antLiv').dataset.n, b.dataset.chiudibr.split('|'), fineRead($('#modalBox'))); });
+function confirmLevel(n, f){
   const L = LEVELS[n - 1];
   const list = levelSteps(n).map(s => '<li>' + esc(s.name) + '</li>').join('');
-  // I browser contano solo se questa pulizia ha la loro cache (la Classica no).
-  let note = levelSteps(n).some(s => s.id === 'browser') ? _t('Salva il tuo lavoro e chiudi i browser prima di iniziare (i programmi aperti vengono saltati).') : _t('Salva il tuo lavoro prima di iniziare (i programmi aperti vengono saltati).');
+  let note = _t('Salva il tuo lavoro prima di iniziare (i programmi aperti vengono saltati).');
   if (n >= 3) note += _t(' Prima di tutto viene creato un punto di ripristino di Windows, se non ce n\'è già uno delle ultime 24 ore (non è una copia dei tuoi documenti).');
   if (n >= 4) note += _t(' Questa pulizia aggiorna driver e Windows: alla fine potrebbe servire un riavvio.');
-  // l'anteprima deve essere di adesso: se l'analisi ha più di un minuto la rifaccio e il numero si aggiorna qui sotto
-  if (Date.now() - AN_AT > 60000 && !RUN) { AN_AT = Date.now(); call('goAnalyze'); }
+  // l'anteprima deve essere di adesso (un programma può essersi appena aperto): rifaccio l'analisi e i numeri si aggiornano qui sotto
+  if (Date.now() - AN_AT > 1500 && !RUN) { AN_AT = Date.now(); chiediAnalisi(); }
   const wu = levelSteps(n).some(s => s.id === 'winupdate');
-  modal('<h2 style="color:' + L.c + _t('">Pulizia ') + L.name + _t('</h2><span class="muted">Durata stimata: circa ') + fmtMin(levelMinutes(n)) + '</span><div id="antLiv" data-n="' + n + '">' + anteprimaLivello(n) + '</div><b class="lvcount">' + esc(_t('{0} passaggi').replace('{0}', levelSteps(n).length)) + '</b><ul class="lvlist">' + list + '</ul><div class="note">' + note + '</div>' + fineBox(wu),
+  modal('<h2 style="color:' + L.c + _t('">Pulizia ') + L.name + _t('</h2><span class="muted">Durata stimata: circa ') + fmtMin(levelMinutes(n)) + '</span><div id="antLiv" data-n="' + n + '">' + anteprimaLivello(n) + '</div><details class="lvdet"><summary class="lvcount">' + esc(_t('{0} passaggi').replace('{0}', levelSteps(n).length)) + '</summary><ul class="lvlist">' + list + '</ul></details><div class="note">' + note + '</div>' + fineBox(wu),
     [{label:_t('Annulla')}, {label:_t('Avvia pulizia ') + L.name, cls:'primary', risky:true, fn: (box) => { const f = fineRead(box); startLevel(n, f.fine, f.wu); }}]);
   fineWire();
+  if (f) { const o = $('#modalBox [data-fine="' + f.fine + '"]'), c = $('#modalBox #chkWU'); if (o) o.click(); if (c) c.checked = f.wu; } // tornato da "Chiudo Chrome?"
 }
 // fine: 'acceso' / 'riavvia' / 'spegni'; wu: Aggiorna anche Windows. La pulizia programmata passa 'acceso': mai riavvio o spegnimento da sola.
 async function startLevel(n, fine, wu){ const r = await call('goStartLevel', n, fine || 'acceso', wu !== false); if (r === 'busy') toast(_t('Una pulizia è già in corso.'), 'var(--a4)'); else if (r !== 'ok') toast(r ? String(r) : _t('Tasso non ha risposto: riprova.'), 'var(--a4)'); /* fin331-16: il testo di Go (es. "Tasso si sta aggiornando") arriva all'utente */ else { if (RUN === null) RUN = undefined; show('clean'); } }
@@ -3097,13 +3175,18 @@ function paintRun(){
   RUN.steps.forEach((st, i) => {
     let ic = '<span class="ic"><span class="wait"></span></span>', cls = 'p';
     const fatto = i !== RUN.cur && i < fino;
-    if (fatto && RUN.statoBy[i] && RUN.statoBy[i] !== 'ok') { ic = '<span class="ic" title="' + esc(RUN.statoBy[i] === 'errore' ? _t('Non riuscito') : _t('Saltato')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--a4)" stroke-width="3" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg></span>'; cls = ''; }
+    const inParte = fatto && RUN.statoBy[i] === 'parte'; // 3.3.4: fatto solo in parte: né spunta verde né punto esclamativo
+    // 3.3.4: Windows era occupato, Tasso ci riprova da solo più avanti: un orologio, non il punto esclamativo
+    const dopo = fatto && RUN.statoBy[i] === 'dopo';
+    if (dopo) { ic = '<span class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span>'; cls = ''; }
+    else if (inParte) { ic = '<span class="ic" style="color:var(--muted);font-weight:800" aria-hidden="true">≈</span>'; cls = ''; }
+    else if (fatto && RUN.statoBy[i] && RUN.statoBy[i] !== 'ok') { ic = '<span class="ic" title="' + esc(RUN.statoBy[i] === 'errore' ? _t('Non riuscito') : _t('Saltato')) + '"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--a4)" stroke-width="3" stroke-linecap="round"><path d="M12 7v6M12 17h.01"/></svg></span>'; cls = ''; }
     else if (fatto) { ic = '<span class="ic ok"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="var(--a1)" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg></span>'; cls = ''; }
     else if (i === RUN.cur) { ic = '<span class="ic"><svg class="spin" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--a2)" stroke-width="2.6" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-9-9"/></svg></span>'; cls = ''; }
     const fr = RUN.freedBy[i] ? fmtBytes(RUN.freedBy[i]) : '';
     // 3.1.1: accanto al passaggio in corso la sua percentuale e, se il passaggio la dà, una riga sotto
     // (es. "Installo 3 aggiornamenti: 2 di 3 fatti").
-    let extra = '';
+    let extra = dopo ? ' <span class="muted" style="font-size:12px">(' + esc(_t('Windows è occupato, ci riprovo dopo')) + ')</span>' : inParte ? ' <span class="muted" style="font-size:12px">(' + esc(_t('fatto in parte')) + ')</span>' : '';
     if (i === RUN.cur) {
       // La percentuale accanto al passaggio solo se è vera (il passaggio la manda, es. DISM): niente stime.
       const sp = Math.min(99, Math.round(RUN.creep * 100));
@@ -3120,6 +3203,7 @@ function rotFase(e, ms){ if (e) e.style.animationDelay = -(performance.now() % m
 /* fix331 (gra331-38): la frase della pulizia cambia con una breve entrata solo quando cambia davvero */
 function runMsg(x){ const m = $('#runMsg'); if (!m || m.textContent === x) return; m.textContent = x;
   if (m.animate && !matchMedia('(prefers-reduced-motion: reduce)').matches) m.animate([{opacity: 0, transform: 'translateY(3px)'}, {opacity: 1, transform: 'none'}], {duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)'}); }
+let RIFARE_N = 0; const rifareNome = (id) => STEP[id] ? STEP[id].name : id;
 window.tasso = {
   // 3.3 Tasso Dock: le impostazioni sono cambiate (dalla barra o da qui) / la barra apre una pagina di Tasso.
   // come loadDock: i testi dell'utente (promemoria, città, nomi delle app) non si traducono
@@ -3159,14 +3243,18 @@ window.tasso = {
     clearInterval(msgTimer); clearInterval(creepTimer);
     if (p.settings) S = p.settings;
     const box = $('#lastResult'); box.style.display = 'block';
-    const lvl0 = !(RUN && RUN.level); const prob = Number(p.problemi) || 0;
-    const title = p.errore ? _t('Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.') : p.cancelled ? _t('Interrotto') : prob === 1 ? _t('Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.') : prob > 0 ? _t('Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.').replace('{0}', prob) : lvl0 ? _t('Finito: qui sotto cosa ho trovato e cosa ho fatto') : _t('Fatto! Il tuo PC è più in forma');
-    box.innerHTML = '<div class="row wrap" style="justify-content:space-between;gap:16px"><div><h2 style="font-size:22px;color:' + (p.errore || (prob && !p.cancelled) ? 'var(--a4)' : 'var(--a1t)') + '">' + title + _t('</h2><p class="sub">Passaggi completati: ') + Math.max(0, (Number(p.done) || 0) - prob) + _t(' di ') + (Number(p.total) || 0) + _t(' · durata ') + fmtMin(p.seconds / 60) + '</p></div>' +
+    const lvl0 = !(RUN && RUN.level); const prob = Number(p.problemi) || 0, parte = Number(p.inParte) || 0, nonC = p.nonCompleti == null ? prob : Number(p.nonCompleti) || 0;
+    const title = p.errore ? _t('Pulizia interrotta da un errore: guarda il registro qui sotto o la cartella dei registri.') : p.cancelled ? _t('Interrotto') : prob === 1 ? _t('Finito, ma 1 passaggio non è andato: guarda il registro qui sotto.') : prob > 0 ? _t('Finito, ma {0} passaggi non sono andati: guarda il registro qui sotto.').replace('{0}', prob) : parte === 1 ? _t('Finito: 1 passaggio è fatto solo in parte, guarda il registro qui sotto.') : parte > 1 ? _t('Finito: {0} passaggi sono fatti solo in parte, guarda il registro qui sotto.').replace('{0}', parte) : lvl0 ? _t('Finito: qui sotto cosa ho trovato e cosa ho fatto') : _t('Fatto! Il tuo PC è più in forma');
+    box.innerHTML = '<div class="row wrap" style="justify-content:space-between;gap:16px"><div><h2 style="font-size:22px;color:' + (p.errore || (prob && !p.cancelled) ? 'var(--a4)' : 'var(--a1t)') + '">' + title + _t('</h2><p class="sub">Passaggi completati: ') + Math.max(0, (Number(p.done) || 0) - nonC) + _t(' di ') + (Number(p.total) || 0) + _t(' · durata ') + fmtMin(p.seconds / 60) + '</p></div>' +
       '<div class="row" style="gap:24px;margin-left:auto">' + ((lvl0 && !(p.freed > 0)) ? '' : _t('<div class="stat" style="text-align:right"><div class="k">Spazio liberato</div><div class="v" style="color:var(--a1t)">') + fmtBytes(p.freed) + '</div></div>') + ((LIVE && LIVE.diskFree && !(lvl0 && !(p.freed > 0))) ? _t('<div class="stat" style="text-align:right"><div class="k">Spazio libero ora</div><div class="v">') + fmtBytes(LIVE.diskFree) + '</div></div>' : '') + '</div></div>' +
       '<div class="log" id="doneLog" style="margin-top:14px;height:auto;min-height:60px;max-height:180px"></div>' +
       (p.reboot && !p.shutdown && !p.restart ? _t('<div class="note" style="margin-top:14px">Per completare aggiornamenti e riparazioni serve un riavvio.</div>') : '') +
       (RUN && RUN.srOn ? '<div class="note" style="margin-top:14px">' + esc(RUN.srOn) + '</div>' : '') +
-      (p.wuSkipped && AN && AN.wuBusy > 0 ? '<div class="note" style="margin-top:14px">' + esc(_t('La cache di Windows Update (circa {0}) è rimasta perché Windows stava installando degli aggiornamenti: rifai la pulizia dopo il riavvio per toglierla.').replace('{0}', fmtBytes(AN.wuBusy))) + '</div>' : '') +
+      // 3.3.4: lasciati perché Windows aggiorna: lo dico sempre, e alla prossima apertura chiedo se rifarli (onDaRifare)
+      ((p.daRifare || []).length ? '<div class="note" style="margin-top:14px">' + esc((p.reboot ? _t('Windows sta finendo degli aggiornamenti, quindi ho lasciato per dopo: {0}. Riavvia il PC: quando riapri Tasso ti chiedo se vuoi rifarli.') : _t('Windows sta finendo degli aggiornamenti, quindi ho lasciato per dopo: {0}. Quando riapri Tasso ti chiedo se vuoi rifarli.')).replace('{0}', p.daRifare.map(rifareNome).join(', '))) + '</div>' : '') +
+      ((p.aperti || []).length && !p.cancelled ? '<div class="note" style="margin-top:14px">' + esc(_t('Erano aperti, quindi la loro cache è rimasta: {0}. Chiudili e rifai la pulizia per togliere anche quella.').replace('{0}', p.aperti.join(', '))) + '</div>' : '') +
+      (!lvl0 && !p.cancelled && !p.errore ? '<div class="muted" style="margin-top:12px;font-size:12.5px">' + esc(_t('È normale che tra qualche giorno ci sia di nuovo qualcosa da togliere: le cache dei browser e dei programmi si rifanno da sole usandoli.') + (RUN.level < RECOMMENDED ? ' ' + _t('Il numero in Home conta la pulizia {0}, che guarda in più posti di questa.').replace('{0}', LEVELS[RECOMMENDED - 1].name) : '')) + '</div>' : '') +
+      (p.wuSkipped && !(p.daRifare || []).length && AN && AN.wuBusy > 0 ? '<div class="note" style="margin-top:14px">' + esc(_t('La cache di Windows Update (circa {0}) è rimasta perché Windows stava installando degli aggiornamenti: rifai la pulizia dopo il riavvio per toglierla.').replace('{0}', fmtBytes(AN.wuBusy))) + '</div>' : '') +
       '<div class="row wrap" style="gap:10px;margin-top:14px">' + (p.reboot && !p.shutdown && !p.restart ? _t('<button class="btn warn" id="btnReboot">Riavvia ora</button>') : '') + _t('<button class="btn ghost" id="btnLogs2">Apri la cartella dei registri</button></div>');
     $('#btnLogs2').before(el('button', {class:'btn ghost', id:'btnResClose'}, esc(_t('Chiudi')))); /* fix331 (gra331-14): Chiudi prima di "registri" */
     $('#doneLog').textContent = $('#runLog').textContent;
@@ -3183,19 +3271,31 @@ window.tasso = {
     if (RIPARA.length && !p.cancelled) { const ids = RIPARA.slice(), rp = el('button', {class:'btn primary'}, _t('Ripara adesso')); rp.onclick = () => { const ss = ids.map(i => STEP[i]); runSteps(ids, ss.map(s => s.name).join(' + '), ss.map(s => s.desc).join(' '), ss.reduce((a, s) => a + s.minutes, 0)); }; ($('#btnResClose') || $('#btnLogs2')).before(rp); }
     if (DRV_AIUTI.length && !p.cancelled) { const dove = $('#btnResClose') || $('#btnLogs2'); DRV_AIUTI.forEach(k => { const b = el('button', {class: k === 'wu' ? 'btn primary' : 'btn ghost'}, esc(DRV_NOMI[k]())); b.onclick = () => call('goOpenWin', 'driver_' + k); dove.before(b); }); const gb = el('button', {class:'btn ghost'}, esc(_t('Guida passo passo'))); gb.onclick = () => guidaApri(); dove.before(gb); } /* 3.3.2: periferica che non va ancora (perif/perif.go): Windows Update, sito ufficiale, guida */
     RIPARA = []; DRV_AIUTI = []; ofStati();
-    const nf = !p.cancelled && !prob && nomeOra() ? (lvl0 ? _t('Finito, {0}: qui sotto cosa ho trovato.') : _t('Fatto, {0}: il tuo PC è pronto.')).replace('{0}', nomeOra()) : ''; // 3.2 "Il tuo nome": "pronto" solo dopo una pulizia
+    const nf = !p.cancelled && !prob && !parte && nomeOra() ? (lvl0 ? _t('Finito, {0}: qui sotto cosa ho trovato.') : _t('Fatto, {0}: il tuo PC è pronto.')).replace('{0}', nomeOra()) : ''; // 3.2 "Il tuo nome": "pronto" solo dopo una pulizia
     const ultima = $('#doneLog').textContent.trim().split('\n').pop();
     // pacco-03: a fine pulizia il risultato si vede (prima restava in fondo, sotto i livelli)
-    if (!meetHome && CURVIEW === 'clean') requestAnimationFrame(() => box.scrollIntoView({block: 'start', behavior: LISCIO()}));
+    if (!meetHome && CURVIEW === 'clean') requestAnimationFrame(() => { const o = $('#offBanner'); (o.classList.contains('on') ? o : box).scrollIntoView({block: 'start', behavior: LISCIO()}); }); // col conto alla rovescia: "Annulla" deve restare in vista
     if (meetHome) { show('home'); toast(ultima || _t('Finito.'), 'var(--a3)'); }
-    else toast(p.errore ? title : p.cancelled ? _t('Interrotto.') : prob ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
+    else toast(p.errore ? title : p.cancelled ? _t('Interrotto.') : prob || parte ? title : nf ? nf + (p.freed > 0 ? ' ' + _t('Liberati {0}.').replace('{0}', fmtBytes(p.freed)) : '') : (p.freed > 0 ? _t('Finito: liberati ') + fmtBytes(p.freed) + '.' : _t('Finito.')));
     // dopo una pulizia vera il numero di prima non vale più: "—" in Da liberare finché arriva l'analisi nuova
     if ((!lvl0 || p.freed > 0) && AN) { AN = Object.assign({}, AN, {junk: null, cat: null, vecchia: true}); paintHero(); }
-    call('goAnalyze'); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
+    chiediAnalisi(); AN_AT = Date.now(); if (!p.cancelled) call('goHealth'); // il voto dopo la pulizia, non quello di prima
     try { if (!lvl0) fbAskOnce(p); } catch (e) {} // la domanda sulla prima pulizia solo dopo una pulizia vera
   },
+  // 3.3.4: passaggi lasciati perché Windows aggiornava (da_rifare.go). Si chiede una volta, e parte solo col sì.
+  onDaRifare(p){
+    if (p && p.aspetta) { if (RIFARE_N++ < 6) setTimeout(() => call('goDaRifare'), 300000); return; } // Windows sta ancora lavorando: richiedo tra 5 minuti
+    // finestra occupata (pulizia in corso, un'altra finestrella): aspetto, e quando è libera lo richiedo a Go:
+    // la risposta di prima può essere vecchia (la pulizia fatta nel frattempo può averli già rifatti)
+    const occupata = RUN || $('#modal').classList.contains('on') || !$('#gwz').hidden;
+    if (p && p.dopo) { if (occupata) setTimeout(() => window.tasso.onDaRifare(p), 5000); else call('goDaRifare'); return; }
+    const ids = ((p && p.passi) || []).filter(x => STEP[x]); if (!ids.length) return;
+    if (occupata) { setTimeout(() => window.tasso.onDaRifare({dopo: true}), 5000); return; }
+    modal('<h2>' + esc(_t('Windows ha finito di aggiornarsi')) + '</h2><p class="muted" style="margin:0;line-height:1.5">' + esc(_t('In una pulizia di prima avevo lasciato: {0}. Vuoi che lo faccia adesso?').replace('{0}', ids.map(rifareNome).join(', '))) + '</p><span class="muted">' + esc(_t('Durata stimata: circa ')) + fmtMin(ids.reduce((a, x) => a + STEP[x].minutes, 0)) + '</span>',
+      [{label:_t('No, grazie'), fn: () => { call('goDaRifareTolto'); }}, {label:_t('Sì, fallo adesso'), cls:'primary', risky:true, fn: () => { call('goStartSteps', ids, 'acceso', false).then(r => { if (r === 'ok') show('clean'); else toast(r === 'busy' ? _t('Attendi la fine dell\'operazione in corso.') : r ? String(r) : _t('Tasso non ha risposto: riprova.'), 'var(--a4)'); }); }}]);
+  },
   onOfficeStati(p){ OF_STATI = p || {}; paintStati(); },
-  onAnalysis(a){ AN = a || {}; AN_AT = Date.now(); paintHero(); hwHealthAlert(); const al = $('#modal.on #antLiv'); if (al) al.innerHTML = anteprimaLivello(+al.dataset.n); },
+  onAnalysis(a){ AN_ATTESA = false; AN = a || {}; AN_AT = Date.now(); paintHero(); hwHealthAlert(); const al = $('#modal.on #antLiv'); if (al) al.innerHTML = anteprimaLivello(+al.dataset.n); },
   onHardware(h){ HW = h || {}; HW.at = Date.now(); HW_LOADING = false; paintHardware(); statsHW(HW); hwHealthAlert(); },
   onPerf(d){ PERF = d || {}; if (!d) loaded.perf = 0; paintPerf(); },
   onPerfMsgs(p){ PERF_MSGS = (p && p.msgs) || []; },
@@ -3270,14 +3370,14 @@ function fineBanner(kind, secs, wu, failed, prob){
 // 3.1.1 "Bentornato": al primo avvio dopo il riavvio/spegnimento scelto nella pulizia, una volta sola.
 function showBentornato(b){
   if (!b) return;
-  const lv = LEVELS[(b.level || 0) - 1], skipped = b.skipped || [], ok = Math.max(0, (Number(b.done) || 0) - skipped.length), up = Number(b.updates) || 0;
+  const lv = LEVELS[(b.level || 0) - 1], skipped = b.skipped || [], parz = (b.steps || []).filter(s => s.partial).length /* 3.3.4: fatti in parte = non completati, come nel risultato della pulizia */, ok = Math.max(0, (Number(b.done) || 0) - skipped.length - parz), up = Number(b.updates) || 0;
   let head = (lv ? _t('La pulizia {0} è finita alle {1}').replace('{0}', lv.name) : _t('La pulizia è finita alle {1}')).replace('{1}', b.at || '');
   head += b.end === 'spegni' ? _t(' e il PC si è spento.') : (up > 0 ? _t(' e il PC si è riavviato per completare gli aggiornamenti.') : _t(' e il PC si è riavviato.'));
   const stat = (k, v, c) => '<div><div class="muted" style="font-size:12px;text-transform:uppercase">' + k + '</div><div style="font-size:34px;font-weight:800' + (c ? ';color:' + c : '') + '">' + v + '</div></div>';
-  const rows = (b.steps || []).map(s => '<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)"><span>✓ ' + esc(s.name) + '</span><span class="muted">' + (s.freed > 0 ? fmtBytes(s.freed) : _t('fatto')) + '</span></div>').join('');
+  const rows = (b.steps || []).map(s => '<div style="display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)"><span>' + (s.partial ? '≈ ' : '✓ ') + esc(s.name) + (s.partial ? ' (' + esc(_t('fatto in parte')) + ')' : '') + '</span><span class="muted">' + (s.freed > 0 ? fmtBytes(s.freed) : s.partial ? '' : _t('fatto')) + '</span></div>').join('');
   const nb = nomeOra(); // 3.2 "Il tuo nome": "Ciao di nuovo, Marco! …" (senza nome "Ciao di nuovo! …"): frasi neutre, il nome non dice se sei uomo o donna
-  modal('<h2>' + esc(nb ? (skipped.length ? _t('Ciao di nuovo, {0}! Ho finito') : _t('Ciao di nuovo, {0}! È tutto fatto ✓')).replace('{0}', nb) : (skipped.length ? _t('Ciao di nuovo! Ho finito') : _t('Ciao di nuovo! È tutto fatto ✓'))) + '</h2><span class="muted">' + esc(head) + '</span>' +
-    '<div class="row wrap" style="gap:36px;margin:14px 0">' + stat(_t('Spazio liberato'), fmtBytes(b.freed || 0), 'var(--a1t)') + (up > 0 ? stat(_t('Aggiornamenti'), up) : '') + stat(_t('Passaggi'), ok + '/' + (Number(b.total) || 0) + (skipped.length ? '' : ' ✓')) + '</div>' + rows +
+  modal('<h2>' + esc(nb ? (skipped.length || parz ? _t('Ciao di nuovo, {0}! Ho finito') : _t('Ciao di nuovo, {0}! È tutto fatto ✓')).replace('{0}', nb) : (skipped.length || parz ? _t('Ciao di nuovo! Ho finito') : _t('Ciao di nuovo! È tutto fatto ✓'))) + '</h2><span class="muted">' + esc(head) + '</span>' +
+    '<div class="row wrap" style="gap:36px;margin:14px 0">' + stat(_t('Spazio liberato'), fmtBytes(b.freed || 0), 'var(--a1t)') + (up > 0 ? stat(_t('Aggiornamenti'), up) : '') + stat(_t('Passaggi'), ok + '/' + (Number(b.total) || 0) + (skipped.length || parz ? '' : ' ✓')) + '</div>' + rows +
     (b.others > 0 ? '<div class="muted" style="padding-top:6px">' + esc(_t('… e altri {0} passaggi ✓').replace('{0}', b.others)) + '</div>' : '') +
     (skipped.length ? '<div class="note" style="margin-top:10px;border-color:color-mix(in srgb,var(--a4) 55%,var(--line))">' + esc((skipped.length === 1 ? _t('1 passaggio saltato o non riuscito: ') : _t('{0} passaggi saltati o non riusciti: ').replace('{0}', skipped.length)) + skipped.join(', ')) + '</div>' : ''),
     [{label:_t('Perfetto'), cls:'primary'}]);
@@ -3302,7 +3402,7 @@ function nonMisurati(){
   const cat = AN && AN.cat && typeof AN.cat === 'object' ? AN.cat : null;
   return cat ? levelSteps(RECOMMENDED).filter(s => PASSI_PULISCONO.indexOf(s.id) >= 0 && !(s.id in cat)).length : 0;
 }
-function nonMisTxt(n){ return n === 1 ? _t('1 passaggio non misurabile') : _t('{0} passaggi non misurabili').replace('{0}', n); }
+function nonMisTxt(){ return _t('Quasi tutto pulito'); } // 3.3.4: "2 passaggi non misurabili" non si capiva
 // Sergio 5/12: sotto i 300 MB quello che resta è roba da niente (file in uso, cache appena rifatte): si dice "Tutto pulito".
 const SOGLIA_PULITO = 1048576; // Sergio 5/12 sera: tolta la regola dei 300 MB, il numero si vede sempre (sotto 1 MB "Tutto pulito")
 function fmtLib(b){ const n = b < SOGLIA_PULITO ? nonMisurati() : 0; return b < SOGLIA_PULITO ? (n ? nonMisTxt(n) : _t('Tutto pulito')) : daLiberareMin() ? _t('almeno {0}').replace('{0}', fmtBytes(b)) : fmtBytes(b); }
@@ -3337,9 +3437,11 @@ function anFresca(){
   if (Date.now() - AN_AT < 600000) return;
   if (typeof BST === 'object' && BST && (BST.game || BST.on)) return; // mai mentre giochi (Boost automatico o acceso a mano)
   if (RUN || (typeof OTT === 'object' && OTT && OTT.info && OTT.info.inCorso)) return; // né durante una pulizia o le misure di Ottimizza tutto
-  AN_AT = Date.now(); call('goAnalyze'); call('goHealth'); // anche il voto della Salute del PC
+  AN_AT = Date.now(); chiediAnalisi(); call('goHealth'); // anche il voto della Salute del PC
 }
 window.addEventListener('focus', () => anFresca());
+// 3.3.4: finestra della pulizia aperta e torni su Tasso (di solito dopo aver chiuso il browser): rifaccio il conto, onAnalysis lo riscrive lì.
+window.addEventListener('focus', () => { if (RUN || Date.now() - AN_AT < 5000 || !$('#modal.on #antLiv')) return; AN_AT = Date.now(); chiediAnalisi(); });
 document.addEventListener('visibilitychange', () => anFresca());
 function daysSince(dt){ if (!dt) return 999; return Math.round((new Date().setHours(12, 0, 0, 0) - new Date(dt + 'T12:00:00').getTime()) / 86400000); } // assemblaggio 3.3.2 (Caccia ⚪-2): come fmtDay, mezzogiorno contro mezzogiorno (prima, al mattino, un giorno in meno)
 /* giro 11 bis: i valori della Home si riscrivono ogni 2 s (paintLive → paintHero): l'HTML si cambia solo se è diverso,
@@ -3411,7 +3513,7 @@ function gStateRiprova(on){
   if (on) { st.setAttribute('role', 'button'); st.tabIndex = 0; } else { st.removeAttribute('role'); st.removeAttribute('tabindex'); }
   if (st.dataset.riprova) return;
   st.dataset.riprova = '1';
-  const vai = () => { if (!st.classList.contains('griprova')) return; gStateRiprova(false); st.textContent = _t('Controllo il PC…'); call('goAnalyze'); call('goHealth'); };
+  const vai = () => { if (!st.classList.contains('griprova')) return; gStateRiprova(false); st.textContent = _t('Controllo il PC…'); chiediAnalisi(); call('goHealth'); };
   st.addEventListener('click', vai);
   st.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); vai(); } });
 }
@@ -3498,7 +3600,7 @@ function paintLive(){
   if (LIVE.cpuTemp || LIVE.cpuTempNone) CPU_TEMP_ATTESA = false;
   const ramPct = LIVE.ramTotal ? LIVE.ramUsed / LIVE.ramTotal * 100 : 0;
   // dato che manca (lettura del disco non riuscita, prima misura del processore non pronta): "—", mai uno 0 inventato
-  const diskOk = LIVE.diskTotal > 0, diskPieno = diskOk && LIVE.diskFree / LIVE.diskTotal < 0.1 && LIVE.diskFree < 40 * 1073741824, diskPct = diskOk ? Math.max(0, Math.min(100, (1 - LIVE.diskFree / LIVE.diskTotal) * 100)) : 0, diskTxt = diskOk ? Math.round(diskPct) + PCT : '—';
+  const diskOk = LIVE.diskTotal > 0, diskPieno = diskOk && LIVE.diskFree / LIVE.diskTotal < 0.1 && LIVE.diskFree < 40 * 1073741824, diskPct = diskOk ? Math.max(0, Math.min(100, (1 - LIVE.diskFree / LIVE.diskTotal) * 100)) : 0, diskTxt = diskOk ? Math.min(LIVE.diskFree > 0 ? 99 : 100, Math.round(diskPct)) + PCT : '—';
   const cpuTxt = LIVE.cpu == null ? '—' : Math.round(Math.max(0, Math.min(100, LIVE.cpu))) + PCT;
   if ($('#gFree')) txtSe($('#gFree')).t = diskOk ? fmtBytes(LIVE.diskFree) : '—';
   if ($('#dkFree')) { txtSe($('#dkFree')).t = diskOk ? fmtBytes(LIVE.diskFree) : '—'; txtSe($('#dkNota')).t = diskOk ? _t('su {0} in tutto').replace('{0}', fmtBytes(LIVE.diskTotal)) : ''; $('#dkBar').style.width = diskPct + '%'; $('#dkBar').parentNode.className = 'tbar' + (diskPieno ? ' no' : ''); const lj = AN && typeof AN.junk === 'number' ? daLiberare() : null; htmlSe($('#dkJunk')).h = lj != null ? fmtLibH(lj) : '—'; }
@@ -4063,8 +4165,10 @@ function paintModeHome(){
         const on = m.id === cur && !MODE_PEND, va = m.id === MODE_PEND;
         return '<button class="mhB' + (on ? ' on' : '') + (va ? ' va' : '') + '" data-mh-id="' + m.id + '" aria-pressed="' + on + '" aria-describedby="mhD' + k + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + MODE_ICO[m.id] + '</svg>' + esc(m.name) + '</button>';
       }).join('') + '</div>' +
-      '<p class="mhD" id="mhD' + k + '" aria-live="polite">' + esc(modeDesc(cur)) + '</p>';
-    const d = box.querySelector('.mhD');
+      // 3.3.4 (Sergio): tutte le spiegazioni stanno una sopra l'altra, invisibili, nella stessa casella: lo spazio è sempre
+      // quello della più lunga e passando il mouse la pagina sotto non si muove più (in ogni lingua e larghezza)
+      '<div class="mhDs">' + modiVisibili().map(m => '<span class="mhD mhF" aria-hidden="true">' + esc(m.d) + '</span>').join('') + '<p class="mhD" id="mhD' + k + '" aria-live="polite">' + esc(modeDesc(cur)) + '</p></div>';
+    const d = box.querySelector('p.mhD');
     box.querySelectorAll('.mhB').forEach(b => {
       const mostra = () => { if (!MODE_PEND) d.textContent = modeDesc(b.dataset.mhId); };
       const torna = () => { const fa = document.activeElement; if (!box.querySelector('.mhB:hover') && !(fa && fa.classList && fa.classList.contains('mhB') && box.contains(fa) && fa.matches(':focus-visible'))) d.textContent = modeDesc(S.mode || 'normale'); }; // C4A-2: guardo i pulsanti, non il riquadro
@@ -4164,33 +4268,41 @@ window.tasso.onIcons = (m) => {
   });
 };
 /* ---------- programs ---------- */
-let PROGS_ERR = '';
+const PROG_RIGHE = 10;
+let PROGS_ERR = '', PROG_PAG = 0;
 function paintPrograms(){
   /* pacco-10: la ricerca ignora accenti, ®, ™, © e spazi doppi ("pokemon" trova "Pokémon") */
   const nrm = (x) => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\u2122\u00ae\u00a9]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
   const q = nrm($('#progSearch').value);
-  const box = $('#progList'); box.innerHTML = '';
+  const box = $('#progList'); box.innerHTML = ''; box.classList.remove('pag'); $('#progPag').hidden = true;
   if (PROGS_ERR) { box.innerHTML = '<div class="li"><span class="muted">' + esc(PROGS_ERR) + '</span></div>'; $('#progCount').textContent = ''; return; }
   // Voci senza un nome vero (rovinate da un disinstallatore): Windows non le mostra, Tasso neanche.
   const veri = (PROGS || []).filter(p => /[\p{L}\p{N}]/u.test(String(p.name || '')));
   const list = veri.filter(p => !q || nrm(p.name + ' ' + p.publisher).indexOf(q) >= 0);
   $('#progCount').textContent = PROGS ? '(' + (q ? list.length + '/' : '') + veri.length + ')' : '';
   if (!list.length) { box.innerHTML = '<div class="li"><span class="muted">' + (PROGS ? _t('Nessun programma trovato.') : _t('Lettura…')) + '</span></div>'; return; }
-  /* fix331: righe a gruppi di 50 con content-visibility:auto sul gruppo (non sulla riga): il primo disegno resta
-     veloce e scorrendo il layout si rifà 8 volte invece di 400 (gra331-16) */
-  let grp = null;
-  list.slice(0, 400).forEach((p, i) => {
-    if (i % 50 === 0) { grp = el('div', {class:'pgrp'}); box.appendChild(grp); }
+  // dopo una disinstallazione l'elenco si rilegge: resto sulla stessa pagina, se c'è ancora
+  const pagine = Math.ceil(list.length / PROG_RIGHE); PROG_PAG = Math.min(PROG_PAG, pagine - 1);
+  const da = PROG_PAG * PROG_RIGHE, qui = list.slice(da, da + PROG_RIGHE);
+  qui.forEach(p => {
     const li = el('div', {class:'li'}, picHTML('p:' + p.key, p.name) + '<span class="x"><b title="' + esc(p.name) + '">' + esc(p.name) + '</b><span>' + esc([p.publisher, p.version, p.size ? fmtBytes(p.size) : ''].filter(Boolean).join(' · ')) + '</span></span>');
     const b = el('button', {class:'btn ghost', style:'min-height:36px;padding:7px 12px;font-size:13px'}, _t('Disinstalla'));
     b.onclick = () => modal(_t('<h2>Disinstallare ') + esc(p.name) + _t('?</h2><p class="muted" style="margin:0;line-height:1.5">Si apre il programma di disinstallazione: segui le sue finestre. Alla fine Tasso cerca le cartelle rimaste e ti chiede se toglierle.</p>'),
       [{label:_t('Annulla')}, {label:_t('Disinstalla'), cls:'danger', fn: () => { call('goUninstall', p.key).then(r => { if (partito(r, _t('Aspetta che finisca la disinstallazione in corso.'))) toast(_t('Disinstallazione di ') + p.name + _t(' avviata…')); }); }}]);
-    li.appendChild(b); grp.appendChild(li);
+    li.appendChild(b); box.appendChild(li);
   });
-  if (list.length > 400) box.appendChild(el('div', {class:'li'}, '<span class="muted">' + esc(_t('Ne mostro 400 su {0}: scrivi nella ricerca per trovare gli altri.').replace('{0}', list.length)) + '</span>'));
-  askIcons(Object.fromEntries(list.slice(0, 400).map(p => ['p:' + p.key, [p.icon || '', p.loc ? 'dir:' + p.loc : '', p.uninst ? 'cmd:' + p.uninst : ''].filter(Boolean)])));
+  if (pagine > 1) {
+    box.classList.add('pag'); $('#progPag').hidden = false;
+    $('#progDove').textContent = (da + 1) + '–' + (da + qui.length) + ' / ' + list.length;
+    $('#progPrima').disabled = PROG_PAG === 0; $('#progDopo').disabled = PROG_PAG === pagine - 1;
+  }
+  // le icone di questa pagina e della prossima, così sfogliando sono già pronte
+  askIcons(Object.fromEntries(list.slice(da, da + 2 * PROG_RIGHE).map(p => ['p:' + p.key, [p.icon || '', p.loc ? 'dir:' + p.loc : '', p.uninst ? 'cmd:' + p.uninst : ''].filter(Boolean)])));
 }
-let PG_T = 0; $('#progSearch').oninput = () => { clearTimeout(PG_T); PG_T = setTimeout(paintPrograms, 120); }; /* fix331: non rifà 400 righe a ogni lettera */
+function progSfoglia(passo, me, altro){ PROG_PAG = Math.max(0, PROG_PAG + passo); paintPrograms(); if (me.disabled) altro.focus({preventScroll: true}); /* alla fine il pulsante si spegne: il fuoco non si perde */ }
+$('#progPrima').onclick = () => progSfoglia(-1, $('#progPrima'), $('#progDopo'));
+$('#progDopo').onclick = () => progSfoglia(1, $('#progDopo'), $('#progPrima'));
+let PG_T = 0; $('#progSearch').oninput = () => { clearTimeout(PG_T); PG_T = setTimeout(() => { PROG_PAG = 0; paintPrograms(); }, 120); }; /* fix331: non rifà l'elenco a ogni lettera */
 $('#btnProgReload').onclick = () => { PROGS = null; paintPrograms(); call('goPrograms'); };
 function uninstallDone(p){
   const res = p.result;
@@ -4370,7 +4482,7 @@ function paintTools(){
     det.appendChild(sum);
     const body = el('div', {class:'tgbody'});
     items.forEach(s => { placed[s.id] = true; body.appendChild(toolCard(s)); });
-    if (g.vaiUpd) { placed.apps = true; const d = el('div', {class:'tool'}, '<span class="x"><b>' + esc(stepTxt('apps').name) + '</b><span>' + esc(_t('Si scelgono in Programmi › Aggiornamenti: lì restano fuori quelli che hai escluso.')) + '</span></span>'); const b = el('button', {class:'btn ghost'}, esc(_t('Apri Programmi › Aggiornamenti'))); b.onclick = () => { show('updates'); setTimeout(() => { const u = $('#updList'); if (u) u.closest('.card').scrollIntoView({block:'start', behavior: LISCIO()}); }, 60); }; d.appendChild(b); body.appendChild(d); }
+    if (g.vaiUpd) { placed.apps = true; const d = el('div', {class:'tool vai'}, '<span class="x"><b>' + esc(stepTxt('apps').name) + '</b><span>' + esc(_t('Si scelgono in Aggiornamenti: lì restano fuori quelli che hai escluso.')) + '</span></span>'); const b = el('button', {class:'btn ghost'}, esc(_t('Apri Aggiornamenti'))); b.onclick = () => { show('updates'); setTimeout(() => { const u = $('#updList'); if (u) u.closest('.card').scrollIntoView({block:'start', behavior: LISCIO()}); }, 60); }; d.appendChild(b); body.appendChild(d); }
     det.appendChild(body); box.appendChild(det);
   });
   const rest = STEPS.filter(s => !placed[s.id] && forMode(s.id) && IN_TOOLS(s.id));
@@ -5145,7 +5257,7 @@ function ottMisura(){
   const nomi = {cpu: _t('Processore'), gpu: _t('Scheda video'), ram: _t('Memoria RAM'), disco: _t('Disco'), leggerezza: _t('Leggerezza di Windows')};
   const cs = m.componenti || [];
   const comps = ['cpu', 'gpu', 'ram', 'disco', 'leggerezza'].map((k, i) => { const c = cs.find(x => x.chiave === k); const ok = c && c.nome; return '<div class="' + (ok ? 'ok' : '') + '"><span>' + nomi[k] + '</span><b' + (ok ? ' title="' + esc(ottNome(c.nome)) + '"' : '') + '>' + (ok ? esc(ottNome(c.nome)) : (i === cs.length ? _t('leggo…') : '')) + '</b></div>'; }).join('');
-  const sub = dopo ? _t('Rifaccio le stesse prove di prima, così vedi la differenza vera.') : off ? _t('Tasso legge quanto ci mette il PC ad accendersi, apre due volte i programmi di tutti i giorni (conta solo la seconda, così prima e dopo si misurano allo stesso modo) e fa il Voto al PC completo. Ci vogliono circa 1-2 minuti.') : _t('Tasso fa girare una sua scena di prova e poi il Voto al PC completo. Ci vogliono circa 1-2 minuti.');
+  const sub = dopo ? _t('Rifaccio le stesse prove di prima, così vedi la differenza vera.') : off ? _t('Tasso legge quanto ci mette il PC ad accendersi e fa il Voto al PC completo. Ci vogliono circa 1-2 minuti.') : _t('Tasso fa girare una sua scena di prova e poi il Voto al PC completo. Ci vogliono circa 1-2 minuti.');
   const pct = Math.max(0, Math.min(100, Number(m.pct) || 0));
   ottView(ottHead(dopo ? 3 : 1, ottPill().replace('class="opt-safe"', 'class="opt-safe" style="visibility:hidden" aria-hidden="true"')) +
     '<div class="opt-body"><div><h1 class="opt-title" tabindex="-1">' + (dopo ? _t('Misuro di nuovo') + '<br>' + _t('per vedere la differenza') : _t('Misuro il tuo PC') + '<br>' + _t('prima di cambiare qualcosa')) + '</h1><p class="opt-sub">' + sub + '</p></div>' +
@@ -5376,7 +5488,7 @@ Object.assign(window.tasso, {
     if (p.fase === 'misura') { OTT.fase = 'misura'; OTT.fpsNo = ''; OTT.accNo = ''; OTT.mis = {prima: true, pct: 0, valori: {}, componenti: []}; }
     if (p.fase === 'sistemo') { OTT.fase = 'sistemo'; OTT.totale = p.totale || 0; OTT.fatti = 0; OTT.passi = {}; OTT.avvio = null; OTT.cat = OTT_CATS[ottModo()][0][0]; }
     if (p.fase === 'dopo') { OTT.fase = 'dopo'; OTT.fpsNo = ''; OTT.mis = {prima: false, pct: 0, valori: {}, componenti: (OTT.mis && OTT.mis.componenti) || []}; }
-    if (p.fase === 'fine') { OTT.fase = ''; OTT.ferma = false; if (p.info) OTT.info = p.info; ottRigaPaint(); if (OTT.info) OTT.info.inCorso = false; /* il giro è finito (l'info arriva un attimo prima che Go lo segni) */ AN_AT = Date.now(); call('goAnalyze'); call('goHealth'); /* Da liberare e voto dopo la pulizia di Ottimizza */ OTT.vista = 'risultato'; if (CURVIEW !== 'opt') toast(_t('Ottimizza tutto ha finito: guarda il risultato.'), 'var(--a1)', {label: _t('Vedi'), fn: () => show('opt')}); }
+    if (p.fase === 'fine') { OTT.fase = ''; OTT.ferma = false; if (p.info) OTT.info = p.info; ottRigaPaint(); if (OTT.info) OTT.info.inCorso = false; /* il giro è finito (l'info arriva un attimo prima che Go lo segni) */ AN_AT = Date.now(); chiediAnalisi(); call('goHealth'); /* Da liberare e voto dopo la pulizia di Ottimizza */ OTT.vista = 'risultato'; if (CURVIEW !== 'opt') toast(_t('Ottimizza tutto ha finito: guarda il risultato.'), 'var(--a1)', {label: _t('Vedi'), fn: () => show('opt')}); }
     ottDisegna();
   },
   onOttMisura(m){ if (!m) return; OTT.mis = m; if (OTT.fase !== 'misura' && OTT.fase !== 'dopo') OTT.fase = m.prima ? 'misura' : 'dopo'; ottDisegna(); },
@@ -5408,7 +5520,7 @@ window.tasso.onStartup = function(p){ ottStartupPrima.call(this, p); ottPaintAvv
 // GRAFICA 3.3.3: la riga "Ottimizza tutto" della Home. Dopo il primo giro: "Fatto: ieri" e "Rifai" (i dati sono quelli di goOttInfo).
 function ottRigaPaint(i){
   i = i || OTT.info || ottRigaPaint.i; ottRigaPaint.i = i; const t = $('#optRigaT'); if (!t || !i) return;
-  const R = i.risultati && i.risultati[isOffice() ? 'ufficio' : 'gioco'], r = R && R.risultato, q = r && !r.fermato && String(r.quando || '').slice(0, 10), a = Number(i.attive) || 0;
+  const R = i.risultati && i.risultati[isOffice() ? 'ufficio' : 'gioco'], r = R && R.risultato, q = r && !r.fermato && String(r.quando || '').slice(0, 10), a = Number(i.attivePer ? i.attivePer[isOffice() ? 'ufficio' : 'gioco'] : i.attive) || 0;
   if (!q) { if (t.dataset.fatto) { t.innerHTML = t.dataset.fatto; delete t.dataset.fatto;
     // H06 (3.3.3): torna l'HTML di prima con i due span .gm/.om (V1, V09-1: in Ufficio le pulizie non si rimettono), così
     // cambiando tra Gaming e Ufficio il sottotitolo segue il profilo; prima restava quello del momento del ripristino
@@ -5723,7 +5835,8 @@ function updAutoConferma(){
     obs.observe(m, { attributes: true, attributeFilter: ['class'] });
   });
 }
-async function updAutoImposta(on){ S.updAuto = on; S.updAutoOk = on; const r = await call('goSetUpdAuto', on); if (r && r !== 'ok') toast(r, 'var(--a4)'); }
+// 3.3.4: se la scelta non si salva (o Tasso non risponde) la spunta torna a quello che Tasso ha davvero
+async function updAutoImposta(on){ S.updAuto = on; S.updAutoOk = on; const r = await call('goSetUpdAuto', on); if (r !== 'ok') { if (r) toast(r, 'var(--a4)'); await refreshS(); const ua = $('#updAuto'); if (ua) ua.checked = !!S.updAuto; } }
 try {
   const ua = $('#updAuto'); ua.checked = !!S.updAuto;
   ua.onchange = async () => {
@@ -5745,25 +5858,46 @@ function drvAggDisegna(r){
   it.forEach(x => { const b = el('button', {class:'btn ghost', style:'flex:0 0 auto'}, esc(_t('Installa da Windows Update'))); b.onclick = () => call('goOpenWin', 'driver_wu'); const li = el('div', {class:'li'}, '<span class="x"><b>' + esc(x.nome) + '</b><span>' + esc([x.produttore, x.classe ? _t(x.classe) : ''].filter(Boolean).join(' · ')) + '</span></span>'); li.appendChild(b); l.appendChild(li); });
 }
 function updCheck(){ drvAggCheck(); if (UPD_BUSY) return; call('goUpdatesList').then(r => { if (r !== 'ok') { UPD_AUTO_GO = false; return; } UPD_BUSY = true; updTieni(); $('#btnUpdCheck').disabled = true; $('#btnUpdSel').disabled = true; $('#updMsg').textContent = _t('Cerco gli aggiornamenti (circa un minuto)…'); $('#updList').innerHTML = '<div class="li"><span class="muted">' + _t('Lettura…') + '</span></div>'; }); }
-function updApply(ids){ UPD_AUTO_GO = false; call('goUpdatesApply', ids).then(r => { if (!partito(r, _t('Aspetta: sto già controllando o aggiornando.'))) return; UPD_BUSY = true; $('#btnUpdCheck').disabled = true; $('#btnUpdSel').disabled = true; $('#updMsg').textContent = _t('Aggiorno… non spegnere il PC.'); updStep(0, ids.length); }); }
-// 3.3.2: barra di avanzamento degli aggiornamenti, avanza a ogni programma finito. La percentuale è solo
-// programmi finiti / totale (con 1 programma: 0% e poi 100%), mai una stima finta; mentre un programma
-// è in corso la scritta dice "in corso" e il suo pezzo di barra ha le righe in movimento.
+function updApply(ids){ UPD_AUTO_GO = false; call('goUpdatesApply', ids).then(r => { if (!partito(r, _t('Aspetta: sto già controllando o aggiornando.'))) return; UPD_BUSY = true; updFermo(); $('#btnUpdCheck').disabled = true; $('#btnUpdSel').disabled = true; $('#updMsg').textContent = _t('Aggiorno… non spegnere il PC.'); updStep(0, ids.length); }); }
+// 3.3.2: barra di avanzamento degli aggiornamenti. 3.3.4: dentro il pezzo del programma in corso avanza con i MB
+// scaricati davvero (nove decimi del pezzo; l'ultimo decimo è l'installazione, che non dice a che punto è). Se i MB
+// non si sanno, niente percentuale: resta il pezzo a righe in movimento e da quanti minuti lavora. Mai una stima.
 let UPD_PROG_T = null; // la barra si nasconde 4 s dopo la fine: un aggiornamento nuovo partito prima annulla l'attesa
-function updStep(i, n){
+// a che punto è il programma in corso (onUpdatesPart, da updates_avanza.go): "Sto scaricando… 12.3 MB / 85.4 MB (14%)"
+// o "Sto installando…". Solo quello che si sa davvero: se non si sa niente resta "in corso".
+let UPD_PARTE = '', UPD_ULT = [0, 0], UPD_FATTO = 0, UPD_DA = 0;
+function updParte(p){
+  if (!p || !UPD_ULT[1]) return;
+  const vero = typeof p.pct === 'number' && p.pct >= 0 && p.pct <= 100;
+  const pc = vero ? Math.round(p.pct) + PCT : '';
+  const mb = /^[\d.,]+ (B|KB|MB|GB)$/.test(p.fatto || '') && /^[\d.,]+ (B|KB|MB|GB)$/.test(p.totale || '') ? p.fatto + ' / ' + p.totale : '';
+  const num = mb ? ' ' + mb : (pc ? ' ' + pc : ''); // coi MB niente percento: quello a destra è di tutto il lavoro, due diversi confondono
+  UPD_PARTE = p.fase === 'scarico' ? _t('Sto scaricando…') + num : p.fase === 'installo' ? _t('Sto installando…') + num : (pc ? _t('in corso') + num : '');
+  if (p.fase === 'scarico' && vero) UPD_FATTO = Math.max(UPD_FATTO, 0.9 * p.pct / 100);
+  updStep(UPD_ULT[0], UPD_ULT[1], true);
+}
+function updStep(i, n, stesso){
+  if (!stesso) { UPD_PARTE = ''; UPD_FATTO = 0; UPD_DA = Date.now(); } // programma nuovo (o fine): si riparte da "in corso"
+  UPD_ULT = [i, n];
   const box = $('#updProg'); if (!box) return;
   if (n) { clearTimeout(UPD_PROG_T); UPD_PROG_T = null; }
   if (!n) { box.hidden = true; return; }
-  i = Math.max(0, Math.min(i, n)); const pc = Math.round(i * 100 / n);
+  i = Math.max(0, Math.min(i, n));
+  const giro = i < n ? UPD_FATTO : 0, pc = Math.floor((i + giro) * 100 / n), sa = i > 0 || giro > 0;
   box.hidden = false;
-  const txt = i >= n ? _t('Aggiornamenti finiti.') : _t('Programma {0} di {1}').replace('{0}', () => i + 1).replace('{1}', () => n) + ' · ' + _t('in corso');
+  const min = Math.floor((Date.now() - UPD_DA) / 60000);
+  const txt = i >= n ? _t('Aggiornamenti finiti.') : _t('Programma {0} di {1}').replace('{0}', () => i + 1).replace('{1}', () => n) + ' · ' + (UPD_PARTE || _t('in corso')) + (min > 0 ? ' · ' + _t('da {0} min').replace('{0}', () => min) : '');
   $('#updProgTxt').textContent = txt;
-  $('#updProgPct').textContent = pc + PCT;
-  $('#updProgBar').setAttribute('aria-valuenow', pc); $('#updProgBar').setAttribute('aria-valuetext', txt + ' (' + pc + PCT + ')'); $('#updProgBar i').style.width = pc + '%';
+  $('#updProgPct').textContent = sa ? pc + PCT : '';
+  const bar = $('#updProgBar');
+  if (sa) bar.setAttribute('aria-valuenow', pc); else bar.removeAttribute('aria-valuenow');
+  bar.setAttribute('aria-valuetext', txt + (sa ? ' (' + pc + PCT + ')' : '')); $('#updProgBar i').style.width = pc + '%';
   // il pezzo del programma in corso: righe in movimento da dove arriva la barra fino al programma dopo
   const cur = $('#updProgBar b');
   if (cur) { if (i < n) { cur.hidden = false; cur.style.left = pc + '%'; cur.style.width = (Math.round((i + 1) * 100 / n) - pc) + '%'; } else cur.hidden = true; }
 }
+// i minuti che passano, anche quando non arriva nessuna notizia
+setInterval(() => { if (!UPD_PROG_T && UPD_ULT[1] && UPD_ULT[0] < UPD_ULT[1]) updStep(UPD_ULT[0], UPD_ULT[1], true); }, 15000);
 // 3.3.2: la lista che si svuota ("Lettura…") accorciava la pagina e la riportava in cima: tengo l'altezza
 // della lista e la posizione della pagina, e le rimetto quando arriva l'elenco nuovo.
 function updTieni(){ const m = $('#main'), l = $('#updList'); if (!m || !l) return; UPD_SC = m.scrollTop; if (l.offsetHeight) l.style.minHeight = l.offsetHeight + 'px'; }
@@ -5804,21 +5938,34 @@ function updEsclusa(id, nome, ver, src){ const e = updEsatta(nome, ver, src); if
 // Tolto senza id e ora arriva con l'id (lo stesso programma: nome, versione e fonte uguali): da qui in poi vale
 // il suo id. Restituisce {su: chiavi da salvare, giu: chiavi da togliere} oppure null.
 function updLega(id, nome, ver, src){ if (!(!!id && String(id).indexOf('n:') !== 0)) return null; const i = String(id).toLowerCase(), e = updEsatta(nome, ver, src), f = updEsatta(nome, ver, src, 'f:'); if (!e || !UPD_NO.has(e)) return null; UPD_NO.delete(e); UPD_NO.add(i); UPD_NO.add(f); return {su: [i, f], giu: [e]}; }
+// 3.3.4 (prova sul PC di Sergio: per aggiornare solo Ollama gli altri 6 erano finiti fra gli esclusi per sempre): togliere
+// la spunta nell'elenco vale finché Tasso resta aperto (UPD_VOLTA) e lo dice sotto il nome; per escludere un programma
+// anche le volte dopo c'è il pulsante "Escludi dagli aggiornamenti". Le esclusioni già salvate restano.
+const UPD_VOLTA = new Set();
+function updVoltaChiave(id, nome, ver, src){ return id && String(id).indexOf('n:') !== 0 ? String(id).toLowerCase() : updEsatta(nome, ver, src); }
 $('#updList').addEventListener('change', async e => {
   const c = e.target; if (!c || !c.matches || !c.matches('input[data-upd]') || !c.dataset.upd) return;
+  const riga = c.closest('label');
+  if (!c.closest('.updesc')) {
+    if (c.dataset.lavoro) return; // i programmi del lavoro partono già senza spunta: non serve ricordare niente
+    const k = updVoltaChiave(c.dataset.upd, c.dataset.nome || '', c.dataset.ver || '', c.dataset.src || '');
+    if (c.checked) UPD_VOLTA.delete(k); else UPD_VOLTA.add(k);
+    updNota(riga);
+    return;
+  }
+  // in fondo, fra gli esclusi: rimettere la spunta li toglie dagli esclusi (toglierla di nuovo li rimette)
   const k = updChiaviNo(c.dataset.upd, c.dataset.nome || '', c.dataset.ver || '', c.dataset.src || '');
   if (!k.length) return;
-  // i programmi del lavoro partono già senza spunta: lì non serve ricordare niente
-  const fuori = !c.checked && !c.dataset.lavoro;
+  const fuori = !c.checked;
   // rimettendo la spunta si tolgono anche le chiavi vecchie della 3.3.2 di prova (nome senza numeri)
   if (!fuori) { const b = updNomeBase(c.dataset.nome || ''); if (b) k.push('n:' + b, 'x:' + b); [updEsatta(c.dataset.nome, c.dataset.ver, c.dataset.src), updEsatta(c.dataset.nome, c.dataset.ver, c.dataset.src, 'f:')].forEach(x => { if (x && k.indexOf(x) < 0) k.push(x); }); }
-  k.forEach(x => fuori ? UPD_NO.add(x) : UPD_NO.delete(x)); UPD_CAMBI++;
+  k.forEach(x => fuori ? UPD_NO.add(x) : UPD_NO.delete(x)); UPD_CAMBI++; updConta();
   const r = await call(fuori ? 'goUpdEscludi' : 'goUpdIncludi', k);
   if (r && r !== 'ok') toast(r, 'var(--a4)');
 });
 // assemblaggio 3.3.2 (richiesta di Sergio): accanto a ogni programma che non si è potuto aggiornare, il perché
 // in parole semplici (x.perche, da updates_perche.go) e il pulsante "Escludi dagli aggiornamenti". Gli esclusi
-// (anche quelli a cui hai tolto la spunta) stanno in fondo, in "Esclusi dagli aggiornamenti": rimettendo la
+// stanno in fondo, in "Esclusi dagli aggiornamenti": rimettendo la
 // spunta tornano da aggiornare. Stesso elenco di prima in settings.json (goUpdEscludi / goUpdIncludi).
 let UPD_ULTIMO = null, UPD_CAMBI = 0; // UPD_CAMBI: quante scelte hai fatto (spunte, Escludi) in questa pagina
 function updPerche(x){
@@ -5829,20 +5976,51 @@ function updPerche(x){
     case 'tecnologia': return _t('È installato in un modo che winget non può aggiornare. Aggiornalo dal programma stesso o dal suo sito, oppure escludilo.');
     case 'inuso': return _t('Forse era aperto: chiudilo e riprova.');
     case 'altra': return _t('C\'era un\'altra installazione in corso: riprova tra qualche minuto.');
+    case 'nonattivo': return _t('Scaricato ma non ancora attivo, forse perché una sua parte è in uso: di solito basta riavviare il PC.');
     case 'riavvioprima': return _t('Prima serve un riavvio del PC: riavvia e riprova.');
     case 'disco': return _t('Non c\'è abbastanza spazio sul disco: libera spazio e riprova.');
     case 'rete': return _t('Serve internet: controlla la connessione e riprova.');
+    case 'lento': return _t('Ci metteva troppo e l\'ho fermato: riprova più tardi.');
     case 'admin': return _t('Il suo installatore non si può usare da amministratore. Aggiornalo dal programma stesso o dal suo sito, oppure escludilo.');
   }
   return _t('L\'installatore ha dato errore (codice {0}). Aggiornalo dal suo sito, oppure escludilo.').replace('{0}', () => String(x.codice || '?'));
 }
 function updRiga(x, chiuso){
   const key = updKey(x), can = !!key, lavoro = isOffice() && UPD_LAVORO.test(x.name + ' ' + (x.id || ''));
-  return el('label', {class:'li check'}, '<input type="checkbox" data-upd="' + esc(key) + '" data-nome="' + esc(x.name || '') + '" data-ver="' + esc(x.ver || '') + '" data-src="' + esc(x.src || '') + '"' + (lavoro ? ' data-lavoro="1"' : '') + (can ? (lavoro || chiuso ? '' : ' checked') : ' disabled') + '>' + picHTML(x.id ? 'u:' + x.id : 'u:n:' + x.name, x.name) + '<span class="x"><b>' + esc(x.name) + '</b><span>' + esc(x.ver) + ' → <b style="color:var(--a1t)">' + esc(x.avail) + '</b>' + (!can ? _t(' · da qui non si aggiorna: aggiornalo dal programma stesso') : lavoro ? _t(' · programma del lavoro: di solito lo aggiorna l\'assistenza') : '') + '</span></span>');
+  const volta = can && !chiuso && !lavoro && UPD_VOLTA.has(updVoltaChiave(key, x.name || '', x.ver || '', x.src || ''));
+  const riga = el('label', {class:'li check'}, '<input type="checkbox" data-upd="' + esc(key) + '" data-nome="' + esc(x.name || '') + '" data-ver="' + esc(x.ver || '') + '" data-src="' + esc(x.src || '') + '"' + (lavoro ? ' data-lavoro="1"' : '') + (can ? (lavoro || chiuso || volta ? '' : ' checked') : ' disabled') + '>' + picHTML(x.id ? 'u:' + x.id : 'u:n:' + x.name, x.name) + '<span class="x"><b>' + esc(x.name) + '</b><span>' + esc(x.ver) + ' → <b style="color:var(--a1t)">' + esc(x.avail) + '</b>' + (!can ? _t(' · da qui non si aggiorna: aggiornalo dal programma stesso') : lavoro ? _t(' · programma del lavoro: di solito lo aggiorna l\'assistenza') : '') + '</span></span>');
+  riga._upd = x;
+  if (volta) updNota(riga);
+  return riga;
 }
+// updNota: sotto il nome di un programma senza spunta: "solo per questa volta" e il pulsante per escluderlo sempre.
+function updNota(riga){
+  const c = riga.querySelector('input[data-upd]'), x = riga.querySelector('.x'), v = x.querySelector('.updno');
+  if (c.checked) { if (v) v.remove(); return; }
+  if (v) return;
+  const n = el('span', {class:'updno'}, esc(_t('Lo salto finché Tasso resta aperto.')) + ' ');
+  if (riga._upd && !riga._upd.perche) { // con il perché il pulsante c'è già, nella riga sotto
+    const b = el('button', {type:'button'}, esc(_t('Escludi dagli aggiornamenti')));
+    b.onclick = e => { e.preventDefault(); e.stopPropagation(); updEscludiUno(riga._upd); };
+    n.appendChild(b);
+  }
+  x.appendChild(n);
+}
+// updConta: i numeri del titolo e di "Esclusi dagli aggiornamenti" dopo una spunta messa o tolta in fondo.
+function updConta(){
+  const d = $('#updList .updesc'), tutti = $$('#updList input[data-upd]');
+  const n = d ? [...d.querySelectorAll('input[data-upd]')].filter(c => !c.checked).length : 0, vis = tutti.length - n;
+  if (d) d.firstChild.textContent = _t('Esclusi dagli aggiornamenti') + ' (' + n + ')';
+  $('#updCount').textContent = vis > 0 ? '(' + vis + ')' : '';
+  $('#btnUpdSel').disabled = UPD_BUSY || !tutti.some(c => c.dataset.upd);
+}
+// updFermo: mentre Tasso aggiorna, l'elenco è già partito: spunte e pulsanti tornano con l'elenco nuovo, alla fine.
+function updFermo(){ if (UPD_BUSY) $$('#updList input, #updList button').forEach(x => { x.disabled = true; }); }
 async function updEscludiUno(x){
+  if (UPD_BUSY) return;
   const k = updChiaviNo(updKey(x), x.name || '', x.ver || '', x.src || '');
   if (!k.length) return;
+  UPD_VOLTA.delete(updVoltaChiave(updKey(x), x.name || '', x.ver || '', x.src || ''));
   k.forEach(v => UPD_NO.add(v)); UPD_CAMBI++;
   updDisegna(false);
   const f = $('#updList .updesc summary'); if (f) f.focus({preventScroll: true});
@@ -5869,7 +6047,7 @@ function updDisegna(auto){
     (tolto ? fuori : vis).push(x);
   });
   $('#updCount').textContent = vis.length ? '(' + vis.length + ')' : '';
-  $('#updMsg').textContent = vis.length ? _t('Ci sono versioni nuove: spunta quelle da installare.') : fuori.length ? _t('Nessun aggiornamento disponibile.') : _t('Tutti i programmi sono aggiornati. 👍');
+  if (!UPD_BUSY) $('#updMsg').textContent = vis.length ? _t('Ci sono versioni nuove: spunta quelle da installare.') : fuori.length ? _t('Nessun aggiornamento disponibile.') : _t('Tutti i programmi sono aggiornati. 👍');
   if (!vis.length) box.innerHTML = fuori.length ? '<div class="li"><span class="muted">' + esc(_t('Nessun aggiornamento disponibile.')) + '</span></div>' : _t('<div class="li"><span class="muted">Niente da aggiornare.</span></div>');
   vis.forEach(x => {
     box.appendChild(updRiga(x, false));
@@ -5879,11 +6057,13 @@ function updDisegna(auto){
     box.appendChild(ko);
   });
   if (fuori.length) {
-    const d = el('details', {class:'updesc'}, '<summary>' + esc(_t('Esclusi dagli aggiornamenti')) + ' (' + fuori.length + ')</summary><p class="small muted">' + esc(_t('Tasso non li aggiorna. Rimetti la spunta per aggiornarli di nuovo.')) + '</p>');
+    const d = el('details', {class:'updesc'}, '<summary></summary><p class="small muted">' + esc(_t('Tasso non li aggiorna. Rimetti la spunta per aggiornarli di nuovo.')) + '</p>');
     fuori.forEach(x => d.appendChild(updRiga(x, true)));
     box.appendChild(d);
+    updConta();
   }
-  $('#btnUpdSel').disabled = !it.some(updKey);
+  $('#btnUpdSel').disabled = UPD_BUSY || !it.some(updKey);
+  updFermo();
   // Aggiorna tutto da solo: parte subito con i programmi spuntati (in Ufficio quelli del lavoro restano senza spunta)
   if (auto && $('#updAuto') && $('#updAuto').checked) {
     const ids = $$('#updList input[data-upd]').filter(x => x.checked && x.dataset.upd).map(x => x.dataset.upd);
@@ -5893,7 +6073,7 @@ function updDisegna(auto){
   }
 }
 let UPD_SC = null; // posizione della pagina prima di "Cerca aggiornamenti" (la pagina non torna in cima)
-const UPD_LAVORO = /\b(office|microsoft 365|teams|outlook|onedrive|skype for business|vpn|forticlient|globalprotect|anyconnect|citrix|vmware horizon|webex|sap)\b/i;
+const UPD_LAVORO = /\b(office|microsoft 365|teams|outlook|onedrive|skype for business|vpn|forticlient|globalprotect|anyconnect|citrix|vmware horizon|webex|sap|zoom|slack|openvpn)\b/i;
 $('#btnUpdSel').onclick = () => {
   const sel = $$('#updList input[data-upd]').filter(x => x.checked && x.dataset.upd), ids = sel.map(x => x.dataset.upd);
   if (!ids.length) { toast(_t('Non hai selezionato niente.'), 'var(--a4)'); return; }
@@ -5991,6 +6171,7 @@ Object.assign(window.tasso, {
     });
   },
   onUpdatesStep(p){ if (p && p.n) updStep(p.i, p.n); },
+  onUpdatesPart(p){ updParte(p); },
   onUpdatesDone(r){ (r.msgs || []).slice(-3).forEach(m => toast(m, 'var(--a3)')); clearTimeout(UPD_PROG_T); UPD_PROG_T = setTimeout(() => updStep(0, 0), 4000); },
   onPing(r){
     PG_RUN = false; if (r && r.region) PREG = r.region; paintPingRegions(); netBusy(); netFuoco($('#btnPing'));
@@ -6124,7 +6305,7 @@ const OF_ALIAS = {
 // I nomi senza descrizione (null) tengono la descrizione di sempre. Le schede fisse della Sezione Windows e Gaming
 // prendono nome e testo da qui (vedi gmCards), così scheda e conferma dicono sempre la stessa cosa.
 const GM_ALIAS = {
-  of_meet_mic: [_t('Nelle chiamate non mi sentono'), _t('Toglie il muto al microfono e alza il volume se è a zero, controlla che Windows non blocchi il microfono a Discord e alle app di chiamata e, solo se non lo vede, riavvia l\'audio.')],
+  of_meet_mic: [_t('Nelle chiamate non mi sentono'), _t('Toglie il muto al microfono e alza il volume se è troppo basso, controlla che Windows non blocchi il microfono a Discord e alle app di chiamata e, solo se non lo vede, riavvia l\'audio.')],
   // Solo la descrizione: in Gaming niente "ufficio" e niente Outlook.
   of_links: [null, _t('Controlla il browser predefinito, il problema più comune quando i link nelle email o nei programmi non si aprono o non fanno niente. Ti apre la pagina giusta per sceglierlo di nuovo (Windows non lascia farlo ai programmi). Controlla e spiega.')],
   of_static_ip: [null, _t('Se la scheda di rete ha un indirizzo o un DNS messi a mano (di un\'altra rete) e qui non funzionano, li rimette automatici. Salva prima i valori vecchi in un file, per rimetterli quando ti servono.')],
@@ -6462,7 +6643,8 @@ function repaintLook(){ LOOK_SPORCO = false; gNotaPaint(); ottRigaPaint(); rende
 let LOOK_SPORCO = false;
 function repaintLookVeloce(){
   if (CURVIEW !== 'home') { repaintLook(); return; }
-  renderLevels(); paintModes(); paintSettings(); paintDetect(); paintFixPh();
+  // 3.3.4: anche la riga "Ottimizza tutto" e la nota sotto Pulisci: in Gaming restava la data del giro fatto in Ufficio, e viceversa (visto da Sergio)
+  gNotaPaint(); ottRigaPaint(); renderLevels(); paintModes(); paintSettings(); paintDetect(); paintFixPh();
   LOOK_SPORCO = true;
 }
 function lookResto(){
@@ -6875,14 +7057,14 @@ if (!S.onboarded && !BOOT.autoLevel) { paintWelcome(); $('#welcome').classList.a
 // (con setTimeout: show usa variabili dichiarate più avanti nello script)
 else if (BOOT.dopoLingua) setTimeout(() => { show('settings'); const c = $('#langCard'); if (c) c.scrollIntoView({block: 'center'}); }, 0);
 // Dopo un cambio di lingua Go ridà i risultati già pronti (o quelli in arrivo) invece di rifare i controlli.
-call('goAnalyze', !!(BOOT.dopoLingua || BOOT.dopoCaduta)); HW_LOADING = true; call('goHardware', !!(BOOT.dopoLingua || BOOT.dopoCaduta)); setTimeout(() => call('goHealth'), 1500);
+chiediAnalisi(!!(BOOT.dopoLingua || BOOT.dopoCaduta)); HW_LOADING = true; call('goHardware', !!(BOOT.dopoLingua || BOOT.dopoCaduta)); setTimeout(() => call('goHealth'), 1500);
 if (S.onboarded && !BOOT.dopoLingua && !BOOT.dopoCaduta) setTimeout(statsAsk, 3000); // dopo un cambio di lingua la domanda torna alla prossima apertura
 setTimeout(() => { loaded.startup = 1; call('goStartupList'); }, 4000);
 pollLive(); setInterval(pollLive, 2000); document.addEventListener('visibilitychange', () => { if (!document.hidden) pollLive(); });
 call('goIsRunning').then(r => { if (r) show('clean'); });
 window.addEventListener('load', () => { setTimeout(() => call('goPronto'), 0); }); // misura dell'apertura (logs\avvio.txt)
 if (BOOT.autoLevel) setTimeout(() => startLevel(BOOT.autoLevel, 'acceso', true), 800);
-else if (S.onboarded && !BOOT.dopoLingua && !BOOT.dopoCaduta) setTimeout(() => { call('goBentornato').then(b => { if (b) bentornatoAppena(window.__tx ? window.__tx(b) : b, 0); }).catch(() => {}); }, 1200);
+else if (S.onboarded && !BOOT.dopoLingua && !BOOT.dopoCaduta) setTimeout(() => { setTimeout(() => call('goDaRifare'), 8000); call('goBentornato').then(b => { if (b) bentornatoAppena(window.__tx ? window.__tx(b) : b, 0); }).catch(() => {}); }, 1200);
 // Go il riepilogo l'ha già cancellato (una volta sola): se c'è un'altra finestra aperta, aspetto che si chiuda.
 /* 3.3.3: niente limite di 100 tentativi (5 minuti): Go il riepilogo l'ha già cancellato, se la finestrella resta aperta di più andava perso. Riprovo finché si chiude. */
 function bentornatoAppena(b, n){ if ($('#modal').classList.contains('on') || !$('#gwz').hidden) { setTimeout(() => bentornatoAppena(b, n + 1), 3000); return; } showBentornato(b); }
@@ -7137,6 +7319,7 @@ $('#gpSave').onclick = () => gpSend(!!(GP && GP.profile && GP.profile.on), true)
 $('#gpOv').onchange = () => { if ($('#gpOv').checked) $('#gpAuto').checked = true; };
 async function profileRefresh(){ paintProfile(await call('goProfile')); }
 Object.assign(window.tasso, {
+  onDiscordInviato(p){ if (!p || !p.quando) return; S.discordLast = p.quando; paintDiscord(); }, // 3.3.4: "Ultimo invio" appena partito, non alla prossima lettura delle impostazioni
   onProfile(info){ $('#gpSwitch').disabled = false; if (info.settings) S = info.settings; paintProfile(info); paintSettings(); (info.msgs || []).forEach(m => toast(m, 'var(--a1)')); if (typeof paintOverlay === 'function') paintOverlay(); if (typeof paintModes === 'function') paintModes(); if (CURVIEW === 'games') paintGaming(); if (CURVIEW === 'settings') requestAnimationFrame(votoLogo); if (typeof ottRigaPaint === 'function') ottRigaPaint(); /* 3.3.3: la riga Ottimizza tutto segue il profilo confermato da Go (prima restava quella dell'altro profilo) */ },
   onBgError(p){
     $('#gpSwitch').disabled = false;
@@ -7145,7 +7328,7 @@ Object.assign(window.tasso, {
     const en = (id) => { const b = $(id); if (b) b.disabled = false; };
     ({ping: () => { PG_RUN = false; netBusy(); paintPingRegions(); }, speed: () => { SP_RUN = false; netBusy(); }, diskmap: () => en('#btnDisk'), bench: () => { en('#btnBench'); BENCH_MANUAL = false; $('#bnMsg').textContent = _t('Il controllo non è riuscito: riprova tra poco.'); },
       drivers: () => en('#btnDrvScan'), drvcheck: () => en('#btnDrvCheck'), net: () => en('#btnNet'),
-      updates: () => { UPD_BUSY = false; en('#btnUpdCheck'); },
+      updates: () => { UPD_BUSY = false; updStep(0, 0); en('#btnUpdCheck'); if (UPD_ULTIMO) updDisegna(false); else $('#updMsg').textContent = _t('Il controllo non è riuscito: riprova tra poco.'); },
       detect: () => { DET_RUN = false; DET = {error:_t('Il controllo non è riuscito: riprova tra poco.')}; paintDetect(); },
       files: () => { const sp = $('#filesStatus'); if (sp) sp.style.display = 'none'; },
       perf: () => { loaded.perf = 0; PERF = {}; paintPerf(); },
@@ -7349,6 +7532,8 @@ async function fbSend(box){
   FB.last.stars = isRev ? FB.stars : 0; FB.last.pub = pub; FB.last.name = name;
   const r = await call('goFeedbackSend', FB.kind, text, contact, pc, FB.photos.map(p => p.path), isRev ? FB.stars : 0, pub, name);
   if (r === 'busy') { FB.sending = false; box.querySelectorAll('button').forEach(b => b.disabled = false); st.textContent = _t('Un attimo, sto ancora mandando il messaggio di prima.'); }
+  // 3.3.4: Tasso non ha risposto (null dopo 45 s): prima la finestra restava su "Invio in corso…" con i tasti spenti
+  else if (r !== 'ok' && FB && FB.sending) { FB.sending = false; box.querySelectorAll('button').forEach(b => b.disabled = false); st.style.color = 'var(--a4)'; st.textContent = _t('Tasso non ha risposto: riprova.'); }
 }
 window.tasso.onFeedbackDone = (p) => {
   const box = $('#modalBox'); const open = $('#modal').classList.contains('on') && box.querySelector('#fbText');
@@ -7573,8 +7758,8 @@ $('#btnUpd').onclick = async () => { $('#appUpdMsg').textContent = _t('Controllo
 let UPD_SELF = false, UPD_URL = '';
 function selfUpd(){
   if (UPD_SELF) return;
-  if (UPD_ECO) { modal(_t(ecoStudio(BOOT.eco && BOOT.eco.componenti) ? '<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Tasso Studio si chiude da solo e dopo si riapre; se sta registrando, Tasso aspetta che finisci. Le tue impostazioni restano.</p>' : '<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]); return; }
-  modal(_t('<h2>Aggiornare Tasso?</h2><p class="muted" style="margin:0">Tasso scarica la nuova versione dalla pagina ufficiale, controlla che il file sia quello giusto e si riapre da solo. Ci vuole meno di un minuto. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else UPD_SELF = true; }); }}]);
+  if (UPD_ECO) { modal(_t(ecoStudio(BOOT.eco && BOOT.eco.componenti) ? '<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Tasso Studio si chiude da solo e dopo si riapre; se sta registrando, Tasso aspetta che finisci. Le tue impostazioni restano.</p>' : '<h2>Aggiornare i programmi di Tasso?</h2><p class="muted" style="margin:0">Tasso scarica l\'installatore dalla pagina ufficiale, controlla che sia quello giusto e firmato, poi si chiude, aggiorna i programmi installati e si riapre da solo. Prima chiudi Tasso Zip e Tasso PDF, se sono aperti. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else if (r) UPD_SELF = true; /* 3.3.4: senza risposta (null) il tasto resta attivo */ }); }}]); return; }
+  modal(_t('<h2>Aggiornare Tasso?</h2><p class="muted" style="margin:0">Tasso scarica la nuova versione dalla pagina ufficiale, controlla che il file sia quello giusto e si riapre da solo. Ci vuole meno di un minuto. Le tue impostazioni restano.</p>'), [{label:_t('Non ora')}, {label:_t('Aggiorna'), cls:'primary', fn: () => { call('goSelfUpdate').then(r => { if (r === 'busy') toast(_t('Aspetta: sto già controllando.'), 'var(--a4)'); else if (r) UPD_SELF = true; /* 3.3.4: senza risposta (null) il tasto resta attivo */ }); }}]);
 }
 $('#btnUpdNow').onclick = selfUpd;
 $('#lnkUpdZip').onclick = (e) => { e.preventDefault(); call('goOpenURL', UPD_URL || 'https://github.com/sergiotassoni/tasso/raw/main/Tasso.zip'); };
@@ -7625,6 +7810,7 @@ Object.assign(window.tasso, { onUpdate(u){
   const attesa = u.stage === 'wait';
   ['#btnUpdAnnulla', '#btnUpdBannerAnnulla'].forEach(id => { const b = $(id); if (b) { b.style.display = attesa ? '' : 'none'; b.disabled = false; } });
   $('#btnUpdNow').disabled = $('#btnUpdBanner').disabled = attesa || u.stage === 'work' || u.stage === 'done';
+  if (u.stage === 'work' || u.stage === 'wait' || u.stage === 'done') UPD_SELF = true; // 3.3.4: l'aggiornamento è partito davvero (anche se la risposta alla chiamata non era arrivata)
   if (u.stage === 'error') { UPD_SELF = false; toast(t, 'var(--a4)'); }
   if (u.stage === 'stop') { UPD_SELF = false; toast(t, 'var(--a3)'); } // attesa finita senza aggiornare (annullata, o serve di nuovo Aggiorna ora)
 }});
@@ -7656,7 +7842,7 @@ function autoUpdate(u){
   if (document.visibilityState === 'hidden') { if (AU_ATTESA) return; AU_ATTESA = true; const w = () => { if (document.visibilityState !== 'hidden') { document.removeEventListener('visibilitychange', w); AU_ATTESA = false; autoUpdate(AU_U); } }; document.addEventListener('visibilitychange', w); return; }
   if (auGioco() || $('#modal').classList.contains('on') || $('#welcome').classList.contains('on')) { auLater(u); return; } // stai giocando, stai facendo altro o sei nel benvenuto: riprovo più tardi
   let n = 30;
-  const go = () => { clearInterval(AU_T); AU_T = null; if (UPD_SELF || S.noAutoUpdate) return; closeModal(); if (auGioco()) { auLater(u); return; } call('goSelfUpdateAuto').then(r => { if (r === 'off' || r === 'unsigned') return; /* V1: non firmato o senza permessi: niente, e il pulsante resta attivo */ if (r === 'game') { auLater(u); toast(_t('Hai un gioco aperto: aggiorno un\'altra volta.')); return; } if (r === 'apps') { auLater(u); return; } if (r !== 'busy') UPD_SELF = true; }); };
+  const go = () => { clearInterval(AU_T); AU_T = null; if (UPD_SELF || S.noAutoUpdate) return; closeModal(); if (auGioco()) { auLater(u); return; } call('goSelfUpdateAuto').then(r => { if (r === 'off' || r === 'unsigned') return; /* V1: non firmato o senza permessi: niente, e il pulsante resta attivo */ if (r === 'game') { auLater(u); toast(_t('Hai un gioco aperto: aggiorno un\'altra volta.')); return; } if (r === 'apps') { auLater(u); return; } if (r && r !== 'busy') UPD_SELF = true; /* 3.3.4: senza risposta (null) si può riprovare */ }); };
   const auTesto = u.eco ? _t('Ci sono versioni nuove: ') + ecoNuovi(u.componenti) + _t('. Tasso scarica l\'installatore, controlla la firma, aggiorna i programmi e si riapre da solo. Le impostazioni restano.')
     : _t('È uscita la versione ') + u.latest + _t('. Tasso la scarica, controlla la firma e si riapre da solo. Le impostazioni restano.');
   modal('<h2>' + esc(_t(u.eco ? 'Aggiorno i programmi di Tasso' : 'Aggiorno Tasso')) + '</h2><p class="muted" style="margin:0;line-height:1.5">' + esc(auTesto) + '</p><p style="margin:0"><b id="auCount">30</b> ' + esc(_t('secondi')) + '</p>',
@@ -8639,7 +8825,7 @@ function paintTune(){
     _t('<b class="small" style="color:var(--a1t)">TASSO LO FA DA SOLO</b>') + tuneOptsUI(cur, t) +
     _t('<b class="small" style="color:var(--a4)">DA METTERE IN ') + esc(vend.toUpperCase()) + _t('</b><span class="small muted">AMD e NVIDIA non lasciano cambiare queste voci ad altri programmi: Tasso ti dice cosa mettere e ti apre il pannello (Giochi → ') + esc(t.name) + ').</span>' + kv(rec.driver) +
     _t('<div><button class="btn ghost" id="btnTunePanel">Apri il pannello</button></div>'),
-    [].concat(t.current ? [{label:_t('Annulla regolazione'), fn: () => { call('goGameTuneUndo', t.id); }}] : [], [{label:_t('Chiudi')}, {label:_t('Applica'), cls:'primary', fn: (box) => {
+    [].concat(t.current ? [{label:_t('Annulla regolazione'), fn: () => { call('goGameTuneUndo', t.id).then(r => { if (r === 'busy') toast(_t('Un attimo, sto ancora lavorando.'), 'var(--a4)'); /* 3.3.4: prima non diceva niente */ }); }}] : [], [{label:_t('Chiudi')}, {label:_t('Applica'), cls:'primary', fn: (box) => {
       const q = (id) => box.querySelector(id);
       const o = {gpuHigh: !!(q('#toGpu') && q('#toGpu').checked), mode: q('#toMode') ? q('#toMode').value : '', inGame: !!(q('#toIn') && q('#toIn').checked),
         quality: q('#toQ') ? +q('#toQ').value : rec.opts.quality, vsync: !!(q('#toVs') && q('#toVs').checked), fpsCap: q('#toCap') ? +q('#toCap').value : rec.opts.fpsCap,
@@ -8809,7 +8995,8 @@ function vaultEdit(it){
     }}]);
   const pw = $('#vePw');
   $$('#modalBox input').forEach(x => x.setAttribute('autocomplete', 'off')); // c09: nome utente e note non finiscono nei dati di WebView2
-  const strength = () => { const x = pw.value; let k = 0; [/[a-z]/, /[A-Z]/, /[0-9]/, /[^A-Za-z0-9]/].forEach(r => { if (r.test(x)) k++; }); const n = [...x].length; let lv = (n >= 14 && k >= 3) || (n >= 12 && k === 4) ? 2 : (n >= 10 && k >= 2 ? 1 : 0); if (lv === 2 && pwPrevedibile(x)) lv = 1; $('#veStr').innerHTML = x ? _t('Sicurezza: <b style="color:') + STRENGTH[lv][1] + '">' + STRENGTH[lv][0] + '</b>' : ''; };
+  // 3.3.4: stessi tipi di carattere di pwStrength (vault.go): una lettera accentata è una lettera, non un simbolo (se no "forte" qui e "media" nell'elenco)
+  const strength = () => { const x = pw.value; let k = 0; [/\p{Ll}/u, /\p{Lu}/u, /\p{Nd}/u, /[^\p{Ll}\p{Lu}\p{Nd}]/u].forEach(r => { if (r.test(x)) k++; }); const n = [...x].length; let lv = (n >= 14 && k >= 3) || (n >= 12 && k === 4) ? 2 : (n >= 10 && k >= 2 ? 1 : 0); if (lv === 2 && pwPrevedibile(x)) lv = 1; $('#veStr').innerHTML = x ? _t('Sicurezza: <b style="color:') + STRENGTH[lv][1] + '">' + STRENGTH[lv][0] + '</b>' : ''; };
   pw.oninput = strength;
   /* fix331 (gra331-15): "Mostra" diventa "Nascondi" quando la password si vede (stesso pulsante doppio delle righe) */
   const veSh = $('#veShow'); veSh.classList.add('dual'); veSh.innerHTML = '<span>' + esc(_t('Mostra')) + '</span><span class="off">' + esc(_t('Nascondi')) + '</span>';
@@ -9215,7 +9402,8 @@ async function copia(t){
 }
 // 3.3.2: conferma prima di "Scollega tutti", in una finestra dentro la pagina (non alert())
 let CONF = null, CONF_PRIMA = null;
-function chiudiConferma(){ if (!CONF) return; MODAL_CHIUSA = performance.now(); CONF.classList.remove('on'); CONF.hidden = true; const b = CONF_PRIMA; CONF_PRIMA = null; if (b && b.isConnected) { try { b.focus(); } catch (e) {} } else { const s = document.getElementById('telScollega'); if (s) s.focus(); } }
+// 3.3.4: MODAL_CHIUSA sta nello script principale (altra funzione): scriverla da qui dava errore e "Stacca" / "Scollega tutti" non facevano niente
+function chiudiConferma(){ if (!CONF) return; try { if (typeof window.__tassoModalChiusa === 'function') window.__tassoModalChiusa(); } catch (e) {} CONF.classList.remove('on'); CONF.hidden = true; const b = CONF_PRIMA; CONF_PRIMA = null; if (b && b.isConnected) { try { b.focus(); } catch (e) {} } else { const s = document.getElementById('telScollega'); if (s) s.focus(); } }
 // collaudo 3.3.2 (E-1): la stessa finestra chiede conferma anche prima di "Stacca" (non si torna indietro)
 let CONF_COSA = null;
 function apriConferma(cosa){

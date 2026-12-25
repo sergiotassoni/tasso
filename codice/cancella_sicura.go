@@ -130,6 +130,9 @@ type cancellatore struct {
 	inUso    int  // in uso o bloccati da Windows
 	protetti int  // saltati apposta (dati personali, salvataggi)
 	fermato  bool // fermato per il tempo prima di finire
+	// recenti (3.3.4): lasciati apposta perché più nuovi del limite. Non sono "in uso": servono solo a
+	// non dire "qualche file era in uso" per una cartella vecchia che ha dentro un file nuovo.
+	recenti int
 }
 
 // scadenzaDaAmbiente: TASSO_FINE (secondi Unix) lo mette lo script del passaggio, così con cartelle
@@ -613,7 +616,9 @@ func (c *cancellatore) togli(dir windows.Handle, nome, percorso string, prof int
 	switch {
 	case a&windows.FILE_ATTRIBUTE_REPARSE_POINT != 0:
 		// Giunzione o collegamento: tolgo solo il collegamento.
-		if c.vecchio(fi.LastWriteTime) && !cancellaAperto(h, a, acc) {
+		if !c.vecchio(fi.LastWriteTime) {
+			c.recenti++
+		} else if !cancellaAperto(h, a, acc) {
 			c.inUso++
 		}
 	case a&windows.FILE_ATTRIBUTE_DIRECTORY != 0:
@@ -637,7 +642,7 @@ func (c *cancellatore) togli(dir windows.Handle, nome, percorso string, prof int
 				}
 			}
 		}
-		prima := c.inUso + c.protetti
+		prima := c.inUso + c.protetti + c.recenti
 		if err == nil {
 			c.svuota(hl, percorso+`\`+nome, prof+1)
 			_ = windows.CloseHandle(hl)
@@ -649,7 +654,10 @@ func (c *cancellatore) togli(dir windows.Handle, nome, percorso string, prof int
 		}
 		// giro 4 (G4-02): una cartella che non si apre (permessi) o che Windows non toglie resta: la conto
 		// fra quelle lasciate, così lo script non dice "svuotata" (prima non finiva in nessun contatore).
-		c.inUso += pulizia.CartellaLasciata(false, err == nil, vecchia, tolta, c.inUso+c.protetti-prima, c.fermato)
+		c.inUso += pulizia.CartellaLasciata(false, err == nil, vecchia, tolta, c.inUso+c.protetti+c.recenti-prima, c.fermato)
+		if !vecchia {
+			c.recenti++ // resta apposta: chi la contiene non è "in uso"
+		}
 	default:
 		// Anche la data di creazione: un file appena estratto da uno zip può avere una data di modifica vecchia.
 		if c.vecchio(fi.LastWriteTime) && c.vecchio(fi.CreationTime) {
@@ -659,6 +667,8 @@ func (c *cancellatore) togli(dir windows.Handle, nome, percorso string, prof int
 			} else if fi.NumberOfLinks <= 1 {
 				c.liberati += sz
 			}
+		} else {
+			c.recenti++
 		}
 	}
 }

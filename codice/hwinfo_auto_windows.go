@@ -61,6 +61,7 @@ func startHwinfoAuto() {
 	}
 	go func() {
 		defer guard("hwinfo_auto_windows.go:startHwinfoAuto")
+		riprendiHwinfoAperto() // 3.3.4: l'HWiNFO aperto da Tasso prima di questo avvio
 		time.Sleep(tempcpu.AutoPrimaAttesa)
 		for {
 			giroHwinfoAuto()
@@ -103,6 +104,7 @@ func giroHwinfoAuto() {
 				c.MemoriaScaduta = !hwinfoFinestraAvvia() // fermo sulla finestra iniziale: non è scaduta
 			}
 			if c.MemoriaScaduta {
+				adottaHwinfo() // 3.3.4: Tasso riavviato, o il tocco di prima: quell'HWiNFO si può riaprire
 				prima = hwinfoInEsecuzione()
 				// G7-01: l'HWiNFO acceso è il processo avviato da Tasso (giro automatico, "Sistema HWiNFO",
 				// "Aggiorna la copia" o tocco su "Temp. CPU": tutti passano da segnaHwinfoAperto): il
@@ -255,6 +257,7 @@ func dopoAvvioAuto() {
 			return
 		}
 	}
+	hwAuto.SenzaTemperatura()
 	motivo, _, _ := motivoVeroHWiNFO()
 	sensoriRegistro("avvio automatico: temperatura non arrivata dopo 60 s (motivo: " + motivo + ")")
 }

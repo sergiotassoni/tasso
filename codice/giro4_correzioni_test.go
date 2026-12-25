@@ -50,7 +50,7 @@ func TestG4CancellaSicuraContaLasciate(t *testing.T) {
 	s := string(b)
 	for _, w := range []string{
 		"c.inUso += pulizia.CartellaLasciata(true, false, false, false, 0, false)",
-		"c.inUso += pulizia.CartellaLasciata(false, err == nil, vecchia, tolta, c.inUso+c.protetti-prima, c.fermato)",
+		"c.inUso += pulizia.CartellaLasciata(false, err == nil, vecchia, tolta, c.inUso+c.protetti+c.recenti-prima, c.fermato)",
 		"voci, completo := elenca(dir)",
 		"func elenca(dir windows.Handle) (out []voce, completo bool)",
 	} {

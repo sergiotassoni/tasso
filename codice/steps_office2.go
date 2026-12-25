@@ -18,7 +18,7 @@ function Test-HostsSospetta([string]$riga) {
   #   Bing "strict" (204.79.197.220);
   # - i blocchi (0.0.0.0, 127.x) dei siti di svago come YouTube, Google, Bing, MSN, Amazon, Apple:
   #   li mette di solito un genitore o chi vuole studiare senza distrazioni.
-  $imp = '(^|\.)(microsoft|windows|windowsupdate|office|office365|live|outlook|msn|bing|skype|sharepoint|onedrive|google|gmail|youtube|apple|icloud|amazon|paypal|zoom|webex|adobe|aruba|poste|intesasanpaolo|unicredit|bper|bancobpm|fineco|inps|agenziaentrate|kaspersky|eset|avast|avg|norton|mcafee|bitdefender|malwarebytes|virustotal)\.(com|it|net|org|eu)$|(^|\.)(gov\.it|teams\.microsoft\.com)$'
+  $imp = '(^|\.)(microsoft|windows|windowsupdate|office|office365|live|outlook|microsoftonline|msn|bing|skype|sharepoint|onedrive|google|gmail|youtube|apple|icloud|amazon|paypal|zoom|webex|adobe|aruba|poste|intesasanpaolo|unicredit|bper|bancobpm|fineco|inps|agenziaentrate|kaspersky|eset|avast|avg|norton|mcafee|bitdefender|malwarebytes|virustotal)\.(com|it|net|org|eu)$|(^|\.)(gov\.it|teams\.microsoft\.com)$'
   $svago = '(^|\.)(youtube|google|bing|msn|amazon|apple|icloud)\.'
   $p = @((([string]$riga -split '#', 2)[0]).Trim() -split '\s+' | Where-Object { $_ })
   if ($p.Count -lt 2) { return $false }
@@ -480,12 +480,16 @@ $base = 'HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\Shell'
 $b1 = ''; $b2 = ''
 if (Test-Path -LiteralPath ('Registry::' + (Get-FullKey ($base + '\Bags')))) { $b1 = Backup-Reg ($base + '\Bags') 'viste-cartelle' ; if (-not $b1) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return } }
 if (Test-Path -LiteralPath ('Registry::' + (Get-FullKey ($base + '\BagMRU')))) { $b2 = Backup-Reg ($base + '\BagMRU') 'viste-cartelle-elenco'; if (-not $b2) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return } }
-Remove-Item -LiteralPath ('Registry::' + (Get-FullKey ($base + '\Bags'))) -Recurse -Force -ErrorAction SilentlyContinue
-Remove-Item -LiteralPath ('Registry::' + (Get-FullKey ($base + '\BagMRU'))) -Recurse -Force -ErrorAction SilentlyContinue
+if (-not $b1 -and -not $b2) { Say 'Non c''erano viste delle cartelle salvate: niente da azzerare.'; return }
+$tornare = 'Per tornare come prima: doppio clic su ' + ((@($b1, $b2) | Where-Object { $_ }) -join ' e su ')
+$chiavi = @(('Registry::' + (Get-FullKey ($base + '\Bags'))), ('Registry::' + (Get-FullKey ($base + '\BagMRU'))))
+foreach ($c in $chiavi) { Remove-Item -LiteralPath $c -Recurse -Force -ErrorAction SilentlyContinue }
+# 3.3.4: "azzerate" solo se rileggendo non c'è più nessuna vista
+if (@($chiavi | ForEach-Object { Get-ChildItem -LiteralPath $_ -ErrorAction SilentlyContinue }).Count) { Say 'Windows non mi ha lasciato azzerare tutte le viste delle cartelle: riavvia il PC e riprova.'; Say $tornare; [Console]::Out.WriteLine('FAILED'); return }
 Say 'Viste delle cartelle azzerate: riavvio Esplora file (le finestre delle cartelle si chiudono)...'
 Restart-Explorer
 Say 'Fatto. Ogni cartella si riapre con la vista normale; se ne vuoi una diversa (icone grandi, dettagli) la scegli da Visualizza e Windows la ricorda.'
-if ($b1) { Say ('Per tornare come prima: doppio clic su ' + $b1 + ($(if ($b2) { ' e su ' + $b2 } else { '' }))) }
+Say $tornare
 `)},
 	{ID: "of_explorer_home", Profilo: true, Name: "Esplora file si apre su \"Home\" invece di \"Questo PC\"", Desc: "Fa aprire Esplora file direttamente su Questo PC, con dischi, chiavette e unità di rete in vista. Puoi tornare indietro.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $k = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced'
@@ -785,7 +789,15 @@ Say 'Se resta lo schermo nero dopo il collegamento: premi Ctrl + Alt + Fine, poi
 	{ID: "of_hosts", Name: "Un sito di lavoro è bloccato senza motivo", Desc: "Controlla il file \"hosts\" di Windows, dove vecchi programmi o righe dimenticate possono bloccare o deviare siti come Microsoft, Google o la banca. Mette da parte solo le righe sospette, con copia di sicurezza. I filtri per famiglie e i blocchi dei siti di svago restano.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $hp = Join-Path $TassoSys32 'drivers\etc\hosts'
 if (-not (Test-Path -LiteralPath $hp)) { Say 'Il file hosts non c''è: va bene così.'; return }
-$lines = @(Get-Content -LiteralPath $hp -ErrorAction SilentlyContinue)
+# 3.3.4: letto byte per byte (Latin-1): se non si legge lo dico, e riscrivendolo le lettere accentate dei
+# commenti e gli a capo restano identici. Ogni riga tiene il suo \r in fondo.
+$latin = [Text.Encoding]::GetEncoding(28591); $lines = $null
+try {
+  $fs = [IO.File]::Open($hp, 'Open', 'Read', 'ReadWrite'); $ms = New-Object IO.MemoryStream
+  try { $fs.CopyTo($ms) } finally { $fs.Dispose() }
+  $lines = $latin.GetString($ms.ToArray()).Split([char]10)
+} catch { $lines = $null }
+if ($null -eq $lines) { Say 'Non riesco a leggere il file hosts (forse lo tiene bloccato l''antivirus), quindi non so se blocca qualche sito. Riprova tra poco.'; [Console]::Out.WriteLine('FAILED'); return }
 $act = @($lines | Where-Object { $_ -match '^\s*[0-9a-fA-F:.]+\s+\S' -and $_ -notmatch '^\s*(127\.0\.0\.1|::1)\s+localhost\s*$' })
 if (-not $act.Count) { Say 'Il file hosts è pulito: nessun sito è bloccato o deviato da lì.'; Say 'Se un sito non si apre: prova un altro browser, "L''ora è sbagliata" o "Internet c''è ma i siti non si aprono".'; return }
 $hostsOf = { param($l) @(($l.Trim() -split '#', 2)[0].Trim() -split '\s+' | Select-Object -Skip 1) }
@@ -794,8 +806,8 @@ Say ('Nel file hosts ci sono ' + $act.Count + ' righe attive (quelle dell''uffic
 if (-not $bad.Count) { Say 'Nessuna blocca o devia siti importanti (Microsoft, Google, banche, antivirus, PA) verso indirizzi esterni. Non tocco niente.'; Say 'I filtri per famiglie (Ricerca sicura, YouTube con restrizioni) e i blocchi dei siti di svago restano come sono.'; return }
 $bk = $hp + '.tasso_' + (Get-Date -Format 'yyyyMMdd_HHmm') + '.bak'
 try { Copy-Item -LiteralPath $hp -Destination $bk -ErrorAction Stop } catch { Say 'Non sono riuscito a fare la copia di sicurezza, quindi non cambio niente.'; return }
-$new = $lines | ForEach-Object { if ($bad -contains $_) { '# disattivata da Tasso: ' + $_ } else { $_ } }
-try { [IO.File]::WriteAllLines($hp, [string[]]$new) } catch { Say ('Windows (o l''antivirus) non mi ha lasciato modificarlo. Copia di sicurezza: ' + $bk); return }
+$new = @($lines | ForEach-Object { if ($bad -contains $_) { '# disattivata da Tasso: ' + $_ } else { $_ } }) -join [string][char]10
+try { [IO.File]::WriteAllBytes($hp, $latin.GetBytes($new)) } catch { Say ('Windows (o l''antivirus) non mi ha lasciato modificarlo. Copia di sicurezza: ' + $bk); [Console]::Out.WriteLine('FAILED'); return }
 [void](Run-Hidden 'ipconfig.exe' '/flushdns')
 Say ('Disattivate ' + $bad.Count + ' righe che bloccavano o deviavano siti importanti: ' + ((($bad | ForEach-Object { (& $hostsOf $_) -join ' ' }) | Select-Object -First 6) -join ', ') + '.')
 Say 'I filtri per famiglie (Ricerca sicura, YouTube con restrizioni) e i blocchi dei siti di svago non li ho toccati.'
@@ -887,7 +899,8 @@ if ($v.Count -eq 2) {
       $v2 = Get-PowerValue 'SUB_VIDEO' 'VIDEOIDLE'
       if ($ac -and $v2.Count -eq 2 -and $v2[0] -eq 600) { $ch += ('con la corrente: da ' + $v[0] + ' secondi a 10 minuti') } elseif ($ac) { $nonFatto = $true }
       if ($dc -and $v2.Count -eq 2 -and $v2[1] -eq 300) { $ch += ('a batteria: da ' + $v[1] + ' secondi a 5 minuti') } elseif ($dc) { $nonFatto = $true }
-      Say-Undo $uv
+      # H04 (3.3.4): niente file "per tornare" se rileggendo non è cambiato niente
+      if ($v2.Count -eq 2 -and $v2[0] -eq $v[0] -and $v2[1] -eq $v[1]) { Remove-Safe $uv } else { Say-Undo $uv }
     }
   }
 }
@@ -900,7 +913,7 @@ if (-not $pol -and (Get-RegValue $k 'ScreenSaveActive') -eq '1' -and $ss -gt 0 -
   $u = Save-Undo $k @('ScreenSaveTimeOut') 'salvaschermo'
   if (-not $u) { Say 'Non sono riuscito a fare la copia di sicurezza del salvaschermo, quindi non lo cambio.' }
   elseif (Set-RegValue $k 'ScreenSaveTimeOut' '600' 'String') { $ch += ('salvaschermo: da ' + $ss + ' secondi a 10 minuti'); Say-Undo $u }
-  else { $nonFatto = $true }
+  else { $nonFatto = $true; Remove-Safe $u }
 }
 if ($nonFatto) { Say 'Una parte dei tempi Windows non me l''ha lasciata cambiare.' }
 if ($ch.Count) { Say ('Fatto: ' + ($ch -join '; ') + '.') } elseif (-not $nonFatto) { Say 'Lo schermo non si spegneva troppo presto per le impostazioni di Windows.' }
@@ -922,7 +935,7 @@ if ($v.Count -eq 2 -and ($v[0] -ne 0 -or $v[1] -ne 0)) {
     # G7-10: "Spenta" solo se rileggendo è spenta davvero
     $v2 = Get-PowerValue 'SUB_VIDEO' 'ADAPTBRIGHT'
     if ($v2.Count -eq 2 -and $v2[0] -eq 0 -and $v2[1] -eq 0) { Say 'Spenta la luminosità automatica: lo schermo non si scurisce più da solo con la luce della stanza.'; Say-UndoCmd $uv }
-    else { Say 'Windows non mi ha lasciato spegnere la luminosità automatica: spegnila tu nella finestra che ti apro.'; [Console]::Out.WriteLine('FAILED') }
+    else { Say 'Windows non mi ha lasciato spegnere la luminosità automatica: spegnila tu nella finestra che ti apro.'; if ($v2.Count -eq 2 -and $v2[0] -eq $v[0] -and $v2[1] -eq $v[1]) { Remove-Safe $uv } else { Say-UndoCmd $uv }; [Console]::Out.WriteLine('FAILED') }  # H04 (3.3.4)
   }
 } elseif ($v.Count -eq 2) { Say 'La luminosità automatica di Windows era già spenta.' }
 else { Say 'Questo PC non ha la luminosità automatica (succede con i monitor da scrivania).' }

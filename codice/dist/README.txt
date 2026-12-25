@@ -1,4 +1,4 @@
-TASSO 3.3.3
+TASSO 3.3.4
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
@@ -43,6 +43,18 @@ WHERE IT SAVES ITS STUFF
 The full manual, with step-by-step explanations, is in the file Manual_Tasso_EN.pdf.
 The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.3.4
+------------------------------------------------------------
+- A version of fixes. Discord: "Send a test" no longer freezes Tasso.
+  Remote: "Disconnect" and "Disconnect all" work again.
+- Cleanup: the space to free counts only what can really be removed,
+  and at the end Tasso tells you what was left and why.
+- Program updates: you can see whether Tasso is downloading or
+  installing.
+- More security when Tasso restores the HWiNFO settings.
+- Tasso Zip 1.3.7 and Tasso PDF 1.1.7 in the same installer.
 
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3.3
@@ -116,7 +128,7 @@ WHAT'S NEW IN 3.3.2
   as it was (with "Put it back", closing Tasso or after 30 minutes
   without games).
 - Test Boost: with the game open it measures the real FPS without and with
-  the Boost (about 2 and a half minutes) and tells you in one sentence if
+  the Boost (about 4 minutes) and tells you in one sentence if
   it helps. The real numbers are under "Details".
 - Do you like Tasso?: give a rating with Tasso's faces (also from
   Settings). Only the face, the note, the version and the language are

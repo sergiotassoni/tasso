@@ -1102,7 +1102,9 @@ func infoDaStatoOtt(st *ottimizza.Stato) map[string]interface{} {
 	}
 	return map[string]interface{}{
 		"modo": modoAttualeOtt(), "inCorso": ottInCorso.Load(), "voci": voci, "risultati": ris,
-		"attive": len(st.Attive()), "rovinato": ottRovinato.Load(), "admin": elevato(),
+		"attive": len(st.Attive()), "attivePer": map[string]int{
+			ottimizza.ModoGioco: st.AttiveIn(ottimizza.ModoGioco), ottimizza.ModoUfficio: st.AttiveIn(ottimizza.ModoUfficio)},
+		"rovinato": ottRovinato.Load(), "admin": elevato(),
 	}
 }
 

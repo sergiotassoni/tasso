@@ -145,6 +145,14 @@ func alignedBuf(n int) ([]byte, func()) {
 
 // diskScoreMB: scrittura e lettura vere sul disco di Windows (senza la cache), poi lettura casuale
 // 4K, più la lettura sequenziale in MB/s (da mostrare). Usa un file temporaneo di 256 MB che Windows cancella alla chiusura.
+// velocitaLetta: byte al secondo della lettura di prova, contando solo i byte letti davvero.
+func velocitaLetta(letti int, secondi float64) (float64, bool) {
+	if letti <= 0 || secondi <= 0 {
+		return 0, false
+	}
+	return float64(letti) / secondi, true
+}
+
 func diskScoreMB() (float64, int, bool) {
 	var free, total, tf uint64
 	root, _ := windows.UTF16PtrFromString(os.Getenv("SystemDrive") + "\\")
@@ -210,12 +218,19 @@ func diskScoreMB() (float64, int, bool) {
 		return 0, 0, false
 	}
 	start = time.Now()
-	for done := 0; done < size; done += chunk {
+	letti := 0
+	for letti < size {
 		if windows.ReadFile(h, buf, &n, nil) != nil || n == 0 {
 			break
 		}
+		letti += int(n)
 	}
-	r := float64(size) / time.Since(start).Seconds()
+	// 3.3.4: la velocità si calcola su quello che ho letto davvero. Prima, con la lettura fermata a
+	// metà (errore del disco), divideva comunque tutti i 256 MB per il tempo: numero troppo alto.
+	r, ok := velocitaLetta(letti, time.Since(start).Seconds())
+	if !ok {
+		return 0, 0, false // non ho letto niente: nessun voto inventato
+	}
 
 	small := buf[:4096]
 	x := uint64(time.Now().UnixNano()) | 1

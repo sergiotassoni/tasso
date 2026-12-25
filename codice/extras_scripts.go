@@ -130,7 +130,7 @@ try {
 
 # Salute dei dischi
 try {
-  $bad = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.HealthStatus -in @('Warning','Unhealthy') })
+  $bad = @(Get-PhysicalDisk -ErrorAction Stop | Where-Object { [string]$_.HealthStatus -in @('Warning','Unhealthy','1','2') })
   if ($bad.Count -gt 0) { Bad 25 'Un disco ha problemi di salute' 'Fai subito un backup di foto e documenti.' 'disks' }
   else { Good 'Dischi in salute' }
 } catch { Bad 0 'Salute dei dischi: non riesco a controllarla' 'Riprova tra poco.' '' }

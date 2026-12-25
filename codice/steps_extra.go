@@ -68,7 +68,7 @@ foreach ($it in $list) {
 if (-not $any) { Say 'Nessun resto di installazione dei driver trovato.' }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 # 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
-Say-Rimasti
+Say-Rimasti $f
 if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "game_cache", Name: "Cache di launcher e app", Desc: "Battle.net, EA app, Ubisoft Connect, GOG, Riot, Steam (registri e dump) e Spotify: solo cache e registri vecchi. Giochi, salvataggi e accessi restano.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
@@ -87,12 +87,13 @@ if ($steam) {
   $apps += @{ Label = 'Steam (immagini del negozio)'; Proc = 'steam'; Age = 0; Paths = @((Join-Path $steam 'appcache\httpcache')) }
 }
 $f = [long]0
-$any = $false
+$any = $false; $aperti = 0; $puliti = 0
 foreach ($a in $apps) {
   $exist = @($a.Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
   if ($exist.Count -eq 0) { continue }
   $any = $true
-  if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) { Say ($a.Label + ' è aperto: lo salto.'); continue }
+  if ($a.Proc -and (Get-Process -Name $a.Proc -ErrorAction SilentlyContinue)) { Say ($a.Label + ' è aperto: lo salto.'); $aperti++; [Console]::Out.WriteLine('APERTO ' + ($a.Label -replace ' \(.*$', '')); continue }
+  $puliti++
   $x = [long]0
   Reset-Rimasti
   foreach ($p in $exist) { $x += Clear-Folder $p $a.Age }
@@ -101,6 +102,8 @@ foreach ($a in $apps) {
   Say-Rimasti  # giro 3: se qualcosa è rimasto (in uso, cartella rifiutata) lo dico
 }
 if (-not $any) { Say 'Nessuno di questi launcher trovato.' }
+# 3.3.4: tutto aperto e niente pulito = passaggio saltato, non "fatto"
+if ($aperti -gt 0 -and $puliti -eq 0) { [Console]::Out.WriteLine('SKIPPED') }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 `},
 	{ID: "extra_junk", Name: "Altri file inutili di Windows", Desc: "Rapporti di blocco del kernel, temporanei dei servizi di Windows, vecchia cache internet e registri vecchi degli aggiornamenti e di winget.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: `
@@ -133,7 +136,7 @@ if (Test-Path -LiteralPath $old) {
 }
 Freed $f; Say ('Liberati ' + (Fmt $f))
 # 3.3.3: se qualcosa è rimasto lo dico; cartella rifiutata e niente liberato = passaggio non riuscito
-Say-Rimasti
+Say-Rimasti $f
 if ($TassoTotRifiuto -and $f -eq 0) { [Console]::Out.WriteLine('FAILED') }
 `},
 	{ID: "old_drivers", Name: "Driver video vecchi", Desc: "Toglie dall'archivio di Windows le versioni vecchie dei driver della scheda video che non sono più in uso (spesso 1-3 GB). Restano sempre quello in uso e le due versioni più nuove.", Level: 3, Minutes: 1.5, Timeout: 15 * time.Minute, Script: `
@@ -203,7 +206,7 @@ try { $rd = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Contr
 try { $smb = @(Invoke-Limited { Get-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -ErrorAction Stop } 90)[0]; if (-not $smb) { throw 'lento' }; if ([string]$smb.State -eq 'Enabled') { Warn 'Il vecchio protocollo di rete SMBv1 è acceso: è insicuro (lo usava WannaCry). Spegnilo da "Attiva o disattiva funzionalità di Windows".' } else { Ok 'Protocollo insicuro SMBv1 spento' } } catch {}
 try { $g = Get-LocalUser -ErrorAction Stop | Where-Object { [string]$_.SID -match '-501$' } | Select-Object -First 1; if ($g -and $g.Enabled) { Warn 'L''account Guest (ospite) è attivo: chiunque può entrare senza password.' } else { Ok 'Account Guest spento' } } catch {}
 try { $hv = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\DeviceGuard\Scenarios\HypervisorEnforcedCodeIntegrity' -ErrorAction Stop).Enabled; if ($hv -eq 1) { Say 'INFO  Isolamento core (integrità della memoria) acceso: più sicuro, nei giochi costa pochissimi FPS.' } else { Say 'INFO  Isolamento core (integrità della memoria) spento.' } } catch {}
-Say ('Risultato: ' + $ok + ' cose a posto, ' + $warn + ' da sistemare.')
+if ($ok -eq 1) { Say ('Risultato: 1 cosa a posto, ' + $warn + ' da sistemare.') } else { Say ('Risultato: ' + $ok + ' cose a posto, ' + $warn + ' da sistemare.') }
 `},
 	{ID: "stability", Name: "Controllo stabilità", Desc: "Guarda gli ultimi 30 giorni: spegnimenti improvvisi, schermate blu, errori hardware (spesso RAM o overclock), errori del disco, driver video che si bloccano e programmi che si chiudono da soli.", Level: 4, Minutes: 0.5, Timeout: 4 * time.Minute, Script: `
 $since = (Get-Date).AddDays(-30)

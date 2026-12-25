@@ -191,6 +191,24 @@ func boostSpentoTestoBreve() string {
 // boostMsgGPUResta: il messaggio di boostOffOpt quando resta solo la scheda video scelta per i giochi.
 const boostMsgGPUResta = "Il resto è com'era prima del Boost. La scheda video scelta per i giochi la rimette \"Rimetti com'era\"."
 
+// senzaExe (3.3.4): il nome di un programma senza ".exe" in fondo, scritto in qualunque modo (".EXE",
+// ".Exe"): Windows non distingue, e i giochi vecchi hanno spesso l'estensione maiuscola. Una funzione
+// sola per tutti, così lo stesso gioco ha lo stesso nome dappertutto.
+func senzaExe(nome string) string {
+	if n := len(nome) - 4; n >= 0 && strings.EqualFold(nome[n:], ".exe") {
+		return nome[:n]
+	}
+	return nome
+}
+
+// boostGiocoNuovo (3.3.4): con il Boost acceso a mano, il gioco aperto adesso è "nuovo" per il giro
+// (chiudo i programmi in background, tolgo l'accelerazione del mouse)? Mai durante il Test Boost:
+// lì il Boost lo accende e lo spegne il test, che il mouse non lo tocca fino alla fine
+// (boostOnProva); il giro lo vede come nuovo appena il test è finito.
+func boostGiocoNuovo(cur, manGame string, test bool) bool {
+	return cur != "" && !test && !strings.EqualFold(cur, manGame)
+}
+
 // nomeGiocoSicuro: come safeName, ma per un gioco aperto con il nome tutto in caratteri non latini
 // (cinese, giapponese, cirillico) dà "gioco" invece di "": il gioco conta comunque come aperto.
 func nomeGiocoSicuro(s string) string {
@@ -263,6 +281,7 @@ func loadBoost() *boostState {
 		bClosed = append([]string(nil), s.Closed...)
 	}
 	for k, v := range raw.NoBoost { // P91: solo nomi di gioco puliti e date corte
+		k = senzaExe(k) // fino alla 3.3.3 un gioco "NOME.EXE" era salvato con l'estensione
 		if k != "" && k == strings.ToLower(safeName(k)) && len(v) < 40 && len(s.NoBoost) < maxNoBoost {
 			if s.NoBoost == nil {
 				s.NoBoost = map[string]string{}
@@ -271,6 +290,7 @@ func loadBoost() *boostState {
 		}
 	}
 	for k, v := range raw.History {
+		k = senzaExe(k)
 		if k == "" || k != strings.ToLower(safeName(k)) || len(v) > 10 {
 			continue
 		}
@@ -1447,7 +1467,7 @@ func boostWatcherGiro() {
 		if manual && game == "" {
 			if cur != "" {
 				ultimoGioco = time.Now()
-				if !strings.EqualFold(cur, manGame) {
+				if boostGiocoNuovo(cur, manGame, boostTestInCorso.Load()) {
 					manGame, measured, since = cur, "", time.Now()
 					var msgs []string
 					if boostNoGioco(cur) && !boostTestInCorso.Load() {
@@ -1922,7 +1942,7 @@ func fpsMeasureCtx(parent context.Context, delay, secs int, boosted, beeps bool,
 	// (alcuni giochi hanno un lanciatore e il gioco vero con due numeri diversi)
 	davanti := 0
 	for pid, n := range fg {
-		if (pidN != 0 && pid == uint32(pidN)) || (pid != 0 && strings.EqualFold(safeName(strings.TrimSuffix(filepath.Base(processPath(pid)), ".exe")), res.Game)) {
+		if (pidN != 0 && pid == uint32(pidN)) || (pid != 0 && strings.EqualFold(safeName(senzaExe(filepath.Base(processPath(pid)))), res.Game)) {
 			davanti += n
 		}
 	}
@@ -2052,7 +2072,7 @@ func parsePresentMon(r io.Reader, prefer string) (*fpsResult, error) {
 	}
 	var best *grp
 	isPref := func(g *grp) bool {
-		return prefer != "" && strings.EqualFold(safeName(strings.TrimSuffix(g.app, ".exe")), prefer)
+		return prefer != "" && strings.EqualFold(safeName(senzaExe(g.app)), prefer)
 	}
 	for _, g := range groups {
 		if len(g.ft) < 100 {
@@ -2065,7 +2085,7 @@ func parsePresentMon(r io.Reader, prefer string) (*fpsResult, error) {
 	if best == nil {
 		return nil, errNone
 	}
-	res := fpsStats(safeName(strings.TrimSuffix(best.app, ".exe")), best.ft)
+	res := fpsStats(safeName(senzaExe(best.app)), best.ft)
 	res.pid = best.pid
 	if best.nBusy > len(best.ft)/2 && best.busyFt > 0 {
 		res.GpuBusy = math.Round(math.Min(100, best.busy/best.busyFt*100))

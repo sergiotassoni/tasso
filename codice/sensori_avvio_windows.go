@@ -349,6 +349,7 @@ func avvisaSensori() {
 						sensoriRegistro("riaperto ma HWiNFO non è partito (permesso negato o errore)")
 						sensoriDi(trGo("HWiNFO c'è ma Windows non l'ha aperto: aprilo tu una volta, poi Tasso legge da solo temperatura e ventole."))
 					} else {
+						ricordaTocco()
 						go controllaTempDopo()
 					}
 					return
@@ -381,6 +382,7 @@ func avvisaSensori() {
 		if !attesaHWiNFO(hwinfoAcceso, func() bool { return processiAccesi()["consent.exe"] }, time.Sleep) {
 			sensoriDi(trGo("HWiNFO c'è ma Windows non l'ha aperto: aprilo tu una volta, poi Tasso legge da solo temperatura e ventole."))
 		} else {
+			ricordaTocco()
 			go controllaTempDopo()
 		}
 	}

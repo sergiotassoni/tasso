@@ -210,7 +210,9 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
   $code = 16
   if ($online -eq 0) {
     # Niente file solo online: robocopy, come prima, ma senza /XJ (le giunzioni vere con /XD).
-    $arg = @($pFull, $d, '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/XA:SHO')
+    # 3.3.4: /FFT = ore uguali entro 2 secondi. Le chiavette FAT32 segnano l'ora a passi di 2 secondi:
+    # senza, ogni file sembrava cambiato e il backup ricopiava tutto ogni volta.
+    $arg = @($pFull, $d, '/E', '/R:1', '/W:1', '/NFL', '/NDL', '/NJH', '/NJS', '/XA:SHO', '/FFT')
     if ($xd.Count) { $arg += '/XD'; $arg += @($xd) }
     try { & robocopy.exe @arg 2>$null | Out-Null; $code = $LASTEXITCODE } catch {}
   } else {
@@ -220,7 +222,8 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
       $dst = Join-Path $d $it.FullName.Substring($pFull.Length).TrimStart('\')
       try {
         $q = [IO.FileInfo]::new($dst)
-        if ($q.Exists -and $q.Length -eq $it.Length -and $q.LastWriteTimeUtc -eq $it.LastWriteTimeUtc) { continue }
+        # 3.3.4: stessa ora entro 2 secondi (FAT32), come /FFT di robocopy qui sopra
+        if ($q.Exists -and $q.Length -eq $it.Length -and [Math]::Abs(($q.LastWriteTimeUtc - $it.LastWriteTimeUtc).TotalSeconds) -le 2) { continue }
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
         [IO.File]::Copy($it.FullName, $dst, $true)
       } catch {}

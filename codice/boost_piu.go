@@ -133,7 +133,7 @@ func boostPiuSottofondo(gioco string) []string {
 			p := boostpiu.Priorita{Pid: pid, Creato: creato, Exe: exe, Prima: classe, Messa: boostpiu.Inferiore}
 			if boostPiuSegna(p) {
 				if windows.SetPriorityClass(h, boostpiu.Inferiore) == nil {
-					if n := strings.TrimSuffix(exe, ".exe"); !hasStr(nomi, n) {
+					if n := senzaExe(exe); !hasStr(nomi, n) {
 						nomi = append(nomi, n)
 					}
 				} else {

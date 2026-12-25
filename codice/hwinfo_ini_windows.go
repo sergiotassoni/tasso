@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -146,7 +147,9 @@ func caricaIniComEra() map[string]map[string]string {
 // non si salva niente sopra, se no il "com'era" vero dell'utente si perderebbe senza avviso.
 func caricaIniComEraOk() (map[string]map[string]string, bool) {
 	m := map[string]map[string]string{}
-	b, err := os.ReadFile(hwIniComEraFile())
+	// 3.3.4: lettura sicura (niente collegamenti, file vero dentro la cartella di Tasso): il file sta in
+	// una cartella che ogni programma dell'utente può scrivere e Tasso lo legge da amministratore.
+	b, err := leggiFileApp(hwIniComEraFile())
 	if err != nil {
 		return m, os.IsNotExist(err)
 	}
@@ -206,6 +209,18 @@ func rimettiIniHWiNFOUtente() (rimessi, rimasti int) {
 	// F2-1: "aperto" si guarda per ogni HWiNFO segnato (quel percorso), non uno qualsiasi
 	accesi, ignoti := hwinfoPercorsiAccesi()
 	for exe, prima := range m {
+		// 3.3.4 (sicurezza): il file lo può scrivere qualunque programma dell'utente e qui Tasso scrive da
+		// amministratore: una voce che Tasso non avrebbe mai scritto si scarta, le altre si rimettono.
+		prima, motivo := iniComEraVoceValida(exe, prima, hwIniDiscoLocale)
+		if motivo != "" {
+			delete(m, exe)
+			sensoriRegistro("com'era di HWiNFO: voce scartata (" + motivo + ")")
+			continue
+		}
+		if !hwinfoSenzaLink(exe) {
+			delete(m, exe) // l'HWiNFO non c'è più (o è diventato un collegamento): niente da rimettere, niente da scrivere
+			continue
+		}
 		if ignoti || hwinfoTraAccesi(accesi, exe) {
 			rimasti++
 			continue
@@ -223,6 +238,102 @@ func rimettiIniHWiNFOUtente() (rimessi, rimasti int) {
 		_ = scriviFileApp(hwIniComEraFile(), b, 0o644)
 	}
 	return rimessi, rimasti
+}
+
+// iniComEraChiavi: le sole chiavi che Tasso scrive in un HWiNFO64.INI (tempcpu.ChiaviPer: quelle di
+// base e quelle dell'avvio a icona).
+func iniComEraChiavi() map[string]bool {
+	out := map[string]bool{}
+	for _, copia := range []bool{true, false} {
+		for _, kv := range tempcpu.ChiaviPer(copia) {
+			out[kv[0]] = true
+		}
+	}
+	return out
+}
+
+// hwIniDiscoLocale: la lettera di quel percorso è un disco del PC (fisso o chiavetta), non di rete.
+// (variabile: i test la sostituiscono, in Wine le lettere dei dischi non sono quelle di Windows)
+var hwIniDiscoLocale = func(exe string) bool {
+	vol := filepath.VolumeName(exe)
+	if len(vol) != 2 || vol[1] != ':' {
+		return false
+	}
+	r, err := windows.UTF16PtrFromString(vol + `\`)
+	if err != nil {
+		return false
+	}
+	t := windows.GetDriveType(r)
+	return t == windows.DRIVE_FIXED || t == windows.DRIVE_REMOVABLE
+}
+
+// iniComEraVoceValida (3.3.4, sicurezza): una voce di hwinfo-ini-com-era.json si usa solo se è una di
+// quelle che Tasso scrive davvero (ricordaIniHWiNFOUtente). motivo "" = va bene; pulita = la voce da usare.
+//   - exe: percorso assoluto e già "pulito" su una lettera di disco (mai \\server, mai \\?\), su un disco
+//     del PC, con il nome di un HWiNFO (HWiNFO64.exe, HWiNFO32.exe, HWiNFO.exe): il file toccato è solo
+//     HWiNFO*.INI accanto;
+//   - mai dentro la cartella di Windows; dentro Programmi sì (l'HWiNFO installato dall'utente è lì e
+//     Tasso lo segna davvero: sensori_avvio_windows.go), ma chi chiama scrive solo se l'exe c'è davvero,
+//     e in Programmi un file lo può mettere solo un amministratore;
+//   - chiavi: solo quelle di tempcpu.ChiaviINI / ChiaviINIAuto;
+//   - valori: "0" (non c'era) oppure "1"+valore corto, senza a capo né caratteri di controllo
+//     (se no dentro l'.INI finirebbero righe e sezioni scelte da fuori).
+//
+// Una chiave o un valore non valido si salta da solo (pulita tiene le chiavi buone).
+func iniComEraVoceValida(exe string, prima map[string]string, discoLocale func(string) bool) (pulita map[string]string, motivo string) {
+	if exe == "" || utf8.RuneCountInString(exe) > 260 || !filepath.IsAbs(exe) || filepath.Clean(exe) != exe {
+		return nil, "percorso non valido"
+	}
+	if vol := filepath.VolumeName(exe); len(vol) != 2 || vol[1] != ':' {
+		return nil, "percorso senza lettera di disco"
+	}
+	for _, c := range exe {
+		if c < 0x20 || c == 0x7f || strings.ContainsRune(`<>"|?*`, c) {
+			return nil, "percorso con caratteri non ammessi"
+		}
+	}
+	if strings.Contains(exe[2:], ":") { // flussi alternativi (file.exe:altro)
+		return nil, "percorso con caratteri non ammessi"
+	}
+	// (controllo finale) un pezzo del percorso che finisce con un punto o uno spazio Windows lo legge
+	// senza ("C:\Windows.\x" è C:\Windows\x): il confronto con la cartella di Windows qui sotto non lo vedrebbe
+	for _, pezzo := range strings.Split(exe[2:], `\`) {
+		if strings.HasSuffix(pezzo, ".") || strings.HasSuffix(pezzo, " ") {
+			return nil, "percorso con caratteri non ammessi"
+		}
+	}
+	if !nomiHWiNFO[strings.ToLower(filepath.Base(exe))] {
+		return nil, "il nome non è quello di HWiNFO"
+	}
+	if discoLocale != nil && !discoLocale(exe) {
+		return nil, "non è un disco del PC"
+	}
+	if win, err := windows.GetSystemWindowsDirectory(); err != nil || win == "" || dentroDi(exe, win) {
+		return nil, "dentro la cartella di Windows"
+	}
+	if len(prima) == 0 || len(prima) > 16 {
+		return nil, "niente da rimettere"
+	}
+	ammesse := iniComEraChiavi()
+	pulita = map[string]string{}
+	for k, v := range prima { // una chiave o un valore strano si salta: le altre chiavi si rimettono
+		if !ammesse[k] || (v != "0" && !strings.HasPrefix(v, "1")) || len(v) > 65 {
+			continue
+		}
+		strano := false
+		for _, c := range v {
+			if c < 0x20 || c == 0x7f || c == 0x85 || c == 0x2028 || c == 0x2029 || c == utf8.RuneError {
+				strano = true
+			}
+		}
+		if !strano {
+			pulita[k] = v
+		}
+	}
+	if len(pulita) == 0 {
+		return nil, "nessuna chiave valida"
+	}
+	return pulita, ""
 }
 
 // leggiIniControllato: legge il file aperto solo se è quello controllato (stesso file) e ha un solo

@@ -10,6 +10,10 @@ func TestAssemblaggioPercheAggiornamenti(t *testing.T) {
 	ricordaEsitoAgg(`--id "Glarysoft.GlaryUtilities"`, "impronta", "0x8A150011", "")
 	ricordaEsitoAgg(`--id "Certum.SimplySignDesktop"`, "tecnologia", "0x8A15008E", "")
 	ricordaEsitoAgg(`--id "GitHub.GitHubDesktop"`, "ok", "0", "")
+	ricordaEsitoAgg(`--id "OpenAI.Codex"`, "nonattivo", "0", "")
+	if esitiAgg["openai.codex"].Esito != "nonattivo" {
+		t.Error("winget dice fatto ma la versione è quella di prima: il motivo va ricordato")
+	}
 	ricordaEsitoAgg(`--name "Programma Senza Id"`, "no", "0x80070643", "1603")
 	items := []interface{}{
 		map[string]interface{}{"id": "EpicGames.EpicGamesLauncher", "name": "Epic Games Launcher"},

@@ -686,6 +686,74 @@ func segnaHwinfoAperto(p string, chiesto time.Time, proc tempcpu.Processo) {
 	hwApertoMu.Lock()
 	hwAperto = tempcpu.ApertoDaTasso{Percorso: p, Chiesto: chiesto, Proc: proc}
 	hwApertoMu.Unlock()
+	salvaHwinfoAperto(proc)
+}
+
+// hwinfoSalvato: il processo HWiNFO avviato da Tasso come sta nelle impostazioni (3.3.4).
+type hwinfoSalvato struct {
+	PID      uint32 `json:"pid"`
+	Creato   int64  `json:"creato"` // ora di avvio, nanosecondi Unix
+	Percorso string `json:"percorso"`
+}
+
+// salvaHwinfoAperto: ricorda il processo anche dopo la chiusura di Tasso. PID 0 = non ancora riconosciuto.
+func salvaHwinfoAperto(q tempcpu.Processo) {
+	if q.PID == 0 || q.Creato.IsZero() {
+		return
+	}
+	v := hwinfoSalvato{PID: q.PID, Creato: q.Creato.UnixNano(), Percorso: q.Percorso}
+	setMu.Lock()
+	uguale := settings.HwinfoAperto != nil && *settings.HwinfoAperto == v
+	setMu.Unlock()
+	if !uguale {
+		updateSettings(func(s *Settings) { s.HwinfoAperto = &v })
+	}
+}
+
+// riprendiHwinfoAperto: all'avvio di Tasso. Vale solo se è ancora proprio quel processo (PID, ora di avvio e
+// percorso): lo ricontrolla Aggiorna a ogni occhiata, come sempre.
+func riprendiHwinfoAperto() {
+	setMu.Lock()
+	v := settings.HwinfoAperto
+	setMu.Unlock()
+	if v == nil || v.PID == 0 || v.Creato <= 0 || v.Percorso == "" {
+		return
+	}
+	da := time.Unix(0, v.Creato)
+	hwApertoMu.Lock()
+	if hwAperto.Percorso == "" {
+		hwAperto = tempcpu.ApertoDaTasso{Percorso: v.Percorso, Chiesto: da, Proc: tempcpu.Processo{PID: v.PID, Creato: da, Percorso: v.Percorso}}
+	}
+	hwApertoMu.Unlock()
+}
+
+// adottaHwinfo: memoria scaduta e Tasso non ricorda di aver aperto quell'HWiNFO (tempcpu.Adottabile).
+func adottaHwinfo() {
+	if _, ok := hwinfoDiTasso(); ok {
+		return
+	}
+	setMu.Lock()
+	riapri, toccato, visto := settings.HwinfoRiapri, settings.TempCPUSi, settings.HwinfoVisto
+	setMu.Unlock()
+	// chi aveva già toccato "Temp. CPU" prima della 3.3.4 non deve rifarlo: vale per l'HWiNFO che Tasso conosce.
+	// Sempre solo quando la memoria è davvero scaduta (acceso da 12 ore): se è spenta e basta, quell'HWiNFO l'ha
+	// aperto l'utente così e non si tocca (controllo di Fable, 25/12)
+	consenso := func(q tempcpu.Processo) bool {
+		return time.Since(q.Creato) >= tempcpu.MemoriaDura && (riapri || (toccato && tempcpu.StessoFile(q.Percorso, visto)))
+	}
+	if q, ok := tempcpu.Adottabile(processiHwinfo(), èCopiaTasso, consenso); ok {
+		segnaHwinfoAperto(q.Percorso, q.Creato, q)
+	}
+}
+
+// ricordaTocco: il tocco su "Temp. CPU" ha funzionato: da adesso ci pensa Tasso (HwinfoRiapri).
+func ricordaTocco() {
+	setMu.Lock()
+	gia := settings.HwinfoRiapri
+	setMu.Unlock()
+	if !gia {
+		updateSettings(func(s *Settings) { s.HwinfoRiapri = true })
+	}
 }
 
 // processiHwinfo: gli HWiNFO accesi adesso, con PID, ora di avvio e percorso (aperti con i diritti
@@ -747,6 +815,7 @@ func riconosciHwinfoAperto() {
 	for fine := time.Now().Add(tempcpu.AttesaRiconosci + 5*time.Second); time.Now().Before(fine); {
 		time.Sleep(2 * time.Second)
 		if a, _ := aggiornaHwinfoAperto(); a.Percorso == "" || a.Riconosciuto() {
+			salvaHwinfoAperto(a.Proc)
 			return
 		}
 	}

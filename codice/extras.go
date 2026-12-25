@@ -879,7 +879,7 @@ func trovaGioco(withWin map[uint32]bool) (string, uint32) {
 		}
 		if isGamePath(path, exe, libDirs, libExes) {
 			pids = append(pids, pe.ProcessID)
-			nomi = append(nomi, strings.TrimSuffix(windows.UTF16ToString(pe.ExeFile[:]), ".exe"))
+			nomi = append(nomi, senzaExe(windows.UTF16ToString(pe.ExeFile[:])))
 		}
 	}
 	i := sceltaGioco(pids, foregroundPid(), gamePid.Load())

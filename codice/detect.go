@@ -102,8 +102,10 @@ try {
   $since = (Get-Date).AddDays(-3)
   # Conto solo i distacchi "strani": non quelli vicini a sospensione, riavvio o spegnimento.
   $pw = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = 42, 107, 506, 507, 1074, 6006, 6008; StartTime = $since } -MaxEvents 500 -ErrorAction SilentlyContinue | ForEach-Object { $_.TimeCreated })
-  $drops = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Id = 8003; StartTime = $since } -MaxEvents 200 -ErrorAction SilentlyContinue | Where-Object { $t = $_.TimeCreated; -not @($pw | Where-Object { [math]::Abs(($_ - $t).TotalMinutes) -lt 3 }).Count }).Count
-  if ($drops -ge 15) { F 'of_wifi_drop' 'p' ('Il Wi-Fi si è staccato ' + $drops + ' volte negli ultimi 3 giorni.') }
+  # 3.3.4: solo i distacchi della scheda (ReasonCode 0, "dal driver"). Cambiare rete o staccarsi a mano (2, 3) e i
+  # cambi di stato della scheda (11) non sono un guasto: sul PC di Sergio 13 su 17 erano di quelli.
+  $drops = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-WLAN-AutoConfig/Operational'; Id = 8003; StartTime = $since } -MaxEvents 200 -ErrorAction SilentlyContinue | Where-Object { $_.ToXml() -match '<Data Name=.ReasonCode.>0</Data>' } | Where-Object { $t = $_.TimeCreated; -not @($pw | Where-Object { [math]::Abs(($_ - $t).TotalMinutes) -lt 3 }).Count }).Count
+  if ($drops -ge 10) { F 'of_wifi_drop' 'p' ('Il Wi-Fi si è staccato ' + $drops + ' volte negli ultimi 3 giorni.') }
 } catch { Salta }
 try {
   [void][Windows.Networking.Connectivity.NetworkInformation, Windows.Networking.Connectivity, ContentType = WindowsRuntime]

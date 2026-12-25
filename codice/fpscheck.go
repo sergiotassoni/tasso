@@ -647,13 +647,13 @@ func fpsFindings(f pcFacts, scr []screenInfo, last *fpsResult, battery, gpuPrefS
 			gpuLimit = 92
 		}
 		if (last.Throttle && !f.Laptop) || last.GpuTemp >= gpuLimit {
-			t := "La scheda video rallenta per il caldo"
+			t, why, gain := gpuCaldaFrasi(last.Throttle)
 			if last.GpuTemp > 0 {
 				t += " (" + strconv.Itoa(int(last.GpuTemp)) + " °C)"
 			}
 			add(fpsFinding{ID: "gpuhot", Sev: "mid", Title: t,
-				Why:  "Quando è troppo calda abbassa la sua velocità per proteggersi.",
-				Gain: "Di solito un piccolo aiuto, quando smette di rallentare.",
+				Why:  why,
+				Gain: gain,
 				Fix:  "Pulisci la polvere da ventole e filtri, lascia spazio dietro e sotto il PC. Sui portatili usa una base con ventole.", Action: ""})
 		}
 		if last.CpuTemp >= cpuLimiteC {
@@ -827,6 +827,16 @@ func gpuPrefRestore(prev map[string]string) map[string]string {
 		}
 	}
 	return resto
+}
+
+// gpuCaldaFrasi (3.3.4): titolo, perché e guadagno del consiglio "gpuhot". "Rallenta per il caldo" solo
+// con il segnale vero di rallentamento (rallenta); con la sola temperatura alta si dice che è molto
+// calda e che PUÒ rallentare, senza dire che lo sta facendo.
+func gpuCaldaFrasi(rallenta bool) (titolo, perche, guadagno string) {
+	if rallenta {
+		return "La scheda video rallenta per il caldo", "Quando è troppo calda abbassa la sua velocità per proteggersi.", "Di solito un piccolo aiuto, quando smette di rallentare."
+	}
+	return "La scheda video è molto calda", "Non ho visto rallentamenti, ma vicino al suo limite può abbassare la sua velocità per proteggersi.", "Serve a non farla arrivare a rallentare."
 }
 
 // fpsAutoFix: dopo il Boost (o una misura automatica) il Tasso sistema da solo quello che si può

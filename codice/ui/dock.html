@@ -63,7 +63,7 @@ body.p-su #isola{margin-top:-2px}
 #isola{position:relative;flex:none;overflow:hidden;width:220px;height:40px;border-radius:20px;
   background:var(--vetro);border:2px solid var(--bordo);color:var(--text);background-clip:padding-box;
   box-shadow:inset 0 1px 0 rgba(255,255,255,.07); /* niente ombra nera fuori: il bordo è sempre l'ultima cosa che si vede (Sergio, tutti i temi) */
-  transition:width .4s var(--molla),height .4s var(--molla),border-radius .4s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
+  transition:width .3s var(--molla),height .3s var(--molla),border-radius .3s var(--molla),background-color .4s,border-color .35s,box-shadow .35s}
 /* aperta: quasi piena, le scritte delle finestre dietro non si leggono (foto di Sergio, 1 dic) */
 #isola:has(#grande.su){background:var(--vetroPieno,var(--vetro))}
 body.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
@@ -90,7 +90,7 @@ body.rgb.rgbGira.rgbSvelto:not(.colorata) #isola::after{animation-duration:7.2s;
 
 /* i tre "strati": uno solo si vede, gli altri sfumano */
 .strato{position:absolute;left:50%;top:50%;margin:var(--my,0) 0 0 var(--mx,0);transform:translate(var(--tx,-50%),var(--ty,-50%)) scale(.94);opacity:0;filter:blur(6px);pointer-events:none;
-  transition:opacity .16s ease,transform .4s var(--molla),filter .2s ease;will-change:transform,opacity} /* sulla scheda video */
+  transition:opacity .16s ease,transform .3s var(--molla),filter .16s ease;will-change:transform,opacity} /* sulla scheda video */
 /* a riposo niente spostamenti a metà pixel né livelli scalati: testo e stemma nitidi (Sergio: "poco definita").
    Il centro lo mette misura() in pixel interi (--mx, --my); --tx/--ty restano -50% finché non l'ha misurato */
 .strato.su{opacity:1;transform:translate(var(--tx,-50%),var(--ty,-50%));filter:none;pointer-events:auto;transition-delay:.05s,0s,.05s;will-change:auto}
@@ -109,7 +109,7 @@ body.vert #piccola .t .nn{text-align:center}
 #piccola .sep{width:1px;height:16px;background:rgba(127,127,127,.32);flex:none}
 #piccola .punto{width:9px;height:9px;border-radius:50%;flex:none;background:var(--cav);box-shadow:0 0 8px var(--cav);transition:background .5s}
 #piccola{min-width:150px;justify-content:center}
-#piccola{transition:scale .25s cubic-bezier(.34,1.56,.64,1),opacity .16s ease,transform .4s var(--molla),filter .2s ease}
+#piccola{transition:scale .25s cubic-bezier(.34,1.56,.64,1),opacity .16s ease,transform .3s var(--molla),filter .16s ease}
 #piccola:hover{scale:1.03}
 #piccola:active{scale:.97}
 #piccola .giorno{font-size:12px;font-weight:600;color:var(--muted);margin-left:-4px}
@@ -225,8 +225,8 @@ body.vert.p-dx #grande.su,body.vert.p-sx #grande.su{transform:translate(0,var(--
 /* il pannello grande non si sfoca entrando: sfocare tutta quella superficie a ogni fotogramma pesa sulla scheda video */
 #grande.strato{filter:none}
 /* di lato si apre senza rimbalzo: arriva morbida e si ferma (il rimbalzo su un pannello così alto sembrava uno scatto) */
-body.vert #isola{transition:width .34s var(--liscia),height .34s var(--liscia),border-radius .34s var(--liscia),background-color .4s,border-color .35s,box-shadow .35s}
-body.vert .strato{transition:opacity .16s ease,transform .34s var(--liscia)}
+body.vert #isola{transition:width .28s var(--liscia),height .28s var(--liscia),border-radius .28s var(--liscia),background-color .4s,border-color .35s,box-shadow .35s}
+body.vert .strato{transition:opacity .16s ease,transform .28s var(--liscia)}
 body.vert.stringe #isola{transition:width .2s var(--giu),height .2s var(--giu),border-radius .2s var(--giu),background-color .4s,border-color .35s,box-shadow .35s}
 body.vert.stringe .strato{transition:opacity .11s ease,transform .2s var(--giu)}
 body.vert #piccola .sep{width:20px;height:1px}
@@ -532,7 +532,7 @@ body.vert .ultimo.dueR .su b{-webkit-line-clamp:3} /* UFF-02: isola di lato, "Ni
 .ultimo.app{background:linear-gradient(135deg,var(--c1),var(--c2));align-items:flex-end}
 .ultimo.app::after{background:linear-gradient(180deg,rgba(0,0,0,0) 35%,rgba(0,0,0,.38))}
 .ultimo.app.foto::after{background:linear-gradient(180deg,rgba(0,0,0,.05) 15%,rgba(0,0,0,.8))}
-.ultimo .wm{position:absolute;right:-6%;top:50%;transform:translateY(-50%);width:min(62%,240px);aspect-ratio:1;opacity:.13;pointer-events:none}
+.ultimo .wm{position:absolute;right:-6%;top:50%;transform:translateY(-50%);width:min(62%,240px);aspect-ratio:1;opacity:.07;pointer-events:none}
 .ultimo .wm svg{width:100%;height:100%;stroke:#fff;fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .ultimo .lgo{position:absolute;z-index:1;top:14px;left:14px;width:42px;height:42px;border-radius:28%;display:grid;place-items:center;background:linear-gradient(145deg,#1f2a3a,#0a0e15);border:2px solid color-mix(in srgb,var(--c1,var(--a1)) 60%,#fff);box-shadow:0 0 0 4px color-mix(in srgb,var(--c1,var(--a1)) 14%,transparent),0 0 16px color-mix(in srgb,var(--c1,var(--a1)) 22%,transparent),0 8px 18px rgba(0,0,0,.45)} /* GR-08 (3.3.2): il riquadro prende il colore della scheda (niente verde sulla scheda rossa "Molto caldo") */
 .ultimo .lgo img{width:28px;height:28px;border-radius:7px}
@@ -908,6 +908,7 @@ body:not(.vert) #grande .tess .n{font-size:23px}
 body:not(.vert) #grande .griglia .tess .val{flex-wrap:wrap;row-gap:4px}
 body:not(.vert) #grande .griglia .tess .spark{flex:1 1 100%;height:16px;min-width:0}
 body:not(.vert) #grande .griglia .tess .u{width:min-content}
+body:not(.vert) #grande .griglia.tre .tess .u{width:auto;max-width:none;white-space:nowrap} /* tre riquadri larghi: "GB liberi" sta su una riga */
 body:not(.vert) #grande .griglia .tess .k{font-size:12px;gap:4px}
 body:not(.vert) #grande .griglia .tess{padding:9px 9px}
 body:not(.vert) #grande .live .k{flex-wrap:nowrap}
@@ -955,13 +956,15 @@ body.schedeBasse #grande .schede.scorre{-webkit-mask-image:linear-gradient(90deg
 .modoB .mi{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;background:var(--tile);color:var(--muted);transition:background-color .2s ease,color .2s ease}
 .modoB .mi svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .modoB .mn{max-width:100%;font-weight:700;font-size:12px;line-height:1.2;text-align:center;white-space:nowrap;letter-spacing:-.02em}
+.modi[style*="--n:5"] .mn{font-size:10.5px;letter-spacing:-.03em} /* 3.3.4: con 5 pulsanti "Silenziosa" usciva dal suo */
 .modoB:hover{border-color:color-mix(in srgb,var(--a1) 45%,transparent)}
 .modoB:hover .mi{color:var(--text)}
 .modoB.on{background:color-mix(in srgb,var(--a1) 16%,var(--tile));border-color:var(--a1)}
 .modoB.on .mi{background:var(--a1);color:var(--ink)}
 .modoB.on .mn{color:color-mix(in srgb,var(--a1txt,var(--a1)) 50%,var(--text))} /* IC5-03: il riquadro scelto è più chiaro del fondo su cui è calcolato --a1txt (Neon 4,27, Lava 4,47; con un colore dell'isola fino a 3,64): metà verso il colore del testo */
 .modoB.va .mi{animation:modoVa 1s ease-in-out infinite alternate;color:var(--a1txt,var(--a1))}
-.modoD{color:var(--muted);font-size:12px;line-height:1.4;padding:7px 2px 1px;min-height:1.4em}
+.modoD{color:var(--muted);font-size:12px;line-height:1.4;padding:7px 2px 1px;min-height:1.4em;display:grid}
+.modoD>*{grid-area:1/1}.modoD i{visibility:hidden;font-style:normal}
 @keyframes modoVa{from{color:var(--a1txt,var(--a1))}to{color:var(--muted)}} /* giro 12 (G12-06): solo colore, niente livello grafico in più */
 body.chiaro .modoB{background:rgba(255,255,255,.7)}
 body.chiaro .modoB.on{background:color-mix(in srgb,var(--a1) 12%,#fff)}
@@ -1284,7 +1287,10 @@ body.vert .ultimo:has(> .trChip) > .su{margin-top:40px}
 #grande .vista[data-k="vprestazioni"] > .corpo > .live{flex:1 1 0;display:flex;flex-direction:column}
 #grande .vista[data-k="vprestazioni"] > .corpo > .live svg{flex:1 1 0;height:auto;min-height:44px;max-height:320px}
 #grande .vista[data-k="vprestazioni"] > .corpo > .live svg path{vector-effect:non-scaling-stroke}
-.tess .n{min-width:3ch;font-variant-numeric:tabular-nums}
+.tess .n{flex:none;min-width:2ch;font-variant-numeric:tabular-nums}
+/* di lato, tre cifre (181 GB liberi, 188 ms): il numero non si stringe e l'unità gli sta accanto o va sotto, mai sopra */
+body.vert #grande .tess .val{column-gap:5px}
+body.vert #grande .griglia .tess .u{white-space:normal;min-width:0;line-height:1.05}
 #grande .testa .chip .nn{display:inline-block;min-width:3ch;text-align:right;font-variant-numeric:tabular-nums}
 body.vert .av-card .r > .dx{max-width:34%}
 body:not(.schedeBasse) #grande .schede{grid-auto-rows:1fr}
@@ -2324,7 +2330,8 @@ function testaIsola(){
   const n = avvisiNuovi();
   let chip = '';
   if (UFF) chip = '<button class="chip acc" data-vista="prestazioni" title="' + esc(_t('Processore')) + '">' + (D.cpu != null ? Math.round(D.cpu) + PCT : '—') + '<small>' + lin('cpu', '') + '</small></button><button class="chip" data-vista="prestazioni" title="' + esc(_t('Memoria')) + '">' + (D.ram != null ? Math.round(D.ram) + PCT : '—') + '<small>' + lin('ram', '') + '</small></button>';
-  else chip = '<button class="chip acc" data-vista="prestazioni"><span class="nn">' + (D.fps ? Math.round(D.fps) : '—') + '</span><small>FPS</small></button><button class="chip" data-vista="prestazioni">' + (D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—') + '<small>GPU</small></button>';
+  // gli FPS in alto solo quando ci sono: "—" toglieva il posto a "Nessun gioco aperto" (il riquadro FPS sotto resta)
+  else chip = (D.fps ? '<button class="chip acc" data-vista="prestazioni"><span class="nn">' + Math.round(D.fps) + '</span><small>FPS</small></button>' : '') + '<button class="chip" data-vista="prestazioni">' + (D.gpuTemp ? Math.round(D.gpuTemp) + '°' : '—') + '<small>GPU</small></button>';
   return testaTasso(chip +
     '<button class="ico' + (VISTA === 'avvisi' ? ' on" aria-current="page' : '') + '" data-vista="avvisi" aria-label="' + esc(nomeCampana(n)) + '" title="' + esc(nomeCampana(n)) + '">' + lin('campana', '') + (n.length ? '<i class="d"></i>' : '') + '</button>' +
     '<button class="ico' + (VISTA === 'impostazioni' ? ' on" aria-current="page' : '') + '" data-vista="impostazioni" aria-label="' + esc(_t('Impostazioni di Tasso Island')) + '" title="' + esc(_t('Impostazioni')) + '">' + lin('ingr', '') + '</button>');
@@ -2377,8 +2384,9 @@ document.addEventListener('pointerleave', () => { magX = null; if (!magRaf) magR
 // pochi secondi di dati non si stirano su tutta la larghezza e dove manca il dato la linea si interrompe.
 // lo/hi: scala fissa (percentuali 0-100, FPS da 0); minSp: escursione minima (61↔60 °C non riempie tutta l'altezza)
 // gra331-09: la velocità delle eliche a gradini fissi: cambia solo quando la ventola cambia davvero (se no l'elica salta)
-let VENT_VISTE = new Set(); try { VENT_VISTE = new Set(JSON.parse(localStorage.getItem('tasso.ventoleViste') || '[]')); } catch (e) {}
-function ventolaVista(n){ if (!n || VENT_VISTE.has(n) || VENT_VISTE.size > 40) return; VENT_VISTE.add(n); try { localStorage.setItem('tasso.ventoleViste', JSON.stringify([...VENT_VISTE])); } catch (e) {} }
+// 3.3.4: le ventole già viste stanno in settings.json (ventoleViste, arrivano con BOOT e con "imp"): il localStorage qui non c'è (pagina SetHtml)
+let VENT_VISTE = new Set(Array.isArray(BOOT.ventoleViste) ? BOOT.ventoleViste : []);
+function ventolaVista(n){ if (!n || typeof n !== 'string' || VENT_VISTE.has(n) || VENT_VISTE.size >= 40) return; VENT_VISTE.add(n); try { if (typeof window.goDockVentolaVista === 'function') Promise.resolve(window.goDockVentolaVista(n)).catch(() => {}); } catch (e) {} }
 const velElica = g => g < 700 ? 2 : g < 1100 ? 1.4 : g < 1600 ? 1 : g < 2300 ? 0.7 : 0.5;
 const sparkPath = (arr, w, h, lo, hi, minSp, posti) => {
   const a = arr.filter(x => typeof x === 'number' && isFinite(x)); if (a.length < 2) return '';
@@ -2431,7 +2439,7 @@ const BYTE_U = LANG === 'fr' ? ['Ko', 'Mo', 'Go', 'To'] : ['KB', 'MB', 'GB', 'TB
 // "Da liberare": sotto 300 MB "Tutto pulito" invece di "1 KB" (come in Tasso)
 // "Tutto pulito" solo se è vero (Sergio 3/12): con passaggi che l'analisi non misura si dice quanti sono, come la finestra
 const nonMisD = () => Math.max(0, Math.round(+D.daLiberareNonMis || 0));
-const nonMisTxtD = (n) => n === 1 ? _t('1 passaggio non misurabile') : _t('{0} passaggi non misurabili').replace('{0}', n);
+const nonMisTxtD = () => _t('Quasi tutto pulito'); // 3.3.4: "2 passaggi non misurabili" non si capiva
 // Sergio 5/12: sotto i 300 MB "Tutto pulito" (come in Tasso, SOGLIA_PULITO di index.html)
 const SOGLIA_PULITO_D = 1048576; // Sergio 5/12 sera: tolta la regola dei 300 MB, il numero si vede sempre (sotto 1 MB "Tutto pulito")
 const fmtLibD = (b) => b < SOGLIA_PULITO_D ? (nonMisD() ? nonMisTxtD(nonMisD()) : _t('Tutto pulito')) : D.daLiberareMin ? _t('almeno {0}').replace('{0}', fmtByte(b)) : fmtByte(b); // Sergio: "almeno", non "≥"
@@ -2670,7 +2678,7 @@ const STRUMENTI = {
     // le prese della scheda madre senza ventola. La lista dei nomi resta tra un'apertura e l'altra.
     const v = (D.ventole || []).filter(f => { if (f.giri > 0) { ventolaVista(f.nome); return true; } return VENT_VISTE.has(f.nome); });
     return '<div class="sez">' + esc(_t('Ventole')) + '</div><div class="blocco">' + (v.length ? v.slice().sort((a, b) => (b.giri > 0) - (a.giri > 0)).slice(0, 6).map(f => f.giri > 0 ? '<div class="vent"><span class="elicaG" style="--vel:' + velElica(f.giri) + 's"><svg class="elica" viewBox="0 0 24 24">' + L.elica + '</svg></span><span class="t1">' + esc(f.nome) + '</span><span class="g">' + Math.round(f.giri).toLocaleString(LOC) + '<small>' + esc(_t('giri/min')) + '</small></span></div>' : /* 3.3.3: ferma (0 giri), si vede lo stesso */ '<div class="vent ferma"><span class="elicaG"><svg class="elica" viewBox="0 0 24 24">' + L.elica + '</svg></span><span class="t1">' + esc(f.nome) + '</span><span class="g">' + esc(_t('ferma')) + '</span></div>').join('')
-      : '<div class="nota">' + esc(D.ventoleFerme ? _t('Nessuna ventola in movimento') : D.hwinfoAperto ? _t('In HWiNFO apri le Impostazioni (l\'ingranaggio) e spunta "Shared Memory Support".') : _t('Windows non dà la velocità delle ventole.')) + (!D.ventoleFerme && !D.hwinfoAperto ? ' <button class="link" data-az="tempCpu" title="' + esc(_t(HW_LICENZA)) + '">' + esc(_t('Tocca qui per aprire HWiNFO e vedere le ventole.')) + '</button>' : '') + '</div>') + '</div>';
+      : /* 3.3.4: HWiNFO dà solo ventole ferme mai viste girare (D.ventole c'è ma qui non resta niente): è "nessuna in movimento", non "Windows non dà la velocità" */ '<div class="nota">' + esc((D.ventoleFerme || (D.ventole || []).length) ? _t('Nessuna ventola in movimento') : D.hwinfoAperto ? _t('In HWiNFO apri le Impostazioni (l\'ingranaggio) e spunta "Shared Memory Support".') : _t('Windows non dà la velocità delle ventole.')) + (!D.ventoleFerme && !(D.ventole || []).length && !D.hwinfoAperto ? ' <button class="link" data-az="tempCpu" title="' + esc(_t(HW_LICENZA)) + '">' + esc(_t('Tocca qui per aprire HWiNFO e vedere le ventole.')) + '</button>' : '') + '</div>') + '</div>';
   }
 };
 // le funzioni dell'isola: uguali a dock.FunzioniBase in Go
@@ -3126,6 +3134,7 @@ function datoPannello(k){
   const m = mioDi(k); return m ? (m.pezzi || []).length + ' ' + _t((m.pezzi || []).length === 1 ? 'pezzo' : 'pezzi') : '';
 }
 // Energia: i valori veri di Windows (goDockEnergia); si rileggono ogni 10 s se il quadrato c'è
+let ENE_VECCHIA = false; // 3.3.4: la Modalità è cambiata, quindi il piano energetico va riletto da Windows subito (non dalla lettura di 20 s fa)
 let ENE = null, ENE_CARICA = false, ENE_CAMBIA = false, ENE_ERR = 0; // ENE_ERR: quando la lettura non è riuscita (niente giro senza fine)
 const EN_TEMPI = [0, 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120, 180, 300];
 const EN_VOCI = [['schermo', 'Spegni lo schermo dopo'], ['sosp', 'Sospensione dopo'], ['iber', 'Ibernazione dopo']];
@@ -3135,6 +3144,7 @@ function enLista(v){ return EN_TEMPI.indexOf(v) >= 0 ? EN_TEMPI : EN_TEMPI.conca
 // Energia si legge SOLO con l'isola aperta: a isola chiusa o nascosta nessun powercfg (squadra 3)
 async function caricaEnergia(fresca){
   if (ENE_CARICA || STATO !== 'aperto') return; ENE_CARICA = true;
+  fresca = fresca || ENE_VECCHIA; ENE_VECCHIA = false;
   try {
     const r = await call('goDockEnergia', !!fresca);
     if (r && typeof r === 'object') {
@@ -3143,6 +3153,7 @@ async function caricaEnergia(fresca){
     } else ENE_ERR = Date.now();
   } finally { ENE_CARICA = false; }
   if (STATO === 'aperto' && !staScrivendo()) disegnaGrande();
+  if (ENE_VECCHIA) caricaEnergia(); // cambiata mentre leggevo
 }
 async function cambiaEnergia(voce, rete, min){
   if (ENE_CAMBIA) return; ENE_CAMBIA = true; disegnaGrande();
@@ -3219,7 +3230,7 @@ const MODI_ISOLA = [
   ['gaming', 'Gaming', 'Gaming', 'pad', 'Massime prestazioni, notifiche in pausa, Modalità Gioco attiva.'],
   ['fps', 'FPS competitivo', 'FPS', 'mirino', 'Come Gaming, più mouse senza accelerazione per una mira precisa.'],
   ['film', 'Film', 'Film', 'film', 'Niente notifiche, lo schermo non si spegne durante il film.'],
-  ['silenzioso', 'Silenziosa', 'Silenziosa', 'luna', 'Processore senza turbo e al massimo al 70%, ricerca di Windows in pausa: meno calore dal processore; ventole della scheda video e pompa del raffreddamento a liquido si regolano dal BIOS o dal loro programma. Ideale per lavorare o la notte.']
+  ['silenzioso', 'Silenziosa', 'Silenziosa', 'luna', 'Processore senza turbo e al massimo al 70%, ricerca di Windows in pausa: meno calore dal processore; ventole della scheda video e pompa del raffreddamento a liquido si regolano dal BIOS o dal loro programma. Ideale per lavorare o la notte.', 'Processore al massimo al 70% e ricerca di Windows in pausa: meno calore.']
 ];
 // come modipc.Visibili in Go: in Ufficio Gaming e FPS competitivo solo se sono accese adesso
 const modiVisibili = () => MODI_ISOLA.filter(m => !UFF || (m[0] !== 'gaming' && m[0] !== 'fps') || m[0] === MODO.modo);
@@ -3238,12 +3249,12 @@ function scegliModo(id){
 const PEZZI = {
   modi: () => {
     const l = modiVisibili(), va = MODO.inCorso, cur = l.find(m => m[0] === (va || MODO.modo));
-    const sotto = va ? _t('Metto la modalità {0}…').replace('{0}', nomeModo(va)) : cur ? _t(cur[4]) : _t('Il PC ha le impostazioni originali di Windows');
+    const sotto = va ? _t('Metto la modalità {0}…').replace('{0}', nomeModo(va)) : cur ? _t(cur[5] || cur[4]) : _t('Il PC ha le impostazioni originali di Windows');
     return '<div class="sez">' + esc(_t('Modalità del PC')) + '</div><div class="blocco modiB"><div class="modi" role="group" aria-label="' + esc(_t('Modalità del PC')) + '" style="--n:' + l.length + '">' +
       l.map(m => { const on = m[0] === MODO.modo && !va, qui = m[0] === va;
         return '<button class="modoB' + (on ? ' on' : '') + (qui ? ' va' : '') + '" data-modo="' + m[0] + '" aria-pressed="' + on + '" aria-label="' + esc(_t(m[1]) + (on ? ', ' + _t('attiva') : qui ? ', ' + _t('Un attimo…') : '')) + '" title="' + esc(_t(m[1]) + ': ' + _t(m[4])) + '">' +
           '<span class="mi">' + lin(m[3], '') + '</span><span class="mn">' + esc(_t(m[2])) + '</span></button>'; }).join('') +
-      '</div><div class="modoD" aria-live="polite">' + esc(sotto) + '</div></div>';
+      '</div><div class="modoD"><span aria-live="polite">' + esc(sotto) + '</span>' + l.map(m => '<i aria-hidden="true">' + esc(_t(m[5] || m[4])) + '</i>').join('') + '</div></div>'; // 3.3.4: lo spazio è quello della spiegazione più lunga: i pulsanti non si spostano sotto il mouse
   },
   eroeSalute: () => {
     const [st, txt] = statoGenerale(), c = st === 'rosso' ? ['#ef4444', '#5b0b14'] : st === 'giallo' ? ['#B45309', '#7c2d12'] : st === 'spento' ? ['#475569', '#151a22'] : ['#059669', '#064e3b']; // verde un po' più scuro: "SALUTE DEL PC" bianco si legge (4,5:1)
@@ -3733,7 +3744,7 @@ $('#isola').addEventListener('click', (e) => {
     const i = l.findIndex(u => u.pred), u = l[(i + 1) % l.length];
     const r = await azione('uscita', u.id); if (r === 'ok') { l.forEach(x => { x.pred = x.id === u.id; }); msg(_t('Audio su') + ' ' + u.nome); disegnaTutto(); } setTimeout(caricaUscite, 400); })(); return; }
   if (d.uscita !== undefined) { const u = (USCITE || [])[+d.uscita]; if (!u || u.pred) return;
-    azione('uscita', u.id).then(r => { if (r === 'ok') { USCITE.forEach(x => { x.pred = x.id === u.id; }); msg(_t('Audio su') + ' ' + u.nome); } USCITE = USCITE; setTimeout(caricaUscite, 400); disegnaTutto(); }); return; }
+    azione('uscita', u.id).then(r => { if (r === 'ok') { USCITE.forEach(x => { x.pred = x.id === u.id; }); msg(_t('Audio su') + ' ' + u.nome); } setTimeout(caricaUscite, 400); disegnaTutto(); }); return; }
   if (d.pomo) { azione('pomodoro', d.pomo).then(() => setTimeout(chiediDati, 300)); return; }
   if (d.memo) {
     const tx = ($('#memoTesto') || {}).value || '', o = ($('#memoOra') || {}).value || '';
@@ -4429,8 +4440,9 @@ window.dock = {
   // 3.3.2: la modalità del PC è cambiata (dall'isola, dalla finestra, dal menu dell'icona o dal Boost)
   modo(m){
     if (!m || typeof m !== 'object') return;
-    if (m.modo) MODO.modo = m.modo;
+    const eraModo = MODO.modo; if (m.modo) MODO.modo = m.modo;
     MODO.inCorso = m.inCorso || '';
+    if (m.finito || MODO.modo !== eraModo) { ENE_VECCHIA = true; if (serveEnergia() || quadratoEnergia()) caricaEnergia(true); }
     // giro 12 (G12-02): m.nota (già tradotta da Go) = "Ho spento il Boost e messo la modalità …"
     if (m.finito && MODO_CHIESTO) { const c = MODO_CHIESTO; MODO_CHIESTO = ''; msg(m.nota ? String(m.nota) : m.fatta === c ? accesaModo(c) : _t('Non sono riuscito a cambiare modalità, riprova.')); }
     if (staScrivendo()) return;
@@ -4446,6 +4458,7 @@ window.dock = {
   logo(l){ if (l && l.k && l.img) { LOGHI[l.k] = l.img; disegnaTutto(); misura(); } },
   imp(b){
     if (b && typeof b.tvGiorno === 'string' && b.tvGiorno) TV_GIORNO_SALVATO = b.tvGiorno; // 3.3.2: pagina ricaricata, BOOT vecchio
+    if (b && Array.isArray(b.ventoleViste)) b.ventoleViste.forEach(n => { if (typeof n === 'string' && n) VENT_VISTE.add(n); }); // 3.3.4
     // sw331-19: cambiando Gaming/Ufficio a isola aperta la vista vecchia (libreria di Steam in Ufficio) non resta
     const uffNuovo = !!b.ufficio; if (uffNuovo !== UFF) VISTA = STATO === 'aperto' ? 'hub' : '';
     IMP = b.imp || IMP; UFF = uffNuovo; ICO = b.icone || ICO; if (b.mieApp) MIE = b.mieApp;

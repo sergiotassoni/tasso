@@ -126,14 +126,18 @@ func TestSilenziosaRimettiETogli(t *testing.T) {
 		return string(b)
 	}
 	r := leggi("restore.go")
-	a, b := strings.Index(r, "modeMu.Lock()\n\tdefer modeMu.Unlock()\n\tmsgs = append(msgs, silenziosaRimetti()...)"), strings.Index(r, "runRestoreScript(snap")
-	if a < 0 || b < 0 || a > b {
+	// 3.3.4: fra il lucchetto e la Silenziosa ora c'è lo spegnimento della Modalità riunione (3.3.3):
+	// l'ordine che conta è lucchetto, poi Silenziosa, poi la foto
+	l := strings.Index(r, "modeMu.Lock()\n\tdefer modeMu.Unlock()\n")
+	a, b := strings.Index(r, "msgs = append(msgs, silenziosaRimetti()...)"), strings.Index(r, "runRestoreScript(snap")
+	if l < 0 || a < 0 || b < 0 || l > a || a > b || strings.Count(r, "silenziosaRimetti()") != 1 {
 		t.Error("restoreOriginal deve rimettere la Silenziosa (con modeMu preso, prima della foto)")
 	}
 	if !strings.Contains(leggi("uninstall.go"), "registry.DeleteKey(registry.CURRENT_USER, chiaveSilenziosa)") {
 		t.Error("Togli Tasso deve togliere SilenziosaPrima")
 	}
-	if !strings.Contains(silenziosaRimettiScript, "if (Exit-Silenziosa) {") {
+	// giro 14 (G14-02): l'esito non si legge più dal valore di ritorno ma da quello che resta nel registro
+	if !strings.Contains(silenziosaRimettiScript, "[void](Exit-Silenziosa)") || !strings.Contains(silenziosaRimettiScript, "$restaTurbo = $silDopo -and $null -ne $silDopo.TurboPlan") {
 		t.Error("silenziosaRimettiScript deve chiamare Exit-Silenziosa")
 	}
 	if !strings.Contains(chiaveSilenziosa, `Tasso\SilenziosaPrima`) || !strings.Contains(modeBase, `$SilKey = 'HKCU:\Software\Tasso\SilenziosaPrima'`) {

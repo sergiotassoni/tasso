@@ -24,6 +24,7 @@ const (
 	MsgNonRimetto    = "Non sono riuscito a rimetterla com'era: riprova tra poco."
 	MsgNienteDa      = "Non c'è niente da rimettere."
 	MsgAScelta       = "A scelta, spenta di base: può aiutare o dare piccoli scatti. Provala e, se va peggio, rimettila."
+	MsgASceltaGPU    = "A scelta, spenta di base: passerebbe sopra a quello che hai scelto nel pannello NVIDIA o AMD per i tuoi giochi. La scegli tu, gioco per gioco, con \"Regola con Tasso\"."
 	MsgAltroUtente   = "Tasso è aperto con un altro account amministratore: questa impostazione è del tuo account e non la cambio. Apri Tasso dal tuo account."
 	MsgModoAcceso    = "Una modalità di Tasso (Gaming, FPS, Film o Silenziosa) è accesa e gestisce già questa impostazione: la lascio a lei."
 	MsgModoRimetti   = "Una modalità di Tasso (Gaming, FPS, Film o Silenziosa) è accesa: torna alla modalità Normale e poi rimetti com'era."
@@ -121,6 +122,13 @@ func Esegui(m Modifica, a *Ambiente, st *Stato, salva Salvatore) Esito {
 		// Cambiata in parte (da te, o un giro interrotto a metà): prima rimetto com'erano i valori
 		// che hanno ancora quello di Tasso, poi riparto da com'è adesso. Se non riesco, la voce
 		// resta com'è (con il suo com'era) e questa volta la salto.
+		// 3.3.4 (controllo): una voce "a scelta" il giro non la rifà, quindi qui non la disfa nemmeno:
+		// chi aveva la scheda video potente per i giochi (3.3.3) e ha cambiato la scelta di UN gioco si
+		// vedeva togliere quella degli altri (meno FPS senza averlo chiesto). Resta com'è, attiva con il
+		// suo com'era: la rimette "Rimetti com'era", la rifà il suo interruttore.
+		if m.AScelta && !a.AScelta {
+			return Esito{ID: m.ID, Stato: VoceSaltata, Motivo: MsgLasciata}
+		}
 		if _, err := m.G.Rimetti(perRimettere(a), old.Prima); err != nil {
 			return Esito{ID: m.ID, Stato: VoceErrore, Motivo: MsgNonRimetto}
 		}
@@ -151,6 +159,9 @@ func Esegui(m Modifica, a *Ambiente, st *Stato, salva Salvatore) Esito {
 	// C1A-2 (MAI MENO FPS): una voce "a scelta" la accende solo l'utente (qui sopra: se è già a posto
 	// o non si può fare lo si dice lo stesso)
 	if m.AScelta && !a.AScelta {
+		if m.MotivoScelta != "" {
+			return fine(VoceSaltata, m.MotivoScelta, Precedente{})
+		}
 		return fine(VoceSaltata, MsgAScelta, Precedente{})
 	}
 	if m.NonRimette {

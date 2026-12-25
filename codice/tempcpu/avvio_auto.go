@@ -97,6 +97,15 @@ type Guardiano struct {
 	daTasso       bool      // l'HWiNFO acceso adesso l'ha aperto Tasso da solo
 	partito       time.Time // quando è partito l'ultimo HWiNFO aperto da Tasso da solo
 	inCorso       bool
+	senzaTemp     int // riaperture di fila dopo le quali la temperatura non è arrivata (3.3.4)
+}
+
+// SenzaTemperatura (3.3.4): aperto da solo, ma dopo un minuto la temperatura non c'è. Dopo AutoMaxFallimenti volte
+// di fila non lo chiudo e riapro più ogni ora: riprende con un tocco, con la temperatura o al prossimo avvio di Tasso.
+func (g *Guardiano) SenzaTemperatura() {
+	g.mu.Lock()
+	g.senzaTemp++
+	g.mu.Unlock()
 }
 
 // SegnaChiusoDaTasso: Tasso sta chiudendo HWiNFO lui (non conta come chiusura dell'utente).
@@ -110,7 +119,7 @@ func (g *Guardiano) SegnaChiusoDaTasso(ora time.Time) {
 // già vista e gli avvii non partiti non contano più (il tocco li ricontrolla da sé).
 func (g *Guardiano) Tocco() {
 	g.mu.Lock()
-	g.chiusoAMano, g.fallimenti, g.firmaNo = time.Time{}, 0, false
+	g.chiusoAMano, g.fallimenti, g.firmaNo, g.senzaTemp = time.Time{}, 0, false, 0
 	g.mu.Unlock()
 }
 
@@ -118,7 +127,7 @@ func (g *Guardiano) Tocco() {
 // contano più, anche quello dei 10 minuti: il giro dopo apre subito la copia sistemata.
 func (g *Guardiano) Riparti() {
 	g.mu.Lock()
-	g.chiusoAMano, g.fallimenti, g.firmaNo, g.ultimo = time.Time{}, 0, false, time.Time{}
+	g.chiusoAMano, g.fallimenti, g.firmaNo, g.ultimo, g.senzaTemp = time.Time{}, 0, false, time.Time{}, 0
 	g.mu.Unlock()
 }
 
@@ -169,6 +178,7 @@ func (g *Guardiano) Esegui(c CasoAuto, p PassiAuto, ora func() time.Time) string
 		g.mu.Unlock()
 		return AutoInCorso
 	case c.TempArriva:
+		g.senzaTemp = 0
 		g.mu.Unlock()
 		return AutoTempOk
 	case c.HwinfoAcceso:
@@ -176,6 +186,10 @@ func (g *Guardiano) Esegui(c CasoAuto, p PassiAuto, ora func() time.Time) string
 		if !c.MemoriaScaduta || !c.Trovato || !g.riapribile(c, adesso) {
 			g.mu.Unlock()
 			return AutoGiaAcceso
+		}
+		if g.senzaTemp >= AutoMaxFallimenti {
+			g.mu.Unlock()
+			return AutoFallimenti
 		}
 		riavvia = true
 	case !c.Trovato:

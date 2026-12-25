@@ -38,8 +38,28 @@ var (
 )
 
 func startMirino() {
+	mirMu.Lock()
+	defer mirMu.Unlock()
 	mirOnce.Do(func() { go mirinoThread() })
 }
+
+// mirNonPartito (3.3.4): la finestra del mirino non è nata (RegisterClassEx o CreateWindowEx falliti).
+// Come il pannellino (ovNonPartito): rimetto mirOnce, così la prossima volta che serve (isola
+// riaccesa, impostazioni dell'isola cambiate con il mirino acceso) si riprova. Prima non si
+// riprovava più fino al riavvio di Tasso.
+func mirNonPartito(cosa string) {
+	scriviAvvio("mirino: " + cosa + " non riuscito, riprovo alla prossima richiesta")
+	mirMu.Lock()
+	mirOnce = sync.Once{}
+	mirMu.Unlock()
+}
+
+// mirCb: la funzione della finestra si registra una volta sola (ogni NewCallback occupa un posto
+// che non si libera più: riprovando non se ne consumano altri).
+var (
+	mirCbOnce sync.Once
+	mirCb     uintptr
+)
 
 var pClientToScreen = user32.NewProc("ClientToScreen")
 
@@ -47,14 +67,17 @@ func mirinoThread() {
 	defer guard("mirino")
 	runtime.LockOSThread()
 	cls, _ := windows.UTF16PtrFromString("TassoMirino")
-	wc := ovClass{lpfnWndProc: windows.NewCallback(mirWndProc), lpszClassName: cls}
+	mirCbOnce.Do(func() { mirCb = windows.NewCallback(mirWndProc) })
+	wc := ovClass{lpfnWndProc: mirCb, lpszClassName: cls}
 	wc.cbSize = uint32(unsafe.Sizeof(wc))
-	if r, _, _ := pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 {
+	if r, _, e := pRegisterClassEx.Call(uintptr(unsafe.Pointer(&wc))); r == 0 && e != windows.Errno(1410) { // 1410 = classe già registrata (secondo tentativo)
+		mirNonPartito("RegisterClassEx")
 		return
 	}
 	exStyle := uintptr(0x80000 | 0x20 | 0x8 | 0x80 | 0x08000000) // LAYERED|TRANSPARENT|TOPMOST|TOOLWINDOW|NOACTIVATE
 	h, _, _ := pCreateWindowEx.Call(exStyle, uintptr(unsafe.Pointer(cls)), 0, 0x80000000, 0, 0, mirLato, mirLato, 0, 0, 0, 0)
 	if h == 0 {
+		mirNonPartito("CreateWindowEx")
 		return
 	}
 	pSetLayeredAttr.Call(h, mirKey, 255, 1) // COLORKEY

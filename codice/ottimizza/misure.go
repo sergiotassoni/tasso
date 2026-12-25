@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -250,6 +251,39 @@ func AccensioneDopo(l []Accensione, fatto time.Time) (Accensione, bool) {
 		}
 	}
 	return best, !best.Inizio.IsZero()
+}
+
+// AccensioneAttesa: Windows scrive l'evento 100 qualche minuto dopo l'accensione; dopo mezz'ora non arriva più.
+const AccensioneAttesa = 30 * time.Minute
+
+// AccensioneFerma (3.3.4): dopo da il PC si è acceso almeno una volta (da più di AccensioneAttesa) e Windows non
+// ha registrato nessun tempo di accensione: aspettare il prossimo riavvio non serve.
+func AccensioneFerma(l []Accensione, avvii []time.Time, da, ora time.Time) bool {
+	if _, ok := AccensioneDopo(l, da); ok {
+		return false
+	}
+	for _, t := range avvii {
+		// l'avvio di quella stessa misura (stessa ora, un minuto più o meno) non conta
+		if t.After(da.Add(time.Minute)) && ora.Sub(t) > AccensioneAttesa {
+			return true
+		}
+	}
+	return false
+}
+
+var reRisveglio = regexp.MustCompile(`Name=['"]BootType['"]>\s*(?:0x)?0*2\s*<`)
+
+// Risveglio: l'evento Kernel-Boot 27 è un ritorno dall'ibernazione (BootType 2), non un'accensione: Windows per quello
+// non misura nessun tempo. 0 = accensione completa, 1 = avvio rapido.
+func Risveglio(s string) bool { return reRisveglio.MatchString(s) }
+
+// OraEvento: quando Windows ha scritto un evento (XML).
+func OraEvento(s string) (time.Time, bool) {
+	var e eventoXML
+	if xml.Unmarshal([]byte(s), &e) != nil {
+		return time.Time{}, false
+	}
+	return leggiOra(e.System.TimeCreated.SystemTime)
 }
 
 // ---------------- Portatile o fisso, quando Windows non risponde ----------------

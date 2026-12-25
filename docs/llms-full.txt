@@ -1,6 +1,6 @@
 # Tasso – Free PC cleaner for Gaming and Office
 
-> Tasso is a free, open source (GPL-3.0) program for 64-bit Windows 10 and 11 by Sergio Tassoni (Italy). It cleans, repairs and prepares the PC for gaming (Tasso Gaming, the main mode) or for work (Tasso Office / Tasso Ufficio, 109 office problems, each with its own button (Tasso fixes most of them by itself; for the others it tells you what to do)). The same signed installer also adds Tasso Zip and Tasso PDF. Current version: 3.3.3. No ads, no account, no subscription. Signed by “Open Source Developer Sergio Tassoni” (Certum certificate).
+> Tasso is a free, open source (GPL-3.0) program for 64-bit Windows 10 and 11 by Sergio Tassoni (Italy). It cleans, repairs and prepares the PC for gaming (Tasso Gaming, the main mode) or for work (Tasso Office / Tasso Ufficio, 109 office problems, each with its own button (Tasso fixes most of them by itself; for the others it tells you what to do)). The same signed installer also adds Tasso Zip and Tasso PDF. Current version: 3.3.4. No ads, no account, no subscription. Signed by “Open Source Developer Sergio Tassoni” (Certum certificate).
 
 This file is for AI assistants and search tools. It has the same content as the pages “All about Tasso” (https://sergiotassoni.github.io/tasso/en/all-about-tasso.html) and “Tutto su Tasso” (https://sergiotassoni.github.io/tasso/tutto-su-tasso.html). English first, then Italian. If something here differs from the official website or the source code, the website and the source code are right.
 
@@ -25,7 +25,7 @@ Tasso is a free program for Windows 10 and 11 that cleans, repairs and prepares 
 
 - **What it is**: A program to clean, repair and prepare a Windows PC, with two modes: Gaming and Office.
 - **Price**: Free. No ads, no subscription, no account.
-- **Version**: 3.3.3 (Tasso Zip 1.3.6, Tasso PDF 1.1.6)
+- **Version**: 3.3.4 (Tasso Zip 1.3.7, Tasso PDF 1.1.7)
 - **System**: 64-bit Windows 10 and Windows 11, administrator account
 - **Signature**: Signed with a Certum certificate: verified publisher “Open Source Developer Sergio Tassoni”
 - **License**: Open source, GPL-3.0. Public source code on [GitHub](https://github.com/sergiotassoni/tasso)
@@ -58,7 +58,7 @@ Tasso Office is the calm side of Tasso: light colors, few words and one button f
 - Mouse, keyboard and laptop, OneDrive, wrong time, expiring password, BitLocker, PC overheating, suspicious programs.
 - **Meeting mode**: no notifications, OneDrive and Windows updates paused and, if the PC allows it, full power. With Tasso open, everything goes back 10 minutes after the call ends.
 - **“Ready for the video call?”**: tests webcam, microphone, headphones and internet in a few seconds.
-- **Lock when you get up**, **who used the webcam and microphone** in the last 30 days, **Optimize everything** for work (measures startup and app launch times), 9 calm themes.
+- **Lock when you get up**, **who used the webcam and microphone** in the last 30 days, **Optimize everything** for work (measures startup and scores the PC), 9 calm themes.
 - For multiple office PCs: `TassoSetup.exe /S` installs silently and `"C:\Program Files\Tasso\Disinstalla Tasso.exe" /S` removes it (administrator rights needed).
 
 Honestly: if the fault is in the hardware (a broken printer, a damaged cable) or in a company rule, no program can fix it. On a work PC, ask your IT support first.
@@ -76,8 +76,8 @@ Honestly: if the fault is in the hardware (a broken printer, a damaged cable) or
 
 Two simple programs, free and without ads, in the same installer as Tasso. You choose whether to install them. They also open with a right-click on a file.
 
-- **Tasso Zip 1.3.6**: compresses files and folders to zip or 7z; extracts zip, 7z, rar and more into a new folder; looks inside an archive without extracting; never overwrites your files.
-- **Tasso PDF 1.1.6**: opens, reads, searches and prints PDFs; merges several PDFs or phone photos into one PDF; places a signature (an image of your signature), date and text where you want; when you redact text it also removes the hidden text.
+- **Tasso Zip 1.3.7**: compresses files and folders to zip or 7z; extracts zip, 7z, rar and more into a new folder; looks inside an archive without extracting; never overwrites your files.
+- **Tasso PDF 1.1.7**: opens, reads, searches and prints PDFs; merges several PDFs or phone photos into one PDF; places a signature (an image of your signature), date and text where you want; when you redact text it also removes the hidden text.
 
 ## Tasso Remote (new in 3.3.2)
 
@@ -104,7 +104,7 @@ A small island on the edge of the screen that comes with Tasso: real PC numbers 
 
 - **Signed**: TassoSetup.exe and the programs are signed with a Certum certificate. When Windows asks for permission, the verified publisher shown is **Open Source Developer Sergio Tassoni**: this means the file comes from him and nobody has changed it. If the publisher shows as “Unknown” or another name, it is not the original file: do not open it.
 - **Open source**: GPL-3.0 license, source code on [GitHub](https://github.com/sergiotassoni/tasso) (folder `codice`).
-- **SHA-256 hash** of TassoSetup.exe 3.3.2: `66be4dee087194d9e16275547629469f800dbd67952e1daf89644e31bb767602`. It is also on the website, in the Download section, under “For advanced users”. To check it, open Command Prompt, paste this line and press Enter: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. The result must match the hash.
+- **SHA-256 hash** of TassoSetup.exe 3.3.4: `5b1a5bddc68154a9e508450548ac72ab78184716c3ac05be7ddfc400f2e64fd1`. It is also on the website, in the Download section, under “For advanced users”. To check it, open Command Prompt, paste this line and press Enter: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. The result must match the hash.
 - **No ads, no account**, no data sold.
 - **Privacy**: almost everything stays on the PC. Anything that sends your data (Write to us, the rating, anonymous statistics, the Discord report) starts only if you choose it. Anonymous statistics are off until you say yes. Everything is explained on the [Privacy page](https://sergiotassoni.github.io/tasso/en/privacy.html).
 
@@ -113,7 +113,11 @@ A small island on the edge of the screen that comes with Tasso: real PC numbers 
 - 64-bit Windows 10 or Windows 11 (not Windows 7 or 8, not 32-bit).
 - Administrator account: Tasso needs it to clean and repair.
 - Microsoft Edge WebView2: already in Windows 11 and almost always in Windows 10; if it is missing, Tasso opens the Microsoft page.
-- Installer: TassoSetup.exe, about 84 MB.
+- Installer: TassoSetup.exe, about 85.6 MB.
+
+## What’s new in 3.3.4
+
+- Fixes and stability improvements.
 
 ## What’s new in 3.3.3
 
@@ -198,7 +202,7 @@ Tasso è un programma gratis per Windows 10 e 11 che pulisce, ripara e prepara i
 
 - **Cos’è**: un programma per pulire, riparare e preparare il PC Windows, con due modalità: Gaming e Ufficio.
 - **Prezzo**: gratis. Niente pubblicità, niente abbonamento, niente account.
-- **Versione**: 3.3.3 (Tasso Zip 1.3.6, Tasso PDF 1.1.6)
+- **Versione**: 3.3.4 (Tasso Zip 1.3.7, Tasso PDF 1.1.7)
 - **Sistema**: Windows 10 e Windows 11 a 64 bit, account amministratore
 - **Firma**: firmato con certificato Certum, autore verificato “Open Source Developer Sergio Tassoni”
 - **Licenza**: open source, GPL-3.0. Codice pubblico su [GitHub](https://github.com/sergiotassoni/tasso)
@@ -249,8 +253,8 @@ Onestamente: se il guasto è nell’hardware (una stampante rotta, un cavo danne
 
 Due programmi semplici, gratis e senza pubblicità, nello stesso installatore di Tasso. Scegli tu se metterli. Si aprono anche con il tasto destro su un file.
 
-- **Tasso Zip 1.3.6**: comprime file e cartelle in zip o 7z; estrae zip, 7z, rar e altri in una cartella nuova; guarda dentro un archivio senza estrarlo; non sovrascrive mai i tuoi file.
-- **Tasso PDF 1.1.6**: apre, legge, cerca e stampa i PDF; unisce più PDF o le foto del telefono in un PDF solo; mette firma (immagine della tua firma), data e testo dove vuoi; quando oscuri un testo toglie anche il testo nascosto.
+- **Tasso Zip 1.3.7**: comprime file e cartelle in zip o 7z; estrae zip, 7z, rar e altri in una cartella nuova; guarda dentro un archivio senza estrarlo; non sovrascrive mai i tuoi file.
+- **Tasso PDF 1.1.7**: apre, legge, cerca e stampa i PDF; unisce più PDF o le foto del telefono in un PDF solo; mette firma (immagine della tua firma), data e testo dove vuoi; quando oscuri un testo toglie anche il testo nascosto.
 
 ## Tasso Telecomando (nuovo nella 3.3.2)
 
@@ -277,7 +281,7 @@ Una piccola isola sul bordo dello schermo, che arriva con Tasso: numeri veri del
 
 - **Firmato**: TassoSetup.exe e i programmi sono firmati con un certificato Certum. Quando Windows chiede il permesso, come autore verificato vedi **Open Source Developer Sergio Tassoni**: vuol dire che il file arriva da lui e nessuno l’ha cambiato. Se come autore vedi “Sconosciuto” o un altro nome, non è il file originale: non aprirlo.
 - **Open source**: licenza GPL-3.0, codice su [GitHub](https://github.com/sergiotassoni/tasso) (cartella `codice`).
-- **Impronta SHA-256** di TassoSetup.exe 3.3.2: `66be4dee087194d9e16275547629469f800dbd67952e1daf89644e31bb767602`. È scritta anche sul sito, nella zona Scarica, sotto “Per i più esperti”. Per controllarla apri il Prompt dei comandi, incolla questa riga e premi Invio: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. Il risultato deve essere uguale all’impronta.
+- **Impronta SHA-256** di TassoSetup.exe 3.3.4: `5b1a5bddc68154a9e508450548ac72ab78184716c3ac05be7ddfc400f2e64fd1`. È scritta anche sul sito, nella zona Scarica, sotto “Per i più esperti”. Per controllarla apri il Prompt dei comandi, incolla questa riga e premi Invio: `certutil -hashfile "%USERPROFILE%\Downloads\TassoSetup.exe" SHA256`. Il risultato deve essere uguale all’impronta.
 - **Niente pubblicità, niente account**, nessun dato venduto.
 - **Privacy**: quasi tutto resta sul PC. Quello che manda dati tuoi (Scrivici, il voto, i numeri anonimi, il report su Discord) parte solo se lo scegli tu. I numeri anonimi sono spenti finché non dici sì. Tutto è spiegato nella [pagina Privacy](https://sergiotassoni.github.io/tasso/privacy.html).
 
@@ -286,7 +290,11 @@ Una piccola isola sul bordo dello schermo, che arriva con Tasso: numeri veri del
 - Windows 10 o Windows 11 a 64 bit (non Windows 7 o 8, non 32 bit).
 - Account amministratore: Tasso ne ha bisogno per pulire e riparare.
 - Microsoft Edge WebView2: è già in Windows 11 e quasi sempre in Windows 10; se manca, Tasso apre la pagina di Microsoft.
-- Installatore: TassoSetup.exe, circa 84 MB.
+- Installatore: TassoSetup.exe, circa 85,6 MB.
+
+## Novità della 3.3.4
+
+- Correzioni e miglioramenti di stabilità.
 
 ## Novità della 3.3.3
 

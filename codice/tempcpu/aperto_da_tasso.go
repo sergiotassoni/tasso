@@ -73,6 +73,23 @@ func (a ApertoDaTasso) Aggiorna(accesi []Processo, ora time.Time) ApertoDaTasso 
 	return a
 }
 
+// Adottabile (3.3.4): l'HWiNFO acceso che Tasso può riaprire quando la memoria è scaduta anche se non ricorda di
+// averlo avviato lui: gira dalla copia di Tasso (la apre solo Tasso) oppure l'utente ha già toccato "Temp. CPU"
+// (consenso). Con più HWiNFO accesi, o senza ora di avvio, non se ne sceglie nessuno.
+func Adottabile(accesi []Processo, copia func(string) bool, consenso func(Processo) bool) (Processo, bool) {
+	if len(accesi) != 1 {
+		return Processo{}, false
+	}
+	q := accesi[0]
+	if q.PID == 0 || q.Creato.IsZero() || q.Percorso == "" || !(copia(q.Percorso) || consenso(q)) {
+		return Processo{}, false
+	}
+	return q, true
+}
+
+// MemoriaDura: nella versione gratuita HWiNFO spegne la memoria condivisa dopo 12 ore.
+const MemoriaDura = 12 * time.Hour
+
 // Riconosciuto: si sa quale processo è.
 func (a ApertoDaTasso) Riconosciuto() bool { return a.Proc.PID != 0 }
 

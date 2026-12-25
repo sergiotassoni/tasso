@@ -179,7 +179,7 @@ func TestReportDiscordTradotto(t *testing.T) {
 		t.Skip("discord.go non trovato")
 	}
 	src := string(b)
-	etichette := []string{"💯 Salute", "⚙️ Modalità", "⏱️ Acceso da", "🧹 Ultima pulizia", "🔁 Prossimo report", "💾 Dischi",
+	etichette := []string{"💯 Salute", "⚙️ Modalità", "⏱️ Dall'ultimo riavvio", "🧹 Ultima pulizia", "🔁 Prossimo report", "💾 Dischi",
 		"Il PC è a posto 👍", "Già a posto:", "🦡 Stato del PC", " · solo lettura"}
 	tutte := map[string]diz{"en": leggi(t, "en")}
 	for _, l := range lingue {

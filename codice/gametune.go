@@ -1255,13 +1255,19 @@ func gameTuneApply(id, preset string, o tuneOpts) {
 	if ini == "" {
 		ini = oldIni
 	}
-	updateSettings(func(s *Settings) {
+	salvata := updateSettings(func(s *Settings) {
 		if s.GameTunes == nil {
 			s.GameTunes = map[string]*GameTune{}
 		}
 		s.GameTunes[id] = &GameTune{Name: g.Name, Preset: preset, Opts: o, Exes: exes, Prev: prev, Ini: ini, Applied: time.Now().Format("2006-01-02 15:04")}
 		autoGameTuneCleanup(s)
 	})
+	if !salvata {
+		// 3.3.4: settings.json non si scrive (disco pieno): mai "Fatto!" se alla prossima apertura Tasso
+		// non ricorda la regolazione. Lo dico per primo (la finestra colora le righe di failed).
+		failed = append(failed, msgTuneNonSalvata)
+		msgs = append([]string{msgTuneNonSalvata}, msgs...)
+	}
 	msgs = append(msgs, "• Anti-Lag, Boost e sincronizzazione si impostano nel pannello della scheda video: premi \"Apri il pannello\" e metti i valori indicati.")
 	// partial: qualcosa che hai chiesto non è stato fatto (le righe in failed).
 	emit("onGameTuneDone", map[string]interface{}{"id": id, "ok": true, "partial": len(failed) > 0, "failed": failed, "msgs": msgs, "settings": getSettings()})
@@ -1421,6 +1427,11 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 		if regRimasti { // 3.3.3: resta solo quello da rimettere (il file della grafica è già sistemato o detto)
 			c := *t
 			c.Prev, c.Ini = rimasti, ""
+			if iniRimasto {
+				// 3.3.4: non rimesso nemmeno il file della grafica: di qui esce solo "!reg", quindi non è
+				// "detto". Resta nella regolazione, così la prossima volta ci riprovo (e lo dico).
+				c.Ini = t.Ini
+			}
 			s.GameTunes[id] = &c
 		}
 		autoGameTuneCleanup(s)
@@ -1433,6 +1444,9 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 	}
 	return "x"
 }
+
+// 3.3.4: l'ultimo salvataggio di gameTuneApply non è riuscito.
+const msgTuneNonSalvata = "• Non riesco a salvare questa regolazione: il disco è pieno. Le modifiche sono fatte, ma se chiudi Tasso non le ricorda: libera spazio e premi di nuovo Applica."
 
 // 3.3.3: gameTuneUndoQuiet ha restituito "!reg".
 const msgRegGiocoNonRimesso = "• Alcune impostazioni di Windows di un gioco regolato non si sono potute rimettere (Windows non me l'ha lasciato): la regolazione resta, così puoi riprovare."

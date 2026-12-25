@@ -52,6 +52,7 @@ type Settings struct {
 	LevelsV       int           `json:"levelsV,omitempty"` // 5 = livelli della 2.5 (Classica ... Eccezionale)
 	SmartAlerts   *bool         `json:"smartAlerts"`
 	LastClean     *LastClean    `json:"lastClean"`
+	DaRifare      *daRifareWU   `json:"daRifare,omitempty"` // 3.3.4: passaggi lasciati perché Windows aggiornava (da_rifare.go)
 	KnownStartup  []string      `json:"knownStartup"`
 	Paused        bool          `json:"paused"`
 	PrevAuto      bool          `json:"prevAutostart"`
@@ -124,6 +125,12 @@ type Settings struct {
 	// base come "Aggiorna Tasso da solo": true = l'utente l'ha spenta e Tasso non apre più HWiNFO da solo
 	// (un tocco su "Temp. CPU" lo apre lo stesso). Un aggiornamento non la cambia mai.
 	NoHwinfoAuto bool `json:"noHwinfoAuto,omitempty"`
+	// 3.3.4: l'utente ha toccato "Temp. CPU" e Tasso ha aperto o riaperto HWiNFO: la scelta resta salvata e, quando
+	// HWiNFO smette di dare la temperatura (dopo 12 ore), Tasso lo riapre da solo anche se l'aveva aperto l'utente.
+	HwinfoRiapri bool `json:"hwinfoRiapri,omitempty"`
+	// 3.3.4: il processo HWiNFO avviato da Tasso. Prima lo sapeva solo finché Tasso restava aperto: dopo un
+	// riavvio o un aggiornamento di Tasso, quell'HWiNFO non si riapriva più.
+	HwinfoAperto *hwinfoSalvato `json:"hwinfoAperto,omitempty"`
 	// 3.3.2: i programmi a cui l'utente ha tolto la spunta in "Aggiornamenti dei programmi": restano
 	// senza spunta anche dopo una nuova ricerca o un aggiornamento, finché non la rimette lui. Chiave:
 	// l'id di winget, oppure "n:" e il nome se winget non dà l'id; mai la versione (updates_esclusi.go).
@@ -143,6 +150,9 @@ type Settings struct {
 	CaffeMai    bool   `json:"caffeMai,omitempty"`
 	HomeAltro   bool   `json:"homeAltro,omitempty"`
 	TvGiorno    string `json:"tvGiorno,omitempty"`
+	// 3.3.4: le ventole che l'isola ha visto girare almeno una volta (pagina_salvate.go): erano nel
+	// localStorage della pagina, che lì non resta, e dopo un riavvio una ventola ferma spariva.
+	VentoleViste []string `json:"ventoleViste,omitempty"`
 
 	// 3.3.2 (Sergio): il voto con le faccine (promemoria/voto.go, voto.go): l'ultima volta che la
 	// finestrella si è vista o si è votato (AAAA-MM-GG), la versione per cui si è già chiesto,

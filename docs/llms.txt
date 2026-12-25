@@ -5,7 +5,7 @@
 Tasso does not promise FPS numbers or percentage gains. Test Boost measures real FPS on your own PC, without and with Boost, and says whether it helped with that game; results vary between runs, the 1% low especially.
 
 Key facts:
-- Version 3.3.3, with Tasso Zip 1.3.6 and Tasso PDF 1.1.6 in the same installer (you choose what to install)
+- Version 3.3.4, with Tasso Zip 1.3.7 and Tasso PDF 1.1.7 in the same installer (you choose what to install)
 - Windows 10 and 11, 64-bit, administrator account; about 85 MB
 - Languages: Italian, English, Spanish, French, German (installer also Portuguese and Polish)
 - Tasso Island: a small island on the screen edge with real PC numbers, always installed with Tasso
@@ -47,4 +47,4 @@ Key facts:
 
 ## Italiano
 
-Tasso è un programma gratis e open source (GPL-3.0) per Windows 10 e 11 a 64 bit, in due modi. Gaming punta a partite più stabili: toglie di mezzo i programmi in sottofondo e rimette tutto com'era quando finisci. Ufficio tiene in ordine il PC del lavoro e risolve 109 problemi di tutti i giorni con un pulsante. Tutto è reversibile, senza pubblicità, senza account, firmato Certum. Tasso non promette numeri di FPS: il Test Boost misura sul tuo PC. Versione 3.3.3, con Tasso Zip 1.3.6 e Tasso PDF 1.1.6.
+Tasso è un programma gratis e open source (GPL-3.0) per Windows 10 e 11 a 64 bit, in due modi. Gaming punta a partite più stabili: toglie di mezzo i programmi in sottofondo e rimette tutto com'era quando finisci. Ufficio tiene in ordine il PC del lavoro e risolve 109 problemi di tutti i giorni con un pulsante. Tutto è reversibile, senza pubblicità, senza account, firmato Certum. Tasso non promette numeri di FPS: il Test Boost misura sul tuo PC. Versione 3.3.4, con Tasso Zip 1.3.7 e Tasso PDF 1.1.7.

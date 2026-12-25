@@ -625,12 +625,15 @@ func buildReport(note string) map[string]interface{} {
 	}
 
 	// V1 (3.3.3): con l'invio automatico spento nessun report arriverà: "Spento" invece di "tra N ore"
+	// 3.3.4: trGo prende setMu: qui si legge solo la spunta sotto lucchetto e si traduce DOPO
+	// (prima "Invia una prova" con l'invio automatico spento bloccava Tasso per sempre).
 	prossimoReport := fmt.Sprintf(trGo("tra %d ore"), discordEvery())
 	setMu.Lock()
-	if !settings.DiscordOn {
+	discordAcceso := settings.DiscordOn
+	setMu.Unlock()
+	if !discordAcceso {
 		prossimoReport = trGo("Spento")
 	}
-	setMu.Unlock()
 	field := func(name, value string) map[string]interface{} {
 		return map[string]interface{}{"name": name, "value": value, "inline": true}
 	}
@@ -643,7 +646,9 @@ func buildReport(note string) map[string]interface{} {
 		field(diskIcon+" "+trGo("Disco ")+strings.TrimSuffix(envOr("SystemDrive", "C:"), "\\"), diskLine),
 		field("🌐 Internet", netLine),
 		field("⚙️ Modalità", modeName(mode)),
-		field("⏱️ Acceso da", uptimeText()),
+		// 3.3.4: GetTickCount64 conta dall'ultimo riavvio vero: con l'Avvio rapido di Windows "Arresta" non
+		// lo azzera, quindi "Acceso da" non era vero. L'etichetta dice quello che il numero misura.
+		field("⏱️ Dall'ultimo riavvio", uptimeText()),
 		field("🧹 Ultima pulizia", lastTxt),
 		field("🔁 Prossimo report", prossimoReport),
 	}
@@ -733,7 +738,9 @@ func sendDiscordStatus(note string) error {
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf(trGo("Discord ha rifiutato il messaggio (codice %d)"), resp.StatusCode)
 	}
-	updateSettings(func(s *Settings) { s.DiscordLast = time.Now().Format(time.RFC3339) })
+	quando := time.Now().Format(time.RFC3339)
+	updateSettings(func(s *Settings) { s.DiscordLast = quando })
+	emit("onDiscordInviato", map[string]interface{}{"quando": quando}) // 3.3.4: la data nelle Impostazioni si aggiorna subito
 	discordRiuscito()
 	return nil
 }
