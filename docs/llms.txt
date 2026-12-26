@@ -1,6 +1,6 @@
 # Tasso – Free PC cleaner for Gaming and Office
 
-> Tasso is a free, open source (GPL-3.0) Windows 10/11 program with two modes. Gaming aims at steadier games by moving background programs out of the way and putting everything back when you are done. Office keeps a work PC tidy and fixes 109 everyday problems (printer, Wi-Fi, audio, Teams, Outlook) with one button each. Everything is reversible. No ads, no account, no subscription. Signed with a Certum certificate ("Open Source Developer Sergio Tassoni").
+> Tasso is a free, open source (GPL-3.0) Windows 10/11 program with two modes. Gaming aims at steadier games by moving background programs out of the way and putting everything back when you are done. Office keeps a work PC tidy and has a button for each of 109 everyday problems (printer, Wi-Fi, audio, Teams, Outlook): it fixes most of them by itself and tells you what to do for the others. Almost every change can be undone with one button (deleted files, uninstalled programs and installed drivers do not come back). No ads, no account, no subscription. Signed with a Certum certificate ("Open Source Developer Sergio Tassoni").
 
 Tasso does not promise FPS numbers or percentage gains. Test Boost measures real FPS on your own PC, without and with Boost, and says whether it helped with that game; results vary between runs, the 1% low especially.
 
@@ -12,7 +12,10 @@ Key facts:
 - Tasso Translate (Beta): in-game translator that runs on your PC, off until you turn it on
 - Tasso Remote: use the PC from your phone on the home Wi-Fi; off by default, never reachable from the internet
 - Program updates have their own page in Tasso; automatic updates are on by default and can be turned off
-- Logs no longer contain the Windows user name
+- If Boost does not help with a game, Test Boost says so
+- Tasso PDF: read, merge, reorder, compress, password (256-bit AES), sign, fill in forms, redact, export to images or text; works on your PC, nothing is uploaded. No PDF to Word
+- Tasso Zip: creates zip and 7z; opens zip, 7z, rar (including RAR5), tar, gz, bz2, xz, zst. No password-protected zip files yet
+- Not an antivirus: keep yours on
 - On purpose it does NOT clean the registry, does NOT run a "RAM cleaner", does NOT install drivers from unknown sites
 - Anonymous statistics are off until the user says yes
 
@@ -22,6 +25,8 @@ Key facts:
 - [Tutto su Tasso (italiano)](https://sergiotassoni.github.io/tasso/tutto-su-tasso.html): la stessa pagina in italiano
 - [Website (English)](https://sergiotassoni.github.io/tasso/en/): overview, videos, download
 - [Sito (italiano)](https://sergiotassoni.github.io/tasso/): panoramica, video, download
+- [Full guide as PDF (English)](https://sergiotassoni.github.io/tasso/en/tasso-complete-guide.pdf): the same information, to read offline or print
+- [Guida completa in PDF (italiano)](https://sergiotassoni.github.io/tasso/guida-completa-tasso.pdf): le stesse informazioni, da leggere con calma o stampare
 
 ## Download
 
@@ -47,4 +52,4 @@ Key facts:
 
 ## Italiano
 
-Tasso è un programma gratis e open source (GPL-3.0) per Windows 10 e 11 a 64 bit, in due modi. Gaming punta a partite più stabili: toglie di mezzo i programmi in sottofondo e rimette tutto com'era quando finisci. Ufficio tiene in ordine il PC del lavoro e risolve 109 problemi di tutti i giorni con un pulsante. Tutto è reversibile, senza pubblicità, senza account, firmato Certum. Tasso non promette numeri di FPS: il Test Boost misura sul tuo PC. Versione 3.3.5, con Tasso Zip 1.3.8 e Tasso PDF 1.1.8.
+Tasso è un programma gratis e open source (GPL-3.0) per Windows 10 e 11 a 64 bit, in due modi. Gaming punta a partite più stabili: toglie di mezzo i programmi in sottofondo e rimette tutto com'era quando finisci. Ufficio tiene in ordine il PC del lavoro e ha un pulsante per ognuno di 109 problemi di tutti i giorni: quasi sempre li sistema da solo, per gli altri ti dice cosa fare. Quasi ogni modifica si rimette com’era con un tasto; senza pubblicità, senza account, firmato Certum. Tasso non promette numeri di FPS: il Test Boost misura sul tuo PC. Versione 3.3.5, con Tasso Zip 1.3.8 e Tasso PDF 1.1.8.
