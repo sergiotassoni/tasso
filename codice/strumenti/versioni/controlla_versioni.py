@@ -22,7 +22,6 @@ rows=[('Tasso main.go appVersion',g(f'{T}/main.go',r'const appVersion = "([^"]+)
  ('Tasso make_manual.py',g(f'{T}/manuale/make_manual.py',r"'Versione ([0-9.]+)")),
  ('Tasso make_manual_en.py',g(f'{T}/manuale/make_manual_en.py',r"'Version ([0-9.]+)")),
  ('Tasso index.html scheda Novità',g(f'{T}/ui/index.html',r'<h3>Novità della ([0-9.]+)</h3>')),
- ('Tasso en.json Novità Zip/PDF',g(f'{T}/i18n/en.json',r'"Tasso Zip ([0-9.]+ e Tasso PDF [0-9.]+)"')),
  ('Setup .syso',syso(f'{S}/risorse/setup/rsrc_windows_amd64.syso')),
  ('Disinstalla .syso',syso(f'{S}/risorse/disinstalla/rsrc_windows_amd64.syso')),
  ('Setup LEGGIMI Zip',g(f'{S}/LEGGIMI.txt',r'Tasso Zip ([0-9.]+)')),('Setup LEGGIMI PDF',g(f'{S}/LEGGIMI.txt',r'Tasso PDF ([0-9.]+)')),
@@ -36,7 +35,7 @@ for n,v in rows:
     nota=''
     if ATT and not n.startswith('VERSION'):
         t,z,p=ATT
-        if n.startswith('Tasso en.json'): att='%s e Tasso PDF %s'%(z,p)
+        if False: pass  # dalla 3.3.5 le Novità non nominano Zip e PDF
         elif n.startswith(('Tasso','Setup .syso','Disinstalla')): att=t
         elif n.startswith(('Zip','Setup LEGGIMI Zip')): att=z
         else: att=p

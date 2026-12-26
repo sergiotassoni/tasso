@@ -240,6 +240,13 @@ func safeName(s string) string {
 // loadBoost legge lo stato salvato. boost.json si può modificare senza essere amministratore:
 // tengo solo valori ammessi. Chiamare con bMu preso.
 func loadBoost() *boostState {
+	if bState != nil && boostOccupato.Load() && time.Since(boostRiletto) > 3*time.Second { // 3.3.5: era occupato all'avvio
+		boostRiletto = time.Now()
+		if _, err := leggiFileApp(boostFile()); err == nil {
+			boostSolaLettura.Store(false)
+			bState = nil // quello vero, adesso che si legge
+		}
+	}
 	if bState != nil {
 		return bState
 	}
@@ -365,6 +372,43 @@ func oraAccessoDaWTSINFO(b []byte, adesso time.Time) time.Time {
 	return logon
 }
 
+// sessioneDavanti (3.3.5): questo account è quello che si vede sullo schermo. Con "Cambia utente" il PC lo sta
+// usando un altro account: la pulizia programmata aspetta, come con un gioco. Se Windows non lo dice: sì.
+func sessioneDavanti() bool {
+	if pWTSQuerySession.Find() != nil {
+		return true
+	}
+	const wtsConnectState = 8
+	var buf *byte
+	var n uint32
+	r, _, _ := pWTSQuerySession.Call(0, uintptr(0xFFFFFFFF), wtsConnectState, uintptr(unsafe.Pointer(&buf)), uintptr(unsafe.Pointer(&n)))
+	if r == 0 || buf == nil {
+		return true
+	}
+	defer pWTSFreeMemory.Call(uintptr(unsafe.Pointer(buf)))
+	if n < 4 || *(*uint32)(unsafe.Pointer(buf)) == windows.WTSActive {
+		return true
+	}
+	return !altraSessioneAttiva()
+}
+
+// altraSessioneAttiva: qualcun altro sta usando il PC. Con il Desktop remoto scollegato questa sessione non è
+// davanti, ma il PC è libero.
+func altraSessioneAttiva() bool {
+	var info *windows.WTS_SESSION_INFO
+	var n uint32
+	if windows.WTSEnumerateSessions(0, 0, 1, &info, &n) != nil || info == nil {
+		return true // non si sa: per prudenza si aspetta, come prima
+	}
+	defer windows.WTSFreeMemory(uintptr(unsafe.Pointer(info)))
+	for _, s := range unsafe.Slice(info, n) {
+		if s.State == windows.WTSActive {
+			return true
+		}
+	}
+	return false
+}
+
 // oraAccessoWindows: quando sei entrato in Windows in questa sessione (zero se non si sa).
 func oraAccessoWindows() time.Time {
 	if pWTSQuerySession.Find() != nil {
@@ -430,6 +474,15 @@ func boostNoGiocoTesto(gioco string) string {
 // boostSolaLettura: boost.json cera ma non si è potuto controllare: non lo sovrascrivo.
 var boostSolaLettura atomic.Bool
 
+// boostOccupato (3.3.5): sola lettura solo perché il file era occupato: alla prossima loadBoost si riprova.
+var boostOccupato atomic.Bool
+
+// boostRiletto: ultima prova di rileggere un boost.json occupato (con bMu preso).
+var boostRiletto time.Time
+
+// boostPausaLettura: quanto aspettare fra una prova e l'altra con boost.json occupato.
+var boostPausaLettura = 200 * time.Millisecond
+
 // saveBoost scrive boost.json. P11 (3.3.3, E5-2): false = non si è scritto (disco pieno, file che non
 // si è potuto controllare): chi sta per cambiare Windows si ferma prima.
 func saveBoost() bool {
@@ -487,6 +540,7 @@ func scriviBoostSicuro(path string, b []byte) error {
 // leggiBoostGrezzo: boost.json così com'è; se manca o è rovinato uso la copia di prima (boost.json.bak).
 // Un file rovinato lo tengo da parte (boost.json.rotto) invece di ripartire da zero in silenzio.
 func leggiBoostGrezzo(path string) *boostState {
+	boostOccupato.Store(false)
 	for i, p := range []string{path, path + ".bak"} {
 		b, err := leggiFileApp(p)
 		for n := 0; n < 3 && errors.Is(err, errNonVerificato); n++ {
@@ -497,6 +551,17 @@ func leggiBoostGrezzo(path string) *boostState {
 			// non so se è un collegamento: non lo uso, ma non lo sovrascrivo nemmeno (dentro c'è
 			// cosa rimettere dopo il Boost)
 			boostSolaLettura.Store(true)
+			return &boostState{}
+		}
+		// 3.3.5: il file c'è ma per ora non si apre (antivirus, backup): aspetto, e se non si libera non uso la
+		// copia di prima (è più vecchia: direbbe "Boost spento") e non ci scrivo sopra; loadBoost lo rilegge
+		for n := 0; i == 0 && n < 10 && err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink); n++ {
+			time.Sleep(boostPausaLettura)
+			b, err = leggiFileApp(p)
+		}
+		if i == 0 && err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) {
+			boostSolaLettura.Store(true)
+			boostOccupato.Store(true)
 			return &boostState{}
 		}
 		if err != nil {
@@ -703,6 +768,15 @@ func boostCmdsOff() int {
 	setMu.Unlock()
 	n := 0
 	for _, id := range cmds {
+		if active[id] && profiloTiene(id) {
+			// 3.3.5: è fra le scelte del Profilo gioco acceso: resta, e la rimette lui quando si spegne
+			bMu.Lock()
+			s := loadBoost()
+			s.Cmds = removeStr(s.Cmds, id)
+			saveBoost()
+			bMu.Unlock()
+			continue
+		}
 		ok := true
 		if active[id] { // se "Rimetti com'era" generale l'ha già spento, non lo tocco
 			ok = strings.HasPrefix(gamingSet(id, false), "ok:")
@@ -873,8 +947,16 @@ func boostOnOpt(prova bool) ([]string, bool) {
 			return []string{boostNoGiocoTesto(g)}, false
 		}
 	}
+	// 3.3.5: la modalità si legge quando nessuno la sta cambiando (la fine di una partita, o tu un attimo fa): se no
+	// il Boost crede Gaming già accesa e un momento dopo torna Normale
+	scelta := modoScelte.Load()
+	aspettaModoGioco(3 * time.Minute)
+	aspettaModoFermo()
 	bOpMu.Lock()
 	defer bOpMu.Unlock()
+	if modoScelte.Load() != scelta { // mentre aspettavo hai scelto Normale, Film, Silenziosa o "Rimetti tutto": vale quella
+		return []string{modipc.MsgInCorso}, false
+	}
 	setMu.Lock()
 	paused, mode, ufficio := settings.Paused, settings.Mode, settings.Profile == "ufficio"
 	setMu.Unlock()
@@ -914,7 +996,7 @@ func boostOnOpt(prova bool) ([]string, bool) {
 		}
 	}
 	if onBattery() {
-		msgs = append(msgs, "Sei a batteria: lascio il risparmio energetico. Collega il caricatore per avere tutta la potenza.")
+		msgs = append(msgs, "Sei a batteria: lascio il risparmio energetico. Per avere tutta la potenza collega il caricatore, poi spegni e riaccendi il Boost.")
 	} else if mode != "gaming" && mode != "fps" {
 		prev := mode
 		if _, ok := modeScripts[prev]; !ok && prev != "originale" {
@@ -979,12 +1061,46 @@ func boostOnOpt(prova bool) ([]string, bool) {
 	return msgs, true
 }
 
+// modoScelte (3.3.5): cresce a ogni scelta a mano che toglie il Boost (una modalità non per giocare, "Rimetti tutto").
+// Un Boost premuto prima e ancora in attesa non si accende sopra.
+var modoScelte atomic.Int64
+
+// aspettaModoFermo: aspetta che finisca il cambio di modalità in corso.
+func aspettaModoFermo() {
+	modeMu.Lock()
+	defer modeMu.Unlock()
+}
+
+// boostTieneModo (3.3.5): finita una partita con il Boost acceso a mano, che aveva trovato la modalità per giocare
+// già messa: resta, e la modalità di prima (back) passa al Boost. Anche spegnendo il Profilo gioco. false = la rimette subito chi chiama.
+func boostTieneModo(back, cur string) bool {
+	if back == "gaming" || back == "fps" || (cur != "gaming" && cur != "fps") || onBattery() {
+		return false
+	}
+	bMu.Lock()
+	defer bMu.Unlock()
+	s := loadBoost()
+	if !s.On {
+		return false
+	}
+	if s.PrevMode != "" {
+		return true // la modalità di prima ce l'ha già (Boost premuto prima che Tasso notasse il gioco)
+	}
+	s.PrevMode, s.PrevSempre = back, false
+	if !saveBoost() {
+		s.PrevMode = ""
+		return false
+	}
+	return true
+}
+
 // restoreBoostMode rimette la modalità di prima, se l'ha cambiata il Boost e non l'hai cambiata tu.
 // fatto: la modalità è stata rimessa; fallito: andava rimessa ma setMode non ci è riuscito.
 func restoreBoostMode(prev string, sempre bool) (fatto, fallito bool) {
 	if prev == "" {
 		return false, false
 	}
+	prev = profiloTieneModo(prev) // 3.3.5: col Profilo gioco acceso la modalità è la sua
 	setMu.Lock()
 	cur, target, before := settings.Mode, settings.GameTarget, settings.ModeBeforeGame
 	setMu.Unlock()
@@ -997,6 +1113,13 @@ func restoreBoostMode(prev string, sempre bool) (fatto, fallito bool) {
 	// una modalità scelta a mano nel frattempo (es. Silenziosa) resta.
 	if modipc.RimettiDopoBoost(cur, target, prev, sempre) {
 		ok := setModeBoost(prev)
+		if ok && before == "" && target != "" {
+			updateSettings(func(st *Settings) { // lasciata da endGameMode con FPS: non serve più
+				if st.ModeBeforeGame == "" {
+					st.GameTarget = ""
+				}
+			})
+		}
 		return ok, !ok
 	}
 	return false, false
@@ -1152,6 +1275,8 @@ func boostOffForOffice() {
 	bMu.Lock()
 	s := loadBoost()
 	need := s.On || bGame != "" || len(bClosed) > 0 || boostPiuDaRimettere(s)
+	// 3.3.5: Test Boost interrotto in un giro "senza": Boost spento, regolazioni e mouse ancora cambiati
+	need = need || (len(s.Cmds) > 0 && !s.Auto) || s.Mouse != nil
 	bMu.Unlock()
 	if !need {
 		return
@@ -1201,6 +1326,9 @@ func boostDaRimettereAllUscita(acceso, partitaAuto, programmiChiusi, modalitaDaR
 	return acceso || partitaAuto || programmiChiusi || modalitaDaRimettere
 }
 
+// nonSchermoIntero: il desktop e la schermata di blocco (Win+L) coprono tutto ma non sono un gioco né un film.
+var nonSchermoIntero = map[string]bool{"explorer.exe": true, "lockapp.exe": true, "logonui.exe": true}
+
 // primoPianoSchermoIntero: la finestra davanti copre tutto il suo schermo (gioco a schermo intero o
 // senza bordi, video a schermo intero...). Il desktop e Esplora file non contano.
 func primoPianoSchermoIntero() bool {
@@ -1210,7 +1338,7 @@ func primoPianoSchermoIntero() bool {
 	}
 	var pid uint32
 	pGetWindowPid.Call(h, uintptr(unsafe.Pointer(&pid)))
-	if pid == 0 || pid == windows.GetCurrentProcessId() || strings.EqualFold(filepath.Base(processPath(pid)), "explorer.exe") {
+	if pid == 0 || pid == windows.GetCurrentProcessId() || nonSchermoIntero[strings.ToLower(filepath.Base(processPath(pid)))] {
 		return false
 	}
 	mon, _, _ := pMonitorFromWindow.Call(h, 2) // MONITOR_DEFAULTTONEAREST
@@ -2287,6 +2415,26 @@ func bindBoost(w webview2.WebView) {
 		return openVendorPage(id)
 	})
 	boostAutoMigra() // il Boost automatico non c'è più nella finestra: se era acceso lo spengo, in silenzio
+	boostRecuperoAvvio()
+	if boostOccupato.Load() {
+		// 3.3.5: boost.json era occupato (antivirus): appena si legge rifaccio il recupero, se no resterebbe tutto cambiato
+		go func() {
+			defer guard("boost.go:recupero-dopo")
+			for i := 0; i < 120 && boostOccupato.Load(); i++ {
+				time.Sleep(5 * time.Second)
+				bMu.Lock()
+				loadBoost()
+				bMu.Unlock()
+			}
+			if !boostOccupato.Load() {
+				boostRecuperoAvvio()
+			}
+		}()
+	}
+}
+
+// boostRecuperoAvvio: rimette quello che un Boost di prima (PC spento, Tasso chiuso male) ha lasciato cambiato.
+func boostRecuperoAvvio() {
 	bMu.Lock()
 	st := loadBoost()
 	auto, manual := st.Auto, st.On

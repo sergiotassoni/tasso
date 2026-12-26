@@ -393,7 +393,11 @@ var (
 	micMuMuti      sync.Mutex
 	micMutiDaTasso map[string]bool
 	micMutiLetti   bool // micMutiDaTasso già preso da settings.json (una volta sola)
-	errMicSparito  = errors.New("microfono staccato")
+	// micDaRidare (3.3.5): microfoni messi muti da Tasso che al momento di riaccenderli erano staccati (o Windows
+	// ha rifiutato): il muto resta in Windows, quindi si riaccendono appena si ricollegano. In settings.json
+	// stanno in MicMuti con "+" davanti.
+	micDaRidare   = map[string]bool{}
+	errMicSparito = errors.New("microfono staccato")
 )
 
 // micMutiCarica: con micMuMuti preso. Dopo un riavvio di Tasso riprende gli ID salvati.
@@ -408,7 +412,9 @@ func micMutiCarica() {
 	if len(ids) > 0 && micMutiDaTasso == nil {
 		micMutiDaTasso = map[string]bool{}
 		for _, id := range ids {
-			if id != "" {
+			if resto, ok := strings.CutPrefix(id, "+"); ok {
+				micDaRidare[resto] = true
+			} else if id != "" {
 				micMutiDaTasso[id] = true
 			}
 		}
@@ -433,7 +439,33 @@ func micMutiElenco() []string {
 	for id := range micMutiDaTasso {
 		ids = append(ids, id)
 	}
+	for id := range micDaRidare {
+		ids = append(ids, "+"+id)
+	}
 	return ids
+}
+
+// micRidai: se c'è un microfono da riaccendere, audioMic lo riaccende appena è collegato.
+func micRidai() {
+	micMuMuti.Lock()
+	micMutiCarica()
+	n := len(micDaRidare)
+	micMuMuti.Unlock()
+	if n > 0 {
+		_, _ = audioMic(-1)
+	}
+}
+
+// micChiResta (3.3.5): dopo "riaccendi", dei microfoni messi muti da Tasso (da) quelli ancora da riaccendere:
+// i non presenti e quelli che Windows ha rifiutato.
+func micChiResta(da, riaccesi map[string]bool) []string {
+	var l []string
+	for id := range da {
+		if id != "" && !riaccesi[id] {
+			l = append(l, id)
+		}
+	}
+	return l
 }
 
 // micSparito: Windows dice che il dispositivo non c'è più (staccato proprio adesso):
@@ -503,6 +535,32 @@ func audioMic(imposta int) (bool, error) {
 			hr, _, _ := syscall.SyscallN(metodo(v, 14), uintptr(v), uintptr(muto), uintptr(unsafe.Pointer(&ctx)))
 			return hr
 		}
+		// 3.3.5: ricollegato un microfono rimasto muto da prima: lo riaccendo (prima di tutto: con imposta 1
+		// torna muto insieme agli altri, e resta segnato)
+		micMuMuti.Lock()
+		micMutiCarica()
+		var ridati []string
+		for _, m := range vols {
+			if !micDaRidare[m.id] {
+				continue
+			}
+			if imposta < 0 && len(micMutiDaTasso) > 0 {
+				// "Microfono spento" è acceso adesso: resta muto, e torna insieme agli altri
+				delete(micDaRidare, m.id)
+				micMutiDaTasso[m.id] = true
+				ridati = append(ridati, m.id)
+				continue
+			}
+			if hr := metti(m.v, 0); hrOK(hr) {
+				delete(micDaRidare, m.id)
+				ridati = append(ridati, m.id)
+			}
+		}
+		idsRidati := micMutiElenco()
+		micMuMuti.Unlock()
+		if len(ridati) > 0 {
+			micMutiSalva(idsRidati)
+		}
 		switch imposta {
 		case 1:
 			// solo quelli accesi; se Windows ne rifiuta uno, quelli già cambiati tornano accesi: mai mezzi muti
@@ -554,9 +612,19 @@ func audioMic(imposta int) (bool, error) {
 			da := micMutiDaTasso
 			micMutiDaTasso = nil
 			micMuMuti.Unlock()
-			if len(da) > 0 {
-				micMutiSalva(nil)
-			}
+			daTasso, riaccesi := da, map[string]bool{}
+			defer func() {
+				if len(daTasso) == 0 {
+					return
+				}
+				micMuMuti.Lock()
+				for _, id := range micChiResta(daTasso, riaccesi) {
+					micDaRidare[id] = true
+				}
+				ids := micMutiElenco()
+				micMuMuti.Unlock()
+				micMutiSalva(ids)
+			}()
 			presenti := 0
 			for _, m := range vols {
 				if da[m.id] {
@@ -578,7 +646,9 @@ func audioMic(imposta int) (bool, error) {
 				if !da[m.id] {
 					continue
 				}
-				if hr := metti(m.v, 0); !hrOK(hr) && !micSparito(hr) {
+				if hr := metti(m.v, 0); hrOK(hr) {
+					riaccesi[m.id] = true
+				} else if !micSparito(hr) {
 					rifiutato = hr
 				}
 			}

@@ -26,7 +26,7 @@ var browserChiudibili = map[string]string{
 // appChiudibili: gli stessi nomi di $AppCaches e $gcApps in steps.go (il test controlla che coincidano).
 var appChiudibili = map[string][]string{
 	"Discord": {"Discord.exe"}, "Discord PTB": {"DiscordPTB.exe"}, "Discord Canary": {"DiscordCanary.exe"},
-	"Teams": {"Teams.exe", "ms-teams.exe", "msteams.exe"}, "Spotify": {"Spotify.exe"},
+	"Teams": {"Teams.exe", "ms-teams.exe", "msteams.exe"}, "Slack": {"slack.exe"}, "Spotify": {"Spotify.exe"},
 	"Steam": {"steam.exe", "steamwebhelper.exe"}, "Epic Games": {"EpicGamesLauncher.exe"},
 	"Battle.net": {"Battle.net.exe"}, "EA app": {"EADesktop.exe"},
 	"Ubisoft Connect": {"UbisoftConnect.exe", "upc.exe"}, "GOG Galaxy": {"GalaxyClient.exe"},
@@ -34,7 +34,7 @@ var appChiudibili = map[string][]string{
 
 // chiudiAppSpegni: senza finestre non hanno niente da salvare, quindi si possono spegnere del tutto. I launcher no:
 // possono avere un gioco che si scarica.
-var chiudiAppSpegni = []string{"Discord", "Discord PTB", "Discord Canary", "Teams", "Spotify"}
+var chiudiAppSpegni = []string{"Discord", "Discord PTB", "Discord Canary", "Teams", "Slack", "Spotify"}
 
 const (
 	chiudiFinestreMax = 15 * time.Second // per tutti insieme: poi chi ha ancora una finestra resta aperto
@@ -79,6 +79,9 @@ func finestreChiudibili(nome string) []uintptr {
 	return out
 }
 
+// chiInChiamata: i programmi che usano adesso microfono o webcam (finto nel test).
+var chiInChiamata = boostInChiamata
+
 // aspettaChiusi aspetta al massimo max e risponde con i nomi per cui vivo è ancora vero.
 func aspettaChiusi(nomi []string, max time.Duration, vivo func(string) bool) []string {
 	for fine := time.Now().Add(max); ; time.Sleep(300 * time.Millisecond) {
@@ -94,12 +97,22 @@ func aspettaChiusi(nomi []string, max time.Duration, vivo func(string) bool) []s
 // inChiamata: un programma sta usando il microfono: Teams e Discord restano aperti, la chiamata non cade.
 func chiudiProgrammi(nomi []string, inGioco, inChiamata bool) []string {
 	aperti, chiesti := []string{}, []string{}
+	usano := map[string]bool{}
+	if inChiamata {
+		usano = chiInChiamata()
+	}
 	var finestre []uintptr // prima l'elenco di tutte, poi le chiudo: una finestra che si chiude intanto non cambia l'elenco
 	for _, n := range nomi {
 		if len(exeChiudibili(n)) == 0 || slices.Contains(chiesti, n) || slices.Contains(aperti, n) {
 			continue
 		}
 		if inChiamata && (n == "Teams" || strings.HasPrefix(n, "Discord")) {
+			aperti = append(aperti, n)
+			continue
+		}
+		// 3.3.5: una riunione nel browser (Meet, Teams dal sito) usa il microfono o la webcam dal browser: resta aperto
+		// (e lo stesso per Slack e per ogni programma che sta usando il microfono)
+		if inChiamata && slices.ContainsFunc(exeChiudibili(n), func(e string) bool { return usano[strings.ToLower(e)] }) {
 			aperti = append(aperti, n)
 			continue
 		}

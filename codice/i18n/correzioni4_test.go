@@ -80,7 +80,10 @@ func TestCorrezioni4GuardiaRiunioneModalita(t *testing.T) {
 		t.Error("riunionePrendi: con una modalità scelta a mano in corso la riunione non parte")
 	}
 	o := asmFile(t, "steps_office3.go")
-	g := corpo4(t, o, "func officeGuardia(")
+	if !strings.Contains(corpo4(t, o, "func officeGuardia("), "fineRiunione(perche)") {
+		t.Error("la guardia spegne la riunione con fineRiunione")
+	}
+	g := corpo4(t, o, "func fineRiunione(")
 	i, j, k := strings.Index(g, "riunioneModo.RiunioneInizia()"), strings.Index(g, "Fine-Riunione '\"+perche"), strings.Index(g, "riunioneModo.RiunioneFine()")
 	// correzioni-5: RiunioneFine in defer (prima dello script nel testo, dopo nell'esecuzione)
 	if d := strings.Index(g, "defer riunioneModo.RiunioneFine()"); d > i && d < j {

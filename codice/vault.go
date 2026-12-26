@@ -23,10 +23,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unsafe"
@@ -50,6 +54,12 @@ type vaultEntry struct {
 	Win  string `json:"win,omitempty"`
 	Seq  string `json:"seq,omitempty"`
 	Keys bool   `json:"keys,omitempty"`
+	// Prima (3.3.5): la password che c'era prima di "Usa e salva" su questa voce. Se il sito non
+	// accetta quella nuova, si può ancora copiare la vecchia da "Modifica".
+	Prima string `json:"prima,omitempty"`
+	// Vecchie: quelle ancora prima (al massimo 4, la più nuova davanti): due "Usa e salva" di fila rifiutati dal
+	// sito non devono far perdere la password che vale ancora.
+	Vecchie []string `json:"vecchie,omitempty"`
 }
 
 type vaultFile struct {
@@ -267,11 +277,19 @@ func vaultWrite(items []vaultEntry, salt, key []byte) error {
 // prima (portachiavi.dat.bak), che ha lo stesso PIN. Con il PIN sbagliato non prova la copia.
 func vaultRead(pin string) ([]vaultEntry, []byte, []byte, error) {
 	items, key, salt, err := vaultReadFile(vaultPath(), pin)
-	if err == nil || errors.Is(err, errWrongPIN) || !fileExists(vaultPath()+".bak") {
+	// 3.3.5: il file c'è ma un altro programma (antivirus, copia di sicurezza) lo tiene occupato: non è
+	// rovinato. Riprovo per poco più di un secondo e, se resta occupato, lo dico. Prima si apriva in
+	// silenzio la copia di prima, senza l'ultima password, e dopo due salvataggi quella era persa.
+	for i := 0; i < 8 && (errors.Is(err, errVaultOccupato) || errors.Is(err, errVaultIlleggibile)); i++ {
+		time.Sleep(150 * time.Millisecond)
+		items, key, salt, err = vaultReadFile(vaultPath(), pin)
+	}
+	if err == nil || errors.Is(err, errWrongPIN) || errors.Is(err, errVaultOccupato) || !fileExists(vaultPath()+".bak") {
 		return items, key, salt, err
 	}
 	if i2, k2, s2, err2 := vaultReadFile(vaultPath()+".bak", pin); err2 == nil {
 		scriviAvvio("portachiavi: file rovinato, aperta la copia di prima (.bak)")
+		emit("onVaultFill", map[string]interface{}{"msg": msgVaultCopia})
 		return i2, k2, s2, nil
 	} else if errors.Is(err2, errWrongPIN) {
 		return nil, nil, nil, err2
@@ -282,6 +300,12 @@ func vaultRead(pin string) ([]vaultEntry, []byte, []byte, error) {
 func vaultReadFile(path, pin string) ([]vaultEntry, []byte, []byte, error) {
 	enc, err := leggiFileApp(path)
 	if err != nil {
+		if errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION) {
+			return nil, nil, nil, errVaultOccupato
+		}
+		if fileExists(path) { // il file c'è ma non si legge per un guasto (disco, permessi): vale la copia di prima
+			return nil, nil, nil, errVaultIlleggibile
+		}
 		return nil, nil, nil, errors.New("Portachiavi non trovato.")
 	}
 	raw, err := unprotect(enc)
@@ -316,7 +340,13 @@ func vaultReadFile(path, pin string) ([]vaultEntry, []byte, []byte, error) {
 	return items, key, vf.Salt, nil
 }
 
-var errWrongPIN = errors.New("PIN sbagliato.")
+var (
+	errWrongPIN         = errors.New("PIN sbagliato.")
+	errVaultIlleggibile = errors.New("Il file del portachiavi è rovinato.")
+	errVaultOccupato    = errors.New("Il file del portachiavi è occupato da un altro programma: riprova tra poco.")
+)
+
+const msgVaultCopia = "Il file del portachiavi era rovinato: ho aperto la copia di prima. Controlla l'ultima password che hai aggiunto o cambiato: potrebbe mancare."
 
 func vaultLocked() bool {
 	if vaultKey == nil {
@@ -345,7 +375,7 @@ func vaultTouch() {
 		}
 		vaultMu.Unlock()
 		if closed {
-			emit("onVaultLocked", nil)
+			emit("onVaultLocked", map[string]interface{}{"motivo": "tempo"})
 		}
 	})
 }
@@ -434,7 +464,8 @@ func vaultLock() string {
 
 // vaultChiudiEAvvisa: fin331-10, chiude il portachiavi se è aperto (X della finestra, PC bloccato
 // con Win+L) e lo dice alla pagina, che si svuota.
-func vaultChiudiEAvvisa() {
+// motivo: "blocco" (Windows bloccato) o "x" (finestra chiusa), per dire la cosa giusta (3.3.5).
+func vaultChiudiEAvvisa(motivo string) {
 	vaultMu.Lock()
 	aperto := vaultKey != nil
 	if aperto {
@@ -442,7 +473,7 @@ func vaultChiudiEAvvisa() {
 	}
 	vaultMu.Unlock()
 	if aperto {
-		emit("onVaultLocked", nil)
+		emit("onVaultLocked", map[string]interface{}{"motivo": motivo})
 	}
 }
 
@@ -553,7 +584,7 @@ func vaultList() map[string]interface{} {
 		list = append(list, map[string]interface{}{
 			"id": e.ID, "site": e.Site, "user": e.User, "note": e.Note, "changed": e.Changed,
 			"strength": pwStrength(e.Pw), "reused": seen[e.Pw] > 1, "len": len([]rune(e.Pw)),
-			"web": e.Web, "win": e.Win, "seq": e.Seq, "keys": e.Keys, "dup": doppie[chiaveDoppia(e)] > 1,
+			"web": e.Web, "win": e.Win, "seq": e.Seq, "keys": e.Keys, "dup": doppie[chiaveDoppia(e)] > 1, "prima": len(e.passate()),
 		})
 	}
 	vtMetaDa(vaultItems)
@@ -607,24 +638,30 @@ func vaultSave(e vaultEntry) string {
 
 // vaultSalva: il salvataggio vero (anche dalla finestrella "Salva questo account" e da "Crea password").
 func vaultSalva(e vaultEntry) string {
+	_, r := vaultSalvaID(e)
+	return r
+}
+
+// vaultSalvaID: come vaultSalva, e dice anche l'ID della voce salvata.
+func vaultSalvaID(e vaultEntry) (string, string) {
 	e.Site, e.User, e.Note = strings.TrimSpace(e.Site), strings.TrimSpace(e.User), strings.TrimSpace(e.Note)
 	e.Web, e.Win, e.Seq = strings.TrimSpace(e.Web), strings.TrimSpace(e.Win), strings.TrimSpace(e.Seq)
 	if e.Site == "" {
-		return "Scrivi almeno il nome del sito o del programma."
+		return "", "Scrivi almeno il nome del sito o del programma."
 	}
 	if len(e.Site) > 200 || len(e.User) > 200 || len(e.Pw) > 500 || len(e.Note) > 2000 || len(e.Web) > 500 || len(e.Win) > 200 || len(e.Seq) > 300 {
-		return "Testo troppo lungo."
+		return "", "Testo troppo lungo."
 	}
 	if strings.ToUpper(strings.ReplaceAll(e.Seq, " ", "")) == autotipo.SequenzaBase {
 		e.Seq = "" // quella di base non la salvo: se un giorno cambia, vale anche per questa voce
 	}
 	if _, err := autotipo.LeggiSequenza(e.Seq); err != nil {
-		return err.Error()
+		return "", err.Error()
 	}
 	vaultMu.Lock()
 	defer vaultMu.Unlock()
 	if vaultLocked() {
-		return "locked"
+		return "", "locked"
 	}
 	e.Changed = time.Now().Format("2006-01-02")
 	items := append([]vaultEntry(nil), vaultItems...)
@@ -637,11 +674,72 @@ func vaultSalva(e vaultEntry) string {
 		if e.Pw == "" {
 			e.Pw = items[i].Pw // campo lasciato vuoto in modifica = password invariata
 		}
+		if e.Prima == "" {
+			e.Prima = items[i].Prima // la pagina non la conosce: resta
+		}
+		if e.Vecchie == nil {
+			e.Vecchie = items[i].Vecchie
+		}
 		items[i] = e
 	} else {
-		return "Voce non trovata."
+		return "", "Voce non trovata."
 	}
 	if err := vaultWrite(items, vaultSalt, vaultKey); err != nil {
+		return "", "Non riesco a salvare."
+	}
+	vaultItems = items
+	return e.ID, "ok"
+}
+
+// passate: le password di prima di questa voce, dalla più nuova.
+func (e vaultEntry) passate() []string {
+	if e.Prima == "" {
+		return nil
+	}
+	return append([]string{e.Prima}, e.Vecchie...)
+}
+
+// cambiaPassword mette pw nella voce e tiene quella di adesso (e le ultime prima) in "passate".
+func (e *vaultEntry) cambiaPassword(pw string) {
+	var l []string
+	for _, p := range append([]string{e.Pw}, e.passate()...) {
+		if p != "" && p != pw && !slices.Contains(l, p) && len(l) < 5 {
+			l = append(l, p)
+		}
+	}
+	e.Pw, e.Prima, e.Vecchie = pw, "", nil
+	if len(l) > 0 {
+		e.Prima, e.Vecchie = l[0], l[1:]
+	}
+}
+
+// vaultVoce: una copia della voce con quell'ID.
+func vaultVoce(id string) (vaultEntry, bool) {
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	if vaultLocked() {
+		return vaultEntry{}, false
+	}
+	if i := vaultFind(id); i >= 0 {
+		return vaultItems[i], true
+	}
+	return vaultEntry{}, false
+}
+
+// vaultRimetti: rimette la voce com'era (password compresa), dopo un "Usa e salva" non riuscito.
+func vaultRimetti(e vaultEntry) string {
+	vaultMu.Lock()
+	defer vaultMu.Unlock()
+	if vaultLocked() {
+		return "locked"
+	}
+	i := vaultFind(e.ID)
+	if i < 0 {
+		return "Voce non trovata."
+	}
+	items := append([]vaultEntry(nil), vaultItems...)
+	items[i] = e
+	if vaultWrite(items, vaultSalt, vaultKey) != nil {
 		return "Non riesco a salvare."
 	}
 	vaultItems = items
@@ -694,6 +792,12 @@ func vaultCopy(id, what string) string {
 	txt := vaultItems[i].User
 	if what == "pw" {
 		txt = vaultItems[i].Pw
+	} else if n, ok := strings.CutPrefix(what, "prima"); ok { // "prima0" = l'ultima, "prima1" = quella ancora prima...
+		p := vaultItems[i].passate()
+		k, _ := strconv.Atoi(n)
+		if txt = ""; k >= 0 && k < len(p) {
+			txt = p[k]
+		}
 	}
 	vaultMu.Unlock()
 	if txt == "" {
@@ -715,16 +819,42 @@ func copySecret(txt string, autoClear bool) string {
 		return "Non riesco a usare gli appunti."
 	}
 	if autoClear {
-		go func() {
-			defer guard("vault.go:509")
-			time.Sleep(30 * time.Second)
-			if r, _, _ := pClipSeq.Call(); uint32(r) == seq {
-				clearClipboard()
-			}
-		}()
+		pulisciAppuntiDopo(seq, 30*time.Second)
 	}
 	return "ok"
 }
+
+// appuntiSegreti: il numero degli appunti dell'ultima password copiata, ancora da cancellare (0 = niente).
+var appuntiSegreti atomic.Uint32
+
+// pulisciAppuntiDopo cancella la password dagli appunti dopo d, se c'è ancora quella (il numero degli
+// appunti cambia a ogni copia).
+func pulisciAppuntiDopo(seq uint32, d time.Duration) {
+	appuntiSegreti.Store(seq)
+	go func() {
+		defer guard("vault.go:pulisciAppuntiDopo")
+		time.Sleep(d)
+		for i := 0; i < 120 && !pulisciAppunti(seq); i++ { // un altro programma tiene gli appunti: riprovo
+			time.Sleep(time.Second)
+		}
+	}()
+}
+
+// pulisciAppunti: false = la password c'è ancora (gli appunti erano occupati).
+func pulisciAppunti(seq uint32) bool {
+	if seq == 0 {
+		return true
+	}
+	if r, _, _ := pClipSeq.Call(); uint32(r) == seq && !clearClipboard() {
+		return false
+	}
+	appuntiSegreti.CompareAndSwap(seq, 0)
+	return true
+}
+
+// pulisciAppuntiAllUscita (3.3.5): Tasso si chiude prima dei 20-30 secondi: la password copiata non
+// deve restare negli appunti.
+func pulisciAppuntiAllUscita() { pulisciAppunti(appuntiSegreti.Load()) }
 
 func vaultChangePIN(oldPin, newPin string) string {
 	if !validPIN(newPin) {
@@ -735,10 +865,12 @@ func vaultChangePIN(oldPin, newPin string) string {
 	if vaultLocked() {
 		return "locked"
 	}
-	items, _, _, msg, _ := checkPIN(oldPin)
-	if msg != "" {
+	if _, _, _, msg, _ := checkPIN(oldPin); msg != "" {
 		return msg
 	}
+	// 3.3.5: le voci in memoria, non quelle rilette: se il file si è rovinato mentre era aperto, checkPIN legge la
+	// copia di prima, che può non avere l'ultima password
+	items := vaultItems
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "Errore interno."
@@ -831,6 +963,9 @@ func vaultPwned(id string) map[string]interface{} {
 	return pwnedCount(pw)
 }
 
+// rigaPwned: una riga vera del servizio, 35 cifre esadecimali e quante volte è stata vista.
+var rigaPwned = regexp.MustCompile(`^[0-9A-Fa-f]{35}:[0-9]+$`)
+
 func pwnedCount(pw string) map[string]interface{} {
 	sum := sha1.Sum([]byte(pw))
 	h := strings.ToUpper(hex.EncodeToString(sum[:]))
@@ -851,12 +986,18 @@ func pwnedCount(pw string) map[string]interface{} {
 	if err != nil || len(bytes.TrimSpace(body)) == 0 {
 		return map[string]interface{}{"ok": false, "error": "Il servizio di controllo non risponde: riprova tra poco."}
 	}
-	count := 0
+	count, buone := 0, 0
 	for _, line := range strings.Split(string(body), "\n") {
 		parts := strings.SplitN(strings.TrimSpace(line), ":", 2)
+		if len(parts) == 2 && rigaPwned.MatchString(strings.TrimSpace(line)) {
+			buone++
+		}
 		if len(parts) == 2 && parts[0] == h[5:] {
 			fmt.Sscan(parts[1], &count)
 		}
+	}
+	if buone == 0 { // 3.3.5: ha risposto un'altra pagina (il filtro dell'ufficio, il Wi-Fi di un albergo): non è "non trovata"
+		return map[string]interface{}{"ok": false, "error": "Il servizio di controllo non risponde: riprova tra poco."}
 	}
 	return map[string]interface{}{"ok": true, "count": count}
 }
@@ -942,11 +1083,13 @@ func setClipboardSecret(s string) (uint32, bool) {
 	return uint32(r), true
 }
 
-func clearClipboard() {
+func clearClipboard() bool {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	if openClip() {
-		pEmptyClip.Call()
-		pCloseClip.Call()
+	if !openClip() {
+		return false
 	}
+	pEmptyClip.Call()
+	pCloseClip.Call()
+	return true
 }

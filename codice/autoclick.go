@@ -279,10 +279,10 @@ func acClickOnce(cfg acConfig) {
 	if cfg.Fixed {
 		pSetCursorPos.Call(uintptr(cfg.X), uintptr(cfg.Y))
 	}
-	down, up := uint32(0x0002), uint32(0x0004)
+	down, up := sinDes(false) // 3.3.5: anche col mouse impostato per mancini
 	switch cfg.Button {
 	case "dx":
-		down, up = 0x0008, 0x0010
+		down, up = sinDes(true)
 	case "centro":
 		down, up = 0x0020, 0x0040
 	}

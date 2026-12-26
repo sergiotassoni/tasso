@@ -601,7 +601,7 @@ body.pieno #schermoBox{border-radius:0;box-shadow:none}
 }
 .meta{display:flex;flex-direction:column;flex:none}
 /* 3.3.3 (C5B-10): sui telefoni normali in verticale la schermata iniziale sta tutta nello schermo */
-@media (orientation:portrait) and (max-height:760px){
+@media (orientation:portrait) and (max-height:860px){
   .ini-testa{padding:0 0 12px}
   .logo-tile{width:84px;height:84px;border-radius:24px}
   .logo-tile .tasso-box,.logo-tile .tasso{width:60px;height:55px}
@@ -611,6 +611,13 @@ body.pieno #schermoBox{border-radius:0;box-shadow:none}
   .scelta .qi{width:42px;height:42px;border-radius:13px}
   .scelta small{font-size:12.5px;line-height:1.25}
   .sempre{margin-top:6px}
+}
+@media (orientation:portrait) and (max-height:680px){
+  .ini-testa{padding:0 0 8px}
+  .logo-tile{width:64px;height:64px;border-radius:19px}
+  .logo-tile .tasso-box,.logo-tile .tasso{width:46px;height:42px}
+  .ini-testa h1{font-size:23px;margin-top:8px}
+  .scelta{min-height:58px;padding:6px 12px}
 }
 /* 3.3.3 (C5B-16): l'aiuto dello zoom non copre la barra dei tasti dello Schermo */
 #avviso.alto{bottom:calc(var(--sb) + 150px)}
@@ -910,24 +917,47 @@ function scollegato(r){
     if (K && !gia) { try { sessionStorage.setItem('tassoRiprova', '1'); } catch (e) {} location.replace('/?k=' + encodeURIComponent(K)); return true; }
     fuori(); return true;
   }
+  if (m === 'guasto') { GUASTO = true; return false; }
   if (m === 'scaduto') { fuori(MSG_SCADUTO()); return true; }
   if (m === 'staccato') { fuori(T('Questo telefono è stato staccato dal PC. Per ricollegarlo, inquadra il QR nuovo nella pagina Telecomando di Tasso (o scrivi il codice a 6 cifre).')); return true; }
   return false;
 }
 
 // ---------- richieste a Tasso ----------
+// 3.3.5: ogni richiesta ha un tempo massimo. Dopo la sospensione del PC o un attimo senza Wi-Fi una richiesta poteva
+// restare appesa per minuti: il telefono diceva "Collegato" ma lo schermo e i tasti erano fermi.
+async function prendi(url, opz, ms, leggi){
+  const ac = window.AbortController ? new AbortController() : null, tm = ac ? setTimeout(() => ac.abort(), ms) : 0;
+  try { const r = await fetch(url, Object.assign(ac ? { signal: ac.signal } : {}, opz, OPZ)); return leggi ? await leggi(r) : r; }
+  finally { clearTimeout(tm); }
+}
+// 3.3.5: ogni tocco porta l'ora del telefono (o) e una sigla (i): se la rete lo tiene fermo e arriva tardi, Tasso
+// lo scarta invece di farlo su una finestra che intanto è cambiata. La sigla cambia quando il telefono si risveglia.
+let SIGLA = '';
+const nuovaSigla = () => { SIGLA = Math.random().toString(36).slice(2, 12); };
+nuovaSigla();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) nuovaSigla(); });
+const MSG_VECCHIO = () => T('La rete si era fermata: quello che hai toccato non è partito. Riprova.');
 async function manda(percorso, dati){
-  const r = await fetch(conChiave(percorso), Object.assign({ method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(dati) }, OPZ));
+  const eTocco = percorso === '/api/tocco';
+  if (eTocco) dati = Object.assign({ o: Math.round(performance.now()), i: SIGLA }, dati);
+  return prendi(conChiave(percorso), { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(dati) }, eTocco ? 4000 : 25000, leggiRisposta);
+}
+async function leggiRisposta(r){
   if (r.status === 403) { if (scollegato(r)) throw new Error('403'); throw new Error('rete'); }
   if (r.status === 429) { avviso(T('Troppi tentativi. Riprova tra qualche minuto.'), true); throw new Error('429'); }
   if (!r.ok) throw new Error(String(r.status));
-  return r.json();
+  const x = await r.json();
+  if (x && x.r === 'vecchio') { nuovaSigla(); throw new Error('vecchio'); }
+  return x;
 }
-function tocco(t){ return manda('/api/tocco', t).then(r => { if (r && r.r && r.r !== 'ok') avviso(r.r, true); }).catch(e => { if (e.message !== '403' && e.message !== '429') avviso(T('Il PC non risponde.'), true); }); }
+// vero = il PC ha risposto (anche con un "no")
+function tocco(t){ return manda('/api/tocco', t).then(r => { if (r && r.r && r.r !== 'ok') avviso(r.r, true); return true; }).catch(e => { if (e.message !== '403' && e.message !== '429') avviso(e.message === 'vecchio' ? MSG_VECCHIO() : T('Il PC non risponde.'), true); return false; }); }
 // 3.3.3 (T1-N4): tasti e lettere uno dopo l'altro (col Wi-Fi a scatti non arrivano in ordine sbagliato).
 // tocco() non lancia mai: la fila non si ferma.
-let filaTasti = Promise.resolve();
-function toccoInFila(t){ filaTasti = filaTasti.then(() => tocco(t)); return filaTasti; }
+// 3.3.5: se uno non arriva, quelli già in fila dietro si buttano: dopo una pausa della rete non partono tutti insieme.
+let filaTasti = Promise.resolve(), filaGiro = 0;
+function toccoInFila(t){ const g = filaGiro; filaTasti = filaTasti.then(() => g !== filaGiro ? false : tocco(t).then(ok => { if (!ok) filaGiro++; return ok; })); return filaTasti; }
 // 3.3.3 (C5B-5): il mouse sullo Schermo: vale solo l'ultima posizione, una richiesta alla volta (niente
 // coda che continua a muovere il puntatore dopo aver alzato il dito)
 let muoviIn = false, muoviP = null;
@@ -942,10 +972,10 @@ function spediMuovi(p){
 // 3.3.2 (Sergio: "stile Tasso"): gli stessi temi della finestra (index.html, THEMES). Tasso manda in
 // /api/stato quale tema è acceso e se è in Ufficio; qui ci sono i colori: sfondo, menu, riquadri,
 // righe, testo, testo spento, colore 1 e 2, giallo, testo sul colore 1, rosso.
-const TEMI = {tasso:'050506,050506,0B0C0F,1F2128,F4F5F7,8A8F9C,2FF3A6,A97BFF,FFB020,04140D,FF4D6D',aurora:'0A0F24,0E1530,111934,26315C,EEF2FF,A2ADD6,22D3EE,F472B6,FBBF24,03202A,FF6B81',lava:'100D0B,15110F,1B1613,3A2E24,FFF6EE,C2AE9C,FF6A1A,FFC24B,F2C18D,2A0E00,FF4D4D',neon:'12062B,180A38,1E0E45,3B2370,FBF4FF,BBA6E0,FF2E97,FFE14D,FFB547,2B0018,FF5C7A',carbonio:'0B0B0C,111113,17171A,2C2C31,F4F4F5,A1A1AA,E5202E,D4D4D8,F59E0B,FFFFFF,FF5555',belva:'09060F,0E0A1C,160F2B,2E2152,F3EEFF,9B8DC4,A78BFA,C084FC,F0ABFC,160826,FF5C7A',neonrgb:'07060D,0B0914,110E1C,2A2440,F7F5FF,ABA4C8,00F0FF,FF3BD4,FFD23F,001A1F,FF5C7A',oro:'0B0906,100D08,16120A,3A2F17,FFF7E0,C9B27A,F5C542,FFE08A,FFB547,1F1500,FF6B5C',argento:'0C0E11,111418,171B20,2E343C,F2F5F8,A3ACB8,D7DEE6,9FB4C8,F0C36D,111418,FF6B6B',ghiaccio:'F2F5FB,FFFFFF,FFFFFF,D9E0EE,0E1525,55627D,2D69FC,7C4DFF,A65208,FFFFFF,D93025',sabbia:'F6F1E9,FFFBF5,FFFFFF,E6DCCB,2A1F14,6E5E4B,B04A22,2F7D6B,99600A,FFFFFF,C0392B',ufficio:'E7EFF9,F2F7FD,F2F7FD,D0DDEE,1E293B,5A6B84,2963D7,6A4CD6,975A00,FFFFFF,C23049',carta:'F1ECE3,F8F4EE,F8F4EE,DDD4C5,2B2620,71685D,387364,99553D,8E600A,FFFFFF,C0392B',notte:'161A21,1A1F27,1F252E,2D3440,E6EAF0,98A2B3,7AA7F7,A9B4F8,E9BE6B,0D1524,EE7B7B',salvia:'E8F0EA,F2F7F3,F2F7F3,CFDDD3,1D2A22,5D6F63,377459,4C6B8D,915F0F,FFFFFF,B64036',lavanda:'ECE9F6,F5F3FB,F5F3FB,D6D0EA,25213A,6A6485,6658C2,A2496A,915D0B,FFFFFF,B53A39',perla:'E7E9ED,F1F2F5,F1F2F5,D0D4DB,222831,5E6573,49668D,6C5E93,8B5F0F,FFFFFF,B43C3A',grafite:'33302D,3C3935,3C3935,544F49,EEEAE4,B5AEA4,DDB673,9CC8B2,E9C46F,2A1C06,F2958A',bosco:'25312C,2E3B35,2E3B35,44544C,E7EFEA,A6B8AE,8FCDA8,DDBE8E,E9C46F,0D2016,F0958A',prugna:'302838,393042,393042,51465B,EFE9F2,B9ADC2,CDA8E6,E7B9A0,ECC872,22122E,F59AA0',petrolio:'203135,293B3F,293B3F,3F5358,E4EEF0,A2B8BD,74C9CB,E6BC92,E9C46F,06201F,F2958A',tortora:'3A3430,453D38,453D38,5D534C,F2ECE6,C4B8AC,F1BAA3,A9CBB8,EDCB7A,2B130A,F59A90',ardesia:'161D2B,1E2636,1E2636,2E3A54,E6ECF5,9AA6BF,7FA8E8,8FD3C1,F0C36D,0F1420,F08A80'};
+const TEMI = {pista:'111214,17181B,1C1E22,34373E,F6F6F3,A6A9B0,FFD60A,FF4B3E,FF9F1C,171400,FF5A4F',studio:'FFFFFF,EDF3F0,F4F7F5,D5DFDA,14231F,53655F,0F6B55,8A6116,8F5A00,FFFFFF,B3312A',tasso:'050506,050506,0B0C0F,1F2128,F4F5F7,8A8F9C,2FF3A6,A97BFF,FFB020,04140D,FF4D6D',aurora:'0A0F24,0E1530,111934,26315C,EEF2FF,A2ADD6,22D3EE,F472B6,FBBF24,03202A,FF6B81',lava:'100D0B,15110F,1B1613,3A2E24,FFF6EE,C2AE9C,FF6A1A,FFC24B,F2C18D,2A0E00,FF4D4D',neon:'12062B,180A38,1E0E45,3B2370,FBF4FF,BBA6E0,FF2E97,FFE14D,FFB547,2B0018,FF5C7A',carbonio:'0B0B0C,111113,17171A,2C2C31,F4F4F5,A1A1AA,E5202E,D4D4D8,F59E0B,FFFFFF,FF5555',belva:'09060F,0E0A1C,160F2B,2E2152,F3EEFF,9B8DC4,A78BFA,C084FC,F0ABFC,160826,FF5C7A',neonrgb:'07060D,0B0914,110E1C,2A2440,F7F5FF,ABA4C8,00F0FF,FF3BD4,FFD23F,001A1F,FF5C7A',oro:'0B0906,100D08,16120A,3A2F17,FFF7E0,C9B27A,F5C542,FFE08A,FFB547,1F1500,FF6B5C',argento:'0C0E11,111418,171B20,2E343C,F2F5F8,A3ACB8,D7DEE6,9FB4C8,F0C36D,111418,FF6B6B',ghiaccio:'F2F5FB,FFFFFF,FFFFFF,D9E0EE,0E1525,55627D,2D69FC,7C4DFF,A65208,FFFFFF,D93025',sabbia:'F6F1E9,FFFBF5,FFFFFF,E6DCCB,2A1F14,6E5E4B,B04A22,2F7D6B,99600A,FFFFFF,C0392B',ufficio:'E7EFF9,F2F7FD,F2F7FD,D0DDEE,1E293B,5A6B84,2963D7,6A4CD6,975A00,FFFFFF,C23049',carta:'F1ECE3,F8F4EE,F8F4EE,DDD4C5,2B2620,71685D,387364,99553D,8E600A,FFFFFF,C0392B',notte:'161A21,1A1F27,1F252E,2D3440,E6EAF0,98A2B3,7AA7F7,A9B4F8,E9BE6B,0D1524,EE7B7B',salvia:'E8F0EA,F2F7F3,F2F7F3,CFDDD3,1D2A22,5D6F63,377459,4C6B8D,915F0F,FFFFFF,B64036',lavanda:'ECE9F6,F5F3FB,F5F3FB,D6D0EA,25213A,6A6485,6658C2,A2496A,915D0B,FFFFFF,B53A39',perla:'E7E9ED,F1F2F5,F1F2F5,D0D4DB,222831,5E6573,49668D,6C5E93,8B5F0F,FFFFFF,B43C3A',grafite:'33302D,3C3935,3C3935,544F49,EEEAE4,B5AEA4,DDB673,9CC8B2,E9C46F,2A1C06,F2958A',bosco:'25312C,2E3B35,2E3B35,44544C,E7EFEA,A6B8AE,8FCDA8,DDBE8E,E9C46F,0D2016,F0958A',prugna:'302838,393042,393042,51465B,EFE9F2,B9ADC2,CDA8E6,E7B9A0,ECC872,22122E,F59AA0',petrolio:'203135,293B3F,293B3F,3F5358,E4EEF0,A2B8BD,74C9CB,E6BC92,E9C46F,06201F,F2958A',tortora:'3A3430,453D38,453D38,5D534C,F2ECE6,C4B8AC,F1BAA3,A9CBB8,EDCB7A,2B130A,F59A90',ardesia:'161D2B,1E2636,1E2636,2E3A54,E6ECF5,9AA6BF,7FA8E8,8FD3C1,F0C36D,0F1420,F08A80'};
 // quali temi valgono in Gaming e quali in Ufficio (come curThemeOf della finestra)
-const TEMI_UFF = ['ufficio', 'carta', 'perla', 'grafite', 'bosco', 'prugna', 'petrolio', 'tortora', 'ardesia', 'salvia', 'lavanda'];
-const TEMI_GIO = ['tasso', 'aurora', 'lava', 'neon', 'neonrgb', 'oro', 'argento', 'carbonio', 'belva', 'ghiaccio', 'sabbia', 'notte'];
+const TEMI_UFF = ['ufficio', 'carta', 'perla', 'grafite', 'bosco', 'prugna', 'petrolio', 'tortora', 'ardesia', 'studio', 'salvia', 'lavanda'];
+const TEMI_GIO = ['tasso', 'aurora', 'lava', 'neon', 'neonrgb', 'oro', 'argento', 'carbonio', 'belva', 'ghiaccio', 'sabbia', 'pista', 'notte'];
 const VAR_TEMA = ['--bg', '--bar', '--card', '--line', '--text', '--muted', '--a1', '--a2', '--warn', '--ink', '--red'];
 let TEMA = '', UFFICIO = null;
 function chiaro(hex){ const n = parseInt(hex, 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) > 150; }
@@ -1009,7 +1039,7 @@ window.addEventListener('popstate', () => {
   // 3.3.3 (C5B-13): con una domanda aperta ("Spegnere il PC?") il tasto Indietro chiude la domanda
   if ($('chiedi').classList.contains('su')) { $('chiediNo').click(); try { history.pushState({ m: 1 }, ''); } catch (e) {} return; }
   if ($('home').classList.contains('su')) { $('home').classList.remove('su'); try { history.pushState({ m: 1 }, ''); } catch (e) {} return; }
-  if (ISOLA_SU) { chiudiIsola(); return; } if (MODO_APP !== 'inizio') vai('inizio', null, true);
+  if (ISOLA_SU) { chiudiIsola(); if (MODO_APP !== 'inizio') try { history.pushState({ m: 1 }, ''); } catch (e) {} return; } if (MODO_APP !== 'inizio') vai('inizio', null, true);
 });
 // icona di sezione: quadratino col colore della sezione (come il menu di Tasso)
 const qi = (n) => '<span class="qi" aria-hidden="true">' + ico(n) + '</span>';
@@ -1289,14 +1319,18 @@ async function giroStato(){
     const q = '/api/stato?mon=' + (MODO_APP === 'usa' ? '1' : '0') + ((MODO_APP === 'pc' || ISOLA_SU) ? '&pc=1' : '');
     const r = await fetch(conChiave(q), Object.assign(ac ? { signal: ac.signal } : {}, OPZ));
     if (r.status === 403 && scollegato(r)) return;
+    if (r.status === 503 && r.headers.get('X-Tasso') === 'guasto') { GUASTO = true; statoCollegato(false); return; }
     if (!r.ok) throw new Error(String(r.status));
     const st = await r.json();
+    GUASTO = false;
     try { sessionStorage.removeItem('tassoRiprova'); } catch (e) {}
     mostraDati(st); if (MODO_APP === 'usa') segnaMonitor(st.monitor);
     ULTIMO_OK = Date.now(); statoCollegato(true);
   } catch (e) { if (Date.now() - Math.max(ULTIMO_OK, PRIMO_GIRO) > 6000) statoCollegato(false); }
   finally { clearTimeout(tm); IN_CORSO = false; }
 }
+let GUASTO = false; // 3.3.5: il PC risponde ma non riesce a salvare i dati del telecomando (di solito il disco è pieno)
+let SPENTO_ALLE = 0;
 let PERSO = false, SPENTO_DA_ME = ''; // C5B-8: 'spegni' o 'riavvia' premuto qui
 function statoCollegato(ok, attesa){
   // il puntino dell'isola: verde collegato, rosso perso, grigio mentre si collega
@@ -1312,14 +1346,16 @@ function statoCollegato(ok, attesa){
   if (ps && !ok) { ps.className = 'pill no'; ps.querySelector('span').textContent = T('PC non raggiungibile'); }
   // collegamento caduto: lo dico chiaro e riprovo da solo; quando torna, lo dico
   // 3.3.3 (C5B-8): dopo "Spegni" o "Riavvia" dal telefono non è un guasto
-  $('reteT').textContent = SPENTO_DA_ME === 'spegni' ? T('Hai spento il PC. Quando lo riaccendi il telecomando si ricollega da solo.')
+  // 3.3.5: la frase resta pronta finché il PC non si spegne davvero (al massimo 5 minuti)
+  if (SPENTO_DA_ME && !PERSO && Date.now() - SPENTO_ALLE > 300000) SPENTO_DA_ME = '';
+  $('reteT').textContent = GUASTO ? T('Tasso non riesce a salvare i dati del telecomando: per sicurezza nessun telefono può collegarsi. Guarda la pagina Telecomando sul PC.') : SPENTO_DA_ME === 'spegni' ? T('Hai spento il PC. Quando lo riaccendi il telecomando si ricollega da solo.')
     : SPENTO_DA_ME === 'riavvia' ? T('Il PC si sta riavviando. Tra poco il telecomando si ricollega da solo.')
     : T('Collegamento perso. Riprovo da solo… Controlla che telefono e PC siano sulla stessa rete Wi-Fi e che Tasso sia aperto.');
   $('rete').classList.toggle('su', !ok);
   /* 3.3.3: l'avviso fisso copriva il titolo della pagina: sotto di lui il contenuto scende della sua altezza */
   $('corpo').style.marginTop = ok ? '' : ($('rete').offsetHeight + 8) + 'px';
   if (ok && PERSO) { avviso(T('Di nuovo collegato.')); INVIATI = ''; giroSchermo(); }
-  if (ok) SPENTO_DA_ME = '';
+  if (ok && PERSO) SPENTO_DA_ME = '';
   const eraPerso = PERSO;
   PERSO = !ok;
   // P53: a collegamento perso la tessera della temperatura non dà più consigli (non ci sono dati veri)
@@ -1370,12 +1406,22 @@ const FATTO = {
   spegni: T('Il PC si sta spegnendo.'),
   riavvia: T('Il PC si sta riavviando.'),
 };
+// 3.3.5: con una domanda aperta Tab gira solo fra i suoi pulsanti ed Esc annulla
+document.addEventListener('keydown', (e) => {
+  const f = [$('chiedi'), $('home')].find((x) => x.classList.contains('su'));
+  if (!f || (e.key !== 'Tab' && e.key !== 'Escape')) return;
+  const b = [...f.querySelectorAll('button')];
+  e.preventDefault(); e.stopPropagation();
+  if (e.key === 'Escape') { b[0].click(); return; } // Annulla, o OK
+  b[(b.indexOf(document.activeElement) + (e.shiftKey ? b.length - 1 : 1) + b.length) % b.length].focus();
+}, true);
 function chiedi(titolo, testo, si){
   return new Promise((ok) => {
     $('chiediT').textContent = titolo; $('chiediP').textContent = testo;
     $('chiediSi').textContent = si; $('chiediNo').textContent = T('Annulla');
-    $('chiedi').classList.add('su');
-    const fine = (v) => { $('chiedi').classList.remove('su'); $('chiediSi').onclick = $('chiediNo').onclick = null; ok(v); };
+    const prima = document.activeElement;
+    $('chiedi').classList.add('su'); $('chiediNo').focus({preventScroll: true}); // 3.3.5: il fuoco va sulla domanda
+    const fine = (v) => { $('chiedi').classList.remove('su'); if (prima && prima.isConnected && prima.focus) prima.focus({preventScroll: true}); $('chiediSi').onclick = $('chiediNo').onclick = null; ok(v); };
     $('chiediSi').onclick = () => fine(true); $('chiediNo').onclick = () => fine(false);
   });
 }
@@ -1398,7 +1444,7 @@ $('s-pulizia').addEventListener('click', async (e) => {
     if (t === 'accende' || t === 'spegne') { BOOST_ATTESO = { v: t === 'accende', fino: Date.now() + 20000 }; segnaBoost(); avviso(t === 'accende' ? T('Boost acceso') : T('Boost spento')); }
     else if (t === 'ok') {
       if (FATTO[az]) avviso(FATTO[az]);
-      if (az === 'spegni' || az === 'riavvia') SPENTO_DA_ME = az; // C5B-8
+      if (az === 'spegni' || az === 'riavvia') { SPENTO_DA_ME = az; SPENTO_ALLE = Date.now(); } // C5B-8
       if (az === 'pulisci') { ST.pulizia = true; segnaPulizia(); }
     }
     else if (t === 'busy') avviso(T('Tasso sta lavorando: riprova quando ha finito.'), true);
@@ -1532,12 +1578,11 @@ async function giroSchermo(){
   INVIATI = ''; regolaSchermo(true);
   while (VEDE && !document.hidden && LIVE()) {
     try {
-      const r = await fetch(conChiave('/schermo.jpg?dopo=' + SEQ), OPZ);
+      const r = await prendi(conChiave('/schermo.jpg?dopo=' + SEQ), {}, 9000, async (r) => { if (r.status === 200) { const t0 = performance.now(); r.foto = await r.blob(); r.scarico = performance.now() - t0; } return r; });
       if (r.status === 200) {
-        const t0 = performance.now();
         SEQ = +r.headers.get('X-Seq') || SEQ;
-        const blob = await r.blob();
-        misuraRete(performance.now() - t0);
+        const blob = r.foto;
+        misuraRete(r.scarico);
         inCoda++;
         coda = coda.then(() => disegna(blob)).then(() => { FOTO++; }, () => {}).then(() => { inCoda--; });
         if (inCoda > 1) await coda; // al massimo un fotogramma in attesa di essere disegnato
@@ -1653,9 +1698,12 @@ function fineDito(ev){
       if (Z > 1.02) zoomA(1, m.x, m.y); else zoomA(2.5, m.x, m.y);
       return;
     }
-    ultimoTap = { t: ora, x: m.x, y: m.y };
+    // 3.3.5: due tocchi veloci in punti diversi sono due clic: il primo parte subito, prima si perdeva
+    if (ultimoTap && ultimoTap.vai) { clearTimeout(clicT); ultimoTap.vai(); }
+    const vai1 = () => { ultimoTap = null; toccoInFila({ t:'clic', x: p.x, y: p.y }); };
+    ultimoTap = { t: ora, x: m.x, y: m.y, vai: vai1 };
     onda(p, false);
-    clearTimeout(clicT); clicT = setTimeout(() => { ultimoTap = null; tocco({ t:'clic', x: p.x, y: p.y }); }, 280);
+    clearTimeout(clicT); clicT = setTimeout(vai1, 280);
   } else if (G.tipo === 'pizzico' || G.tipo === 'tre') {
     G = { tipo:'finito' }; // tolto un dito: finché non si alzano tutte, niente clic per sbaglio
     regolaSchermo(false);
@@ -1681,7 +1729,7 @@ function aiutoZoom(){
 // ---------- tasti discreti sopra lo schermo ----------
 [['tastiera', 'tastiera', T('Tastiera'), ''], ['destro', 'destro', T('Clic destro'), ''], ['doppio', 'sinistro', T('Doppio clic'), ''], ['rotella', 'scorri', T('Rotella'), ''],
  ['riempi', 'riempi', T('Riempi'), 'solo-ver'], ['pieno', 'pieno', T('Tutto schermo'), ''], ['menu', 'menu', T('Menu'), 'solo-or']]
-  .forEach(b => pulsante($('strumenti'), 'st-' + b[0], b[1], b[2], b[3], { st: b[0] }));
+  .forEach(b => pulsante($('strumenti'), 'st-' + b[0], b[1], b[2].replace(/(Rechts|Doppel)klick/, '$1\u00adklick') /* 3.3.5: in tedesco va a capo invece di finire sulla scritta vicina */, b[3], { st: b[0] }));
 function segnaDestro(on){ DESTRO = on; $('st-destro').classList.toggle('acceso', on); if (on && DOPPIO) segnaDoppio(false); }
 function segnaDoppio(on){ DOPPIO = on; $('st-doppio').classList.toggle('acceso', on); if (on && DESTRO) segnaDestro(false); }
 function inPieno(){ return !!(document.fullscreenElement || document.webkitFullscreenElement) || document.body.classList.contains('pieno'); }
@@ -1853,7 +1901,7 @@ kb.addEventListener('blur', () => { $('scrivi').classList.remove('aperta'); eco(
 kb.addEventListener('input', () => {
   const v = kb.value;
   if (v.length === 0) { toccoInFila({ t:'tasto', k:'indietro' }); ECO = ECO.slice(0, -1); }
-  else if (v.length > 1) { const s = v.slice(1); if (s) { toccoInFila({ t:'testo', s: s }); ECO = (ECO + s).slice(-60); } }
+  else if (v.length > 1) { const s = v.slice(1); if (s) { /* 3.3.5: Tasso prende 500 caratteri per volta: un testo lungo incollato va a pezzi */ const l = Array.from(s); for (let i = 0; i < l.length; i += 400) toccoInFila({ t:'testo', s: l.slice(i, i + 400).join('') }); ECO = (ECO + s).slice(-60); } }
   kb.value = ' '; try { kb.setSelectionRange(1, 1); } catch (e) {}
   eco();
 });
@@ -1895,14 +1943,15 @@ $('invHomeSi').addEventListener('click', () => {
   $('homeT').textContent = T('Aggiungi alla schermata Home');
   $('homeP').textContent = IOS ? T('Così ritrovi il telecomando con un tocco dalla schermata Home.')
     : T('Così ritrovi il telecomando con un tocco dalla schermata Home. Su Android il telecomando si apre come pagina del browser (con la barra in alto): è normale.');
+  $('homeP').textContent += ' ' + T('Se un giorno l\'icona non si apre più, l\'indirizzo del PC è cambiato: inquadra di nuovo il QR e rifai l\'icona.');
   const passi = IOS
     ? [T('In Safari tocca Condividi (il quadrato con la freccia in su).'), T('Scorri e tocca «Aggiungi alla schermata Home».'), T('Tocca Aggiungi.')]
     : [T('In Chrome tocca il menu ⋮ in alto a destra.'), T('Tocca «Aggiungi a schermata Home».'), T('Tocca Aggiungi.')];
   $('homeL').innerHTML = passi.map(() => '<li></li>').join('');
   [...$('homeL').children].forEach((li, i) => { li.textContent = passi[i]; });
-  $('home').classList.add('su');
+  $('home').classList.add('su'); $('homeOk').focus({preventScroll: true});
 });
-$('homeOk').addEventListener('click', () => $('home').classList.remove('su'));
+$('homeOk').addEventListener('click', () => { $('home').classList.remove('su'); $('invHomeSi').focus({preventScroll: true}); });
 
 // ---------- Telecomando TV (Netflix, Prime Video, Disney+, YouTube, Spotify...) ----------
 // Pulsanti grandi, da usare senza guardare il PC. Le azioni sono un elenco chiuso (Go le controlla);
@@ -1983,7 +2032,7 @@ async function giroMedia(){
   if (MODO_APP !== 'tv') return;
   if (!document.hidden) {
     try {
-      const r = await fetch(conChiave('/api/media'), OPZ);
+      const r = await prendi(conChiave('/api/media'), {}, 8000);
       if (r.status === 403 && scollegato(r)) return;
       if (r.ok) mostraMedia(await r.json());
     } catch (e) {}

@@ -234,6 +234,13 @@ func tipoSfondoAttuale() string {
 	if err != nil {
 		return ""
 	}
+	// 3.3.5: immagini diverse per ogni schermo: "Rimetti il mio" ne rimette una sola, e va detto prima
+	if d, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\Desktop`, registry.QUERY_VALUE); err == nil {
+		defer d.Close()
+		if n, _, err := d.GetIntegerValue("TranscodedImageCount"); err == nil && n > 1 && v == 0 {
+			return "piu-schermi"
+		}
+	}
 	return tipoSfondoDa(v)
 }
 
@@ -254,7 +261,9 @@ func tipoSfondoDa(v uint64) string {
 
 // sfondoSoloImmagine (G6-1): "Rimetti il mio" rimette solo un'immagine (o il colore): una
 // presentazione o Windows Spotlight si rimettono da Impostazioni di Windows.
-func sfondoSoloImmagine(tipo string) bool { return tipo == "presentazione" || tipo == "spotlight" }
+func sfondoSoloImmagine(tipo string) bool {
+	return tipo == "presentazione" || tipo == "spotlight" || tipo == "piu-schermi"
+}
 
 // preparaCartella: crea la cartella delle copie senza passare da collegamenti.
 func preparaCartella(c string) error {
@@ -449,7 +458,7 @@ func sfondoInfo(tema string, ufficio bool) map[string]interface{} {
 	}
 	// "soloImmagine" (G6-1, per la pagina, lotto M): avvisare PRIMA che "Rimetti il mio" rimetterà solo
 	// l'immagine di adesso (presentazione e Spotlight si riaccendono da Impostazioni).
-	m := map[string]interface{}{"ok": ok, "id": id, "messo": messo, "mio": mio, "soloImmagine": sfondoSoloImmagine(mioTipo),
+	m := map[string]interface{}{"ok": ok, "id": id, "messo": messo, "mio": mio, "soloImmagine": sfondoSoloImmagine(mioTipo), "tipo": mioTipo,
 		"chiedi": ok && sfondi.DaChiedere(id, messo, mai, chiesti)}
 	if id != "" {
 		m["mini"] = sfondi.MiniDataURL(id)

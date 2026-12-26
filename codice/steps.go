@@ -270,6 +270,10 @@ function Get-BinItemSize($it) {
   # per i file): allora misuro la cartella $R... dentro $Recycle.Bin. Era il "1 KB" con 381 MB nel Cestino.
   $len = [long]0
   try { $len = [long]$it.Size } catch {}
+  # 3.3.5: lo Shell dice il peso in 32 bit: con un file oltre 2 GB viene sbagliato (anche 0 o negativo). Per i
+  # file veri lo chiedo a Windows.
+  try { $fi = [IO.FileInfo]::new([string]$it.Path); if ($fi.Exists) { $len = [long]$fi.Length } } catch {}
+  if ($len -lt 0) { $len = [long]0 }
   # 3.3.3: misura veloce (senza seguire giunzioni, al massimo 60 secondi); -1 = non misurata: resta il valore dello Shell
   # V1 (3.3.3): solo se è una cartella vera (per lo Shell anche uno .zip o un .cab è una "cartella": prima
   # diventava 0 e il Cestino risultava più leggero del vero)
@@ -532,6 +536,40 @@ function Get-Winget {
 function On-Battery {
   # Chiedo a Windows se il caricatore è attaccato (Offline = a batteria). Un PC fisso risponde Online.
   try { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop; return ([string][System.Windows.Forms.SystemInformation]::PowerStatus.PowerLineStatus -eq 'Offline') } catch { return $false }
+}
+function Set-OverlayAltroLato([string]$lato, [string]$g) {
+  # 3.3.5: Windows ricorda la modalità di alimentazione separata per caricatore (AC) e batteria (DC), ma powercfg
+  # cambia solo quella di adesso: tolta la spina prima di tornare a Normale, a corrente restava il massimo.
+  # Su Windows 11 rimetto anche l'altro lato; dove non si può lo segno, e lo rimette Tasso quando la corrente
+  # cambia (alimentazione_sospesa.go).
+  if ($g -notmatch '^[0-9a-fA-F-]{36}$' -or $lato -notin @('AC', 'DC')) { return }
+  $k = 'HKCU:\Software\Tasso'; $n = 'AlimentazioneDaRimettere' + $lato
+  # quel lato è già com'era (valore mancante = Bilanciata): niente da fare e niente segno
+  $vn = 'ActiveOverlay' + $(if ($lato -eq 'AC') { 'Ac' } else { 'Dc' }) + 'PowerScheme'
+  $ora = [string](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name $vn -ErrorAction SilentlyContinue).$vn
+  if (-not $ora) { $ora = '00000000-0000-0000-0000-000000000000' }
+  if ($ora -ieq $g) { Remove-ItemProperty -Path $k -Name $n -ErrorAction SilentlyContinue; return }
+  try {
+    if (-not ('TassoAlim.Lato' -as [type])) {
+      Add-Type -Namespace TassoAlim -Name Lato -ErrorAction Stop -MemberDefinition '[DllImport("powrprof.dll")] public static extern uint PowerSetUserConfiguredACPowerMode(ref Guid g); [DllImport("powrprof.dll")] public static extern uint PowerSetUserConfiguredDCPowerMode(ref Guid g);' | Out-Null
+    }
+    $x = [Guid]$g; $r = 1
+    if ($lato -eq 'AC') { $r = [TassoAlim.Lato]::PowerSetUserConfiguredACPowerMode([ref]$x) } else { $r = [TassoAlim.Lato]::PowerSetUserConfiguredDCPowerMode([ref]$x) }
+    if ($r -eq 0) { Remove-ItemProperty -Path $k -Name $n -ErrorAction SilentlyContinue; return }
+  } catch {}
+  # insieme segno il valore di adesso: se poi è cambiato l'hai scelto tu, e non lo tocco
+  try { if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }; New-ItemProperty -Path $k -Name ('AlimentazioneVista' + $lato) -Value $ora -PropertyType String -Force -ErrorAction Stop | Out-Null; New-ItemProperty -Path $k -Name $n -Value $g -PropertyType String -Force -ErrorAction Stop | Out-Null } catch {}
+}
+function Get-OverlayVero([string]$lato, [string]$letto) {
+  # Il valore di quel lato: se è ancora da rimettere (vedi sopra) vale quello, non il massimo lasciato lì.
+  try { $s = [string](Get-ItemProperty -Path 'HKCU:\Software\Tasso' -Name ('AlimentazioneDaRimettere' + $lato) -ErrorAction Stop).('AlimentazioneDaRimettere' + $lato); if ($s -match '^[0-9a-fA-F-]{36}$') {
+    # 3.3.5: se quel lato non è più come l'aveva lasciato Tasso, l'hai scelto tu: vale quello di adesso
+    $v = [string](Get-ItemProperty -Path 'HKCU:\Software\Tasso' -Name ('AlimentazioneVista' + $lato) -ErrorAction SilentlyContinue).('AlimentazioneVista' + $lato)
+    $l = $letto; if (-not $l) { $l = '00000000-0000-0000-0000-000000000000' }
+    if ($v -and $v -ine $l) { return $letto }
+    return $s
+  } } catch {}
+  return $letto
 }
 function Skip-AutoOnBattery {
   # Nella pulizia programmata i lavori lunghi non partono a batteria: meglio non scaricare il portatile.
@@ -813,6 +851,7 @@ $AppCaches = @(
   @{ Label = 'Steam';      Proc = @('steam', 'steamwebhelper'); Paths = @(SteamHtmlCache) },
   @{ Label = 'Teams';      Proc = 'Teams';             Paths = @((Join-Path $env:APPDATA 'Microsoft\Teams\Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\Code Cache'), (Join-Path $env:APPDATA 'Microsoft\Teams\GPUCache')) },
   @{ Label = 'Teams';      Proc = @('ms-teams', 'msteams'); Paths = @(Get-WebViewCaches (Join-Path $env:LOCALAPPDATA 'Packages\MSTeams_8wekyb3d8bbwe\LocalCache\Microsoft\MSTeams\EBWebView')) },
+  @{ Label = 'Slack';      Proc = 'slack';             Paths = @((Join-Path $env:APPDATA 'Slack\Cache'), (Join-Path $env:APPDATA 'Slack\Code Cache'), (Join-Path $env:APPDATA 'Slack\GPUCache')) },
   @{ Label = 'Epic Games'; Proc = 'EpicGamesLauncher'; Paths = @((Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4147'), (Join-Path $env:LOCALAPPDATA 'EpicGamesLauncher\Saved\webcache_4430')) }
 )
 `
@@ -1098,7 +1137,7 @@ if ($aperti -gt 0 -and $puliti -eq 0) { [Console]::Out.WriteLine('SKIPPED') }
 $dnsR = Invoke-Limited { try { Clear-DnsClientCache -ErrorAction Stop; 'ok' } catch { 'no' } } 60
 if ($TassoLento -or [string]$dnsR -notmatch 'ok') { Say 'Il servizio DNS non risponde: salto, non è importante.'; [Console]::Out.WriteLine('SKIPPED') } else { Say 'Cache DNS svuotata.' }
 `},
-	{ID: "app_cache", Name: "Cache delle app", Desc: "Discord, Steam, Teams (anche il nuovo) ed Epic Games: solo la cache, accessi, chat e impostazioni restano. Un'app aperta si salta.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: psAppCaches + `
+	{ID: "app_cache", Name: "Cache delle app", Desc: "Discord, Steam, Teams (anche il nuovo), Slack ed Epic Games: solo la cache; accessi, chat e impostazioni restano. Un'app aperta si salta.", Level: 2, Minutes: 0.5, Timeout: 8 * time.Minute, Script: psAppCaches + `
 $any = $false; $aperti = 0; $puliti = 0
 foreach ($a in $AppCaches) {
   $exist = @($a.Paths | Where-Object { $_ -and (Test-Path -LiteralPath $_) })
@@ -1237,12 +1276,8 @@ Get-ChildItem -LiteralPath $dl -File -ErrorAction SilentlyContinue | ForEach-Obj
 }
 if ($coppie.Count) {
   $okA = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
-  foreach ($o in @(Invoke-TassoFile 'sposta' ([string[]]$coppie.ToArray()))) { [void]$okA.Add([string]$o) }
-  for ($i = 0; $i + 1 -lt $coppie.Count; $i += 2) {
-    if ($okA.Contains([string]$coppie[$i + 1])) { $moved++; [void]$righe.Add($coppie[$i] + [string][char]9 + $coppie[$i + 1]) } else { $saltati++ }
-  }
-}
-if ($righe.Count) {
+  # 3.3.5: l'elenco si scrive PRIMA di spostare: se premi "Interrompi" a metà, i file già spostati si
+  # rimettono lo stesso. L'annullamento salta da solo le righe dei file mai spostati.
   $okLog = $false
   try {
     # L'elenco si scrive solo dentro Download, mai sopra un file che c'è già; lo scrive Tasso senza
@@ -1251,9 +1286,17 @@ if ($righe.Count) {
       # Prima riga: i nomi veri delle cartelle usate (dipendono dalla lingua di Tasso), così l'annullamento
       # le ritrova anche se nel frattempo hai cambiato lingua.
       $testa = '#cartelle' + [string][char]9 + (@($cats.Keys) -join [string][char]9)
-      $okLog = Save-TassoText $log ([string[]](@($testa) + $righe.ToArray())) (New-Object System.Text.UTF8Encoding($false))
+      $tutte = @($testa); for ($i = 0; $i + 1 -lt $coppie.Count; $i += 2) { $tutte += ($coppie[$i] + [string][char]9 + $coppie[$i + 1]) }
+      $okLog = Save-TassoText $log ([string[]]$tutte) (New-Object System.Text.UTF8Encoding($false))
     }
   } catch {}
+  foreach ($o in @(Invoke-TassoFile 'sposta' ([string[]]$coppie.ToArray()))) { [void]$okA.Add([string]$o) }
+  for ($i = 0; $i + 1 -lt $coppie.Count; $i += 2) {
+    if ($okA.Contains([string]$coppie[$i + 1])) { $moved++; [void]$righe.Add($coppie[$i] + [string][char]9 + $coppie[$i + 1]) } else { $saltati++ }
+  }
+}
+if (-not $righe.Count -and $okLog) { [void](Rename-Safe $log ([IO.Path]::GetFileNameWithoutExtension($log) + '-annullato.tsv')) }  # non ho spostato niente
+if ($righe.Count) {
   if (-not $okLog) { Say 'Non sono riuscito a scrivere l''elenco degli spostamenti: il riordino non si potrà annullare da Tasso.' }
 }
 Say ('Riordinati ' + $moved + ' file nella cartella Download.')
@@ -1618,7 +1661,7 @@ if (-not $off.Count) {
     Start-Sleep -Seconds 2
   } else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
   $au = @(Get-Service -Name AudioEndpointBuilder, Audiosrv -ErrorAction SilentlyContinue)
-  if ($au.Count -eq 2 -and -not @($au | Where-Object { $_.Status -ne 'Running' }).Count) { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.' }
+  if ($au.Count -eq 2 -and -not @($au | Where-Object { $_.Status -ne 'Running' }).Count) { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.'; [Console]::Out.WriteLine('FAILED') }  # 3.3.5: niente spunta verde
 }
 $dev = @(Get-CimInstance Win32_SoundDevice -ErrorAction SilentlyContinue)
 foreach ($d in $dev) { $st = 'ok'; if ($d.ConfigManagerErrorCode -ne 0) { $st = 'PROBLEMA (codice ' + $d.ConfigManagerErrorCode + '): reinstalla il driver audio' }; Say ($d.Name + ': ' + $st) }
@@ -1700,7 +1743,7 @@ if ($sv -and [string]$sv.StartType -eq 'Disabled') {
   $sv = Get-Service -Name Spooler -ErrorAction SilentlyContinue
   if ($sv -and $sv.Status -eq 'Running' -and $fermo) { Say 'Servizio di stampa riavviato. Riprova a stampare.' }
   elseif ($sv -and $sv.Status -eq 'Running') { Say 'Il servizio di stampa è bloccato e non si è riavviato: riavvia il PC e riprova.'; [Console]::Out.WriteLine('FAILED') }
-  else { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.' }
+  else { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.'; [Console]::Out.WriteLine('FAILED') }
 }
 `},
 	{ID: "fix_store", Name: "Risolvi problemi del Microsoft Store e delle app", Desc: "Svuota la cache del Microsoft Store e ripara lo Store quando le app non si aprono o non si aggiornano.", Level: 0, Minutes: 1, Timeout: 10 * time.Minute, Script: `
@@ -1738,8 +1781,8 @@ if ($ws -and -not $TassoAdmin) {
   Start-Sleep -Seconds 2
   $ws = Get-Service -Name WSearch -ErrorAction SilentlyContinue
   if ($ws -and $ws.Status -eq 'Running' -and $wsFermo) { $cerca = $true }
-  elseif ($ws -and $ws.Status -eq 'Running') { Say 'La ricerca di Windows è bloccata e non si è riavviata: riavvia il PC e riprova.' }
-  else { Say 'La ricerca di Windows non è ripartita: riavvia il PC e riprova.' }
+  elseif ($ws -and $ws.Status -eq 'Running') { Say 'La ricerca di Windows è bloccata e non si è riavviata: riavvia il PC e riprova.'; [Console]::Out.WriteLine('FAILED') }
+  else { Say 'La ricerca di Windows non è ripartita: riavvia il PC e riprova.'; [Console]::Out.WriteLine('FAILED') }
 }
 Say 'Riavvio il menu Start e la barra...'
 Get-MyProcess StartMenuExperienceHost | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -1773,6 +1816,8 @@ foreach ($p in @($sd, $cr)) {
     [void](Stop-ServiceLimited $svcs 45)  # 3.3.3: con un tempo massimo
     Rename-Item -LiteralPath $p -NewName ((Split-Path $p -Leaf) + '.old') -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $p) { Start-Sleep -Seconds 2 }
+    # 3.3.5: rinominando la data resta quella vecchia, e i 7 giorni prima di toglierla sarebbero già passati
+    elseif (Test-Path -LiteralPath $old) { try { [IO.Directory]::SetLastWriteTime($old, (Get-Date)) } catch {} }
   }
   if (Test-Path -LiteralPath $p) { $wuFail = $true }
 }
@@ -2055,7 +2100,7 @@ $o = [ordered]@{
   cpu = [ordered]@{ name = ($cpu.Name -replace '\s+', ' ').Trim(); cores = $cpu.NumberOfCores; threads = $cpu.NumberOfLogicalProcessors; mhz = $cpu.MaxClockSpeed }
   gpus = $gl
   board = [ordered]@{ maker = $board.Manufacturer; model = $board.Product; bios = $bios.SMBIOSBIOSVersion; biosDate = $(if ($bios.ReleaseDate) { $bios.ReleaseDate.ToString('dd/MM/yyyy') } else { '' }) }
-  pc = [ordered]@{ maker = $sys.Manufacturer; model = $sys.Model; family = [string]$sys.SystemFamily; laptop = [bool]($TassoPortatile -and -not $TassoPortatileDubbio) }
+  pc = [ordered]@{ maker = $sys.Manufacturer; model = $sys.Model; family = [string]$sys.SystemFamily }
   ram = [ordered]@{ total = [long]$sys.TotalPhysicalMemory; modules = $mem.Count; speed = $speed }
   os = [ordered]@{ name = $os.Caption; version = $os.Version; build = $os.BuildNumber; arch = $os.OSArchitecture }
   disks = $disks
@@ -2120,7 +2165,7 @@ function Use-PianoGioco {
   # Gaming e FPS competitivo. Con la modalità gioco automatica a batteria ($TassoNoPiano, come il
   # Boost) il piano non si cambia. Scelte a mano a batteria: piano al massimo, ma lo dico.
   $script:TassoPianoAlto = $false
-  if ($TassoNoPiano) { Say 'Sei a batteria: lascio il piano energetico com''era, per non scaricare il portatile. Collega il caricatore per avere tutta la potenza.'; return }
+  if ($TassoNoPiano) { Say 'Sei a batteria: lascio il piano energetico com''era, per non scaricare il portatile. Per avere tutta la potenza collega il caricatore e poi riaccendi questa modalità.'; return }
   Use-HighPerf
   Set-CpuMax 100
   if ($TassoBatteria -and $script:TassoPianoAlto) { Say 'Sei a batteria: il piano al massimo scarica il portatile molto più in fretta. Attacca il caricatore per giocare, o torna a Normale quando hai finito.' }
@@ -2146,7 +2191,11 @@ function Set-MouseAccel([bool]$on) {
 }
 function Get-PowerIdx([string]$sub, [string]$set, [string]$scheme = 'SCHEME_CURRENT') {
   # Le ultime due righe "0x..." di powercfg /q sono il valore attuale con la corrente e a batteria.
-  $m = @([regex]::Matches((@(powercfg /q $scheme $sub $set 2>$null) -join ' '), '0x[0-9a-fA-F]{8}'))
+  # 3.3.5: su alcuni portatili la voce è nascosta e /q non la mostra: /qh sì.
+  foreach ($q in @('/q', '/qh')) {
+    $m = @([regex]::Matches((@(powercfg $q $scheme $sub $set 2>$null) -join ' '), '0x[0-9a-fA-F]{8}'))
+    if ($m.Count -ge 2) { break }
+  }
   if ($m.Count -lt 2) { return $null }
   return @([Convert]::ToInt32($m[$m.Count-2].Value, 16), [Convert]::ToInt32($m[$m.Count-1].Value, 16))
 }
@@ -2207,9 +2256,13 @@ function Save-Prev([bool]$PrendePiano = $true) {
     $v = Get-PowerIdx 'SUB_VIDEO' 'VIDEOIDLE' $BAL; if ($v) { New-ItemProperty -Path $PrevKey -Name 'BalMonitor' -Value $v[0] -PropertyType DWord -Force | Out-Null }
     $v = Get-PowerIdx 'SUB_SLEEP' 'STANDBYIDLE' $BAL; if ($v) { New-ItemProperty -Path $PrevKey -Name 'BalStandby' -Value $v[0] -PropertyType DWord -Force | Out-Null }
     $ov = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
+    $ov = Get-OverlayVero 'AC' ([string]$ov)
+    if (-not $ov) { $ov = '00000000-0000-0000-0000-000000000000' } # 3.3.5: cursore mai toccato = Bilanciata
     if ($ov) { New-ItemProperty -Path $PrevKey -Name 'Overlay' -Value ([string]$ov) -PropertyType String -Force | Out-Null }
     # P13-PS: la modalità di alimentazione Windows la ricorda a parte anche per la batteria (DC): salvo anche quella.
     $ovd = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayDcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayDcPowerScheme
+    $ovd = Get-OverlayVero 'DC' ([string]$ovd)
+    if (-not $ovd) { $ovd = '00000000-0000-0000-0000-000000000000' }
     if ($ovd) { New-ItemProperty -Path $PrevKey -Name 'OverlayDc' -Value ([string]$ovd) -PropertyType String -Force | Out-Null }
     $v = Get-PowerIdx 'SUB_PROCESSOR' 'PROCTHROTTLEMAX'; if ($v) { New-ItemProperty -Path $PrevKey -Name 'CpuAc' -Value $v[0] -PropertyType DWord -Force | Out-Null; New-ItemProperty -Path $PrevKey -Name 'CpuDc' -Value $v[1] -PropertyType DWord -Force | Out-Null }
     # $TassoMousePrev: il mouse di prima del Boost (che lo cambia solo finché giochi). Altrimenti
@@ -2286,7 +2339,7 @@ function Restore-Prev {
   # rimetto quella salvata per la stessa fonte. A batteria senza il valore della batteria (salvato da una
   # versione di prima) non la tocco: il valore del caricatore non va nel posto della batteria.
   $ovp = [string]$p.Overlay
-  if (On-Battery) { $ovp = [string]$p.OverlayDc }
+  if (On-Battery) { $ovp = [string]$p.OverlayDc; Set-OverlayAltroLato 'AC' ([string]$p.Overlay) } else { Set-OverlayAltroLato 'DC' ([string]$p.OverlayDc) }  # 3.3.5
   if ($ovp -and $ovp -match '^[0-9a-fA-F-]{36}$') { powercfg /overlaysetactive $ovp 2>$null | Out-Null }
   # con la Modalità riunione accesa le notifiche restano spente: a fine riunione le rimette lei.
   # Le tue (e il tuo piano) le scrivo nel suo file, così a fine riunione tornano quelle tue e non

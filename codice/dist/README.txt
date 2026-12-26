@@ -1,4 +1,4 @@
-TASSO 3.3.4
+TASSO 3.3.5
 Cleans, repairs and boosts your PC. In one click.
 =================================================
 
@@ -22,8 +22,8 @@ Tasso updates and click "Update now". Or download Tasso.zip
 WHAT YOU NEED
 - 64-bit Windows 10 or Windows 11.
 - Microsoft Edge WebView2: it's already built into Windows 11 and almost every
-  Windows 10 PC. If it's missing, Tasso opens the official Microsoft page for you
-  so you can install it.
+  Windows 10 PC. If it's missing, Tasso tells you: press OK and the official
+  Microsoft page opens so you can install it.
 
 TURNING TASSO OFF
 At the bottom left there's the "Tasso is on" button. Click it to turn Tasso off:
@@ -43,6 +43,13 @@ WHERE IT SAVES ITS STUFF
 The full manual, with step-by-step explanations, is in the file Manual_Tasso_EN.pdf.
 The quick list of features is in the file INDEX.txt and inside Tasso,
 under "Info & index".
+
+------------------------------------------------------------
+WHAT'S NEW IN 3.3.5
+------------------------------------------------------------
+- Fixes and stability improvements.
+- Two new looks: Racetrack for Gaming and Studio for Office.
+- Tasso Zip 1.3.8 and Tasso PDF 1.1.8 in the same installer.
 
 ------------------------------------------------------------
 WHAT'S NEW IN 3.3.4

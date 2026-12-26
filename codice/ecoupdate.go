@@ -579,10 +579,16 @@ func ecoSelfUpdate(u map[string]interface{}) {
 	case 2:
 		fallito("Hai già l'ultima versione.")
 		return
+	case 3: // 3.3.5: installa.UscitaSetupAperto
+		fallito("L'installatore di Tasso è già aperto (o si sta chiudendo): chiudilo e riprova.")
+		return
 	default:
 		fallito("L'installatore scaricato non riesce ad aggiornare i programmi adesso. Riprova più tardi.")
 		return
 	}
+	// 3.3.5: prima dei controlli: mentre aspetto che tu finisca di scrivere puoi aprire un gioco, Zip o Studio
+	attesa := 600
+	aspettaChiScrive(&attesa)
 	// 3.3.3: EcoTentata si scrive più sotto, subito prima di avviare l'installatore: se uno dei controlli
 	// qui sotto ferma l'aggiornamento (Zip o PDF aperti, un gioco, Tasso Studio) non è un tentativo fallito
 	// di questo installatore, e il promemoria non deve tacere un giorno.
@@ -624,23 +630,33 @@ func ecoSelfUpdate(u map[string]interface{}) {
 		chiusoStudio = true
 	}
 	// tutti i controlli sono passati: adesso lo dico, e lascio il tempo di leggerlo
-	updMsg("work", "Tasso si chiude, aggiorna i programmi e si riapre tra un attimo.")
-	time.Sleep(1500 * time.Millisecond)
-	if zp, _ := ecoAperti(); zp { // aperti proprio in questo attimo
+	riapriStudio := func() {
 		if chiusoStudio {
 			updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
 			_ = ecoApri("studio")
 		}
+	}
+	aspettaChiScrive(&attesa) // di solito passa subito: ho già aspettato sopra
+	if giocoAperto() {
+		riapriStudio()
+		fallito("Hai un gioco aperto: aggiorna quando hai finito di giocare.")
+		return
+	}
+	if studioApertoCheRegistra() {
+		fallito(msgStudioAncora)
+		return
+	}
+	updMsg("work", "Tasso si chiude, aggiorna i programmi e si riapre tra un attimo.")
+	time.Sleep(1500 * time.Millisecond)
+	if zp, _ := ecoAperti(); zp { // aperti proprio in questo attimo
+		riapriStudio()
 		fallito(msgEcoZipPdfAperti)
 		return
 	}
 	// 3.3.3: di nuovo, subito prima di chiudermi: durante il download qualcuno può aver aperto Tasso
 	// nel suo account
 	if tassoAltroAccount() {
-		if chiusoStudio {
-			updateSettings(func(s *Settings) { s.RiapriStudio = 0 })
-			_ = ecoApri("studio")
-		}
+		riapriStudio()
 		fallito(msgTassoAltroAccount)
 		return
 	}
@@ -668,7 +684,7 @@ func ecoSelfUpdate(u map[string]interface{}) {
 }
 
 // provaSetup: "TassoSetup.exe --aggiorna-silenzioso --solo-controlla" (nessuna finestra, nessuna
-// modifica). 0 c'è da aggiornare, 2 niente da fare, altro = errore.
+// modifica). 0 c'è da aggiornare, 2 niente da fare, 3 un altro Tasso Setup è aperto, altro = errore.
 func provaSetup(exe string) int {
 	ctx, annulla := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer annulla()
@@ -694,6 +710,7 @@ func cleanEcoSetup() {
 			dopoAggiornamento = true
 		}
 	}
+	togliVecchiSetup(cartellaTasso())
 	for i := 0; i < 15; i++ {
 		var resti []string
 		for _, d := range cartelleResteVerifica() { // fin331-06: Programmi\Tasso\lavoro\verifica e la radice di prima
@@ -723,6 +740,29 @@ func cleanEcoSetup() {
 			return
 		}
 		time.Sleep(4 * time.Second)
+	}
+}
+
+// togliVecchiSetup (3.3.5): se Tasso Setup viene chiuso proprio alla fine, in Programmi\Tasso resta la
+// copia dei file vecchi (.tasso-setup-vecchio, circa 80 MB) fino all'installazione dopo. La tolgo solo
+// se è un avanzo sicuro: senza il segno e senza i file nuovi (nomi di installa/motore.go: con uno dei
+// due l'installazione è a metà e quei file servono a Ripara) e vecchia di almeno 10 minuti.
+func togliVecchiSetup(base string) {
+	if base == "" {
+		return
+	}
+	for _, n := range []string{".tasso-setup-in-corso", ".tasso-setup-nuovo"} {
+		if _, err := os.Lstat(filepath.Join(base, n)); !os.IsNotExist(err) {
+			return
+		}
+	}
+	v := filepath.Join(base, ".tasso-setup-vecchio")
+	fi, err := os.Lstat(v)
+	if err != nil || !fi.IsDir() || fi.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 || time.Since(fi.ModTime()) < 10*time.Minute {
+		return
+	}
+	if err := os.RemoveAll(v); err == nil {
+		scriviAvvio("tolti i file vecchi lasciati da un'installazione fermata alla fine")
 	}
 }
 

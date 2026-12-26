@@ -4,11 +4,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 	"unsafe"
@@ -146,21 +148,34 @@ func caricaIniComEra() map[string]map[string]string {
 // caricaIniComEraOk (V1, 3.3.3): false se il file c'è ma non si legge (rotto, troppo grande): allora
 // non si salva niente sopra, se no il "com'era" vero dell'utente si perderebbe senza avviso.
 func caricaIniComEraOk() (map[string]map[string]string, bool) {
+	// 3.3.5: se il file è rovinato o manca (corrente saltata mentre si scriveva) vale la copia di prima
+	m, err := leggiIniComEra(hwIniComEraFile())
+	if err != nil {
+		if c, e := leggiIniComEra(hwIniComEraFile() + ".bak"); e == nil {
+			return c, true
+		}
+	}
+	return m, err == nil || os.IsNotExist(err)
+}
+
+var errIniComEraRotto = errors.New("com'era di HWiNFO rovinato")
+
+func leggiIniComEra(p string) (map[string]map[string]string, error) {
 	m := map[string]map[string]string{}
 	// 3.3.4: lettura sicura (niente collegamenti, file vero dentro la cartella di Tasso): il file sta in
 	// una cartella che ogni programma dell'utente può scrivere e Tasso lo legge da amministratore.
-	b, err := leggiFileApp(hwIniComEraFile())
+	b, err := leggiFileApp(p)
 	if err != nil {
-		return m, os.IsNotExist(err)
+		return m, err
 	}
-	if len(b) >= 1<<20 || json.Unmarshal(b, &m) != nil {
-		return map[string]map[string]string{}, false
+	if len(b) >= 1<<20 || json.Unmarshal(b, &m) != nil || m == nil {
+		return map[string]map[string]string{}, errIniComEraRotto
 	}
-	if m == nil {
-		m = map[string]map[string]string{}
-	}
-	return m, true
+	return m, nil
 }
+
+// hwIniRotto: l'ultima volta che si dovevano rimettere, i valori di prima erano rovinati.
+var hwIniRotto atomic.Bool
 
 // ricordaIniHWiNFOUtente: segna i valori di prima (solo le chiavi non ancora segnate: conta il primo
 // "com'era", quello di prima di Tasso). Vero se sono salvati.
@@ -192,7 +207,7 @@ func ricordaIniHWiNFOUtente(exe string, prima map[string]string) bool {
 	if err != nil {
 		return false
 	}
-	return scriviFileApp(hwIniComEraFile(), b, 0o644) == nil
+	return scriviBoostSicuro(hwIniComEraFile(), b) == nil // file a parte, copia .bak e scambio
 }
 
 // rimettiIniHWiNFOUtente (3.3.3, C1A-13): rimette com'erano le impostazioni degli HWiNFO dell'utente che
@@ -202,7 +217,19 @@ func ricordaIniHWiNFOUtente(exe string, prima map[string]string) bool {
 func rimettiIniHWiNFOUtente() (rimessi, rimasti int) {
 	hwIniComEraMu.Lock()
 	defer hwIniComEraMu.Unlock()
-	m := caricaIniComEra()
+	m, ok := caricaIniComEraOk()
+	for i := 0; i < 5 && !ok; i++ { // 3.3.5: file occupato in quel momento: riprovo
+		time.Sleep(200 * time.Millisecond)
+		m, ok = caricaIniComEraOk()
+	}
+	hwIniRotto.Store(false)
+	if !ok {
+		if _, err := leggiIniComEra(hwIniComEraFile()); errors.Is(err, errIniComEraRotto) {
+			hwIniRotto.Store(true)
+			_ = rinominaApp(hwIniComEraFile(), hwIniComEraFile()+".rotto")
+		}
+		return 0, 1 // c'è ma non si legge: qualcosa resta da rimettere, e chi chiama lo dice
+	}
 	if len(m) == 0 {
 		return 0, 0
 	}
@@ -233,9 +260,10 @@ func rimettiIniHWiNFOUtente() (rimessi, rimasti int) {
 		}
 	}
 	if len(m) == 0 {
+		_ = os.Remove(hwIniComEraFile() + ".bak") // prima la copia: da sola tornerebbe buona
 		_ = os.Remove(hwIniComEraFile())
 	} else if b, err := json.Marshal(m); err == nil {
-		_ = scriviFileApp(hwIniComEraFile(), b, 0o644)
+		_ = scriviBoostSicuro(hwIniComEraFile(), b)
 	}
 	return rimessi, rimasti
 }

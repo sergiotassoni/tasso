@@ -78,6 +78,8 @@ function Fine-Riunione([string]$perche) {
   try { $s = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch {
     # illeggibile: non so cosa rimettere. Non lo cancello: lo metto da parte (per capire cosa è successo)
     Move-Item -LiteralPath $f -Destination (Join-Path $OfState ('riunione-illeggibile-' + (Get-Date).ToString('yyyyMMdd-HHmmss') + '.json')) -Force -ErrorAction SilentlyContinue
+    # 3.3.5: le notifiche le aveva spente Tasso: tornano accese (valore mancante = accese)
+    foreach ($kv in @(@('HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings', 'NOC_GLOBAL_SETTING_TOASTS_ENABLED'), @('HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications', 'ToastEnabled'))) { Remove-ItemProperty -LiteralPath $kv[0] -Name $kv[1] -ErrorAction SilentlyContinue }
     return $false
   }
   $n = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings'
@@ -91,6 +93,9 @@ function Fine-Riunione([string]$perche) {
     $ora = $null; try { $ora = (Get-Item -LiteralPath $kv[0] -ErrorAction Stop).GetValue($kv[1], $null) } catch {}
     if ($kv[2] -match '^[01]$') { if ($ora -eq $null -or [string]$ora -ne $kv[2]) { $parz = $true } } elseif ($ora -ne $null) { $parz = $true }
   }
+  # 3.3.5: con la modalità Gaming, FPS o Film accesa le notifiche restano in pausa: le rimette lei quando finisce
+  # (il suo "com'era" è già quello di prima della riunione)
+  if ($TassoNotifPausa) { Set-ItemProperty -LiteralPath $t -Name 'ToastEnabled' -Value 0 -Type DWord -ErrorAction SilentlyContinue }
   # correzioni-2 (Ufficio-2 O2): il piano di prima torna solo se adesso c'è ancora quello messo da Tasso
   # (planTasso). Se Tasso non l'aveva cambiato (a batteria, deciso dall'ufficio, già al massimo) o se
   # durante la riunione l'hai cambiato tu, resta quello di adesso. File di una versione di prima (senza
@@ -192,6 +197,7 @@ if (Test-Path -LiteralPath $f) {
     Say 'ATTENZIONE  Modalità riunione spenta: OneDrive, aggiornamenti e alimentazione sono tornati come prima, ma Windows non mi ha lasciato rimettere le notifiche. Controllale tu in Impostazioni > Sistema > Notifiche.'
   } elseif ($fine) {
     Say 'Modalità riunione SPENTA: notifiche, OneDrive, aggiornamenti e alimentazione sono tornati come prima.'
+    if ($TassoNotifPausa) { Say 'Le notifiche restano in pausa finché è accesa la modalità Gaming, FPS o Film.' }
   } else {
     Say 'ATTENZIONE  Modalità riunione spenta, ma il file con le impostazioni di prima era rovinato: non ho potuto rimetterle. Controlla tu notifiche (Impostazioni > Sistema > Notifiche), OneDrive e il piano di alimentazione.'
   }
@@ -408,9 +414,11 @@ func officeGuardia() {
 	spostaStatoVecchio()
 	f := fileUfficio("riunione")
 	id, seen, quiet := "", false, 0
+	rotto := 0
 	for {
 		b, err := os.ReadFile(f)
 		if err != nil {
+			rotto = 0
 			id, seen, quiet = "", false, 0
 			time.Sleep(30 * time.Second)
 			continue
@@ -419,7 +427,20 @@ func officeGuardia() {
 			ID string `json:"id"`
 			At string `json:"at"`
 		}
-		_ = json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &st)
+		if json.Unmarshal(bytes.TrimPrefix(b, []byte("\xef\xbb\xbf")), &st) != nil {
+			// 3.3.5: letto mentre si scrive (vuoto o a metà): non è una riunione nuova. Dopo un minuto è proprio
+			// rovinato: senza saperlo spegnere, le notifiche resterebbero spente per sempre.
+			if rotto++; rotto >= 12 {
+				rotto = 0
+				fineRiunione("file rovinato")
+				if _, err := os.Stat(f); err != nil {
+					trayAvviso("Modalità riunione", "La Modalità riunione si è spenta, ma il file con le impostazioni di prima era rovinato. Ho riacceso le notifiche: controlla tu OneDrive e il piano di alimentazione.", false)
+				}
+			}
+			time.Sleep(5 * time.Second)
+			continue
+		}
+		rotto = 0
 		at, errAt := time.Parse(time.RFC3339Nano, st.At)
 		if st.ID != id {
 			// riunione nuova: ricomincio a contare. Se era già accesa da più di 5 minuti (Tasso
@@ -439,19 +460,24 @@ func officeGuardia() {
 			perche = "4 ore"
 		}
 		if perche != "" {
-			// correzioni-4 (U4-O3): non mentre lo script di una modalità usa (e riscrive) il file della riunione
-			for !riunioneModo.RiunioneInizia() {
-				time.Sleep(200 * time.Millisecond)
-			}
-			func() {
-				defer riunioneModo.RiunioneFine() // correzioni-5: anche se runPS va in errore grave
-				runPS(ofRiunioneFine+"\n[void](Fine-Riunione '"+perche+"')\n", time.Minute, nil)
-			}()
-			emit("onOfficeStati", officeStati())
+			fineRiunione(perche)
 			id, seen, quiet = "", false, 0
 		}
 		time.Sleep(30 * time.Second)
 	}
+}
+
+// fineRiunione spegne la Modalità riunione e rimette tutto com'era.
+func fineRiunione(perche string) {
+	// correzioni-4 (U4-O3): non mentre lo script di una modalità usa (e riscrive) il file della riunione
+	for !riunioneModo.RiunioneInizia() {
+		time.Sleep(200 * time.Millisecond)
+	}
+	func() {
+		defer riunioneModo.RiunioneFine() // correzioni-5: anche se runPS va in errore grave
+		runPS(ofRiunioneFine+"\n[void](Fine-Riunione '"+perche+"')\n", time.Minute, nil)
+	}()
+	emit("onOfficeStati", officeStati())
 }
 
 // micInUso: un programma sta usando il microfono adesso (dato di Windows: Privacy > Microfono).
@@ -535,7 +561,8 @@ func riunioneSpegniSeAccesa(perche string) (accesa, spenta bool, nota string) {
 		return false, true, ""
 	}
 	// 3.3.3: come il pulsante, l'avviso se le notifiche non sono tornate o se il file era rovinato
-	runPS(ofRiunioneFine+"\n$fine = Fine-Riunione '"+perche+"'\n"+
+	// $TassoNotifPausa: qui la modalità di Tasso si sta togliendo: le notifiche tornano davvero com'erano
+	runPS(ofRiunioneFine+"\n$TassoNotifPausa = $false\n$fine = Fine-Riunione '"+perche+"'\n"+
 		"if (3 -eq $fine) { Say 'ATTENZIONE  Modalità riunione spenta, ma Windows non mi ha lasciato togliere la pausa degli aggiornamenti: finisce da sola alla scadenza, oppure toglila tu in Impostazioni > Windows Update > Riprendi aggiornamenti. Controlla anche le notifiche in Impostazioni > Sistema > Notifiche.' } "+
 		"elseif (2 -eq $fine) { Say 'ATTENZIONE  Modalità riunione spenta: OneDrive, aggiornamenti e alimentazione sono tornati come prima, ma Windows non mi ha lasciato rimettere le notifiche. Controllale tu in Impostazioni > Sistema > Notifiche.' } "+
 		"elseif (-not $fine) { Say 'ATTENZIONE  Modalità riunione spenta, ma il file con le impostazioni di prima era rovinato: non ho potuto rimetterle. Controlla tu notifiche (Impostazioni > Sistema > Notifiche), OneDrive e il piano di alimentazione.' }\n",

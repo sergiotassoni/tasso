@@ -64,6 +64,16 @@ func occupatoPerSpegnere() bool {
 	return lavoroCheBlocca() || occupatoPerRiaprire() || modoLavora()
 }
 
+// lavoriSenzaDanno: prove e letture che un riavvio può interrompere senza lasciare niente a metà.
+var lavoriSenzaDanno = map[string]bool{"wifi": true, "speed": true, "ping": true, "diskmap": true, "pwned": true,
+	"discord": true, "pickfolder": true, "acpick": true, "boostscan": true}
+
+// occupatoPerRiavviare: "Riavvia" e "Riavvia adesso" dalla finestra. Meno severo di occupatoPerSpegnere: la pagina
+// Salute legge da sola lo stato del PC, e quello non deve fermare il riavvio.
+func occupatoPerRiavviare() bool {
+	return lavoroCheBloccaTranne(lavoriSenzaDanno) || modoLavora()
+}
+
 // modoInCorso: la modalità scelta a mano che si sta mettendo adesso ("" = nessuna).
 func modoInCorso() string {
 	modoCorsoMu.Lock()
@@ -87,6 +97,9 @@ func modoCambia(id string, fine func(ok bool, nota string)) string {
 	spegni := modipc.SpegniPrimaIlBoost(id, st)
 	modoCorso = id
 	modoCorsoMu.Unlock()
+	if id != "gaming" && id != "fps" {
+		modoScelte.Add(1)
+	}
 	modoManoSegna() // la modalità gioco automatica non la toglie più da sola in questa partita
 	emit("onModeStart", map[string]interface{}{"id": id})
 	dockModoAggiorna(false, "")

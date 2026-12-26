@@ -364,7 +364,7 @@ func limiteFPS(hz int) int {
 const fraseVRR = "Con G-Sync o FreeSync: V-Sync acceso nel pannello della scheda video, spento nel gioco, limite FPS 3 sotto gli Hz dello schermo"
 
 func pcTier() (int, string, int) {
-	hwOnce.Do(loadHwCache)
+	hwPronto()
 	gpu := ""
 	hz := screenHzNow()
 	cacheHz := 0
@@ -817,7 +817,7 @@ func exeRunning(exes []string) bool {
 // ---------------- Informazioni per la finestra "Regola" ----------------
 
 func gpuVendor() string {
-	hwOnce.Do(loadHwCache)
+	hwPronto()
 	v := ""
 	for _, g := range hwCache.GPUs {
 		n := strings.ToLower(g.Name)
@@ -836,7 +836,7 @@ func gpuVendor() string {
 // dueSchedeVideo: il PC ha una scheda integrata e una potente (di solito un portatile): è lì che la
 // scelta della scheda per un gioco conta, e senza scelta di Windows la fa il pannello NVIDIA/AMD.
 func dueSchedeVideo() bool {
-	hwOnce.Do(loadHwCache)
+	hwPronto()
 	disc, integ := false, false
 	for _, g := range hwCache.GPUs {
 		disc = disc || discreteGPU(g.Name)
@@ -1286,28 +1286,41 @@ func deleteKeyIfEmpty(path string) {
 	}
 }
 
-// genericExe: nomi di programmi usati da tanti giochi e programmi diversi (motori, avviatori).
-var genericExe = map[string]bool{
-	"game": true, "nw": true, "main": true, "start": true, "launch": true, "launcher": true, "play": true,
-	"client": true, "app": true, "application": true, "run": true, "runtime": true, "player": true,
-	"java": true, "javaw": true, "python": true, "pythonw": true, "node": true, "electron": true,
-	"godot": true, "love": true, "dosbox": true, "scummvm": true, "retroarch": true, "server": true,
-	"bootstrap": true, "game64": true, "gamex64": true, "game_x64": true, "win64": true, "x64": true,
-	"unity": true, "unityplayer": true, "renpy": true, "lib": true, "bin": true, "setup": true,
-}
-
-// ifeoNameOK: il nome del programma è abbastanza particolare per cambiargli la priorità
-// (vale per tutti i programmi con quel nome): almeno 5 lettere, non generico, niente percorsi.
-func ifeoNameOK(base string) bool {
-	if base == "" || strings.ContainsAny(base, `\/`) || !strings.EqualFold(filepath.Ext(base), ".exe") {
-		return false
-	}
-	stem := strings.ToLower(strings.TrimSuffix(base, filepath.Ext(base)))
-	return len([]rune(stem)) >= 5 && !genericExe[stem]
-}
-
 // qualityText: "qualità Alto" ecc., intere, così si traducono anche in inglese.
 var qualityText = []string{"qualità Basso", "qualità Medio", "qualità Alto", "qualità Ultra"}
+
+const layerFSO = "DISABLEDXMAXIMIZEDWINDOWEDMODE"
+
+// layersSenzaTasso: il valore di AppCompatFlags\Layers di adesso senza il segno di Tasso (se non c'era già
+// prima). "" = non resta niente e la voce si toglie.
+func layersSenzaTasso(ora string, avevi bool, prima string) string {
+	haFSO := func(s string) bool {
+		for _, p := range strings.Fields(s) {
+			if strings.EqualFold(p, layerFSO) {
+				return true
+			}
+		}
+		return false
+	}
+	if (avevi && haFSO(prima)) || !haFSO(ora) {
+		return ora
+	}
+	var resto []string
+	scelte := 0
+	for _, p := range strings.Fields(ora) {
+		if strings.EqualFold(p, layerFSO) {
+			continue
+		}
+		resto = append(resto, p)
+		if p != "~" {
+			scelte++
+		}
+	}
+	if scelte == 0 {
+		return ""
+	}
+	return strings.Join(resto, " ")
+}
 
 // gameTuneUndoQuiet rimette com'era quello che Tasso aveva cambiato per questo gioco.
 // Con reapply (stai premendo di nuovo Applica) rimette solo il registro: il file della grafica e
@@ -1347,13 +1360,18 @@ func gameTuneUndoQuiet(id string, reapply bool) string {
 				rimasti[key] = v
 			}
 		case "fso":
-			if had {
-				if regSet(registry.CURRENT_USER, layersKey, parts[1], old) != nil {
-					rimasti[key] = v
-				}
-			} else {
+			// 3.3.5: tolgo solo il segno messo da Tasso: "Esegui come amministratore" o altro, messo da te dopo, resta
+			ora, ce := regGet(registry.CURRENT_USER, layersKey, parts[1])
+			nuovo := layersSenzaTasso(ora, had, old)
+			switch {
+			case !ce || nuovo == ora:
+			case nuovo == "":
 				regDel(registry.CURRENT_USER, layersKey, parts[1])
 				if restaValore(registry.CURRENT_USER, layersKey, parts[1]) {
+					rimasti[key] = v
+				}
+			default:
+				if regSet(registry.CURRENT_USER, layersKey, parts[1], nuovo) != nil {
 					rimasti[key] = v
 				}
 			}

@@ -151,7 +151,7 @@ func statsPost(ev map[string]interface{}) bool {
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<14))
-	return resp.StatusCode >= 200 && resp.StatusCode < 300
+	return resp.StatusCode >= 200 && resp.StatusCode < 300 && !rispostaPagina(resp)
 }
 
 func statsBase(ev string) map[string]interface{} {

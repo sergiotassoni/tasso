@@ -129,7 +129,7 @@ func desktopShortcut() string {
 		// Il collegamento nuovo prende subito l'icona del tema in uso (non solo alla prossima apertura).
 		go func() {
 			defer guard("icone-collegamenti")
-			aggiornaCollegamenti(idIconaInUso())
+			aggiornaCollegamenti()
 		}()
 		return "ok"
 	}
@@ -191,13 +191,18 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
   $pFull = [IO.Path]::GetFullPath($p).TrimEnd('\')
   $xd = New-Object System.Collections.ArrayList
   $veri = New-Object System.Collections.ArrayList
-  $online = 0
+  $online = 0; $nonLette = 0
   $pila = New-Object System.Collections.Stack
   $pila.Push($pFull)
   while ($pila.Count) {
     $c = [string]$pila.Pop()
-    foreach ($it in @(Get-ChildItem -LiteralPath $c -Force -ErrorAction SilentlyContinue)) {
+    # 3.3.5: una cartella che Windows non lascia leggere conta come mancante (prima si saltava in silenzio)
+    $eLett = $null; $voci = @(Get-ChildItem -LiteralPath $c -Force -ErrorAction SilentlyContinue -ErrorVariable eLett)
+    if ($eLett) { $nonLette++ }
+    foreach ($it in $voci) {
       if ($it.PSIsContainer) {
+        # le giunzioni di Windows dentro Documenti (Musica, Immagini, Video): nascoste, di sistema e chiuse a tutti
+        if (([int64]$it.Attributes -band 0x406) -eq 0x406) { [void]$xd.Add($it.FullName); continue }
         if ([string]$it.LinkType -in @('Junction', 'SymbolicLink')) { [void]$xd.Add($it.FullName) } else { $pila.Push($it.FullName) }
         continue
       }
@@ -207,7 +212,7 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
       [void]$veri.Add($it)
     }
   }
-  $code = 16
+  $code = 16; $nonCopiati = @{}
   if ($online -eq 0) {
     # Niente file solo online: robocopy, come prima, ma senza /XJ (le giunzioni vere con /XD).
     # 3.3.4: /FFT = ore uguali entro 2 secondi. Le chiavette FAT32 segnano l'ora a passi di 2 secondi:
@@ -226,7 +231,7 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
         if ($q.Exists -and $q.Length -eq $it.Length -and [Math]::Abs(($q.LastWriteTimeUtc - $it.LastWriteTimeUtc).TotalSeconds) -le 2) { continue }
         [void][IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($dst))
         [IO.File]::Copy($it.FullName, $dst, $true)
-      } catch {}
+      } catch { $nonCopiati[$it.FullName] = 1 }  # 3.3.5: nella copia può esserci la versione vecchia, grande uguale
     }
   }
   # Il controllo vero: ogni file di partenza deve esserci all'arrivo, con la stessa grandezza.
@@ -234,14 +239,15 @@ foreach ($s in @('MyPictures', 'MyDocuments', 'Desktop', 'MyVideos', 'MyMusic'))
   foreach ($it in $veri) {
     $dst = Join-Path $d $it.FullName.Substring($pFull.Length).TrimStart('\')
     $q = $null; try { $q = [IO.FileInfo]::new($dst) } catch {}
-    if (-not $q -or -not $q.Exists -or $q.Length -ne $it.Length) { $manca++ }
+    if ($nonCopiati.ContainsKey($it.FullName) -or -not $q -or -not $q.Exists -or $q.Length -ne $it.Length) { $manca++ }
   }
-  if ($code -lt 8 -and $manca -eq 0) { $n++ }
+  if ($nonLette) { Say ('Windows non mi lascia leggere alcune cartelle, quindi non le ho copiate: ' + $name + ' (' + $nonLette + ').') }
+  if ($code -lt 8 -and $manca -eq 0 -and $nonLette -eq 0) { $n++ }
   else {
     $fail += $name
     $quanti = ''
     if ($manca) { $quanti = ' (' + $manca + ' file su ' + $veri.Count + ')' }
-    Say ('Attenzione: alcuni file di ' + $name + ' non sono stati copiati' + $quanti + ': disco pieno, file troppo grandi per la chiavetta, percorsi troppo lunghi o file in uso.')
+    if ($manca -or $code -ge 8) { Say ('Attenzione: alcuni file di ' + $name + ' non sono stati copiati' + $quanti + ': disco pieno, file troppo grandi per la chiavetta, percorsi troppo lunghi o file in uso.') }
   }
 }
 if ($fail.Count) { Say ('Backup finito, ma NON completo: controlla ' + ($fail -join ', ') + '. Le copie sono in: ' + $out) }

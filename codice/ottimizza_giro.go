@@ -227,9 +227,10 @@ func giroOtt(modo string) {
 		// C1B-6 (3.3.3): a batteria processore e scheda video vanno molto più piano: un confronto tra una
 		// misura a corrente e una a batteria mostrerebbe un miglioramento o un peggioramento finto
 		r.Dopo = nil
-		logf(msgCorrenteCambiata(battPrima))
+		r.DopoMotivo = msgCorrenteCambiata(battPrima)
+		logf(r.DopoMotivo)
 	}
-	if modo == ottimizza.ModoUfficio && prima.Accensione > 0 {
+	if modo == ottimizza.ModoUfficio && prima.Accensione > 0 && r.Dopo != nil {
 		r.AccInAttesa = true // l'accensione "dopo" si misura alla prossima riaccensione del PC
 	}
 	ottMu.Lock()
@@ -531,14 +532,6 @@ func salvaStimaVotoOtt(d [6]float64) {
 		if x > 0.05 && x < 300 {
 			stimeOttV.voto[i] = x
 		}
-	}
-}
-
-func salvaStimaAperturaOtt(s float64) {
-	stimeOttMu.Lock()
-	defer stimeOttMu.Unlock()
-	if s > 1 && s < 600 {
-		stimeOttV.apertura = s
 	}
 }
 
@@ -895,6 +888,3 @@ func secondiUnaCifra(x float64) string {
 	}
 	return t
 }
-
-// inChiamataOtt: fin331-10, un programma usa il microfono o l'isola vede una riunione (Teams, Zoom…).
-func inChiamataOtt() bool { return micInUso() || dockInRiunione() }

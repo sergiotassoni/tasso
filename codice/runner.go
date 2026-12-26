@@ -40,6 +40,7 @@ type psResult struct {
 	Err     error
 	TooSlow bool     // fermato (tutto o in parte) perché superava il tempo massimo
 	Skipped bool     // il passaggio dice di essersi saltato (riga SKIPPED), es. Windows aspetta già un riavvio
+	Finito  bool     // lo script è arrivato in fondo (riga FINITO, solo runPSDetto)
 	Failed  bool     // il passaggio dice di non essere riuscito (riga FAILED), anche se PowerShell finisce bene
 	InParte bool     // fatto in parte senza errori (riga PARTE), es. la deframmentazione che finisce Windows da solo
 	Aperti  []string // programmi aperti che il passaggio ha saltato (righe APERTO nome)
@@ -258,15 +259,41 @@ func writeScript(script string) (string, error) {
 	// vanno e il passaggio finirebbe "ok" senza aver fatto niente. Write-Output e LanguageMode
 	// funzionano anche lì: lo script dice LIMITATO e si ferma, Tasso lo tratta come script bloccati.
 	body := corpoScript(trPS(psPrelude + "\n" + auto + "\n" + script))
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	riserva := filepath.Join(dir, "riserva.bin")
+	err := scriviNuovo(p, body)
+	if err != nil && os.Remove(riserva) == nil {
+		err = scriviNuovo(p, body) // disco pieno: uso lo spazio tenuto da parte
+	} else if err == nil {
+		if _, e := os.Lstat(riserva); os.IsNotExist(e) {
+			_ = scriviNuovo(riserva, strings.Repeat("Tasso ", 1<<20/6))
+		}
+	}
+	if errors.Is(err, windows.ERROR_DISK_FULL) || errors.Is(err, windows.ERROR_HANDLE_DISK_FULL) {
+		err = errDiscoPieno
+	}
 	if err != nil {
 		return "", err
 	}
-	_, err = f.WriteString(body)
+	return p, nil
+}
+
+// errDiscoPieno (3.3.5): prima i passaggi fallivano tutti senza dire perché.
+var errDiscoPieno = errors.New("Il disco di Windows è pieno: non c'è posto neanche per lavorare. Cancella a mano un file grande che non ti serve (per esempio nei Download), poi riprova.")
+
+// scriviNuovo: un file nuovo, intero o niente (scritto a metà si toglie: mangerebbe l'ultimo spazio).
+func scriviNuovo(p, testo string) error {
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString(testo)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
-	return p, err
+	if err != nil {
+		_ = os.Remove(p)
+	}
+	return err
 }
 
 // runPS esegue uno script PowerShell nascosto. Le righe "MSG ..." vanno nel registro,
@@ -419,6 +446,8 @@ func runPSInfoJob(parent context.Context, script string, timeout time.Duration, 
 			res.Aperti = append(res.Aperti, strings.TrimSpace(strings.TrimPrefix(line, "APERTO ")))
 		case line == "SKIPPED":
 			res.Skipped = true
+		case line == "FINITO": // 3.3.5: lo script è arrivato in fondo (runPSDetto)
+			res.Finito = true
 		case line == "FAILED":
 			res.Failed = true
 		case line == "LIMITATO": // AppLocker: modalità linguaggio limitato (vedi psLimitato)
@@ -522,6 +551,10 @@ loop:
 		}
 	}
 	if stopped || ctx.Err() != nil {
+		if strings.Contains(script, "'ipconfig.exe' '/release'") {
+			// 3.3.5: "Interrompi" tra /release e /renew lasciava il PC senza indirizzo: lo richiedo comunque
+			go func() { defer guard("rinnovo-rete"); _, _ = runHidden("ipconfig.exe", "/renew") }()
+		}
 		if ctx.Err() == context.DeadlineExceeded {
 			res.TooSlow = true
 			if onMsg != nil {
@@ -784,9 +817,12 @@ func startSteps(ids []string, level int, fine string, winupdate bool) string {
 			}
 		}()
 		logLine := func(s string) {
-			line := time.Now().Format("15:04:05") + "  " + trGo(s) // il file di registro nella lingua di Tasso
 			if lf != nil {
-				fmt.Fprintln(lf, line)
+				t := trGo(s)                                                // il file di registro nella lingua di Tasso
+				if strings.Contains(t, `:\`) || strings.Contains(t, `\\`) { // 3.3.5: nei percorsi c'è il nome dell'utente: sullo schermo sì, nel file no
+					t = senzaDatiUtente(t)
+				}
+				fmt.Fprintln(lf, time.Now().Format("15:04:05")+"  "+t)
 			}
 			emit("onLog", s)
 		}
@@ -1443,12 +1479,29 @@ func hardwareInfo(riusa bool) {
 	letturaHardware.chiedi(riusa, "onHardware", leggiHardware)
 }
 
-func leggiHardware() map[string]interface{} {
-	r := runPS(hardwareScript, 2*time.Minute, nil)
+// componentiPC: i componenti letti da hardwareScript, con pc.laptop deciso da portatileDa (lo stesso di
+// Ottimizza tutto). 3.3.5: le due letture vanno insieme, prima la seconda aspettava la prima.
+func componentiPC() map[string]interface{} {
+	portatile := make(chan bool, 1)
+	go func() {
+		si := false
+		defer func() { portatile <- si }()
+		defer guard("runner.go:portatile")
+		p, dubbio := portatileDa(leggiInfoPC())
+		si = p && !dubbio
+	}()
 	var data map[string]interface{}
-	if r.JSON != "" {
+	if r := runPS(hardwareScript, 2*time.Minute, nil); r.JSON != "" {
 		_ = json.Unmarshal([]byte(r.JSON), &data)
 	}
+	if pc, ok := data["pc"].(map[string]interface{}); ok {
+		pc["laptop"] = <-portatile
+	}
+	return data
+}
+
+func leggiHardware() map[string]interface{} {
+	data := componentiPC()
 	// Risoluzione e Hz dello schermo principale: Windows li dà giusti per ogni schermo, mentre WMI
 	// ne dà uno solo per scheda video (spesso quello sbagliato con più monitor).
 	if data != nil {
@@ -1491,14 +1544,15 @@ func setModeOpt(id string, noPiano bool) bool {
 		return false
 	}
 	defer riunioneModo.ModoFine()
+	alimentazioneSospesaOra() // 3.3.5: prima di guardare com'era e di cambiare
+	// Ottimizza tutto: se i fumetti delle notifiche sono in pausa per una partita, li rimetto com'erano
+	// prima che la foto e Save-Prev li salvino spenti come "tuoi" (tornando a Normale resterebbero spenti per sempre).
+	// Con una modalità per i giochi accesa la pausa non riparte: le notifiche le gestisce lei.
+	ottNotificheFine()
 	if !ensureSnapshot() {
 		emit("onModeDone", map[string]interface{}{"id": id, "ok": false, "msgs": []string{"Non riesco a salvare com'era Windows, quindi per sicurezza non cambio niente. Riprova tra poco."}})
 		return false
 	}
-	// Ottimizza tutto: se i fumetti delle notifiche sono in pausa per una partita, li rimetto com'erano
-	// prima che Save-Prev li salvi spenti come "tuoi" (tornando a Normale resterebbero spenti per sempre).
-	// Con una modalità per i giochi accesa la pausa non riparte: le notifiche le gestisce lei.
-	ottNotificheFine()
 	// Le impostazioni "tue" si salvano solo se adesso il PC è in Normale (o com'era):
 	// se è già in Gaming/FPS/Film salverei quelle messe da Tasso.
 	setMu.Lock()
@@ -1545,9 +1599,15 @@ func setModeOpt(id string, noPiano bool) bool {
 		batt += "$TassoNoPiano = $false\n"
 	}
 	var msgs []string
+	updateSettings(func(s *Settings) { s.ModoInArrivo = id })
 	r := runPS(canSave+mousePrev+fromFps+riunione+batt+ricercaBoost+script, 2*time.Minute, func(m string) { msgs = append(msgs, m) })
+	updateSettings(func(s *Settings) {
+		s.ModoInArrivo = ""
+		if r.Err == nil {
+			s.Mode = id
+		}
+	})
 	if r.Err == nil {
-		updateSettings(func(s *Settings) { s.Mode = id })
 		if strings.HasSuffix(ricercaBoost, "$true\n") {
 			silenziosaPrendeRicerca()
 		}
@@ -1555,6 +1615,38 @@ func setModeOpt(id string, noPiano bool) bool {
 	emit("onModeDone", map[string]interface{}{"id": id, "ok": r.Err == nil, "msgs": msgs, "settings": getSettings()})
 	dockModoAggiorna(false, "") // Tasso Island mostra subito la modalità nuova (anche quella messa dal Boost)
 	return r.Err == nil
+}
+
+// modoInterrotto (3.3.5): all'avvio, se la corrente è andata via (o Tasso è caduto) a metà di una modalità, il nome
+// torna quello vero: se no la pagina diceva Normale con il PC in Gaming, e finita la partita nessuno rimetteva.
+func modoInterrotto() {
+	setMu.Lock()
+	cur, arrivo, prima := settings.Mode, settings.ModoInArrivo, settings.ModeBeforeGame
+	setMu.Unlock()
+	if arrivo == "" {
+		return
+	}
+	bMu.Lock()
+	b := loadBoost()
+	// tornava quella di prima della partita o del Boost: col nome vecchio Tasso finisce di rimetterla adesso
+	tornava := arrivo != "normale" && (arrivo == prima || (!b.On && arrivo == b.PrevMode))
+	bMu.Unlock()
+	v, _ := regDword(registry.CURRENT_USER, `Software\Tasso\PrimaDelleModalita`, "Ok")
+	m := cur
+	if !tornava {
+		m = modoRimasto(cur, arrivo, v == 1)
+	}
+	updateSettings(func(s *Settings) { s.Mode, s.ModoInArrivo = m, "" })
+	scriviAvvio("una modalità si era interrotta a metà (" + modipc.Nome(arrivo) + "): adesso risulta " + modipc.Nome(m))
+}
+
+// modoRimasto: la modalità dopo un'interruzione. salvato = c'è il "com'era" di Save-Prev: ogni modalità lo scrive
+// tutto prima di cambiare qualcosa, e Normale lo toglie solo dopo aver rimesso tutto.
+func modoRimasto(cur, arrivo string, salvato bool) string {
+	if _, ok := modeScripts[arrivo]; !ok || salvato == (arrivo == "normale") {
+		return cur
+	}
+	return arrivo
 }
 
 // riunionePrima: le variabili per gli script delle modalità con la Modalità riunione accesa.

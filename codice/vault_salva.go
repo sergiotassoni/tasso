@@ -43,7 +43,6 @@ var (
 	svgGetFocus  = user32.NewProc("GetFocus")
 	svgSetFg     = user32.NewProc("SetForegroundWindow")
 	svgBkColor   = gdi32.NewProc("SetBkColor")
-	svgMoveWin   = user32.NewProc("MoveWindow")
 	svgGetDlgItm = user32.NewProc("GetDlgItem")
 
 	svMu       sync.Mutex

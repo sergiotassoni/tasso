@@ -17,6 +17,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -169,6 +170,9 @@ func scriviValoriCaricati(sid string, valori []ottimizza.Valore) bool {
 
 const leggimiRegUff = "Questo file serve a rimettere com'erano le notifiche e lo screensaver di questo account, cambiati dalla Modalità riunione o da \"Blocca il PC quando ti alzi\" di Tasso.\nIl file .reg con lo stesso nome rimette i valori che c'erano prima. Attenzione: rimette quelli di prima anche se nel frattempo li hai cambiati tu.\nCome si usa: entra in Windows con questo account, fai doppio clic sul file .reg, rispondi Sì alle domande di Windows, poi esci da Windows e rientra.\nDopo puoi cancellare tutti e due i file."
 
+// regAltroUsati: i nomi già usati in questo giro (Togli Tasso lavora in fila, un account alla volta).
+var regAltroUsati = map[string]bool{}
+
 // regAltroAccountUff: il file .reg (e il .txt che spiega) nella cartella di quell'account, come
 // regAltroAccountOtt. Una copia va anche con le copie di sicurezza.
 func regAltroAccountUff(sid string, valori []ottimizza.Valore) bool {
@@ -187,6 +191,12 @@ func regAltroAccountUff(sid string, valori []ottimizza.Valore) bool {
 		}
 		return r
 	}, trGo("Tasso - rimetti com'era le impostazioni di questo account")) + "_" + time.Now().Format("20060102_150405") + "_ufficio.reg"
+	// 3.3.5: riunione e blocco dello schermo arrivano nello stesso secondo: due file, due nomi
+	base := strings.TrimSuffix(nome, ".reg")
+	for i := 2; i < 10 && regAltroUsati[sid+nome]; i++ {
+		nome = fmt.Sprintf("%s_%d.reg", base, i)
+	}
+	regAltroUsati[sid+nome] = true
 	if dir := filepath.Join(appDir, "backup-registro", "altro account"); creaCartellaApp(dir) == nil {
 		_ = scriviFileApp(filepath.Join(dir, nome), b, 0o644)
 	}

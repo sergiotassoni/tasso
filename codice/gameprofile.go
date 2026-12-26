@@ -146,10 +146,11 @@ func profileOn(p *gameProfile) []string {
 	var msgs []string
 	setMu.Lock()
 	cur, ov, ag := settings.Mode, settings.OverlayOn, settings.AutoGame
+	primaGioco, saved := settings.ModeBeforeGame, settings.GameTarget
 	setMu.Unlock()
 	if !p.On {
-		p.PrevMode = cur
-		if _, ok := modeScripts[cur]; !ok {
+		p.PrevMode = modoSenzaPartita(cur, primaGioco, saved)
+		if _, ok := modeScripts[p.PrevMode]; !ok {
 			p.PrevMode = "normale"
 		}
 		p.PrevOverlay, p.PrevAuto = ov, ag
@@ -168,15 +169,33 @@ func profileOn(p *gameProfile) []string {
 			msgs = append(msgs, gamingTitles[id]+": "+r)
 		}
 	}
+	// 3.3.5: acceso durante una partita: da adesso la modalità è del profilo, a fine partita non torna quella di prima.
+	// Riletta qui: il gioco può essere stato notato mentre si accendevano i comandi
+	updateSettings(func(s *Settings) {
+		if s.ModeBeforeGame != "" {
+			primaGioco, saved = s.ModeBeforeGame, s.GameTarget
+		}
+		s.ModeBeforeGame, s.GameTarget = "", ""
+	})
 	// 3.3.3: se la modalità non parte lo dico (prima il profilo diceva "acceso" e basta).
 	if !setMode(p.Mode) {
+		updateSettings(func(s *Settings) { // resta quella della partita: a fine partita si rimette
+			if s.ModeBeforeGame == "" {
+				s.ModeBeforeGame, s.GameTarget = primaGioco, saved
+			}
+		})
 		msgs = append(msgs, "La modalità Gaming non è partita: riprova.")
+	} else {
+		updateSettings(func(s *Settings) { profiloDopoModo(s, p.Mode) })
 	}
 	if p.AutoGame && !ag {
 		setAutoGame(true)
 	}
 	if p.Overlay && !ov {
 		setOverlay(true, overlayPos())
+	}
+	if primaGioco != "" {
+		segnaRimettiAlProssimoAccesso() // niente più da rimettere: via la voce RunOnce
 	}
 	p.On = true
 	p.Since = time.Now().Format("02/01/2006 15:04")
@@ -187,6 +206,30 @@ func profileOn(p *gameProfile) []string {
 	}
 	profileTask(true)
 	return append([]string{"Profilo gioco acceso. Resta acceso anche quando spegni o riavvii il PC, finché non lo spegni tu."}, msgs...)
+}
+
+// profiloDopoModo (3.3.5): messa la modalità del profilo, se intanto è partita una partita a fine partita torna questa.
+func profiloDopoModo(s *Settings, modo string) {
+	if s.ModeBeforeGame == "" {
+		return
+	}
+	s.ModeBeforeGame = modo
+	if s.GameTarget == modo {
+		s.ModeBeforeGame, s.GameTarget = "", ""
+	}
+}
+
+// modoSenzaPartita (3.3.5): la modalità che ci sarebbe senza la partita in corso: quella di prima se cur è ancora
+// quella messa per il gioco (come endGameMode), altrimenti cur, scelta da te.
+func modoSenzaPartita(cur, primaGioco, saved string) string {
+	t, _ := gameTarget.Load().(string)
+	if t == "" {
+		t = saved
+	}
+	if primaGioco != "" && modoDaRimettereDopoGioco(cur, t) && !(modoMano.Load() && cur != t) {
+		return primaGioco
+	}
+	return cur
 }
 
 func profileOff(p *gameProfile) []string {
@@ -214,12 +257,19 @@ func profileOffEsito(p *gameProfile) ([]string, bool) {
 	setMu.Lock()
 	cur := settings.Mode
 	setMu.Unlock()
+	delBoost := false
 	if cur == p.Mode {
 		back := p.PrevMode
 		if _, ok := modeScripts[back]; !ok {
 			back = "normale"
 		}
-		if back != p.Mode && !setModeBoost(back) {
+		// 3.3.5: col Boost acceso la modalità per giocare resta: quella di prima la rimette lui spegnendosi
+		if back != p.Mode && boostTieneModo(back, cur) {
+			delBoost = true
+			if cur == "fps" { // il Boost riconosce così l'FPS come modalità da togliere (come a fine partita)
+				updateSettings(func(s *Settings) { s.GameTarget = "fps" })
+			}
+		} else if back != p.Mode && !setModeBoost(back) {
 			aggiungi("Non sono riuscito a rimettere la modalità di prima: sceglila tu in Avvio del PC.")
 		}
 	}
@@ -238,6 +288,9 @@ func profileOffEsito(p *gameProfile) ([]string, bool) {
 	ok := saveProfile(p)
 	profileTask(false)
 	msgs := []string{"Profilo gioco spento: ho rimesso le cose com'erano prima di accenderlo."}
+	if delBoost {
+		msgs = []string{"Profilo gioco spento. La modalità per giocare resta finché è acceso il Boost."}
+	}
 	if len(falliti) > 0 {
 		msgs = falliti
 	}
@@ -401,6 +454,40 @@ func profileOffNowEsito(p *gameProfile) (string, bool) {
 	return msgs[0], false
 }
 
+// profiloTiene (3.3.5): il Profilo gioco è acceso e vale adesso (Gaming, non in pausa) e id è fra le sue
+// scelte. Spegnendo il Boost quella regolazione resta accesa e passa al profilo, che la rimette quando si spegne.
+func profiloTiene(id string) bool {
+	tiene := false
+	updateSettings(func(s *Settings) {
+		p := s.GameProfile
+		if p == nil || !p.On || s.Paused || s.Profile == "ufficio" || !hasStr(p.Cmds, id) {
+			return
+		}
+		tiene = true
+		if !hasStr(p.Added, id) {
+			p.Added = append(p.Added, id)
+		}
+	})
+	return tiene
+}
+
+// profiloTieneModo (3.3.5): la modalità da rimettere spegnendo il Boost: quella del Profilo gioco se è acceso
+// (se no il controllo del profilo la rimetterebbe poco dopo), altrimenti prev. Se il profilo è stato acceso
+// col Boost già acceso, quella "di prima" è prev, non la Gaming del Boost.
+func profiloTieneModo(prev string) string {
+	updateSettings(func(s *Settings) {
+		p := s.GameProfile
+		if p == nil || !p.On || s.Paused || s.Profile == "ufficio" || prev == p.Mode {
+			return
+		}
+		if p.PrevMode == "gaming" || p.PrevMode == "fps" || p.PrevMode == p.Mode {
+			p.PrevMode = prev
+		}
+		prev = p.Mode
+	})
+	return prev
+}
+
 // profileForget: quando rimetti tutto com'era, il profilo si spegne (senza rimettere niente: ci pensa il ripristino).
 func profileForget() {
 	setMu.Lock()
@@ -474,6 +561,7 @@ func runProfileOnly() {
 	appDir = filepath.Join(os.Getenv("LOCALAPPDATA"), "Tasso")
 	_ = creaCartellaApp(filepath.Join(appDir, "logs"))
 	loadSettings()
+	modoInterrotto()
 	time.Sleep(20 * time.Second) // lascio finire l'avvio di Windows e dei programmi del produttore
 	profileCheck()
 }

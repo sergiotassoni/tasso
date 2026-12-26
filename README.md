@@ -2,7 +2,7 @@
 
 **Pulisce, ripara e spinge il tuo PC. In un clic.**
 
-Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). Versione attuale: **3.3.4**. Si installa con un solo file, **TassoSetup.exe**, che può mettere anche **Tasso Zip 1.3.7** e **Tasso PDF 1.1.7**. Parla **italiano, inglese, spagnolo, francese e tedesco**: la lingua si sceglie nell'installatore o in Impostazioni.
+Tasso è un programma gratuito per **Windows 10 e 11** (64 bit). Versione attuale: **3.3.5**. Si installa con un solo file, **TassoSetup.exe**, che può mettere anche **Tasso Zip 1.3.8** e **Tasso PDF 1.1.8**. Parla **italiano, inglese, spagnolo, francese e tedesco**: la lingua si sceglie nell'installatore o in Impostazioni.
 
 🇬🇧 *English below.*
 
@@ -43,12 +43,13 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 - 📂 **File**: doppi e grandi anche su altri dischi, distruggi file.
 - 🔑 **Portachiavi**: password cifrate solo sul PC, con PIN da 4 a 12 numeri o senza PIN.
 - ↩️ **Torna indietro**: prima di cambiare qualcosa in Windows, Tasso salva com'era. Quasi ogni modifica si rimette com'era con un tasto; se Tasso non riesce a salvare com'era, non cambia niente.
-- 🌐 **La tua connessione** con consigli utili (rete a 5 GHz, segnale, cavo), 🩺 **Salute del PC**, 💬 **Stato del PC su Discord**, 🎨 **temi scuri** per il Gaming e **9 temi** per l'Ufficio.
+- 🌐 **La tua connessione** con consigli utili (rete a 5 GHz, segnale, cavo), 🩺 **Salute del PC**, 💬 **Stato del PC su Discord**, 🎨 **temi scuri** per il Gaming e **10 temi** per l'Ufficio.
 
 ## Versioni
 
 | Versione | Novità |
 |---|---|
+| **3.3.5** | **Più stabile**: circa 300 correzioni in tutto il programma. **Più sicuro con i tuoi file**: Tasso PDF e Tasso Zip rivisti a fondo, per proteggere meglio le tue modifiche. **Più veloce**: nelle nostre prove i file zip si creano in circa un terzo del tempo, e la ricerca dei file doppi legge l’elenco dei file circa 4 volte più in fretta. **Più ordinato**: i programmi all’avvio ora sono divisi in pagine. **Due temi nuovi**: Pista per Gaming e Studio per Ufficio. |
 | **3.3.4** | Correzioni e miglioramenti di stabilità. |
 | **3.3.3** | **Versione di correzioni.** "Rimetti com'era" più sicuro: se Tasso non riesce a salvare com'era, non cambia niente. Boost e Test Boost più onesti, isola più leggera, tante piccole correzioni a Telecomando, pulizie, giochi, installatore e traduzioni. Più privacy: nei registri di Tasso non finisce più il nome del tuo utente di Windows. **Tasso Zip 1.3.6** e **Tasso PDF 1.1.6** nello stesso installatore. |
 | 3.3.2 | **Tasso Telecomando**: usi il PC dal telefono sulla Wi-Fi di casa, senza app (spento finché non lo accendi tu). Isola più veloce: i valori compaiono subito e non balla più quando cambia misura. Film e serie nell'isola con il loro nome (Netflix, Prime Video, Disney+, Paramount+). Carte dei giochi gratis e in offerta più leggibili. Boost che chiude sincronizzazione e chat mentre giochi e torna com'era con "Rimetti com'era", chiudendo Tasso o dopo 30 minuti senza giochi, con il Test Boost per misurare se aiuta sul tuo PC. Aggiornamenti dei programmi con la barra, il perché di quelli che non si aggiornano e il pulsante "Escludi". **Tasso Zip 1.3.5** e **Tasso PDF 1.1.5** nello stesso installatore. Il collegamento si chiama "Tasso". |
@@ -75,7 +76,7 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 
 **Cleans, repairs and boosts your PC. In one click.**
 
-Tasso is a free program for **Windows 10 and 11** (64-bit). Current version: **3.3.4**. It installs with a single file, **TassoSetup.exe**, which can also add **Tasso Zip 1.3.7** and **Tasso PDF 1.1.7**. It speaks **English, Italian, Spanish, French and German**: pick the language in the installer or in Settings.
+Tasso is a free program for **Windows 10 and 11** (64-bit). Current version: **3.3.5**. It installs with a single file, **TassoSetup.exe**, which can also add **Tasso Zip 1.3.8** and **Tasso PDF 1.1.8**. It speaks **English, Italian, Spanish, French and German**: pick the language in the installer or in Settings.
 
 👉 **[Download Tasso from the website](https://sergiotassoni.github.io/tasso/en/#scarica)** (or from the [releases page on GitHub](https://github.com/sergiotassoni/tasso/releases))
 
@@ -84,6 +85,8 @@ Tasso is a free program for **Windows 10 and 11** (64-bit). Current version: **3
 3. If Windows shows a warning saying "Unknown publisher", don't open the file: download Tasso again from the website.
 
 For offices: `TassoSetup.exe /S` installs with no windows and `"Disinstalla Tasso.exe" /S` removes it.
+
+**New in 3.3.5:** **More stable**: about 300 fixes across the whole program. **Safer with your files**: Tasso PDF and Tasso Zip thoroughly revised, to protect your changes better. **Faster**: in our tests zip files are created in about a third of the time, and the duplicate file search reads the file list about 4 times faster. **Tidier**: startup programs are now split into pages. **Two new themes**: Racetrack for Gaming and Studio for Office.
 
 **New in 3.3.4:** Fixes and stability improvements.
 

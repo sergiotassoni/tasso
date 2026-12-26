@@ -34,6 +34,10 @@ type Tocco struct {
 	Qui bool `json:"qui"`
 	// 3.3.3 (T1-N3): con "clic", doppio clic vero fatto dal PC nello stesso punto
 	Due bool `json:"due"`
+	// 3.3.5: l'ora del telefono in millisecondi (dall'apertura della pagina) e la sigla di quel conto:
+	// servono a scartare un tocco rimasto fermo nella rete (vedi vecchio)
+	Ora   float64 `json:"o"`
+	Sigla string  `json:"i"`
 }
 
 // MaxRel: spostamento più grande per un solo "rel" (pixel), per non lanciare il mouse lontano.
@@ -133,7 +137,7 @@ const (
 
 	// 3.3.3 (C3B-N4): il QR vale una volta (dopo ogni collegamento ce n'è uno nuovo) e scade 10 minuti
 	// dopo che la pagina Telecomando di Tasso non si vede più. qrGrazia: il QR appena usato vale ancora
-	// un attimo (un'app della fotocamera che apre l'indirizzo due volte non deve far fallire il collegamento).
+	// un attimo, solo per lo stesso telefono (stesso indirizzo: un'app della fotocamera che apre l'indirizzo due volte non deve far fallire il collegamento).
 	qrValePer = 10 * time.Minute
 	qrGrazia  = 2 * time.Minute
 
@@ -186,6 +190,8 @@ type Server struct {
 	qrVistoAt   time.Time
 	qrUsata     string
 	qrUsataFino time.Time
+	qrUsataIP   string              // solo il telefono che l'ha usato può ripetere
+	ritardi     map[string]*ritardo // 3.3.5: per dispositivo, vedi vecchio (con mu preso)
 	// 3.3.3 (C3B-N7): connessioni aperte per indirizzo
 	connMu  sync.Mutex
 	connIP  map[net.Conn]string
@@ -417,12 +423,89 @@ func (s *Server) Avvia(ip net.IP, porte []int) error {
 	s.fermaGiro = make(chan struct{})
 	hs := s.srv
 	// sorpresa ⚪-1: anche il server dentro vai (recover), oltre a quello della libreria per le richieste
-	s.vai("Serve", func() { _ = hs.Serve(ln) })
+	s.vai("Serve", func() { s.servi(hs, ln) })
 	ferma := s.fermaGiro
 	s.vai("giroControllo", func() { s.giroControllo(ferma) })
 	s.log("Telecomando acceso su " + s.indirizzo)
 	return nil
 }
+
+// ritardo: per un telefono, la differenza più piccola vista fra l'ora del PC e quella del telefono (ms).
+type ritardo struct {
+	sigla string
+	base  float64
+	vista time.Time
+}
+
+// toccoTardi: oltre questo ritardo un tocco è rimasto fermo nella rete e non si fa più.
+const toccoTardi = 2500
+
+// vecchio (3.3.5): il tocco è partito dal telefono da più di toccoTardi ms: la rete l'ha tenuto fermo e
+// intanto sul PC può esserci un'altra finestra. I due orologi non sono uguali: conta quanto la differenza
+// è cresciuta rispetto alla più piccola vista con la stessa sigla (la pagina la cambia quando il telefono
+// si risveglia). Senza ora (pagina aperta prima dell'aggiornamento) passa come prima.
+func (s *Server) vecchio(dev string, t Tocco, ora time.Time) bool {
+	if t.Sigla == "" || len(t.Sigla) > 20 || t.Ora <= 0 {
+		return false
+	}
+	diff := float64(ora.UnixMilli()) - t.Ora
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ritardi == nil {
+		s.ritardi = map[string]*ritardo{}
+	}
+	r := s.ritardi[dev]
+	if r == nil || r.sigla != t.Sigla {
+		if len(s.ritardi) > 200 {
+			s.ritardi = map[string]*ritardo{}
+		}
+		s.ritardi[dev] = &ritardo{sigla: t.Sigla, base: diff, vista: ora}
+		return false
+	}
+	// due orologi veri si allontanano di pochissimo: la base può crescere di mezzo millesimo del tempo passato
+	r.base += float64(ora.Sub(r.vista).Milliseconds()) * 0.0005
+	r.vista = ora
+	if diff < r.base {
+		r.base = diff
+	}
+	return diff-r.base > toccoTardi
+}
+
+// servi (3.3.5): se l'ascolto si interrompe da solo (scheda di rete che va e viene) Tasso restava "Acceso" ma
+// non rispondeva: riapro lo stesso indirizzo finché ci riesco o finché il telecomando si spegne.
+func (s *Server) servi(hs *http.Server, ln net.Listener) {
+	for {
+		err := hs.Serve(ln)
+		ind := ln.Addr().String()
+		_ = ln.Close()
+		for giro := 0; ; giro++ {
+			s.mu.Lock()
+			ancora := s.srv == hs
+			s.mu.Unlock()
+			if !ancora || errors.Is(err, http.ErrServerClosed) {
+				return
+			}
+			if giro == 0 {
+				s.log("Telecomando: ascolto interrotto, lo riapro: " + err.Error())
+			}
+			time.Sleep(riapriDopo)
+			if l, e := net.Listen("tcp4", ind); e == nil {
+				s.mu.Lock()
+				if s.srv != hs {
+					s.mu.Unlock()
+					_ = l.Close()
+					return
+				}
+				ln, s.ln = l, l
+				s.mu.Unlock()
+				break
+			}
+		}
+	}
+}
+
+// riapriDopo: pausa fra le prove di servi (più corta nei test).
+var riapriDopo = 3 * time.Second
 
 // Ferma spegne il server e scollega tutti.
 func (s *Server) Ferma() {
@@ -490,7 +573,7 @@ func (s *Server) CodiceVisibile(on bool) {
 	ora := time.Now()
 	k := ""
 	if !s.qrValidoLocked(ora) {
-		k = s.rinnovaQRLocked(false)
+		k = s.rinnovaQRLocked(false, "")
 	}
 	s.qrVistoAt = ora
 	s.mu.Unlock()
@@ -571,10 +654,10 @@ func (s *Server) qrValidoLocked(ora time.Time) bool {
 }
 
 // rinnovaQRLocked (C3B-N4): chiave del QR nuova; la vecchia vale ancora qrGrazia se appena usata.
-// Restituisce la chiave da salvare.
-func (s *Server) rinnovaQRLocked(usata bool) string {
+// ip: chi l'ha appena usata. Restituisce la chiave da salvare.
+func (s *Server) rinnovaQRLocked(usata bool, ip string) string {
 	if usata {
-		s.qrUsata, s.qrUsataFino = s.chiave, time.Now().Add(qrGrazia)
+		s.qrUsata, s.qrUsataFino, s.qrUsataIP = s.chiave, time.Now().Add(qrGrazia), ip
 	} else {
 		s.qrUsata = ""
 	}
@@ -815,8 +898,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		qr = "" // C3B-N4: QR scaduto (pagina Telecomando chiusa da più di 10 minuti)
 	}
 	qrUsata := ""
+	usatoDaAltri := false
 	if s.qrUsata != "" && ora.Before(s.qrUsataFino) {
-		qrUsata = s.qrUsata // C3B-N4: il QR appena usato vale ancora un attimo
+		if s.qrUsataIP == ips {
+			qrUsata = s.qrUsata // C3B-N4: il QR appena usato vale ancora un attimo per lo stesso telefono
+		} else {
+			// 3.3.4: un secondo telefono con lo stesso QR (per esempio da una foto) non entra: gli serve il QR
+			// nuovo o il codice. È una chiave vera: non conta come tentativo sbagliato.
+			usatoDaAltri = ChiaveUguale(kq, s.qrUsata) || ChiaveUguale(kc, s.qrUsata)
+		}
 	}
 	var devID, devK string // il dispositivo e la sua chiave (quella arrivata)
 	revocata, scaduta := false, false
@@ -830,7 +920,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	daPoco := devID == "" && (s.scordataLocked(kc) || s.scordataLocked(kq)) // T1-N1
+	daPoco := devID == "" && (usatoDaAltri || s.scordataLocked(kc) || s.scordataLocked(kq)) // T1-N1
 	s.mu.Unlock()
 	if scadute {
 		s.vai("salva", s.salva)
@@ -914,7 +1004,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// C3B-N4: il QR vale una volta: subito uno nuovo (la finestra di Tasso lo mostra)
 		nuovaQR := ""
 		if ChiaveUguale(kq, qr) || ChiaveUguale(kc, qr) {
-			nuovaQR = s.rinnovaQRLocked(true)
+			nuovaQR = s.rinnovaQRLocked(true, ips)
 		}
 		s.mu.Unlock()
 		s.log("Telecomando: nuovo dispositivo " + v.Nome + " " + ips + " (" + v.ID + ")")
@@ -1073,6 +1163,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "no", http.StatusBadRequest)
 			return
 		}
+		if s.vecchio(devID, t, time.Now()) {
+			scriviJSON(w, map[string]string{"r": "vecchio"})
+			return
+		}
 		if s.o.Tocco != nil {
 			if err := s.o.Tocco(t); err != nil {
 				scriviJSON(w, map[string]string{"r": err.Error()})
@@ -1143,6 +1237,10 @@ func richiestaDaTasso(r *http.Request, atteso string) bool {
 			(d == "" || strings.EqualFold(d, "document"))) {
 			return false
 		}
+	}
+	// 3.3.5: verso un indirizzo http di casa i browser non mandano Sec-Fetch-Site: vale il Referer, se c'è
+	if rif := r.Header.Get("Referer"); rif != "" && r.URL.Path != "/" && !strings.HasPrefix(strings.ToLower(rif), "http://"+strings.ToLower(r.Host)+"/") {
+		return false
 	}
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		return true

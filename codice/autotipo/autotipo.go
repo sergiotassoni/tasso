@@ -176,6 +176,12 @@ func SenzaUtente(p []Passo) []Passo {
 	return out
 }
 
+// Propria: la sequenza non è quella di base (l'ha scritta l'utente).
+func Propria(seq string) bool {
+	s := strings.ToUpper(strings.ReplaceAll(seq, " ", ""))
+	return s != "" && s != SequenzaBase
+}
+
 // DalPassword: la parte della sequenza dal primo {PASSWORD} in poi (il campo davanti è già quello della password).
 func DalPassword(p []Passo) []Passo {
 	for i, x := range p {

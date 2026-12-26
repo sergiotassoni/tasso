@@ -131,7 +131,8 @@ func driversInstall(ids []string) {
 	reboot := false
 	if all || len(ok) > 0 {
 		fine := func(m string) {
-			emit("onDriversDone", map[string]interface{}{"msgs": []string{m}, "reboot": false})
+			// 3.3.5: "rifiuto": non è partito niente, la pagina tiene l'elenco con le spunte
+			emit("onDriversDone", map[string]interface{}{"msgs": []string{m}, "reboot": false, "rifiuto": true})
 		}
 		// P23: sul PC dell'ufficio (dominio, WSUS, Intune) i driver li decide l'assistenza: Tasso non li
 		// prende da Microsoft Update scavalcando le sue regole. L'elenco resta da guardare.
@@ -160,13 +161,21 @@ func driversInstall(ids []string) {
 			emit("onDriversProgress", strings.TrimSpace(nota))
 		}
 		if rp == "none" {
-			emit("onDriversDone", map[string]interface{}{"msgs": []string{"Non sono riuscito a creare un punto di ripristino: per sicurezza non installo i driver adesso. Controlla che \"Protezione sistema\" sia attiva (Pannello di controllo > Sistema > Protezione sistema) e riprova."}, "reboot": false})
+			emit("onDriversDone", map[string]interface{}{"msgs": []string{"Non sono riuscito a creare un punto di ripristino: per sicurezza non installo i driver adesso. Controlla che \"Protezione sistema\" sia attiva (Pannello di controllo > Sistema > Protezione sistema) e riprova."}, "reboot": false, "rifiuto": true})
 			return
 		}
-		r := runPSArgs(driversInstallScript, map[string]interface{}{"all": all, "ids": ok}, 120*time.Minute, func(m string) {
+		r, detto := runPSDetto(driversInstallScript, map[string]interface{}{"all": all, "ids": ok}, 120*time.Minute, func(m string) {
 			msgs = append(msgs, m)
 			emit("onDriversProgress", m)
 		})
+		if !detto { // PowerShell si è fermato prima della fine: non è "Fatto.", l'elenco resta
+			m := msgFermatoZitto
+			if n := len(msgs); n > 0 {
+				m = msgs[n-1] // il motivo
+			}
+			fine(m)
+			return
+		}
 		reboot = r.Reboot
 	} else {
 		msgs = append(msgs, "Niente da installare.")
@@ -181,7 +190,7 @@ func driverFix(id string) {
 		return
 	}
 	var msgs []string
-	runPSArgs(driverFixScript, map[string]interface{}{"id": id}, 5*time.Minute, func(m string) { msgs = append(msgs, m) })
+	runPSDetto(driverFixScript, map[string]interface{}{"id": id}, 5*time.Minute, func(m string) { msgs = append(msgs, m) })
 	emit("onDriversDone", map[string]interface{}{"msgs": msgs, "rescan": true})
 }
 

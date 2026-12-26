@@ -38,7 +38,7 @@ func TestTemiUfficioRitirati(t *testing.T) {
 	if g := TemaInUso("ufficio", "", "notte"); g != "ufficio" {
 		t.Errorf("TemaInUso(ufficio, notte) = %q", g)
 	}
-	want := []string{"ufficio", "carta", "perla", "grafite", "bosco", "prugna", "petrolio", "tortora", "ardesia"}
+	want := []string{"ufficio", "carta", "perla", "grafite", "bosco", "prugna", "petrolio", "tortora", "ardesia", "studio"}
 	if strings.Join(TemiUfficio, ",") != strings.Join(want, ",") {
 		t.Errorf("fila dell'Ufficio %v", TemiUfficio)
 	}

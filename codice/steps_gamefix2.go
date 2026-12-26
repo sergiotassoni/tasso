@@ -213,7 +213,22 @@ Say 'Se l''errore resta: ripara il gioco dal suo launcher (Steam: Verifica integ
 `},
 	{ID: "fix_discord", Name: "Discord non si apre, non si aggiorna o non ti sentono", Desc: "Chiude Discord bloccato, svuota la sua cache (non i messaggi né l'accesso) e controlla che il microfono non sia bloccato da Windows.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: `
 $p = @(Get-MyProcess Discord,DiscordPTB,DiscordCanary,Update | Where-Object { $_.Path -match 'Discord' })
-if ($p.Count) { Say 'Chiudo Discord bloccato...'; $p | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
+# 3.3.5: in chiamata non si chiude (come Teams): usa il microfono adesso se l'uso è iniziato dopo l'accensione e non è finito
+if ($p.Count) {
+  $boot = [long]0; try { $boot = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime.ToFileTime() } catch {}
+  $mb = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone'
+  foreach ($k in @(Get-ChildItem -LiteralPath $mb -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath ($mb + '\NonPackaged') -ErrorAction SilentlyContinue)) {
+    if ([string]$k.PSChildName -notmatch 'discord') { continue }
+    $q = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+    if ($q -and [long]$q.LastUsedTimeStart -gt 0 -and [long]$q.LastUsedTimeStop -eq 0 -and [long]$q.LastUsedTimeStart -ge $boot) {
+      # bloccato davvero (non risponde per più di 20 secondi): lì "Esci" non funziona, si chiude
+      $h = @($p | Where-Object { $_.MainWindowHandle -ne 0 -and -not $_.Responding } | ForEach-Object { $_.Id })
+      foreach ($i in 1..3) { if (-not $h.Count) { break }; Start-Sleep -Seconds 7; $h = @(Get-Process -Id $h -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne 0 -and -not $_.Responding } | ForEach-Object { $_.Id }) }
+      if ($h.Count) { Say 'Discord usa il microfono ma non risponde da più di 20 secondi: è bloccato, quindi lo chiudo.'; break }
+      Say 'Discord sta usando il microfono: sembra che tu sia in una chiamata, e chiudendolo la perderesti. Non lo chiudo: finisci la chiamata e premi di nuovo. Se non sei in chiamata, esci tu da Discord (tasto destro sulla sua icona vicino all''orologio > Esci) e premi di nuovo.'; return }
+  }
+}
+if ($p.Count) { Say 'Chiudo Discord...'; $p | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 2 }
 $f = [long]0; $trovate = 0
 Reset-Rimasti
 foreach ($v in 'discord','discordptb','discordcanary') {

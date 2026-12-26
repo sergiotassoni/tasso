@@ -148,14 +148,6 @@ func boostPiuSottofondo(gioco string) []string {
 	return nomi
 }
 
-// baseNome: il nome del file di un percorso di Windows.
-func baseNome(p string) string {
-	if i := strings.LastIndexAny(p, `\/`); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
-
 // servizioStato: il servizio gira? (e se c'è). Avvio letto dal registro (Start).
 func servizioStato(nome string) (gira, fermo bool, avvio uint32, ok bool) {
 	stato, avvio, ok := servizioStatoNum(nome)

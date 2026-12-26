@@ -24,7 +24,6 @@ const (
 
 var (
 	mirMu        sync.Mutex
-	mirHwnd      uintptr
 	mirOnce      sync.Once
 	mirShown     bool
 	mirAttuale   dock.Mirino
@@ -83,9 +82,6 @@ func mirinoThread() {
 	pSetLayeredAttr.Call(h, mirKey, 255, 1) // COLORKEY
 	// niente "escluso dalle catture": è il segno che gli anti-cheat cercano negli overlay dei trucchi
 	pSetTimer.Call(h, 1, 500, 0)
-	mirMu.Lock()
-	mirHwnd = h
-	mirMu.Unlock()
 	var m ovMsg
 	for {
 		r, _, _ := pGetMessage.Call(uintptr(unsafe.Pointer(&m)), 0, 0, 0)

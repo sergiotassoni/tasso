@@ -287,6 +287,65 @@ func (u *uia) documenti(e comObj, quanti int) int {
 	return n
 }
 
+// documentoDi: il documento (la pagina, o il riquadro) in cui sta l'elemento; 0 se non ce n'è.
+func (u *uia) documentoDi(e comObj) comObj {
+	w := u.rawWalker()
+	if w == 0 || e == 0 {
+		return 0
+	}
+	defer w.release()
+	cur := e
+	cur.addRef()
+	for i := 0; i < 60 && cur != 0; i++ {
+		if elType(cur) == uiaControlDocument {
+			return cur
+		}
+		var p comObj
+		ok := hrOK(w.call(3, uintptr(cur), uintptr(unsafe.Pointer(&p))))
+		cur.release()
+		if !ok {
+			return 0
+		}
+		cur = p
+	}
+	cur.release()
+	return 0
+}
+
+// passwordVicina (3.3.5): il campo password da compilare insieme al campo el. Deve stare nello stesso
+// documento di el: una pagina può avere un riquadro (iframe) di un altro sito con un suo campo
+// password, e lì la password non deve finire mai. Fuori dal browser (nessun documento) vale il primo.
+// Senza el: nel browser solo i campi della pagina, non quelli dentro i riquadri.
+func (u *uia) passwordVicina(el comObj, top uintptr, browser bool) comObj {
+	campi := u.passwords(top)
+	var mio comObj
+	if el != 0 {
+		mio = u.documentoDi(el)
+	}
+	defer mio.release()
+	var scelto comObj
+	for _, e := range campi {
+		if scelto == 0 && elEnabled(e) && !elOffscreen(e) && u.stessaPagina(e, mio, browser) {
+			scelto = e
+			continue
+		}
+		e.release()
+	}
+	return scelto
+}
+
+func (u *uia) stessaPagina(e, doc comObj, browser bool) bool {
+	d := u.documentoDi(e)
+	defer d.release()
+	if doc != 0 {
+		return d != 0 && u.same(d, doc)
+	}
+	if browser {
+		return d != 0 && !u.inRiquadro(e)
+	}
+	return true
+}
+
 // findPassword: il primo campo password visibile dentro la finestra (0 se non c'è).
 func (u *uia) findPassword(root comObj) comObj {
 	c := u.condProp(uiaIsPasswordProp, 11, ^uintptr(0)) // VT_BOOL, VARIANT_TRUE (-1)

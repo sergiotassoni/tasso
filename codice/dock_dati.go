@@ -850,6 +850,7 @@ func èSoloIcona(g gameEntry) bool {
 
 var (
 	dkIcoGMu sync.Mutex
+	dkIcoGDa = time.Now()
 	dkIcoG   = map[string]string{} // id del gioco -> icona PNG 128 (anche "" = non trovata)
 )
 
@@ -886,9 +887,11 @@ func dockIconaGioco(g gameEntry) string {
 			v = ""
 		}
 	}
-	dkIcoGMu.Lock()
-	dkIcoG[g.ID] = v
-	dkIcoGMu.Unlock()
+	if v != "" || time.Since(dkIcoGDa) > 3*time.Minute { // 3.3.5: appena acceso il PC un disco può non essere pronto: si riprova
+		dkIcoGMu.Lock()
+		dkIcoG[g.ID] = v
+		dkIcoGMu.Unlock()
+	}
 	return v
 }
 
@@ -1825,6 +1828,76 @@ var (
 	dkIconeMie = map[string]string{} // percorso (minuscolo) -> icona PNG (data:)
 )
 
+// dkCe: le ultime risposte sui percorsi di rete (vedi dockCe).
+type dkCeVisto struct {
+	file, cartella, inCorso bool
+	quando                  time.Time
+}
+
+var (
+	dkCeMu sync.Mutex
+	dkCeV  = map[string]*dkCeVisto{}
+)
+
+func percorsoDiRete(p string) bool {
+	if strings.HasPrefix(p, `\\`) {
+		return true
+	}
+	if len(p) < 3 || p[1] != ':' {
+		return false
+	}
+	r, err := windows.UTF16PtrFromString(p[:2] + `\`)
+	return err == nil && windows.GetDriveType(r) == windows.DRIVE_REMOTE
+}
+
+// dockCe: il percorso c'è, come file o come cartella. Su un disco di rete spento Windows può metterci molti
+// secondi: lì si chiede in un filo a parte, si aspetta al massimo 300 ms e intanto vale l'ultima risposta;
+// quando arriva quella vera, se è diversa, l'isola si aggiorna.
+func dockCe(p string) (file, cartella bool) {
+	leggi := func() (bool, bool) {
+		st, err := os.Stat(p)
+		return err == nil && !st.IsDir(), err == nil && st.IsDir()
+	}
+	if !percorsoDiRete(p) {
+		return leggi()
+	}
+	dkCeMu.Lock()
+	v := dkCeV[p]
+	if v == nil {
+		v = &dkCeVisto{}
+		dkCeV[p] = v
+	}
+	if v.inCorso || time.Since(v.quando) < 10*time.Second {
+		defer dkCeMu.Unlock()
+		return v.file, v.cartella
+	}
+	v.inCorso = true
+	dkCeMu.Unlock()
+	pronto := make(chan struct{})
+	var tardi atomic.Bool
+	go func() {
+		defer guard("dock:percorso-di-rete")
+		f, c := leggi()
+		dkCeMu.Lock()
+		diverso := f != v.file || c != v.cartella
+		v.file, v.cartella, v.inCorso, v.quando = f, c, false, time.Now()
+		dkCeMu.Unlock()
+		close(pronto)
+		if diverso && tardi.Load() {
+			dockManda("imp", dockBoot())
+			emitRaw("onDock", dockInfo())
+		}
+	}()
+	select {
+	case <-pronto:
+	case <-time.After(300 * time.Millisecond):
+		tardi.Store(true)
+	}
+	dkCeMu.Lock()
+	defer dkCeMu.Unlock()
+	return v.file, v.cartella
+}
+
 // dockMieApp: i programmi aggiunti alla barra, con la loro icona (letta una volta sola).
 func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 	out := []map[string]interface{}{}
@@ -1838,13 +1911,15 @@ func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": true, "tipo": "sito", "sito": dock.NomeDaSito(a.Percorso)})
 			continue
 		}
-		if dirExists(a.Percorso) || (!fileExists(a.Percorso) && !dockEProgramma(a.Percorso) && (filepath.Ext(a.Percorso) == "" || !dockFileApribile(a.Percorso))) {
+		// 3.3.5: una volta sola per giro, e su un disco di rete spento senza aspettare (dockCe)
+		esiste, cartella := dockCe(a.Percorso)
+		if cartella || (!esiste && !dockEProgramma(a.Percorso) && (filepath.Ext(a.Percorso) == "" || !dockFileApribile(a.Percorso))) {
 			// una cartella che adesso non si trova (disco staccato) resta una cartella, grigia
-			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": dirExists(a.Percorso), "tipo": "cartella"})
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": cartella, "tipo": "cartella"})
 			continue
 		}
 		if !dockEProgramma(a.Percorso) { // un file (foto, PDF, documento): si apre col suo programma
-			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": fileExists(a.Percorso), "tipo": "file", "est": strings.TrimPrefix(strings.ToLower(filepath.Ext(a.Percorso)), ".")})
+			out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "c": esiste, "tipo": "file", "est": strings.TrimPrefix(strings.ToLower(filepath.Ext(a.Percorso)), ".")})
 			continue
 		}
 		k := strings.ToLower(a.Percorso)
@@ -1852,12 +1927,17 @@ func dockMieApp(im dock.Impostazioni) []map[string]interface{} {
 		ic, ok := dkIconeMie[k]
 		dkIconeMu.Unlock()
 		if !ok {
-			ic = estraiIcona(a.Percorso, 0, 64)
-			dkIconeMu.Lock()
-			dkIconeMie[k] = ic
-			dkIconeMu.Unlock()
+			// 3.3.5: una lettura andata male (disco esterno non ancora pronto) non si ricorda: si riprova la volta dopo
+			if esiste {
+				ic = estraiIcona(a.Percorso, 0, 64)
+			}
+			if ic != "" {
+				dkIconeMu.Lock()
+				dkIconeMie[k] = ic
+				dkIconeMu.Unlock()
+			}
 		}
-		out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "icona": ic, "c": fileExists(a.Percorso), "tipo": "programma"})
+		out = append(out, map[string]interface{}{"n": i, "nome": a.Nome, "icona": ic, "c": esiste, "tipo": "programma"})
 	}
 	return out
 }

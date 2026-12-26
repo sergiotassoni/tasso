@@ -263,6 +263,10 @@ func sendFeedback(kind, text, contact, pc string, photos []string, stars int, pu
 		done(false, true, fmt.Sprintf("La cassetta non ha accettato il messaggio (codice %d): puoi mandarlo per email.", resp.StatusCode))
 		return
 	}
+	if rispostaPagina(resp) {
+		done(false, true, "Non è partito: ha risposto una pagina della tua rete (un filtro o l'accesso del Wi-Fi). Prova con un'altra rete, oppure mandalo per email.")
+		return
+	}
 	fbCount()
 	done(true, false, "Messaggio mandato. Grazie, lo leggo davvero!")
 }

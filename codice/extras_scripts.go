@@ -91,7 +91,7 @@ try {
   }
   if ($last) {
     $days = [int]((Get-Date) - $last).TotalDays
-    if ($days -gt 45) { Bad 10 ('Windows non si aggiorna da ' + $days + ' giorni') 'Gli aggiornamenti chiudono falle di sicurezza: premi Aggiorna.' 'winupdate' }
+    if ($days -gt 45) { Bad 10 ('Windows non si aggiorna da ' + $days + ' giorni') 'Gli aggiornamenti chiudono falle di sicurezza: premi Aggiorna adesso.' 'winupdate' }
     else { Good 'Windows aggiornato' }
   } else { Bad 0 'Aggiornamenti di Windows: non riesco a controllarli' 'Guarda in Impostazioni > Windows Update.' 'winupdate' }
 } catch { Bad 0 'Aggiornamenti di Windows: non riesco a controllarli' 'Guarda in Impostazioni > Windows Update.' 'winupdate' }

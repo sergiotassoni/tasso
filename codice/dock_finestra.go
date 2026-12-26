@@ -805,6 +805,32 @@ func dkGiocoCopreSchermo(pid uint32, s dkSchermo) bool {
 	return dkCopreSi
 }
 
+// dkFilmFin: la finestra del film (o video) a schermo intero vista davanti l'ultima volta. Solo dal filo
+// di dockControlloLoop.
+var dkFilmFin uintptr
+
+// dkFilmAncora (3.3.5): il film h copre ancora lo schermo s e quella davanti (fg) sta su un altro schermo.
+func dkFilmAncora(h, fg uintptr, s dkSchermo) bool {
+	if fg == 0 || fg == h {
+		return false
+	}
+	if m, _, _ := dkMonitorFromWnd.Call(fg, 2); m == s.h { // MONITOR_DEFAULTTONEAREST: davanti c'è altro, qui
+		return false
+	}
+	if v, _, _ := dkIsVisible.Call(h); v == 0 {
+		return false
+	}
+	if ic, _, _ := dkIsIconic.Call(h); ic != 0 {
+		return false
+	}
+	var r dock.Rett
+	if ok, _, _ := dkGetWindowRect.Call(h, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return false
+	}
+	t := s.tutto
+	return r.L <= t.L && r.T <= t.T && r.R >= t.R && r.B >= t.B
+}
+
 // dkStatoNotifiche: SHQueryUserNotificationState (3 = gioco Direct3D a schermo intero esclusivo,
 // 4 = presentazione). 0 se non si sa.
 func dkStatoNotifiche() int {
@@ -929,6 +955,15 @@ func dockPausaControllo() time.Duration {
 	return calmo
 }
 
+// dkDellIsola: la finestra h appartiene all'isola (una sua finestrella: tavolozza dei colori, elenco a discesa).
+func dkDellIsola(h, isola uintptr) bool {
+	if h == 0 || isola == 0 {
+		return false
+	}
+	r, _, _ := telGetAncestor.Call(h, 3) // GA_ROOTOWNER
+	return r == isola
+}
+
 // dockAggiornaGioco: il gioco aperto, cercato ogni 5 secondi (runningGame guarda i processi).
 // Solo dal filo di dockControlloLoop (dkUltimoGioco non ha lucchetto).
 func dockAggiornaGioco() {
@@ -936,7 +971,11 @@ func dockAggiornaGioco() {
 		return
 	}
 	dkUltimoGioco = time.Now()
-	if g := runningGame(); g != "" {
+	g := runningGame()
+	if g == "" {
+		g = dkGiocoNascosto() // 3.3.5: Alt+Tab da un gioco che nasconde la finestra: la partita continua
+	}
+	if g != "" {
 		if prima, _ := dkGiocoNome.Load().(string); !strings.EqualFold(prima, g) {
 			dkGiocoDa.Store(time.Now().Unix())
 		}
@@ -947,6 +986,32 @@ func dockAggiornaGioco() {
 		dockFpsFerma()
 	}
 }
+
+// dkGiocoNascosto (3.3.5): il gioco di un attimo fa, se il suo programma è ancora aperto ma la finestra è
+// nascosta (alcuni giochi a schermo intero esclusivo la nascondono con Alt+Tab). "" se è finito, o se è
+// nascosto da più di 3 minuti (un programma rimasto aperto da solo non è una partita).
+func dkGiocoNascosto() string {
+	nome, _ := dkGiocoNome.Load().(string)
+	pid := uint32(gamePid.Load())
+	if nome == "" || pid == 0 || !strings.EqualFold(senzaExe(filepath.Base(processPath(pid))), nome) {
+		dkNascostoDa = time.Time{}
+		return ""
+	}
+	if dkNascostoDa.IsZero() || dkNascostoPid != pid || time.Since(dkNascostoVisto) > 12*time.Second {
+		dkNascostoDa, dkNascostoPid = time.Now(), pid
+	}
+	dkNascostoVisto = time.Now()
+	if time.Since(dkNascostoDa) > 3*time.Minute {
+		return ""
+	}
+	return nome
+}
+
+// solo dal filo di dockControlloLoop
+var (
+	dkNascostoDa, dkNascostoVisto time.Time
+	dkNascostoPid                 uint32
+)
 
 // dockGuardaDavanti: decide se il Dock si vede (film, giochi, nascosto) e su quale schermo.
 func dockGuardaDavanti() {
@@ -987,6 +1052,15 @@ func dockGuardaDavanti() {
 	}
 	quns := dkStatoNotifiche()
 	film := intero && !gioco
+	if film {
+		dkFilmFin = fg
+	} else if dkFilmFin != 0 && !gioco {
+		// 3.3.5: due schermi, clic sull'altro: il film a schermo intero è ancora lì, l'isola non torna sopra
+		film = dkFilmAncora(dkFilmFin, fg, s)
+		if !film {
+			dkFilmFin = 0
+		}
+	}
 	dk.mu.Lock()
 	tastoOK := dk.tastoOK
 	dk.mu.Unlock()
@@ -1156,13 +1230,21 @@ func dockGuardaMouse() {
 			if fg, _, _ := dkGetFg.Call(); fg != 0 && hIsola != 0 {
 				if fg == hIsola {
 					dkFgIsola.Store(true)
-				} else if dkFgIsola.Load() && !r.Dentro(p.X, p.Y, 0) {
+				} else if dkFgIsola.Load() && !r.Dentro(p.X, p.Y, 0) && !dkDellIsola(fg, hIsola) {
 					premuto = true
 				}
 			}
 		}
 		// Aperta col mouse: rientra dopo mezzo secondo fuori (0,8 fino alla 3.3.3). Aperta col tasto: rientra con un clic fuori.
 		// Chi ci è solo passato sopra (mai dentro dopo l'apertura): rientra subito, senza un lampo del pannello.
+		if premuto && fisso {
+			dk.mu.Lock()
+			hIsola := dk.hwnd
+			dk.mu.Unlock()
+			if sotto, _, _ := telWinFromPt.Call(uintptr(uint32(p.X)) | uintptr(uint32(p.Y))<<32); sotto != 0 && dkDellIsola(sotto, hIsola) {
+				return // 3.3.5: la tavolozza di "un colore tuo" esce dal bordo dell'isola ma è sua
+			}
+		}
 		if (!fisso && (fuori >= dkFuoriChiude || !dkEntrato.Load())) || (fisso && premuto && !r.Dentro(p.X, p.Y, 0)) {
 			dockChiudi()
 		}

@@ -200,8 +200,8 @@ func TemaInUso(profilo, tema, temaUfficio string) string {
 // TemiUfficio e TemiGaming: i temi che si possono scegliere in ogni modalità, gli stessi di
 // OFFICE_THEMES e GAME_THEMES in ui/index.html (lo controlla un test).
 var (
-	TemiUfficio = []string{"ufficio", "carta", "perla", "grafite", "bosco", "prugna", "petrolio", "tortora", "ardesia"}
-	TemiGaming  = []string{"tasso", "aurora", "lava", "neon", "neonrgb", "oro", "argento", "carbonio", "belva", "ghiaccio", "sabbia"}
+	TemiUfficio = []string{"ufficio", "carta", "perla", "grafite", "bosco", "prugna", "petrolio", "tortora", "ardesia", "studio"}
+	TemiGaming  = []string{"tasso", "aurora", "lava", "neon", "neonrgb", "oro", "argento", "carbonio", "belva", "ghiaccio", "sabbia", "pista"}
 )
 
 // temiUfficioRitirati: i temi dell'Ufficio che dalla 3.2 non si scelgono più. Chi li ha li tiene

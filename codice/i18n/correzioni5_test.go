@@ -80,7 +80,7 @@ func TestPartitaPoiRiunione(t *testing.T) {
 // "Togli Tasso" spegne la riunione passando dalla guardia (mai insieme al pulsante o a una modalità).
 func TestCorrezioni5GuardiaRiunioneFine(t *testing.T) {
 	s := asmFile(t, "steps_office3.go")
-	if !strings.Contains(s, "func() {\n\t\t\t\tdefer riunioneModo.RiunioneFine()") {
+	if !strings.Contains(s, "func() {\n\t\tdefer riunioneModo.RiunioneFine()") {
 		t.Error("guardia a fine chiamata: RiunioneFine in defer")
 	}
 	// 3.3.3: lo spegnimento con la guardia è in riunioneSpegniSeAccesa (lo usano anche "Rimetti tutto

@@ -1,4 +1,4 @@
-﻿TASSO 3.3.4 - FEATURE INDEX
+﻿TASSO 3.3.5 - FEATURE INDEX
 =================================
 
 1. CLEANUP
@@ -111,6 +111,10 @@
      - Teams and Outlook notifications don't arrive
      - The webcam is "in use by another program"
      - The volume goes down by itself during calls
+     - The sound crackles in calls
+     - Ready for the video call?
+     - Meeting mode
+     - Who used the webcam and microphone
    Files, folders & zip:
      - Files open with the wrong program
      - .zip files won't open or give an error
@@ -145,6 +149,7 @@
      - USB stick, USB drive or dock not working
      - Mouse, USB sticks or other USB devices disconnect by themselves
      - The screen turns off or locks too soon
+     - The screen goes black
      - The brightness changes by itself
      - Win + Shift + S (screenshot) doesn't work
    Mouse, keyboard & laptop:
@@ -163,6 +168,9 @@
      - The taskbar hides by itself
      - The desktop icons have disappeared
      - A program isn't responding
+     - A program won't start (a .dll file is missing)
+     - The PC freezes with big files
+     - The PC gets hot
      - The PC is slow right now
      - Strange text or missing characters
      - I can't see previews of photos and documents
@@ -180,6 +188,7 @@
      - I signed in with a "temporary profile" (empty desktop)
      - My Windows password is about to expire
      - The PC asks for the BitLocker recovery key
+     - Lock the PC when you get up
 
 5b. GAMES (Gaming mode)
    - Steam, Epic and Riot library with covers
@@ -198,8 +207,8 @@
    - Tasso mode: Gaming or Office (button at the top left; it only changes how Tasso
      looks)
    - Gaming themes: Tasso, Aurora, Lava, Neon, Neon RGB, Gold, Silver, Carbon, Beast, Ice,
-     Sand
-   - Office themes: Light blue, Paper, Pearl (light), Graphite, Forest, Plum, Teal, Taupe,
+     Sand, Racetrack
+   - Office themes: Light blue, Paper, Pearl, Studio (light), Graphite, Forest, Plum, Teal, Taupe,
      Slate (dark)
    - Tasso on / off
    - Undo: the list of everything Tasso has changed, a button for each thing and
@@ -207,6 +216,11 @@
      by itself
    - Start with Windows
    - Smart alerts (while you play with the Boost only temperature and disk health)
+
+WHAT'S NEW IN 3.3.5
+   - Fixes and stability improvements
+   - Two new looks: Racetrack for Gaming and Studio for Office
+   - Tasso Zip 1.3.8 and Tasso PDF 1.1.8 in the same installer
 
 WHAT'S NEW IN 3.3.4
    - A version of fixes: Discord ("Send a test"), Remote ("Disconnect" and "Disconnect all"),
@@ -253,8 +267,8 @@ WHAT'S NEW IN 3.3.2
      never touched
    - Stronger Boost, always reversible (Put it back): background programs slowed down,
      Windows Search paused, summary of what it really did (it does not touch the game's priority)
-   - Test Boost: real FPS without and with the Boost, with the game open (about 2 and a
-     half minutes), verdict in one sentence and the real numbers under "Details"
+   - Test Boost: real FPS without and with the Boost, with the game open (about
+     4 minutes), verdict in one sentence and the real numbers under "Details"
    - "Do you like Tasso?": a rating with Tasso's faces (also from Settings)
    - Tasso Zip 1.3.5 and Tasso PDF 1.1.5 in the same installer: in Zip the menu and the
      double-click stay off if you had turned them off, "Extract here" doesn't overwrite
@@ -308,7 +322,7 @@ WHAT'S NEW IN 3.2
      getting hot, program that won't start (missing .dll), PC freezing with big files,
      sound crackling in calls, black screen
    - More security behind the scenes: game copies and Tasso's files better protected
-   - Scheduled cleanup that waits until you close the game
+   - Scheduled cleanup that waits until you close the game (4 hours at most, then it runs next time)
    - File backup: warning if you choose the wrong folder
    - Office: Meeting mode separate for each user of the PC
    - Office: 5 new dark themes (Graphite, Forest, Plum, Teal, Taupe); Sage and Lavender are

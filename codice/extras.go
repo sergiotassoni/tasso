@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -81,8 +82,15 @@ func speedTest() {
 	res["pingMs"] = best.Milliseconds()
 
 	emit("onSpeedProgress", "Misuro la velocità in download (al massimo 200 MB di traffico)…")
+	carico := func() int64 { return 0 }
+	if !conProxy { // con il proxy si misurerebbe il proxy, non la linea
+		carico = pingSottoCarico()
+	}
 	down, risposte := measureDownload(client, 12*time.Second, maxByteTest)
 	res["downMbps"] = down
+	if ms := carico(); ms > 0 && down > 0 {
+		res["pingCarico"] = max(ms, best.Milliseconds())
+	}
 
 	if down <= 0 {
 		// Nessun byte in 12 secondi. Se il server ha risposto, la linea c'è ma è lentissima: è
@@ -101,6 +109,49 @@ func speedTest() {
 	up := measureUpload(client)
 	res["upMbps"] = up
 	res["ok"] = true
+}
+
+// pingSottoCarico (3.3.5): misura il ping mentre la linea sta scaricando, con connessioni brevi
+// separate. La funzione restituita ferma la misura e dà la mediana in ms (0 = meno di 5 misure buone).
+func pingSottoCarico() func() int64 {
+	ctx, ferma := context.WithCancel(context.Background())
+	fine := make(chan struct{})
+	var tempi []time.Duration
+	go func() {
+		defer guard("ping-carico")
+		defer close(fine)
+		d := net.Dialer{Timeout: 3 * time.Second}
+		pausa := 1500 * time.Millisecond // il primo secondo e mezzo il download sta ancora salendo
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(pausa):
+			}
+			pausa = 400 * time.Millisecond
+			t := time.Now()
+			c, err := d.DialContext(ctx, "tcp", "speed.cloudflare.com:443")
+			if err != nil {
+				continue
+			}
+			tempi = append(tempi, time.Since(t))
+			_ = c.Close()
+		}
+	}()
+	return func() int64 {
+		ferma()
+		<-fine
+		return medianaMs(tempi)
+	}
+}
+
+func medianaMs(tempi []time.Duration) int64 {
+	if len(tempi) < 5 {
+		return 0
+	}
+	s := slices.Clone(tempi)
+	slices.Sort(s)
+	return s[len(s)/2].Milliseconds()
 }
 
 // maxByteTest: il test di velocità si ferma a 200 MB scaricati (con la fibra in 12 secondi ne
@@ -291,7 +342,8 @@ func measureDownload(client *http.Client, maxDur time.Duration, maxByte int64) (
 				if err != nil {
 					return
 				}
-				if resp.StatusCode != 200 {
+				// 3.3.5: la pagina di un filtro o del Wi-Fi di un albergo non è una misura
+				if resp.StatusCode != 200 || rispostaPagina(resp) || resp.ContentLength >= 0 && resp.ContentLength < 25000000 {
 					_ = resp.Body.Close()
 					return
 				}
@@ -338,6 +390,12 @@ func (c countingReader) Read(p []byte) (int, error) {
 	*c.n += int64(n)
 	c.mu.Unlock()
 	return n, err
+}
+
+// rispostaPagina (3.3.5): al posto del servizio ha risposto una pagina web (il filtro dell'ufficio, il Wi-Fi di un
+// albergo). La cassetta di Tasso, Discord e il test di velocità non rispondono mai con una pagina.
+func rispostaPagina(r *http.Response) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "text/html")
 }
 
 func measureUpload(client *http.Client) float64 {
@@ -387,7 +445,11 @@ func measureUpload(client *http.Client) float64 {
 
 func netUsage() {
 	r := runPS(netUsageScript, 2*time.Minute, nil)
-	emit("onNet", decodeJSON(r.JSON))
+	v := decodeJSON(r.JSON)
+	if v == nil { // 3.3.5: lettura non riuscita: non è "Nessuna connessione attiva"
+		v = map[string]interface{}{"error": "Non riesco a leggere la rete: riprova."}
+	}
+	emit("onNet", v)
 }
 
 func wifiList() {
@@ -542,6 +604,11 @@ func startGameWatcher() {
 }
 
 func gameTick() {
+	// 3.3.5: mentre una modalità sta cambiando (circa 5 secondi) settings.Mode è ancora quella vecchia: a fine
+	// partita la scelta appena fatta si perdeva. E mentre Tasso si chiude, la modalità la rimette chiudiTasso.
+	if modoInCorso() != "" || chiusuraPartita.Load() {
+		return
+	}
 	setMu.Lock()
 	on := settings.AutoGame && !settings.Paused && settings.Profile != "ufficio" // in Ufficio niente modalità gioco automatica
 	forAll := autoGameForAll(&settings)
@@ -679,7 +746,9 @@ func endGameMode() {
 	saved := settings.GameTarget
 	setMu.Unlock()
 	restored := ""
-	if back != "" {
+	// 3.3.5: stai cambiando modalità a mano proprio adesso: vale la tua. Quella di prima resta salvata: serve
+	// solo se la tua non riesce (la guarda la partita dopo, o la chiusura di Tasso).
+	if back != "" && modoInCorso() == "" {
 		t, _ := gameTarget.Load().(string)
 		if t == "" {
 			t = saved
@@ -687,7 +756,16 @@ func endGameMode() {
 		gameTarget.Store("")
 		// 3.3.3 (AZ8): una modalità scelta a mano durante la partita resta, anche se è Gaming (prima,
 		// con FPS messa per il gioco e Gaming scelta da te, a fine partita tornava quella di prima)
-		if modoDaRimettereDopoGioco(cur, t) && !(modoMano.Load() && cur != t) {
+		if modoDaRimettereDopoGioco(cur, t) && !(modoMano.Load() && cur != t) && boostTieneModo(back, cur) {
+			// 3.3.5: il Boost è acceso: la modalità per giocare resta, e quella di prima la rimette lui spegnendosi
+			updateSettings(func(s *Settings) {
+				s.ModeBeforeGame = ""
+				if cur == "gaming" {
+					s.GameTarget = ""
+				} // con FPS resta: il Boost riconosce così la modalità messa per la partita
+			})
+			segnaRimettiAlProssimoAccesso()
+		} else if modoDaRimettereDopoGioco(cur, t) && !(modoMano.Load() && cur != t) {
 			restored = back
 			// 3.3.3: la modalità di prima si dimentica solo se rimetterla è riuscito (come
 			// modalitaGiocoPerUscita). Se non riesce, resta salvata e si riprova chiudendo Tasso.

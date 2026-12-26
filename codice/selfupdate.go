@@ -213,6 +213,13 @@ func selfUpdate() {
 		updMsg("error", "Tasso sta facendo un altro lavoro: aspetta che finisca, poi aggiorna.")
 		return
 	}
+	attesa := 600
+	aspettaChiScrive(&attesa)
+	if giocoAperto() { // può essere partito mentre aspettavo
+		updating.Store(false)
+		updMsg("error", "Hai un gioco aperto: aggiorna quando hai finito di giocare.")
+		return
+	}
 	cur, err := os.Executable()
 	if err != nil {
 		updating.Store(false)
@@ -304,6 +311,7 @@ func selfUpdate() {
 			_ = os.WriteFile(p, b, 0o644)
 		}
 	}
+	aspettaChiScrive(&attesa)
 	updMsg("done", "Fatto! Tasso "+latest+" si riapre tra un attimo.")
 	time.Sleep(1500 * time.Millisecond)
 	// Aspetto che finisca un eventuale cambio di modalità, così non chiudo Tasso a metà di uno script.
@@ -325,6 +333,32 @@ func selfUpdate() {
 	scriviAvvio("aggiornamento: aperto Tasso " + latest + ", il vecchio resta come " + filepath.Base(oldPath) + " finché il nuovo non è pronto")
 	trayStop() // tray.go: tolgo l'icona vicino all'orologio, la rimette la copia nuova
 	wv.Dispatch(func() { wv.Terminate() })
+}
+
+// pagScrivendo (3.3.5): nella finestra di Tasso c'è un riquadro aperto con del testo (una password nuova, un
+// messaggio di "Scrivici"). Lo dice la pagina.
+var pagScrivendo atomic.Bool
+
+// aspettaChiScrive: l'aggiornamento non chiude Tasso mentre scrivi. resta: i secondi che si può
+// ancora aspettare, 10 minuti in tutto per ogni aggiornamento (3.3.5: prima 10 minuti ogni volta).
+// Intanto "Scrivici" può mandare il messaggio (async), e un invio già partito finisce prima di chiudere.
+func aspettaChiScrive(resta *int) {
+	aggAspettaChiScrive.Store(true)
+	for ; *resta > 0 && pagScrivendo.Load(); *resta-- {
+		time.Sleep(time.Second)
+	}
+	aggAspettaChiScrive.Store(false)
+	for i := 0; i < 120 && lavoroInCorso("feedback"); i++ {
+		time.Sleep(time.Second)
+	}
+}
+
+var aggAspettaChiScrive atomic.Bool
+
+func lavoroInCorso(kind string) bool {
+	busyMu.Lock()
+	defer busyMu.Unlock()
+	return busy[kind]
 }
 
 // cleanOldExe toglie il Tasso.old.exe lasciato dall'aggiornamento (riprova per qualche secondo:

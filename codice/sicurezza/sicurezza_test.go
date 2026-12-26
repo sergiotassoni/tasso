@@ -289,3 +289,20 @@ func TestG12ServizioFirewallNonLetto(t *testing.T) {
 		}
 	}
 }
+
+// 3.3.5: Defender spento del tutto, Windows che dice "poor" e nessun altro antivirus nell'elenco: non c'è
+// nessun antivirus. Se l'elenco non si è letto resta il messaggio prudente di prima.
+func TestV335NessunAntivirus(t *testing.T) {
+	d := Dati{WscAV: WscPoor, Defender: Defender{Letto: true, Modo: "Not running", GiorniFirme: -1}, AltriAVLetti: true}
+	if e := GiudizioAntivirus(d, true); e.Codice != "spento" || e.Punti != 20 {
+		t.Errorf("nessun antivirus: %+v", e)
+	}
+	d.AltriAVLetti = false
+	if e := GiudizioAntivirus(d, true); e.Codice != "altro_poor" {
+		t.Errorf("elenco non letto: %+v", e)
+	}
+	d.AltriAVLetti, d.NomeAV = true, "ESET"
+	if e := GiudizioAntivirus(d, true); e.Codice != "altro_poor" || len(e.Parti) != 1 {
+		t.Errorf("con un altro antivirus: %+v", e)
+	}
+}

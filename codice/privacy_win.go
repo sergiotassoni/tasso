@@ -16,7 +16,9 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -166,13 +168,21 @@ func privacyRimetti(log func(string)) psResult {
 func privacyAttive() int {
 	privMu.Lock()
 	defer privMu.Unlock()
-	return len(caricaPrivacyLock().Attive())
+	st, err := caricaPrivacyLockErr()
+	if err != nil {
+		return 1 // il file c'è ma non si legge: qualcosa da rimettere c'è
+	}
+	return len(st.Attive())
 }
 
 // privacyRimettiTutto: per "Rimetti tutto com'era" (prima della foto). nil se non c'è niente.
 func privacyRimettiTutto() []string {
 	privMu.Lock()
-	st := caricaPrivacyLock()
+	st, err := caricaPrivacyLockErr()
+	if err != nil {
+		privMu.Unlock()
+		return []string{"Privacy: " + trGo(msgPrivacyNonLeggo)}
+	}
 	if len(st.Attive()) == 0 {
 		privMu.Unlock()
 		return nil
@@ -305,6 +315,36 @@ func fotoConPrimaVera(raw string) string {
 	if json.Unmarshal(foto["reg"], &righe) != nil {
 		righe = nil
 	}
+	// 3.3.5: con la Modalità riunione accesa notifiche e piano sono i suoi: quelli veri stanno nel suo file
+	if r, ok := comEraRiunione(); ok {
+		if r.PlanTasso != "" && r.Plan != "" && strings.EqualFold(attivo, r.PlanTasso) {
+			foto["active"], _ = json.Marshal(r.Plan)
+			cambiate = true
+		}
+		for i := range righe {
+			// 0 = erano già spente, anche da Film o Gaming: non copio niente, la foto può avere quello vero
+			if r.Toast != "0" && strings.EqualFold(righe[i].Name, "ToastEnabled") {
+				n, err := strconv.Atoi(r.Toast)
+				righe[i].Exists, righe[i].Value = err == nil, nil
+				if righe[i].Exists {
+					righe[i].Value = n
+				}
+				cambiate = true
+			}
+		}
+	}
+	// 3.3.5: e con le notifiche in pausa per una partita, il loro valore vero sta nel file della pausa
+	if prima, ok := notificheDiPrima(); ok {
+		for i := range righe {
+			if strings.EqualFold(righe[i].Name, "ToastEnabled") {
+				righe[i].Exists, righe[i].Value = prima == "1", nil
+				if righe[i].Exists {
+					righe[i].Value = 1
+				}
+				cambiate = true
+			}
+		}
+	}
 	for i := range righe {
 		adesso, ok := valoreDaFoto(righe[i])
 		if !ok {
@@ -333,6 +373,18 @@ func fotoConPrimaVera(raw string) string {
 		return raw
 	}
 	return string(out)
+}
+
+// fotoRiunione: com'erano piano e notifiche prima della Modalità riunione (dal suo file, steps_office3.go).
+type fotoRiunione struct{ Plan, PlanTasso, Toast string }
+
+// comEraRiunione: ok=false se la riunione non è accesa o il file non si legge.
+func comEraRiunione() (r fotoRiunione, ok bool) {
+	b, ok := leggiFileUnicoOtt(filepath.Join(officeDir(), "riunione-"+sidOtt()+".json"))
+	if !ok || json.Unmarshal([]byte(strings.TrimPrefix(string(b), "\uFEFF")), &r) != nil {
+		return fotoRiunione{}, false
+	}
+	return r, true
 }
 
 // leggiSoloStato: il file di stato letto e basta (niente unioni, niente salvataggi). nil se non c'è.
@@ -454,5 +506,7 @@ func eseguiPassoDentro(ctx context.Context, s Step, onMsg func(string), onProg f
 	if s.Script == "" {
 		return psResult{Err: errNienteGo}
 	}
-	return runPSInfo(ctx, s.Script, s.Timeout, onMsg, onProg, onInfo, true)
+	return conServiziRiaccesi(ctx, s, onMsg, func() psResult { // servizi_dopo.go
+		return runPSInfo(ctx, s.Script, s.Timeout, onMsg, onProg, onInfo, true)
+	})
 }

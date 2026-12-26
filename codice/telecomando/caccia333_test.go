@@ -75,7 +75,7 @@ func TestCaccia333SecFetchSite(t *testing.T) {
 	for _, c := range []struct{ sito, modo, dest string }{
 		{"", "", ""}, {"none", "navigate", "document"}, {"cross-site", "navigate", "document"}, {"cross-site", "navigate", ""},
 	} {
-		if rr := richiesta("GET", "/?k="+p.qr, c.sito, c.modo, c.dest); rr.Code != http.StatusOK {
+		if rr := richiesta("GET", "/?k="+p.qrOra(), c.sito, c.modo, c.dest); rr.Code != http.StatusOK {
 			t.Errorf("QR aperto (%q %q %q): %d", c.sito, c.modo, c.dest, rr.Code)
 		}
 		if rr := richiesta("GET", "/", c.sito, c.modo, c.dest); rr.Code != http.StatusOK {

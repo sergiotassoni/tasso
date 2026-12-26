@@ -147,3 +147,32 @@ func crcPNG(tipo string, dati []byte) uint32 {
 	h.Write(dati)
 	return h.Sum32()
 }
+
+// 3.3.5: della foto del telefono resta solo l'orientamento, senza posizione né altro.
+func TestV335Orientamento(t *testing.T) {
+	esif := []byte{'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0, 2, 0,
+		0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, // orientamento 6
+		0x0F, 0x01, 2, 0, 6, 0, 0, 0, 'S', 'E', 'G', 'R', // marca
+		0, 0, 0, 0}
+	j := []byte{0xFF, 0xD8, 0xFF, 0xE1, 0, byte(len(esif) + 2)}
+	j = append(j, esif...)
+	j = append(j, 0xFF, 0xDA, 0, 2, 1, 2, 3, 0xFF, 0xD9)
+	out, err := pulisciJPEG(j)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte("SEGR")) {
+		t.Error("restano dati del telefono")
+	}
+	if out[2] != 0xFF || out[3] != 0xE1 || orientamento(out[6:4+int(out[4])<<8+int(out[5])]) != 6 {
+		t.Errorf("orientamento perso: % x", out)
+	}
+	if again, err := pulisciJPEG(out); err != nil || !bytes.Equal(again, out) {
+		t.Error("la seconda pulizia cambia la foto")
+	}
+	for _, rotto := range [][]byte{esif[:8], esif[:16], esif[:20], {'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0xFF, 0xFF, 0xFF, 0xFF, 0, 0}} {
+		if orientamento(rotto) != 0 {
+			t.Error("nota rovinata accettata")
+		}
+	}
+}

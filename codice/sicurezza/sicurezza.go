@@ -56,6 +56,7 @@ type Dati struct {
 	Firewall     Firewall
 	NomeAV       string // l'antivirus non Microsoft che Windows conosce (solo se serve)
 	NomeFW       string // il firewall non Microsoft che Windows conosce (solo se serve)
+	AltriAVLetti bool   // l'elenco degli altri antivirus è stato letto (NomeAV vuoto = non ce ne sono)
 	AppenaAcceso bool   // il PC è acceso da meno di 5 minuti
 }
 
@@ -205,6 +206,9 @@ func GiudizioAntivirus(d Dati, secondo bool) Esito {
 		switch {
 		case nome != "":
 			e = Esito{Stato: Problema, Codice: "altro_poor", Punti: 8, Titolo: TAltroPoor, Consiglio: TAltroPoorTip, Parti: []string{nome}, Azione: "avopen"}
+		// 3.3.5: Defender spento del tutto e nessun altro nell'elenco: non c'è nessun antivirus (prima diceva "non aggiornato")
+		case def.Letto && d.AltriAVLetti && !def.Servizio && !def.Antivirus && strings.EqualFold(strings.TrimSpace(def.Modo), "Not running"):
+			e = Esito{Stato: Problema, Codice: "spento", Punti: 20, Titolo: TNessunAV, Consiglio: TNessunAVTip, Azione: "avopen"}
 		case def.Letto: // Defender a riposo: c'è un altro antivirus, ma Windows non ne dà il nome
 			e = Esito{Stato: Problema, Codice: "altro_poor", Punti: 8, Titolo: TAltroPoorAnon, Consiglio: TAltroPoorTip, Azione: "avopen"}
 		default: // non so chi è l'antivirus: non tiro a indovinare

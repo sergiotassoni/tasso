@@ -639,7 +639,13 @@ func gdLockVerify(p string) (windows.Handle, error) {
 	}
 	r := runPSArgs(nvSigScript, map[string]string{"p": p}, 3*time.Minute, nil)
 	var s nvSig
-	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &s) != nil || !nvSigOk(s) {
+	if r.JSON == "" || json.Unmarshal([]byte(r.JSON), &s) != nil {
+		// 3.3.5: PowerShell non ha risposto: non so se la firma va bene, e non dico che è falsa
+		windows.CloseHandle(h)
+		_ = os.Remove(p)
+		return 0, errors.New("Non sono riuscito a controllare la firma digitale del file: per sicurezza non installo niente. Riprova tra poco.")
+	}
+	if !nvSigOk(s) {
 		windows.CloseHandle(h)
 		_ = os.Remove(p)
 		return 0, errors.New("La firma digitale del file non è di NVIDIA o non è valida: l'ho cancellato e non installo niente.")

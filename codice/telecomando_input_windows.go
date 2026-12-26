@@ -134,6 +134,19 @@ var (
 	telPaginaTelV atomic.Int64 // ultima volta che la pagina Telecomando di Tasso si vedeva (goTelVisibile)
 )
 
+// errTelFinTasso (3.3.5): la finestra è di Tasso (Portachiavi aperto, pagina Telecomando, una sua finestrella).
+var errTelFinTasso = errors.New("Qui davanti c'è una pagina protetta di Tasso: per sicurezza dal telefono non la comando. Usala dal PC, o passa a un'altra finestra dal PC.")
+
+// telPerche: il motivo giusto per la finestra vietata h.
+func telPerche(h uintptr) error {
+	for _, k := range []uintptr{2, 3} { // GA_ROOT, GA_ROOTOWNER
+		if r, _, _ := telGetAncestor.Call(h, k); r != 0 && telPidDi(r) == windows.GetCurrentProcessId() {
+			return errTelFinTasso
+		}
+	}
+	return errTelFinAdmin
+}
+
 var errTelFinAdmin = errors.New("Questa finestra è da amministratore: dal telefono non la comando. Usala dal PC.")
 
 // Tipo di elevazione di un token (TokenElevationType): 1 = Default (UAC spento, account Administrator
@@ -244,19 +257,37 @@ func telControllaAdmin(t telecomando.Tocco) error {
 	case "testo", "tasto":
 		fg, _, _ := telGetFg.Call()
 		if telFinestraVietata(fg) {
-			return errTelFinAdmin
+			return telPerche(fg)
 		}
 	case "clic", "destro", "rotella":
 		fg, _, _ := telGetFg.Call()
-		if telFinestraVietata(fg) || telFinestraVietata(telSottoIlMouse()) {
-			return errTelFinAdmin
+		if telFinestraVietata(fg) {
+			return telPerche(fg)
+		}
+		if h := telSottoIlMouse(); telFinestraVietata(h) {
+			return telPerche(h)
 		}
 	}
 	return nil
 }
 
+var telToccoMu sync.Mutex
+
+// sinDes (3.3.5): SendInput preme i tasti fisici. Con il mouse impostato per mancini in Windows (tasti scambiati)
+// il clic normale è il tasto fisico destro.
+func sinDes(destro bool) (giu, su uint32) {
+	if scambiati, _, _ := dkGetSysMetrics.Call(23); (scambiati != 0) != destro { // SM_SWAPBUTTON
+		return mfDesGiu, mfDesSu
+	}
+	return mfSinGiu, mfSinSu
+}
+
 // telTocco: quello che il telefono ha chiesto (già controllato da Tocco.Valida).
 func telTocco(t telecomando.Tocco) error {
+	// 3.3.5: uno alla volta. Un clic è fatto di più passi (il mouse arriva, pausa, giù, su): un trascinamento
+	// arrivato in mezzo spostava il mouse e il clic finiva nel punto sbagliato
+	telToccoMu.Lock()
+	defer telToccoMu.Unlock()
 	// P17: per clic e rotella su un punto, prima il mouse ci arriva (muoverlo non fa niente), poi si
 	// guarda la finestra sotto
 	if (t.Tipo == "clic" || t.Tipo == "destro" || t.Tipo == "rotella") && !t.Qui {
@@ -284,10 +315,7 @@ func telTocco(t telecomando.Tocco) error {
 		// una piccola pausa tra "arriva lì" e il clic: i pulsanti dei client (come quello di League
 		// of Legends) si accendono al passaggio del mouse e il clic arriva sul pulsante già pronto
 		time.Sleep(12 * time.Millisecond)
-		giu, su := uint32(mfSinGiu), uint32(mfSinSu)
-		if t.Tipo == "destro" {
-			giu, su = mfDesGiu, mfDesSu
-		}
+		giu, su := sinDes(t.Tipo == "destro")
 		if err := telManda([]telMouse{{flags: giu}}); err != nil {
 			return err
 		}

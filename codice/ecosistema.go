@@ -452,9 +452,37 @@ func ascoltaChiudi() {
 				trayAvviso("Tasso", fraseNonSiChiude(), false)
 				continue
 			}
-			salvaAlloSpegnimento() // impostazioni e memoria delle traduzioni, come allo spegnimento
+			scriviAvvio("chiusura chiesta da Tasso Setup (o con --chiudi)") // 3.3.5: prima scriveva "Windows si spegne"
+			salvaPrimaDiChiudere()
 			chiudiTasso()
 			return
 		}
 	}()
+}
+
+// togliCopiaSetup (3.3.5): se il PC si spegne proprio alla fine di un aggiornamento, accanto a Tasso resta la
+// copia dei file vecchi (circa 80 MB) che l'installatore non cancella più. Si toglie solo se l'installazione
+// è finita davvero (nessun segno di lavoro a metà) e la copia ha più di un'ora.
+func togliCopiaSetup() {
+	if !elevato() {
+		return
+	}
+	togliCopiaSetupIn(cartellaTasso(), time.Now())
+}
+
+func togliCopiaSetupIn(base string, ora time.Time) bool {
+	if st, err := os.Lstat(filepath.Join(base, "tasso-setup.json")); err != nil || !st.Mode().IsRegular() {
+		return false
+	}
+	for _, n := range []string{".tasso-setup-in-corso", ".tasso-setup-nuovo"} {
+		if _, err := os.Lstat(filepath.Join(base, n)); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	d := filepath.Join(base, ".tasso-setup-vecchio")
+	fi, err := os.Lstat(d)
+	if err != nil || !fi.IsDir() || èLink(fi) || ora.Sub(fi.ModTime()) < time.Hour {
+		return false
+	}
+	return os.RemoveAll(d) == nil
 }

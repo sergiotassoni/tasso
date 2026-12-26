@@ -91,24 +91,23 @@ type ovClass struct {
 }
 
 var (
-	ovTick                 int
-	ovLastSig              string
-	ovMon                  uintptr // lo schermo dove ho messo il pannellino (0 = principale, senza gioco)
-	pGetWindowLong         = user32.NewProc("GetWindowLongW")
-	pSetWndDisplayAffinity = user32.NewProc("SetWindowDisplayAffinity")
-	ovMu                   sync.Mutex
-	ovHwnd                 uintptr
-	ovInGame               bool
-	ovManual               bool // mostrato a mano (tasto in Tasso o Ctrl+Maiusc+F12)
-	ovSuppress             bool // nascosto a mano durante questa partita
-	ovShown                bool
-	ovFont                 uintptr
-	ovKeyBrush             uintptr
-	ovCPUTemp              float64 = -1
-	ovOnce                 sync.Once
-	ovTempStart            sync.Once
-	ovHotkey               bool // Ctrl+Maiusc+F12 registrato (solo sul thread del pannellino)
-	ovTimerAcceso          bool // giro di 1 secondo acceso (solo sul thread del pannellino)
+	ovTick         int
+	ovLastSig      string
+	ovMon          uintptr // lo schermo dove ho messo il pannellino (0 = principale, senza gioco)
+	pGetWindowLong = user32.NewProc("GetWindowLongW")
+	ovMu           sync.Mutex
+	ovHwnd         uintptr
+	ovInGame       bool
+	ovManual       bool // mostrato a mano (tasto in Tasso o Ctrl+Maiusc+F12)
+	ovSuppress     bool // nascosto a mano durante questa partita
+	ovShown        bool
+	ovFont         uintptr
+	ovKeyBrush     uintptr
+	ovCPUTemp      float64 = -1
+	ovOnce         sync.Once
+	ovTempStart    sync.Once
+	ovHotkey       bool // Ctrl+Maiusc+F12 registrato (solo sul thread del pannellino)
+	ovTimerAcceso  bool // giro di 1 secondo acceso (solo sul thread del pannellino)
 )
 
 func startOverlay() {

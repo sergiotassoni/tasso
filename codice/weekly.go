@@ -67,7 +67,11 @@ func setWeekly(on bool) string {
 	}
 	if !on {
 		// spenta e salvata: solo ora tolgo l'attività (se il salvataggio fallisce resta com'era, come la pagina)
-		_, _ = runHidden("schtasks.exe", "/Delete", "/TN", taskWeek(), "/F")
+		if !togliAttivita(taskWeek()) {
+			// 3.3.5: prima l'errore si ignorava e la pagina diceva "spenta" con l'attività ancora lì
+			updateSettings(func(s *Settings) { s.Weekly = prima })
+			return "Non sono riuscito a spegnere la Pulizia programmata: riprova."
+		}
 	}
 	return "ok"
 }
@@ -214,6 +218,9 @@ func avviaQuandoNessunGioco(lvl int) {
 					diventaNormale() // l'hai aperto tu mentre aspettavo: è un Tasso normale (con la traduzione)
 				}
 			}
+			if !pulizieVolute() {
+				break // 3.3.5: intanto hai spento Tasso o la Pulizia programmata
+			}
 			if !occupatoPerPulizia() {
 				time.Sleep(time.Minute) // il gioco (o la chiamata) è appena finito: lascio respirare il PC
 				if occupatoPerPulizia() {
@@ -223,12 +230,22 @@ func avviaQuandoNessunGioco(lvl int) {
 					go func() { defer guard("weekly.go:maybeAutoExit"); maybeAutoExit() }() // c'è già una pulizia in corso: a fine pulizia si chiude da solo
 					return
 				}
+				if !pulizieVolute() {
+					break // spenta mentre aspettavo
+				}
 				avviaPuliziaAuto(lvl)
 				return
 			}
 		}
-		go func() { defer guard("weekly.go:maybeAutoExit"); maybeAutoExit() }() // hai giocato più di 4 ore: la pulizia la faccio la prossima volta
+		go func() { defer guard("weekly.go:maybeAutoExit"); maybeAutoExit() }() // hai giocato più di 4 ore, o l'hai spenta: niente pulizia
 	}()
+}
+
+// pulizieVolute: Tasso è acceso e la Pulizia programmata anche (adesso, non quando è arrivata la richiesta).
+func pulizieVolute() bool {
+	setMu.Lock()
+	defer setMu.Unlock()
+	return settings.Weekly && !settings.Paused
 }
 
 // avviaPuliziaAuto: chiede alla finestra di far partire la pulizia programmata. Se la finestra
@@ -244,6 +261,9 @@ func avviaPuliziaAuto(lvl int) {
 		autoMu.Unlock()
 		if !ancora || isRunning() {
 			return // partita (il segno l'ha preso la pulizia)
+		}
+		if !pulizieVolute() {
+			break
 		}
 		emit("onAutoRun", lvl)
 	}
@@ -264,6 +284,23 @@ func diventaNormale() {
 			traduce.Avvia()
 		}()
 		startDock() // anche l'isola, che all'avvio programmato era stata saltata
+		go func() { // 3.3.5: e il telecomando e HWiNFO (prima la pagina restava su "Accendo il telecomando…")
+			defer guard("weekly.go:diventaNormale")
+			startTelecomando()
+			startHwinfoAuto()
+		}()
+	}
+}
+
+// normaleQuandoSiVede (3.3.5): apri la finestra durante la pulizia programmata: Tasso diventa normale subito, non
+// a fine pulizia (il telecomando restava su "Accendo…", e rimessa a icona Tasso poi si chiudeva).
+func normaleQuandoSiVede() {
+	defer guard("weekly.go:normaleQuandoSiVede")
+	for scheduledRun.Load() {
+		time.Sleep(2 * time.Second)
+		if tassoVisibile() {
+			diventaNormale()
+		}
 	}
 }
 
@@ -298,11 +335,7 @@ func maybeAutoExit() {
 				diventaNormale()
 				return
 			}
-			// Come "Chiudi Tasso": Boost, modalità della partita e frequenza in prova tornano com'erano.
-			boostSpegniPerUscita()
-			modalitaGiocoPerUscita()
-			screenHzUndo(false)
-			wv.Dispatch(func() { wv.Terminate() })
+			chiudiTasso() // rimette com'erano Boost, modalità della partita, notifiche e frequenza in prova
 			return
 		}
 		time.Sleep(time.Minute)
@@ -320,5 +353,5 @@ func occupatoPerPulizia() bool {
 	if _, err := os.Stat(fileUfficio("riunione")); err == nil {
 		return true
 	}
-	return micInUso()
+	return micInUso() || !sessioneDavanti()
 }

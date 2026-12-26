@@ -319,7 +319,9 @@ func staScrivendo(nome string) bool {
 
 // lavoroCheBlocca: c'è un lavoro vero in corso (pulizia, Boost, driver, aggiornamento...).
 // Il solo controllo degli aggiornamenti non blocca; lo scaricamento e l'aggiornamento sì.
-func lavoroCheBlocca() bool {
+func lavoroCheBlocca() bool { return lavoroCheBloccaTranne(nil) }
+
+func lavoroCheBloccaTranne(innocui map[string]bool) bool {
 	if isRunning() || updating.Load() || traduce.StaInstallando() {
 		return true
 	}
@@ -332,7 +334,7 @@ func lavoroCheBlocca() bool {
 	}
 	busyMu.Unlock()
 	for _, k := range attivi {
-		if (!lavoriSoloLettura[k] || staScrivendo(k)) && !(k == "update" && soloControlloAgg.Load()) {
+		if !innocui[k] && (!lavoriSoloLettura[k] || staScrivendo(k)) && !(k == "update" && soloControlloAgg.Load()) {
 			return true
 		}
 	}
@@ -465,7 +467,11 @@ func riapriInLingua(riga string) string {
 	if err != nil {
 		return "ok-manual"
 	}
-	cmd := exec.Command(exe, "--restart")
+	args := []string{"--restart"}
+	if !tassoVisibile() {
+		args = append(args, "--min") // 3.3.5: era nascosto (WebView2 caduto in partita): si riapre senza farsi vedere
+	}
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	if cmd.Start() != nil {
 		return "ok-manual"

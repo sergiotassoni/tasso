@@ -531,7 +531,7 @@ var temi = map[string]bool{
 	"tasso": true, "aurora": true, "lava": true, "neon": true, "neonrgb": true, "oro": true, "argento": true,
 	"carbonio": true, "belva": true, "ghiaccio": true, "sabbia": true, "ufficio": true, "carta": true,
 	"perla": true, "grafite": true, "bosco": true, "prugna": true, "petrolio": true, "tortora": true,
-	"ardesia": true, "notte": true, "salvia": true, "lavanda": true,
+	"ardesia": true, "notte": true, "salvia": true, "lavanda": true, "pista": true, "studio": true,
 }
 
 // TemaValido: "" (come Tasso) o un tema di Tasso.

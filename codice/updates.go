@@ -131,7 +131,7 @@ func updatesApply(ids []string) {
 		nomiAggMu.Unlock()
 		args := map[string]interface{}{"ids": ok, "names": nomi, "labels": etichette, "versions": versioni}
 		avanza := nuovoWingetAvanza() // 3.3.4: a che punto è il programma in corso (updates_avanza.go)
-		runPSArgs(updatesApplyScript, args, 90*time.Minute, func(m string) {
+		runPSDetto(updatesApplyScript, args, 90*time.Minute, func(m string) {
 			// "WINGET ...": una riga dell'uscita di winget mentre lavora (non si mostra e non si registra:
 			// serve solo a dire "Sto scaricando… 12 MB / 85 MB" o "Sto installando…")
 			if l, ok := strings.CutPrefix(m, "WINGET "); ok {
@@ -294,7 +294,8 @@ if ($hi -ge 0) {
       # C2A-5: winget allinea le colonne per larghezza a schermo (una lettera cinese, giapponese o coreana
       # vale 2): con un nome così le posizioni si spostano. Allora si taglia da destra: fonte, disponibile,
       # versione e id non hanno spazi (la versione può essere "< 1.2").
-      if ($l -match '[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]' -or $id -match '\s') {
+      # 3.3.5: anche l'intestazione può averle (Windows giapponese o cinese): allora tutte le righe si tagliano da destra
+      if (($h + $l) -match '[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\uFFE0-\uFFE6]' -or $id -match '\s') {
         $tk = @($l.Trim() -split '\s+')
         $k = if ($cols.Count -ge 5) { 1 } else { 0 }
         $p = $tk.Count - 3 - $k
@@ -508,6 +509,10 @@ function Ancora-Vecchia([string]$sel, [string]$ver) {
     $c = Run-Hidden $wg ('list ' + $sel + ' --exact --accept-source-agreements --disable-interactivity')
     # due righe = due versioni installate una accanto all'altra (Blender, .NET): quella vecchia resta anche se la nuova c'è
     $righeL = @(([string]$script:RunHiddenOut -replace '(?s)^.*?-{10,}', '') -split '[\r\n]+' | Where-Object { $_ -match '\S\s+\S' })
+    # contano solo le righe del programma, non una frase in fondo; se winget ha accorciato il nome restano tutte
+    $chi = ($sel -replace '^--\w+\s+', '').Trim('"')
+    $sue = @($righeL | Where-Object { $_.IndexOf($chi, [StringComparison]::OrdinalIgnoreCase) -ge 0 })
+    if ($sue.Count) { $righeL = $sue }
     if ($righeL.Count -gt 1) { return $false }
     if ($c -ne 0 -or [string]$script:RunHiddenOut -notmatch ('(?<!\S)' + [regex]::Escape($ver) + '(?!\S)')) { return $false }
   }

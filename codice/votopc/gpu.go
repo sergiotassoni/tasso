@@ -87,6 +87,7 @@ var amd = map[string]int{
 
 var (
 	reNvidia = regexp.MustCompile(`\b(rtx|gtx|gt|mx)\s?(\d{3,4})(m)?(?:\s?(ti|super))?(?:\s?(super))?\b`)
+	reNvMx   = regexp.MustCompile(`\bgeforce\s?(8\d0|9\d0)(mx|m|a)\b`)
 	reAMD    = regexp.MustCompile(`\brx\s?(\d{3,4})(m|s)?\s?(xtx|xt|gre)?\s?(m|s)?\b`) // RX 6600M, RX 6850M XT, RX 7900 XTX
 	reArc    = regexp.MustCompile(`\barc\s?(?:pro\s?)?([ab])(\d{3})(m)?\b`)
 	reArcInt = regexp.MustCompile(`\barc\s?(\d{3})([vt])\b`)
@@ -96,8 +97,12 @@ var (
 	reSpazi  = regexp.MustCompile(`\s+`)
 )
 
-var arc = map[string]int{"b580": 72, "b570": 68, "a770": 70, "a750": 66, "a730": 68, "a580": 60, "a570": 58, "a550": 56,
+var arc = map[string]int{"b390": 54, "b370": 48, // integrate dei Core Ultra serie 3
+	"b580": 72, "b570": 68, "a770": 70, "a750": 66, "a730": 68, "a580": 60, "a570": 58, "a550": 56,
 	"a530": 52, "a380": 40, "a370": 42, "a350": 36, "a310": 32}
+
+// nvidiaMx: GeForce da portatile serie 800 e 900 senza GT/GTX nel nome (la MX150, più veloce, vale 15).
+var nvidiaMx = map[string]int{"820m": 5, "830m": 8, "840m": 9, "910m": 5, "920m": 6, "920mx": 7, "930m": 8, "930mx": 9, "940m": 10, "940mx": 12, "945m": 13, "940a": 10}
 
 // APU AMD: Radeon 890M, 780M...
 var radeonM = map[string]int{"8060s": 72, "8050s": 64, "8040s": 56, "890m": 44, "880m": 40, "860m": 32, "840m": 24,
@@ -163,6 +168,12 @@ func VotoGPUPC(nome string, vramMB uint64, pcPortatile bool) (voto int, noto boo
 				return limita(v - 4), true
 			}
 			return meno(v), true
+		}
+	}
+	// GeForce vecchie da portatile senza sigla GT/GTX (920MX, 930M, 940MX): prima il voto veniva dalla memoria
+	if m := reNvMx.FindStringSubmatch(n); m != nil {
+		if v, ok := nvidiaMx[m[1]+m[2]]; ok {
+			return v, true
 		}
 	}
 	// Intel Arc dedicate (A770, B580...) e integrate (Arc 140V, Arc Graphics dei Core Ultra)
@@ -249,6 +260,9 @@ func VotoGPUPC(nome string, vramMB uint64, pcPortatile bool) (voto int, noto boo
 	}
 	if strings.Contains(n, "hd graphics") {
 		return 9, true
+	}
+	if strings.Contains(n, "intel") && strings.Contains(n, "graphics") {
+		return 16, true // "Intel(R) Graphics": integrate dei Core Ultra senza nome Arc
 	}
 	return stimaVRAM(n, vramMB), false
 }

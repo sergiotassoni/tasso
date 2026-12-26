@@ -39,6 +39,7 @@ func pulisciJPEG(b []byte) ([]byte, error) {
 	}
 	out := make([]byte, 0, len(b))
 	out = append(out, 0xFF, 0xD8)
+	girata := false
 	i := 2
 	for {
 		if i+2 > len(b) || b[i] != 0xFF {
@@ -80,9 +81,56 @@ func pulisciJPEG(b []byte) ([]byte, error) {
 		togli := m == 0xFE || (m >= 0xE1 && m <= 0xEF && m != 0xE2 && m != 0xEE)
 		if !togli {
 			out = append(out, b[i:fine]...)
+		} else if m == 0xE1 && !girata {
+			// 3.3.5: dei dati del telefono resta solo "come va girata la foto" (niente posizione, data o modello)
+			if o := orientamento(b[i+4 : fine]); o > 1 {
+				out = append(out, exifOrientamento(o)...)
+				girata = true
+			}
 		}
 		i = fine
 	}
+}
+
+// orientamento: il valore 1-8 della nota EXIF che dice come girare la foto (0 se non c'è o non si legge).
+func orientamento(d []byte) int {
+	if len(d) < 14 || string(d[:6]) != "Exif\x00\x00" {
+		return 0
+	}
+	t := d[6:]
+	var o binary.ByteOrder
+	switch string(t[:2]) {
+	case "II":
+		o = binary.LittleEndian
+	case "MM":
+		o = binary.BigEndian
+	default:
+		return 0
+	}
+	p := uint64(o.Uint32(t[4:8]))
+	if p+2 > uint64(len(t)) {
+		return 0
+	}
+	n := uint64(o.Uint16(t[p : p+2]))
+	for k := uint64(0); k < n; k++ {
+		v := p + 2 + k*12
+		if v+12 > uint64(len(t)) {
+			return 0
+		}
+		if o.Uint16(t[v:v+2]) == 0x0112 && o.Uint16(t[v+2:v+4]) == 3 {
+			if x := int(o.Uint16(t[v+8 : v+10])); x >= 1 && x <= 8 {
+				return x
+			}
+			return 0
+		}
+	}
+	return 0
+}
+
+// exifOrientamento: un blocco EXIF nuovo con dentro solo l'orientamento.
+func exifOrientamento(o int) []byte {
+	return []byte{0xFF, 0xE1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'M', 'M', 0, 42, 0, 0, 0, 8,
+		0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, byte(o), 0, 0, 0, 0, 0, 0}
 }
 
 var firmaPNG = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1A, '\n'}

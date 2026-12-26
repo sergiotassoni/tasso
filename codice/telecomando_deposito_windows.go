@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -45,7 +46,11 @@ var errTelAdmin = errors.New("serve Tasso con i permessi di amministratore")
 // sdTelDeposito: proprietario Administrators, solo SYSTEM e Administrators (cartella e file dentro).
 const sdTelDeposito = "O:BAG:SYD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
 
-func telDepositoDir() string { return filepath.Join(cartellaTasso(), "lavoro", "telecomando") }
+// 3.3.5: una sottocartella per account Windows. Chiave ed elenco sono cifrati per il singolo account: con
+// una cartella sola due amministratori si cancellavano i telefoni a vicenda.
+func telDepositoBase() string { return filepath.Join(cartellaTasso(), "lavoro", "telecomando") }
+
+func telDepositoDir() string { return filepath.Join(telDepositoBase(), sidOtt()) }
 
 // la cartella già preparata in questa apertura di Tasso (i permessi si rimettono una volta sola)
 var (
@@ -74,8 +79,71 @@ func telDepositoPronto() (string, error) {
 }
 
 func telDepositoPrepara() (string, error) {
+	if _, err := telCartellaProtetta(telDepositoBase()); err != nil {
+		return "", err
+	}
+	d, err := telCartellaProtetta(telDepositoDir())
+	if err == nil {
+		err = telSpostaVecchi(telDepositoBase(), d)
+	}
+	return d, err
+}
+
+// telSpostaVecchi: i file della 3.3.4 stavano nella cartella comune. Li prende solo l'account che riesce a
+// leggerne la chiave (cioè chi li ha scritti); gli altri partono da zero, con il telecomando spento.
+// Un file ancora occupato (antivirus) è un errore: si riprova dopo, e i telefoni non si dimenticano.
+func telSpostaVecchi(da, a string) error {
+	ritorno := false
+	if fa, err := os.Lstat(filepath.Join(a, telDepAcceso)); !os.IsNotExist(err) {
+		// Rimessa la 3.3.4 e poi di nuovo la 3.3.5: nella cartella comune ci sono i telefoni più nuovi
+		fd, e := os.Lstat(filepath.Join(da, telDepAcceso))
+		if err != nil || e != nil || !fd.ModTime().After(fa.ModTime()) {
+			return nil
+		}
+		ritorno = true
+	}
+	b, err := telLeggiFile(filepath.Join(da, telDepChiave))
+	if os.IsNotExist(err) && !ritorno { // già spostata, l'altra volta mi ero fermato a metà
+		b, err = telLeggiFile(filepath.Join(a, telDepChiave))
+	}
+	if telOccupato(err) {
+		return err
+	}
+	if err != nil || !telecomando.ChiaveValida(unprotectString(strings.TrimSpace(string(b)))) {
+		return nil
+	}
+	// "acceso" per ultimo: è il segno che è finito. La chiave si copia e si toglie dopo: fermandosi a metà resta anche
+	// di là, e la volta dopo si riconosce ancora di chi sono i file.
+	for _, n := range []string{telDepElenco, telDepRicollega, telDepChiave, telDepAcceso} {
+		sposta := func() error {
+			if n == telDepChiave {
+				return os.WriteFile(filepath.Join(a, n), b, 0o600)
+			}
+			return os.Rename(filepath.Join(da, n), filepath.Join(a, n))
+		}
+		err := sposta()
+		for i := 0; i < 10 && telOccupato(err); i++ {
+			time.Sleep(200 * time.Millisecond)
+			err = sposta()
+		}
+		if err != nil && !os.IsNotExist(err) {
+			telRegistro("file di prima non spostato: " + err.Error())
+			if telOccupato(err) {
+				return err
+			}
+			return nil // senza "acceso": si riparte da zero
+		}
+	}
+	_ = os.Remove(filepath.Join(da, telDepChiave))
+	return nil
+}
+
+func telOccupato(err error) bool {
+	return errors.Is(err, windows.ERROR_SHARING_VIOLATION) || errors.Is(err, windows.ERROR_LOCK_VIOLATION)
+}
+
+func telCartellaProtetta(d string) (string, error) {
 	base := cartellaTasso()
-	d := telDepositoDir()
 	if err := controllaPercorsoIn(base, d); err != nil {
 		return "", err
 	}
@@ -128,7 +196,10 @@ func telDepLeggi(nome string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := filepath.Join(d, nome)
+	return telLeggiFile(filepath.Join(d, nome))
+}
+
+func telLeggiFile(p string) ([]byte, error) {
 	fi, err := os.Lstat(p)
 	if err != nil {
 		return nil, err
@@ -136,7 +207,12 @@ func telDepLeggi(nome string) ([]byte, error) {
 	if !fi.Mode().IsRegular() || fi.Size() > 1<<20 {
 		return nil, errPercorsoLink
 	}
-	return os.ReadFile(p)
+	b, err := os.ReadFile(p)
+	for i := 0; i < 10 && err != nil && !os.IsNotExist(err); i++ { // 3.3.5: occupato un attimo (antivirus): prima i telefoni si dimenticavano
+		time.Sleep(200 * time.Millisecond)
+		b, err = os.ReadFile(p)
+	}
+	return b, err
 }
 
 // telDepScrivi: scrive un file della cartella protetta in modo sicuro (file nuovo accanto, scritto

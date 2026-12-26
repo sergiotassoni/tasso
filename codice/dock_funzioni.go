@@ -125,6 +125,9 @@ func dockFunzioniLoop() {
 		if giro%30 == 1 {
 			dockFzBatteria()
 		}
+		if giro%15 == 0 && (giro%60 == 0 || !gameInFront()) {
+			micRidai() // 3.3.5: una cuffia muta da Tasso e ricollegata torna accesa (dock_audio.go)
+		}
 		if giro%10 == 0 {
 			dockFzDownload(im)
 		}
@@ -551,6 +554,10 @@ func dockFzPromemoria(im dock.Impostazioni) {
 			if dockEventoMostra("promemoria", p, 20*time.Second, false) {
 				dockPromemoriaVisti([]dock.Promemoria{p})
 				time.Sleep(20*time.Second + 500*time.Millisecond)
+				// 3.3.5: se in quei secondi non guardavi, il promemoria resta anche nel centro notifiche di Windows
+				if dockFermoDa() > 20*time.Second && !trayAvvisoTesto("Promemoria", p.Testo) {
+					dockPromemoriaRidai(p) // niente icona vicino all'orologio e nessuno al PC: torna fra un minuto
+				}
 			} else {
 				nonVisti = append(nonVisti, p)
 			}
@@ -604,6 +611,31 @@ func dockPromemoriaRimetti(l []dock.Promemoria) {
 				im.Promemoria[i].Riprova = riprova
 			}
 		}
+	})
+	dockDopoCambio(prima, nuove)
+}
+
+// dockFermoDa: da quanto nessuno tocca mouse e tastiera (0 se non si sa).
+func dockFermoDa() time.Duration {
+	li := struct{ size, t uint32 }{size: 8}
+	if r, _, _ := user32.NewProc("GetLastInputInfo").Call(uintptr(unsafe.Pointer(&li))); r == 0 {
+		return 0
+	}
+	ora, _, _ := kernel32.NewProc("GetTickCount").Call()
+	return time.Duration(uint32(ora)-li.t) * time.Millisecond
+}
+
+// dockPromemoriaRidai (3.3.5): rimette nell'elenco un promemoria mostrato mentre al PC non c'era nessuno.
+func dockPromemoriaRidai(p dock.Promemoria) {
+	p.Riprova = time.Now().Unix() + 60
+	prima := dockImp()
+	nuove := dockSalva(func(im *dock.Impostazioni) {
+		for _, x := range im.Promemoria {
+			if x.ID == p.ID {
+				return
+			}
+		}
+		im.Promemoria = append(im.Promemoria, p)
 	})
 	dockDopoCambio(prima, nuove)
 }

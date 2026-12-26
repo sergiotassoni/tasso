@@ -552,8 +552,22 @@ func psCartelle() string {
 		"\n$TassoSysDrive = " + psQuote(filepath.VolumeName(c.Win)) +
 		"\n$TassoSteam = " + psQuote(steamVero()) + // la cartella di Steam che la cancellazione ammette (HKLM)
 		"\n$TassoPianoMax = " + psQuote(ottimizza.RegexPianoMassimo()) + // piani "al massimo": codici e nomi in 5 lingue
-		"\n$TassoUfficio = " + map[bool]string{true: "$true", false: "$false"}[ufficioPerScript()]
+		"\n$TassoUfficio = " + map[bool]string{true: "$true", false: "$false"}[ufficioPerScript()] +
+		"\n$TassoNotifPausa = " + map[bool]string{true: "$true", false: "$false"}[modoSenzaNotifiche()]
 }
+
+// modoSenzaNotifiche (3.3.5): è accesa una modalità che promette le notifiche in pausa.
+// Come ufficioPerScript: chi prepara uno script può avere già il lucchetto delle impostazioni.
+func modoSenzaNotifiche() bool {
+	if setMu.TryLock() {
+		m := settings.Mode
+		setMu.Unlock()
+		ultimoSenzaNotif.Store(m == "gaming" || m == "fps" || m == "film")
+	}
+	return ultimoSenzaNotif.Load()
+}
+
+var ultimoSenzaNotif atomic.Bool
 
 // cartellaTassoScript: la cartella che gli script vedono come $TassoCartella (psCartelle).
 // La usa anche il lato Go che legge i file degli script (officeDir: riunione, blocco), così

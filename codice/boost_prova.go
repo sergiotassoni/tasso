@@ -218,6 +218,10 @@ func boostProva() {
 		boostProvaManda("errore", m, nil)
 		return
 	}
+	if gioco == "" && strings.TrimSpace(davanti) != "" { // 3.3.5: nome tutto cinese o giapponese: safeName dà ""
+		boostProvaManda("errore", "Il programma di questo gioco ha un nome che il Test Boost non sa misurare. Il Boost funziona lo stesso.", nil)
+		return
+	}
 	if gioco == "" {
 		boostProvaManda("errore", provaNonTornato(alClic, provaFerma()), nil)
 		return
@@ -375,7 +379,14 @@ func boostProva() {
 		emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
 		nota, spento = "", true
 	case boostpiu.GiudizioRifai:
-		boostProvaCompleta(gioco) // risposta onesta: non so; il Boost resta acceso come prima del giudizio
+		if boostNoGioco(gioco) {
+			// 3.3.5: un test di prima ha detto che qui il Boost non aiuta e questo non lo smentisce: lo spengo
+			// adesso e lo dico (prima diceva "resta acceso" e dopo 10 secondi si spegneva da solo)
+			msgs := boostOffOpt(false, true)
+			emit("onBoost", map[string]interface{}{"msgs": msgs, "state": boostInfo()})
+			nota, spento = "Con questo gioco il Boost resta spento, come aveva detto il test di prima.", true
+		}
+		boostProvaCompleta(gioco) // risposta onesta: non so; il Boost resta com'era prima del giudizio
 	default:
 		boostSegnaNoGioco(gioco, false) // il Boost non fa andare peggio: si può usare di nuovo con questo gioco
 		boostProvaCompleta(gioco)

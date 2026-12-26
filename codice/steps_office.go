@@ -292,7 +292,7 @@ else {
   Start-Sleep -Seconds 2
 }
 $sv = Get-Service -Name Spooler -ErrorAction SilentlyContinue
-if (-not $sv -or [string]$sv.Status -ne 'Running') { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.'; return }
+if (-not $sv -or [string]$sv.Status -ne 'Running') { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.'; [Console]::Out.WriteLine('FAILED'); return }
 $pr = @(Get-CimInstance Win32_Printer -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'PDF|XPS|OneNote|Fax' })
 if (-not $pr.Count) { Say 'Non trovo nessuna stampante installata: ti apro le impostazioni per aggiungerla (Aggiungi dispositivo).'; Open-User 'ms-settings:printers'; return }
 foreach ($p in $pr) {
@@ -389,7 +389,7 @@ foreach ($n in $np) {
       # solo quelle). Senza il file non cambio niente.
       $ids = @($off | ForEach-Object { [string]$_.Name } | Where-Object { $_ -and $_ -notmatch '["%]' })
       $u = ''
-      if ($ids.Count -eq $off.Count) { $u = New-UndoCmd @('powershell.exe -NoProfile -Command "Disable-NetFirewallRule -Name ' + (($ids | ForEach-Object { '''' + ($_ -replace "'", "''") + '''' }) -join ',') + '"') 'individuazione-rete' 'Individuazione rete rimessa come prima.' }
+      if ($ids.Count -eq $off.Count) { $u = New-UndoCmd @('powershell.exe -NoProfile -Command "Disable-NetFirewallRule -Name ' + (($ids | ForEach-Object { '''' + ($_ -replace "(['‘’‚‛])", '$1$1') + '''' }) -join ',') + '"') 'individuazione-rete' 'Individuazione rete rimessa come prima.' }
       if (-not $u) { Say ('Rete "' + $n.Name + '" (privata): la "Individuazione rete" è spenta. Non sono riuscito a salvare com''era, quindi non la accendo: puoi farlo da Impostazioni > Rete e Internet > Impostazioni di rete avanzate > Impostazioni di condivisione avanzate > Reti private.'); continue }
       $off | Enable-NetFirewallRule -ErrorAction SilentlyContinue
       # rilettura: senza permessi le regole del firewall restano spente
@@ -417,7 +417,7 @@ else {
   Start-Sleep -Seconds 3
 }
 $sv = Get-Service -Name Spooler -ErrorAction SilentlyContinue
-if (-not $sv -or [string]$sv.Status -ne 'Running') { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.'; return }
+if (-not $sv -or [string]$sv.Status -ne 'Running') { Say 'Il servizio di stampa non è ripartito. Riavvia il PC e riprova; se non parte ancora, apri Start > scrivi "Servizi" > Spooler di stampa e guarda l''errore.'; [Console]::Out.WriteLine('FAILED'); return }
 $usb = @(Get-Printer -ErrorAction SilentlyContinue | Where-Object { [string]$_.PortName -match '^USB' })
 if ($usb.Count) { Say ('Stampanti col cavo trovate: ' + (($usb | ForEach-Object { $_.Name }) -join ', ') + '.') }
 else { Say 'Non vedo stampanti col cavo USB. Prova così: stampante accesa, stacca il cavo, aspetta 10 secondi, attaccalo in un''altra porta (meglio dietro il PC, non in un hub). Windows la installa da solo in un minuto.' }
@@ -561,7 +561,7 @@ foreach ($ver in @('16.0', '15.0')) {
       if (Test-Path -LiteralPath ('Registry::HKEY_CURRENT_USER\Software\Microsoft\Office\' + $ver + '\Common\Identity')) { Say ('Non sono riuscito a svuotare l''accesso salvato di Office: Windows non me l''ha lasciato fare. Copia di sicurezza: ' + $b) }
       else { $done++; Say ('Accesso salvato di Office svuotato. Copia di sicurezza: ' + $b) }
     }
-    else { Say 'Non sono riuscito a fare la copia di sicurezza, quindi per sicurezza non tocco niente.' }
+    else { Say 'Non sono riuscito a fare la copia di sicurezza, quindi per sicurezza non tocco niente.'; [Console]::Out.WriteLine('FAILED'); return }
   }
 }
 $lic = Join-Path $env:LOCALAPPDATA 'Microsoft\Office\Licenses'
@@ -632,6 +632,29 @@ if ($stuck.Count) {
   $ol = @(Get-MyProcess OUTLOOK)
 }
 if ($ol.Count -and $stuck.Count -lt $ol.Count) { Say 'Outlook è già aperto (o si sta ancora aprendo): aspetta un minuto e guarda nella barra in basso o vicino all''orologio. Se è su un altro schermo: clic sull''icona, poi Win + Maiusc + freccia.'; return }
+# 3.3.5: ridotto vicino all'orologio ("Nascondi quando ridotto a icona") sembra senza finestra ma sta bene:
+# se la sua finestra c'è, nascosta, e risponde, la faccio rivedere e non chiudo niente.
+if ($stuck.Count) {
+  $rivista = $false
+  try {
+    if (-not ('TassoOl.Fin' -as [type])) {
+      Add-Type -TypeDefinition 'using System; using System.Text; using System.Runtime.InteropServices; namespace TassoOl { public class Fin {
+ delegate bool P(IntPtr h, IntPtr l);
+ [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+ [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+ [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+ [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr h, int c);
+ [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+ public static bool Mostra(int pid) { bool ok = false; EnumWindows(delegate(IntPtr h, IntPtr l) { uint q; GetWindowThreadProcessId(h, out q); if (q != (uint)pid) return true; StringBuilder s = new StringBuilder(64); GetClassName(h, s, 64); if (s.ToString() != "rctrl_renwnd32" || IsHungAppWindow(h)) return true; ShowWindowAsync(h, 9); SetForegroundWindow(h); ok = true; return false; }, IntPtr.Zero); return ok; }
+} }' -ErrorAction Stop
+    }
+    foreach ($x in $stuck) { if ([TassoOl.Fin]::Mostra($x.Id)) { $rivista = $true } }
+  } catch {}
+  if ($rivista) { Say 'Outlook era già aperto, nascosto vicino all''orologio: ti ho rimesso davanti la finestra. Se non la vedi: doppio clic sull''icona di Outlook vicino all''orologio (freccetta in su).'; return }
+}
+# 3.3.5: con la finestra aperta può essere solo molto occupato (archivio grande, componente aggiuntivo): non si chiude
+if (@($stuck | Where-Object { $_.MainWindowHandle -ne 0 }).Count) { Say 'La finestra di Outlook è aperta ma non risponde. Può darsi che stia ancora lavorando: non lo chiudo, così non perdi un messaggio non salvato. Aspetta qualche minuto. Se resta fermo: tasto destro sulla barra in basso > Gestione attività > Outlook > Termina attività, poi riprova qui.'; return }
 if ($stuck.Count) { Say 'Outlook è rimasto bloccato senza finestra da più di 2 minuti: lo chiudo. Un messaggio che stavi scrivendo e non era ancora salvato potrebbe perdersi.'; $stuck | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Seconds 3 }
 $exe = Get-AppPath 'OUTLOOK.EXE'
 if (-not $exe) { Say 'Non trovo Outlook classico su questo PC. Se usi il "nuovo Outlook", si ripara da Impostazioni > App installate > Outlook > Opzioni avanzate > Ripristina.'; return }
@@ -671,7 +694,7 @@ if ($null -eq $sc -or [int]$sc -ne 0) {
 Start-ServiceQuick @('WSearch')  # 3.3.3: senza restare appeso
 Start-Sleep -Seconds 2
 if ((Get-Service -Name WSearch).Status -eq 'Running') { Say 'Fatto: Windows sta rifacendo l''indice da zero. Lascia il PC acceso: in qualche ora la ricerca di Outlook (e del menu Start) torna completa. Nel frattempo i risultati possono mancare.' }
-else { Say 'La ricerca di Windows non è ripartita: riavvia il PC.'; [Console]::Out.WriteLine('REBOOT') }
+else { Say 'La ricerca di Windows non è ripartita: riavvia il PC.'; [Console]::Out.WriteLine('FAILED'); [Console]::Out.WriteLine('REBOOT') }
 Say 'Se usi il "nuovo Outlook" la ricerca è fatta sul server: lì basta chiuderlo e riaprirlo.'
 `)},
 	{ID: "of_outlook_mail", Profilo: true, Name: "Le email non arrivano o non partono", Desc: "Controlla internet, i server di posta Microsoft e lo spazio su disco e ti dice dov'è il problema. Le impostazioni dell'account le cambi tu.", Level: 0, Minutes: 0.3, Timeout: 3 * time.Minute, Script: ofs(`
@@ -772,7 +795,7 @@ if ($coppie.Count) {
 }
 if ($nonSpostati) { Say ('Lasciati dove sono: ' + $nonSpostati + ' (collegamenti, file aperti in un altro programma o cartelle di arrivo che sono collegamenti).') }
 if ($noDst) { Say 'In Documenti la cartella "Tasso - allegati di Outlook" non si può creare o è un collegamento: per sicurezza ho smesso di spostare.' }
-if ($n) { Say ('Spostati ' + $n + ' allegati vecchi in Documenti > "Tasso - allegati di Outlook". Se avevi modificato un allegato aprendolo da Outlook, la tua modifica è lì dentro.') } elseif (-not $noDst) { Say 'La cartella degli allegati era già vuota.' }
+if ($n) { Say ('Spostati ' + $n + ' allegati vecchi in Documenti > "Tasso - allegati di Outlook". Se avevi modificato un allegato aprendolo da Outlook, la tua modifica è lì dentro.') } elseif (-not $noDst -and -not $nonSpostati) { Say 'La cartella degli allegati era già vuota.' }
 Say 'Fatto: riapri Outlook e riprova l''allegato. Consiglio: per modificare un allegato, prima salvalo (tasto destro > Salva con nome).'
 `)},
 	{ID: "of_outlook_reminders", Name: "I promemoria di Outlook impazziscono", Desc: "Ricrea l'elenco dei promemoria quando ne compaiono di vecchi o doppi, o non compaiono per niente. Appuntamenti e attività restano.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs(`
@@ -956,14 +979,17 @@ $bad = @($todo | Where-Object { [string]$_.Name -match '["%]' })
 foreach ($a in $bad) { Say ($a.Name + ': Windows può spegnerla per risparmiare energia. Per cambiarlo: Gestione dispositivi > scheda Wi-Fi > Risparmio energia.') }
 $todo = @($todo | Where-Object { [string]$_.Name -notmatch '["%]' })
 if ($todo.Count) {
-  $cmds = @($todo | ForEach-Object { 'powershell.exe -NoProfile -Command "Set-NetAdapterPowerManagement -Name ''' + ([string]$_.Name -replace "'", "''") + ''' -AllowComputerToTurnOffDevice Enabled"' })
+  $cmds = @($todo | ForEach-Object { 'powershell.exe -NoProfile -Command "$p = Get-NetAdapterPowerManagement -Name ''' + ([string]$_.Name -replace "(['‘’‚‛])", '$1$1') + '''; $p.AllowComputerToTurnOffDevice = ''Enabled''; $p | Set-NetAdapterPowerManagement"' })
   $u = New-UndoCmd $cmds 'wifi-risparmio' 'Risparmio energetico del Wi-Fi rimesso come prima.'
   if (-not $u) { Say 'Non sono riuscito a salvare com''era il risparmio energetico del Wi-Fi, quindi non lo cambio.' }
   else {
     $fatto = $false
     foreach ($a in $todo) {
       try {
-        Set-NetAdapterPowerManagement -Name $a.Name -AllowComputerToTurnOffDevice Disabled -ErrorAction Stop
+        # 3.3.5: è una proprietà dell'oggetto, non un parametro del comando (prima falliva sempre e dava la colpa al driver)
+        $pm = Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction Stop
+        $pm.AllowComputerToTurnOffDevice = 'Disabled'
+        $pm | Set-NetAdapterPowerManagement -ErrorAction Stop
         # "fatto" solo se rileggendo è cambiato davvero
         if ([string](Get-NetAdapterPowerManagement -Name $a.Name -ErrorAction SilentlyContinue).AllowComputerToTurnOffDevice -ne 'Enabled') { Say ($a.Name + ': Windows non può più spegnerla per risparmiare energia.'); $fatto = $true }
         else { Say ($a.Name + ': il driver non mi lascia cambiare il risparmio energetico.') }
@@ -1081,7 +1107,7 @@ $on = [int]$ip.ProxyEnable; $srv = [string]$ip.ProxyServer; $pac = [string]$ip.A
 if (-not $on -and -not $pac) { Say 'Nessun proxy impostato: internet va diretto, ok.' }
 $proxyMorto = $false
 if ($on -and $srv) {
-  $first = ($srv -split ';')[0] -replace '^[a-z]+=', ''
+  $first = (($srv -split ';')[0] -replace '^[a-z]+=', '' -replace '^\w+://', '').TrimEnd('/')  # 3.3.5: anche "http://proxy:8080"
   $h = $first; $port = 80; if ($first -match '^(.+):(\d+)$') { $h = $Matches[1]; $port = [int]$Matches[2] }
   $ok = Test-Tcp $h $port
   if ($ok) { Say ('Proxy acceso (' + $srv + ') e funziona: probabilmente lo usa l''ufficio, lo lascio.') }
@@ -1144,17 +1170,28 @@ if ($r) { Say ('Schermo rimesso dritto (' + ($r.TrimEnd(';') -replace '\\\\\.\\'
 else { Say 'Per Windows gli schermi sono già dritti. Se vedi ancora l''immagine girata, prova Ctrl + Alt + freccia su, oppure Impostazioni > Schermo > Orientamento.'; Open-User 'ms-settings:display' }
 `)},
 	{ID: "of_blurry", Profilo: true, Name: "Scritte sfocate o troppo piccole", Desc: "Accende la correzione di Windows per i programmi sfocati e la scrittura più nitida (ClearType). Poi ti apre la grandezza del testo.", Level: 0, Minutes: 0.2, Timeout: 2 * time.Minute, Script: ofs2(`
-$d = 'HKCU:\Control Panel\Desktop'
 # Copia solo dei 3 valori che cambio (anche "non c'era": il doppio clic lo toglie). Non tutta la chiave:
 # rimetterebbe anche sfondo e scala cambiati dopo.
-$b = Save-Undo 'HKCU\Control Panel\Desktop' @('EnablePerProcessSystemDPI', 'FontSmoothing', 'FontSmoothingType') 'schermo-nitido'
-if (-not $b) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi per sicurezza non cambio niente. Ti apro le impostazioni dello schermo.'; Open-User 'ms-settings:display'; return }
-Set-ItemProperty -LiteralPath $d -Name EnablePerProcessSystemDPI -Value 1 -Type DWord -ErrorAction SilentlyContinue
-Say 'Accesa "Consenti a Windows di correggere le app sfocate".'
-Set-ItemProperty -LiteralPath $d -Name FontSmoothing -Value '2' -ErrorAction SilentlyContinue
-Set-ItemProperty -LiteralPath $d -Name FontSmoothingType -Value 2 -Type DWord -ErrorAction SilentlyContinue
-Say ('Accesa la scrittura nitida (ClearType). Copia di sicurezza delle impostazioni di prima: ' + $b)
-$mon = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentHorizontalResolution })
+# 3.3.5: se è già tutto acceso niente copia: al secondo lancio avrebbe dentro i valori di Tasso
+$gia = (Get-RegValue 'HKCU\Control Panel\Desktop' 'EnablePerProcessSystemDPI') -eq 1 -and (Get-RegValue 'HKCU\Control Panel\Desktop' 'FontSmoothing') -eq '2' -and (Get-RegValue 'HKCU\Control Panel\Desktop' 'FontSmoothingType') -eq 2
+$b = ''; if (-not $gia) { $b = Save-Undo 'HKCU\Control Panel\Desktop' @('EnablePerProcessSystemDPI', 'FontSmoothing', 'FontSmoothingType') 'schermo-nitido' }
+if (-not $gia -and -not $b) { Say 'Non sono riuscito a fare la copia di sicurezza, quindi per sicurezza non cambio niente. Ti apro le impostazioni dello schermo.'; Open-User 'ms-settings:display'; return }
+# 3.3.5: "accesa" solo se rileggendo è vero (un criterio dell'ufficio o l'antivirus possono rifiutare)
+$dk = 'HKCU\Control Panel\Desktop'
+if ($gia) { Say 'Correzione dei programmi sfocati e scrittura nitida (ClearType) erano già accese.' }
+else {
+$giaDpi = (Get-RegValue $dk 'EnablePerProcessSystemDPI') -eq 1; $giaCt = (Get-RegValue $dk 'FontSmoothing') -eq '2' -and (Get-RegValue $dk 'FontSmoothingType') -eq 2
+if ($giaDpi) { Say '"Consenti a Windows di correggere le app sfocate" era già acceso.' }
+elseif (Set-RegValue $dk 'EnablePerProcessSystemDPI' 1 'DWord') { Say 'Accesa "Consenti a Windows di correggere le app sfocate".' }
+else { Say 'Windows non mi lascia accendere "Consenti a Windows di correggere le app sfocate".' }
+$fs1 = $giaCt -or (Set-RegValue $dk 'FontSmoothing' '2' 'String'); $fs2 = $giaCt -or (Set-RegValue $dk 'FontSmoothingType' 2 'DWord')
+if ($giaCt) { Say ('La scrittura nitida (ClearType) era già accesa. Copia di sicurezza delle impostazioni di prima: ' + $b) }
+elseif ($fs1 -and $fs2) { Say ('Accesa la scrittura nitida (ClearType). Copia di sicurezza delle impostazioni di prima: ' + $b) }
+else { Say 'Windows non mi lascia accendere la scrittura nitida (ClearType).' }
+}
+# 3.3.5: con più schermi Windows qui dà la risoluzione di uno solo, senza dire quale: non la scrivo
+$schermi = @(Get-CimInstance -Namespace root\wmi -ClassName WmiMonitorID -ErrorAction SilentlyContinue)
+$mon = @(); if ($schermi.Count -le 1) { $mon = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.CurrentHorizontalResolution }) }
 foreach ($m in $mon) { Say ('Risoluzione attuale: ' + $m.CurrentHorizontalResolution + ' x ' + $m.CurrentVerticalResolution + '.') }
 Say 'Ti apro Impostazioni > Schermo: in "Risoluzione" scegli quella con scritto (consigliato); in "Scala" alza a 125% o 150% se le scritte sono piccole. Per alcuni programmi serve uscire e rientrare in Windows.'
 Open-User 'ms-settings:display'
@@ -1163,24 +1200,37 @@ Open-User 'ms-settings:display'
 $langs = @(Get-WinUserLanguageList -ErrorAction SilentlyContinue)
 $tips = @(); foreach ($l in $langs) { foreach ($t in $l.InputMethodTips) { $tips += [string]$t } }
 Say ('Tastiere installate: ' + ((($langs | ForEach-Object { $_.LanguageTag }) -join ', ')) + '.')
+# 3.3.5: "messa" solo se rileggendo è quella giusta
+function Set-Tastiera([string]$tip) {
+  Set-WinDefaultInputMethodOverride -InputTip $tip -ErrorAction SilentlyContinue
+  $x = Get-WinDefaultInputMethodOverride -ErrorAction SilentlyContinue
+  return ($x -and [string]$x.InputMethodTip -ieq $tip)
+}
 # F10-13: prima di cambiare la tastiera predefinita salvo quella di prima (file .reg per tornare indietro).
-$kb = Save-Undo 'HKCU\Control Panel\International\User Profile' @('InputMethodOverride') 'tastiera-predefinita'
-if (-not $kb) { Say 'Non sono riuscito a salvare com''era la tastiera predefinita, quindi non la cambio. Per sceglierla al volo usa Win + Spazio.' }
+# 3.3.5: se è già quella giusta niente copia: al secondo lancio avrebbe dentro la scelta di Tasso
+$vuoi = ''; if ($TassoLang -eq 'it') { if ($tips -contains '0410:00000410') { $vuoi = '0410:00000410' } } elseif ($langs.Count -gt 0 -and @($langs[0].InputMethodTips).Count -gt 0) { $vuoi = [string]@($langs[0].InputMethodTips)[0] }
+$ora = Get-WinDefaultInputMethodOverride -ErrorAction SilentlyContinue
+$giusta = [bool]($vuoi -and $ora -and [string]$ora.InputMethodTip -ieq $vuoi)
+$kb = ''; if (-not $giusta) { $kb = Save-Undo 'HKCU\Control Panel\International\User Profile' @('InputMethodOverride') 'tastiera-predefinita' }
+if ($giusta) { Say 'La tastiera predefinita era già quella giusta.' }
+elseif (-not $kb) { Say 'Non sono riuscito a salvare com''era la tastiera predefinita, quindi non la cambio. Per sceglierla al volo usa Win + Spazio.' }
 elseif ($TassoLang -ne 'it') {
   # Non in italiano: la tastiera "giusta" è la prima della tua lingua principale di Windows.
   $first = ''; if ($langs.Count -gt 0 -and @($langs[0].InputMethodTips).Count -gt 0) { $first = [string]@($langs[0].InputMethodTips)[0] }
-  if ($first) { Set-WinDefaultInputMethodOverride -InputTip $first -ErrorAction SilentlyContinue; Say ('Default keyboard set to the first one of ' + $langs[0].LanguageTag + '.'); Say-Undo $kb }
+  if ($first) { if (Set-Tastiera $first) { Say ('Default keyboard set to the first one of ' + $langs[0].LanguageTag + '.'); Say-Undo $kb } else { Say 'Windows non mi lascia cambiare la tastiera predefinita: sceglila con Win + Spazio.' } }
   else { Say 'I could not read your keyboards: add or pick one in Settings > Time & language > Language & region (I am opening it).'; Open-User 'ms-settings:regionlanguage' }
 }
-elseif ($tips -contains '0410:00000410') { Set-WinDefaultInputMethodOverride -InputTip '0410:00000410' -ErrorAction SilentlyContinue; Say 'Tastiera italiana messa come predefinita.'; Say-Undo $kb }
+elseif ($tips -contains '0410:00000410') { if (Set-Tastiera '0410:00000410') { Say 'Tastiera italiana messa come predefinita.'; Say-Undo $kb } else { Say 'Windows non mi lascia cambiare la tastiera predefinita: sceglila con Win + Spazio.' } }
 else { Say 'La tastiera italiana non è installata: aggiungila da Impostazioni > Ora e lingua > Lingua (te lo apro).'; Open-User 'ms-settings:regionlanguage' }
-$k = 'HKCU:\Keyboard Layout\Toggle'
 # Anche se la chiave non c'era: il file la rimette com'era (valori tolti).
-$b = Save-Undo 'HKCU\Keyboard Layout\Toggle' @('Hotkey', 'Language Hotkey', 'Layout Hotkey') 'tastiera-scorciatoie'
-if (-not $b) { Say 'Non sono riuscito a fare la copia di sicurezza delle scorciatoie, quindi non le cambio. Per cambiare tastiera usa Win + Spazio.'; return }
-if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
-foreach ($n in @('Hotkey', 'Language Hotkey', 'Layout Hotkey')) { Set-ItemProperty -LiteralPath $k -Name $n -Value '3' -ErrorAction SilentlyContinue }
-Say 'Spente le scorciatoie Alt+Maiusc e Ctrl+Maiusc che cambiano tastiera per sbaglio. Se ti serve cambiarla apposta usa Win + Spazio.'
+$spente = @('Hotkey', 'Language Hotkey', 'Layout Hotkey' | Where-Object { (Get-RegValue 'HKCU\Keyboard Layout\Toggle' $_) -ne '3' }).Count -eq 0
+$b = ''; if (-not $spente) { $b = Save-Undo 'HKCU\Keyboard Layout\Toggle' @('Hotkey', 'Language Hotkey', 'Layout Hotkey') 'tastiera-scorciatoie' }
+if (-not $spente -and -not $b) { Say 'Non sono riuscito a fare la copia di sicurezza delle scorciatoie, quindi non le cambio. Per cambiare tastiera usa Win + Spazio.'; return }
+$tutte = $true
+if (-not $spente) { foreach ($n in @('Hotkey', 'Language Hotkey', 'Layout Hotkey')) { if (-not (Set-RegValue 'HKCU\Keyboard Layout\Toggle' $n '3' 'String')) { $tutte = $false } } }
+if ($spente) { Say 'Le scorciatoie Alt+Maiusc e Ctrl+Maiusc che cambiano tastiera per sbaglio erano già spente.' }
+elseif (-not $tutte) { Say 'Windows non mi lascia spegnere le scorciatoie Alt+Maiusc e Ctrl+Maiusc: per cambiare tastiera usa Win + Spazio.' }
+else { Say 'Spente le scorciatoie Alt+Maiusc e Ctrl+Maiusc che cambiano tastiera per sbaglio. Se ti serve cambiarla apposta usa Win + Spazio.' }
 Say-Undo $b
 Say 'Altri casi: se escono numeri al posto delle lettere sul portatile premi "Bloc Num"; se scrive tutto MAIUSCOLO premi "Bloc Maiusc". Serve uscire e rientrare in Windows perché valga ovunque.'
 `)},
@@ -1432,7 +1482,7 @@ if (-not (Get-MyProcess OneDrive).Count) { Say 'Riapro OneDrive...'; [void](Star
 Say 'Fatto: OneDrive ricontrolla tutti i file, la prima volta ci mette un po''. Se compare una X rossa su un file, di solito il nome ha caratteri strani o è troppo lungo: rinominalo.'
 Say 'Se ti chiede di nuovo quali cartelle sincronizzare (succede con le cartelle di SharePoint del lavoro), rimettile come prima.'
 `)},
-	{ID: "of_onedrive_space", Profilo: true, Name: "Libera spazio con OneDrive", Desc: "I file di OneDrive che non modifichi da 60 giorni restano online e smettono di occupare il disco. Li vedi sempre, si riscaricano quando li apri (serve internet).", Level: 0, Minutes: 1, Timeout: 15 * time.Minute, Script: ofs(`
+	{ID: "of_onedrive_space", Profilo: true, Name: "Libera spazio con OneDrive", Desc: "I file di OneDrive che non modifichi da 60 giorni restano online e smettono di occupare il disco. Li vedi sempre, si riscaricano quando li apri (serve internet). Solo i file sopra 1 MB, al massimo 5.000 alla volta.", Level: 0, Minutes: 1, Timeout: 15 * time.Minute, Script: ofs(`
 $roots = @()
 foreach ($a in @(Get-ChildItem -LiteralPath 'HKCU:\Software\Microsoft\OneDrive\Accounts' -ErrorAction SilentlyContinue)) { try { $u = [string](Get-ItemProperty -LiteralPath $a.PSPath -Name UserFolder -ErrorAction Stop).UserFolder; if ($u -and (Test-Path -LiteralPath $u)) { $roots += $u } } catch {} }
 if (-not $roots.Count) { Say 'OneDrive non è configurato su questo PC: non c''è niente da liberare così.'; return }

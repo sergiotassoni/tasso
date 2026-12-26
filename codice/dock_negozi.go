@@ -1119,7 +1119,11 @@ func cuffieBluetooth() []cuffiaBT {
 			continue
 		}
 		if c, _ := set.DeviceRegistryProperty(d, windows.SPDRP_CLASS); c != "Bluetooth" {
-			continue
+			// 3.3.5: la batteria di molte cuffie sta sul pezzo "… Hands-Free AG", che per Windows è di classe "System"
+			en, _ := set.DeviceRegistryProperty(d, windows.SPDRP_ENUMERATOR_NAME)
+			if e, _ := en.(string); c != "System" || !strings.HasPrefix(strings.ToUpper(e), "BTH") {
+				continue
+			}
 		}
 		var st, prob uint32
 		if windows.CM_Get_DevNode_Status(&st, &prob, d.DevInst, 0) != nil || prob != 0 || st&windows.DN_HAS_PROBLEM != 0 {
@@ -1171,7 +1175,7 @@ func dockCuffieLoop() {
 			visti := map[string]bool{}
 			var out []map[string]interface{}
 			for _, c := range l {
-				n := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(c.Nome), "Hands-Free"))
+				n := strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSpace(c.Nome), " AG"), "Hands-Free"))
 				n = strings.TrimSpace(strings.TrimSuffix(n, "Avrcp Transport"))
 				if n == "" || visti[strings.ToLower(n)] || len(out) >= 3 {
 					continue

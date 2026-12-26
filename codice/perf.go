@@ -44,14 +44,24 @@ func setPerfProfile(on bool) string {
 	return "ok0"
 }
 
+// psOverlayAdesso (3.3.5): Windows tiene una modalità energetica per il caricatore e una per la batteria, e
+// "powercfg /overlaysetactive" cambia solo quella di adesso: leggo la stessa.
+const psOverlayAdesso = `
+function Get-OverlayAdesso {
+  $n = 'ActiveOverlayAcPowerScheme'
+  if (On-Battery) { $n = 'ActiveOverlayDcPowerScheme' }
+  return [string](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name $n -ErrorAction SilentlyContinue).$n
+}
+`
+
 // perfStateScript rilegge il piano energetico attivo (stesso controllo di perfScript).
-const perfStateScript = `
+const perfStateScript = psOverlayAdesso + `
 $scheme = ''
 try { $scheme = (powercfg /getactivescheme) | Out-String } catch {}
 $highOn = ($scheme -match $TassoPianoMax)
 # Su PC con il solo Bilanciato (o Ryzen X3D) Use-HighPerf mette la modalità "Prestazioni ottimali":
 # conta come accesa, così il pulsante permette di tornare indietro.
-$ov = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
+$ov = (Get-OverlayAdesso)
 if ([string]$ov -match 'ded574b5-45a0-4f42-8737-46345c09c238') { $highOn = $true }
 [Console]::Out.WriteLine('JSON ' + (ConvertTo-Json -InputObject ([ordered]@{ high = [bool]$highOn }) -Compress))
 `
@@ -117,21 +127,31 @@ func perfProfileScript(on bool) string {
 // perfPrimaScript (3.2): prima di accendere il profilo salvo il piano energetico e la modalità di
 // risparmio energia di adesso; spegnendolo rimetto quelli (prima tornava sempre a Bilanciato, anche
 // con il piano del produttore del PC o con Risparmio energia). Senza niente di salvato: Bilanciato.
-const perfPrimaScript = `
+const perfPrimaScript = psOverlayAdesso + `
 $PerfKey = 'HKCU:\Software\Tasso\PrimaDelProfilo'
 $GuidRe = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+$PerfOttimali = 'ded574b5-45a0-4f42-8737-46345c09c238'
+function Get-PerfLati {
+  # la modalità scelta con il caricatore (AC) e a batteria (DC)
+  $k = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -ErrorAction SilentlyContinue
+  return @{ AC = [string](Get-OverlayVero 'AC' ([string]$k.ActiveOverlayAcPowerScheme)); DC = [string](Get-OverlayVero 'DC' ([string]$k.ActiveOverlayDcPowerScheme)) }
+}
 function Save-PerfPrima {
   $sch = (@(powercfg /getactivescheme 2>$null) -join ' ')
   $g = [regex]::Match($sch, '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}').Value
-  $ov = [string](Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
+  $ov = [string](Get-OverlayAdesso)
   # già al massimo (profilo acceso, o messo da una modalità): tengo quello salvato prima
   $alto = ($sch -match $TassoPianoMax) -or ($ov -match 'ded574b5-45a0-4f42-8737-46345c09c238')
   if (-not $g -or $alto) { return }
+  $lati = Get-PerfLati
+  # l'altro lato è al massimo per il profilo acceso prima di staccare (o attaccare) la spina: vale quello salvato allora
+  $gia = Get-ItemProperty -Path $PerfKey -ErrorAction SilentlyContinue
+  if ($gia -and [string]$gia.Plan -match $GuidRe -and ($lati.AC -match $PerfOttimali -or $lati.DC -match $PerfOttimali)) { return }
   try {
     Remove-Item -Path $PerfKey -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -Path $PerfKey -Force -ErrorAction Stop | Out-Null
     New-ItemProperty -Path $PerfKey -Name 'Plan' -Value $g -PropertyType String -Force -ErrorAction Stop | Out-Null
-    if ($ov -match $GuidRe) { New-ItemProperty -Path $PerfKey -Name 'Overlay' -Value $ov -PropertyType String -Force | Out-Null }
+    foreach ($l in @('AC', 'DC')) { if ($lati[$l] -match $GuidRe) { New-ItemProperty -Path $PerfKey -Name ('Overlay' + $l) -Value $lati[$l] -PropertyType String -Force | Out-Null } }
   } catch {}
 }
 function Restore-PerfPrima {
@@ -140,13 +160,18 @@ function Restore-PerfPrima {
   if ($p -and [string]$p.Plan -match $GuidRe) { $ok = Use-Plan ([string]$p.Plan) }
   if (-not $ok) { [void](Use-Plan $BAL) }
   $ov = '00000000-0000-0000-0000-000000000000'
-  if ($ok -and [string]$p.Overlay -match $GuidRe -and [string]$p.Overlay -notmatch 'ded574b5-45a0-4f42-8737-46345c09c238') { $ov = [string]$p.Overlay }
+  $qui = 'AC'; $altro = 'DC'; if (On-Battery) { $qui = 'DC'; $altro = 'AC' }
+  $sv = [string]$p.('Overlay' + $qui); if (-not $sv) { $sv = [string]$p.Overlay }  # Overlay: salvato da una versione vecchia
+  if ($ok -and $sv -match $GuidRe -and $sv -notmatch $PerfOttimali) { $ov = $sv }
+  # acceso con la spina e spento a batteria (o al contrario): anche l'altro lato torna com'era
+  $sa = [string]$p.('Overlay' + $altro); if (-not $sa -and $altro -eq 'AC') { $sa = [string]$p.Overlay }
+  if ($p -and (Get-PerfLati)[$altro] -match $PerfOttimali -and $sa -notmatch $PerfOttimali) { if ($sa -notmatch $GuidRe) { $sa = '00000000-0000-0000-0000-000000000000' }; Set-OverlayAltroLato $altro $sa }
   powercfg /overlaysetactive $ov 2>$null | Out-Null
   Remove-Item -Path $PerfKey -Recurse -Force -ErrorAction SilentlyContinue
 }
 `
 
-const perfScript = `
+const perfScript = psOverlayAdesso + `
 $cpu = Get-CimInstance Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1
 # Portatile: la decisione di Ottimizza tutto (giro 10, G10-02: votopc.Portatile da Go; tipo di PC, telaio e
 # la batteria solo se non è un UPS USB). Nel dubbio non lo dico (come prima).
@@ -180,7 +205,7 @@ $xtu = Find-Tool @((Join-Path $pf 'Intel\Intel(R) Extreme Tuning Utility\Client\
 $scheme = ''
 try { $scheme = (powercfg /getactivescheme) | Out-String } catch {}
 $highOn = ($scheme -match $TassoPianoMax)
-$ov = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes' -Name 'ActiveOverlayAcPowerScheme' -ErrorAction SilentlyContinue).ActiveOverlayAcPowerScheme
+$ov = (Get-OverlayAdesso)
 if ([string]$ov -match 'ded574b5-45a0-4f42-8737-46345c09c238') { $highOn = $true }
 $o = [ordered]@{
   cpu = $cpuName; cpuVendor = $cpuVendor; gpu = $gpuName; gpuVendor = $gpuVendor;

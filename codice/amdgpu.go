@@ -88,6 +88,10 @@ func adlInit() bool {
 	if r, _, _ := adlAdInfo.Call(adlCtx, uintptr(unsafe.Pointer(&infos[0])), uintptr(len(infos))*unsafe.Sizeof(infos[0])); r != 0 {
 		return false
 	}
+	// 3.3.5: con due Radeon (quella dentro il processore e quella vera) tengo quella che misura più cose:
+	// la grafica integrata non ha ventola né punto caldo.
+	migliore := 0
+	var scelta adlPMLogOut
 	for _, in := range infos {
 		if in.VendorID != 1002 && in.VendorID != 0x1002 {
 			continue
@@ -95,13 +99,24 @@ func adlInit() bool {
 		var out adlPMLogOut
 		out.Size = int32(unsafe.Sizeof(out))
 		if r, _, _ := adlPMLog.Call(adlCtx, uintptr(in.AdapterIndex), uintptr(unsafe.Pointer(&out))); r == 0 && out.Sensors[adlTempEdge].Supported != 0 {
-			adlIndex = in.AdapterIndex
-			adlName = cstr(in.AdapterName[:])
-			adlDump(&out)
-			return true
+			n := 0
+			for _, s := range out.Sensors {
+				if s.Supported != 0 {
+					n++
+				}
+			}
+			if n > migliore {
+				migliore = n
+				scelta = out
+				adlIndex = in.AdapterIndex
+				adlName = cstr(in.AdapterName[:])
+			}
 		}
 	}
-	return false
+	if migliore > 0 {
+		adlDump(&scelta)
+	}
+	return migliore > 0
 }
 
 func cstr(b []byte) string {

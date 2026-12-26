@@ -14,17 +14,6 @@ import (
 // explorerExe: Esplora file dalla vera cartella di Windows (chiesta a Windows, non presa da SystemRoot).
 func explorerExe() string { return filepath.Join(winDir(), "explorer.exe") }
 
-// isWebURL: indirizzi che si possono aprire con il browser (o con il launcher del gioco).
-func isWebURL(u string) bool {
-	l := strings.ToLower(u)
-	for _, p := range []string{"https://", "http://", "steam://", "com.epicgames.launcher://", "riotclient://", "battlenet://", "uplay://", "origin2://", "goggalaxy://", "ms-windows-store://", "ms-settings:", "windowsdefender:", "discord://", "mailto:", "amazon-games://", `shell:appsfolder\`} {
-		if strings.HasPrefix(l, p) {
-			return !strings.ContainsAny(u, "\"\r\n")
-		}
-	}
-	return false
-}
-
 // urlDiTasso: un indirizzo https dei posti di Tasso (il progetto su GitHub e il suo sito), senza
 // utente, password o porta. Solo questi si aprono da goOpenURL (la pagina).
 func urlDiTasso(u string) bool {

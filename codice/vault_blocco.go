@@ -57,7 +57,7 @@ func guardiaBloccoVault() {
 	for {
 		time.Sleep(3 * time.Second)
 		if vaultAperto() && sessioneBloccata() {
-			vaultChiudiEAvvisa()
+			vaultChiudiEAvvisa("blocco")
 		}
 	}
 }

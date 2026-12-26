@@ -38,6 +38,28 @@ func runPSArgs(script string, args interface{}, timeout time.Duration, onMsg fun
 	return runPS(head+script, timeout, onMsg)
 }
 
+const msgFermatoZitto = "Il lavoro si è fermato senza dire com'è andata. Riprova: se succede ancora, controlla che l'antivirus non lo blocchi."
+
+// runPSDetto (3.3.5): come runPSArgs, ma se PowerShell si ferma prima della fine (per esempio chiuso
+// dall'antivirus) lo dice: prima la pagina restava muta, su "Installo…" o scriveva "Fatto.". La riga FINITO la
+// stampa lo script quando è arrivato in fondo, anche uscendo prima con return. detto = è finito e ha parlato.
+func runPSDetto(script string, args interface{}, timeout time.Duration, onMsg func(string)) (r psResult, detto bool) {
+	r = runPSArgs(". {\n"+script+"\n}\n[Console]::Out.WriteLine('FINITO')\n", args, timeout, func(m string) {
+		if !strings.HasPrefix(m, "WINGET ") && !strings.HasPrefix(m, "PASSO ") && !strings.HasPrefix(m, "REGISTRO ") {
+			detto = true
+		}
+		onMsg(m)
+	})
+	if errors.Is(r.Err, errScriptBloccati) || r.TooSlow && !r.Finito {
+		return r, false // il motivo l'ha già detto runPS
+	}
+	if !r.Finito || !detto && r.JSON == "" {
+		onMsg(msgFermatoZitto)
+		return r, false
+	}
+	return r, true
+}
+
 func decodeJSON(s string) interface{} {
 	if s == "" {
 		return nil
@@ -69,7 +91,8 @@ func otherBusy(except string) bool {
 
 // async esegue f in background una sola volta per tipo; restituisce "busy" se è già in corso.
 func async(kind string, f func()) string {
-	if updating.Load() && kind != "update" {
+	// 3.3.5: mentre l'aggiornamento aspetta che tu finisca di scrivere, il messaggio di "Scrivici" deve partire
+	if updating.Load() && kind != "update" && !(kind == "feedback" && aggAspettaChiScrive.Load()) {
 		return "busy"
 	}
 	busyMu.Lock()
@@ -371,7 +394,7 @@ func removeLeftovers(paths, keys []string) {
 		}
 	}
 	if len(okPaths) > 0 {
-		runPSArgs(recycleScript, okPaths, 20*time.Minute, func(m string) { msgs = append(msgs, m) })
+		runPSDetto(recycleScript, map[string]interface{}{"paths": okPaths}, 20*time.Minute, func(m string) { msgs = append(msgs, m) })
 	}
 	var okKeys []string
 	for _, k := range keys {
@@ -382,7 +405,7 @@ func removeLeftovers(paths, keys []string) {
 	if len(okKeys) > 0 {
 		bdir := filepath.Join(appDir, "backup")
 		_ = creaCartellaApp(bdir)
-		runPSArgs(regRemoveScript, map[string]interface{}{"keys": okKeys, "dir": bdir}, 10*time.Minute, func(m string) { msgs = append(msgs, m) })
+		runPSDetto(regRemoveScript, map[string]interface{}{"keys": okKeys, "dir": bdir}, 10*time.Minute, func(m string) { msgs = append(msgs, m) })
 	}
 	// 3.3.3: quelle scartate (di Windows, condivise o già sparite) prima sparivano senza dirlo
 	scartate := len(okPaths) < len(paths) || len(okKeys) < len(keys)
@@ -414,7 +437,7 @@ var bloatList = []bloat{
 	{"Microsoft.MicrosoftSolitaireCollection", "Solitaire Collection", true},
 	{"Microsoft.BingNews", "Microsoft Notizie", true},
 	{"Microsoft.BingWeather", "Meteo", false},
-	{"Microsoft.GetHelp", "Assistenza", true},
+	{"Microsoft.GetHelp", "Assistenza", false}, // 3.3.5: ci passano gli strumenti di risoluzione problemi di Windows
 	{"Microsoft.Getstarted", "Suggerimenti", true},
 	{"Microsoft.WindowsFeedbackHub", "Hub di Feedback", true},
 	{"Microsoft.MixedReality.Portal", "Portale Realtà mista", true},
@@ -660,7 +683,8 @@ func cartelleUtenteSpostate() []string {
 	return out
 }
 
-func recyclePaths(paths []string, kind string) {
+// gruppi: i gruppi di file doppi da cui vengono i percorsi (pagina File): lo script non toglie l'ultima copia rimasta.
+func recyclePaths(paths []string, kind string, gruppi [][]string) {
 	var ok []string
 	for _, p := range paths {
 		if (kind == "leftover" && safeLeftover(p)) || (kind != "leftover" && (safeUserPath(p) || (kind == "files" && inScanExtra(p)))) {
@@ -670,7 +694,7 @@ func recyclePaths(paths []string, kind string) {
 	var msgs []string
 	var res interface{}
 	if len(ok) > 0 {
-		r := runPSArgs(recycleScript, ok, 30*time.Minute, func(m string) { msgs = append(msgs, m) })
+		r, _ := runPSDetto(recycleScript, map[string]interface{}{"paths": ok, "gruppi": gruppi}, 30*time.Minute, func(m string) { msgs = append(msgs, m) })
 		res = decodeJSON(r.JSON)
 	} else {
 		msgs = append(msgs, "Niente da spostare.")
@@ -914,13 +938,25 @@ func shredFiles(paths []string) {
 		msg += trGo(" Possono restarne copie altrove: nei punti di ripristino e nella Cronologia file di Windows, e sugli SSD in celle che Windows non lascia sovrascrivere (il TRIM aiuta, ma non è una garanzia).")
 	}
 	if speciali > 0 {
-		msg += fmt.Sprintf(trGo(" %d erano compressi o cifrati da Windows: per loro i dati vecchi possono restare nello spazio libero del disco. Usa anche \"Cancella lo spazio libero\"."), speciali)
+		f := trGo(" %d erano compressi o cifrati da Windows: per loro i dati vecchi possono restare nello spazio libero del disco. Usa anche \"Cancella lo spazio libero\".")
+		if speciali == 1 {
+			f = trGo(" %d era compresso o cifrato da Windows: i suoi dati vecchi possono restare nello spazio libero del disco. Usa anche \"Cancella lo spazio libero\".")
+		}
+		msg += fmt.Sprintf(f, speciali)
 	}
 	if inOneDrive > 0 {
-		msg += fmt.Sprintf(trGo(" %d erano in OneDrive: lì restano nella cronologia delle versioni e nel Cestino di OneDrive. Toglili anche da onedrive.com (Cestino e versioni precedenti)."), inOneDrive)
+		f := trGo(" %d erano in OneDrive: lì restano nella cronologia delle versioni e nel Cestino di OneDrive. Toglili anche da onedrive.com (Cestino e versioni precedenti).")
+		if inOneDrive == 1 {
+			f = trGo(" %d era in OneDrive: lì resta nella cronologia delle versioni e nel Cestino di OneDrive. Toglilo anche da onedrive.com (Cestino e versioni precedenti).")
+		}
+		msg += fmt.Sprintf(f, inOneDrive)
 	}
 	if len(rifiutati) > 0 {
-		msg += fmt.Sprintf(trGo(" %d non distrutti: %s."), len(rifiutati), strings.Join(rifiutati, ", "))
+		f := trGo(" %d non distrutti: %s.")
+		if len(rifiutati) == 1 {
+			f = trGo(" %d non distrutto: %s.")
+		}
+		msg += fmt.Sprintf(f, len(rifiutati), strings.Join(rifiutati, ", "))
 	}
 	emit("onShredDone", map[string]interface{}{"ok": ok > 0 && len(rifiutati) == 0, "msg": msg})
 }
@@ -1242,6 +1278,10 @@ func bgCall(kind, id string, f func() string) string {
 	return async(kind, func() {
 		r := "Errore interno."
 		defer func() { emit("onBg", map[string]interface{}{"id": id, "r": r}) }()
+		if kind == "sched" {
+			attivitaMu.Lock()
+			defer attivitaMu.Unlock()
+		}
 		r = f()
 	})
 }

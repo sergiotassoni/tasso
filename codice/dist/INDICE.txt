@@ -1,4 +1,4 @@
-﻿TASSO 3.3.4 - INDICE DELLE FUNZIONI
+﻿TASSO 3.3.5 - INDICE DELLE FUNZIONI
 =================================
 
 1. PULIZIA
@@ -109,6 +109,10 @@
      - Non arrivano le notifiche di Teams e Outlook
      - La webcam è "usata da un altro programma"
      - Il volume si abbassa da solo durante le chiamate
+     - L'audio gracchia nelle chiamate
+     - Tutto pronto per la videochiamata?
+     - Modalità riunione
+     - Chi ha usato webcam e microfono
    File, cartelle e zip:
      - I file si aprono con il programma sbagliato
      - I file .zip non si aprono o danno errore
@@ -143,6 +147,7 @@
      - Chiavetta, disco USB o docking non vanno
      - Mouse, chiavette o periferiche USB si staccano da sole
      - Lo schermo si spegne o si blocca troppo presto
+     - Lo schermo diventa nero
      - La luminosità cambia da sola
      - Win + Maiusc + S (cattura dello schermo) non funziona
    Mouse, tastiera e portatile:
@@ -161,6 +166,9 @@
      - La barra in basso si nasconde da sola
      - Le icone del desktop sono sparite
      - Un programma non risponde
+     - Un programma non parte (manca un file .dll)
+     - Il PC si blocca con file grandi
+     - Il PC si scalda
      - Il PC è lento adesso
      - Scritte strane o caratteri che mancano
      - Non vedo le anteprime di foto e documenti
@@ -178,6 +186,7 @@
      - Sono entrato con un "profilo temporaneo" (desktop vuoto)
      - La password di Windows sta per scadere
      - Il PC chiede la chiave di ripristino BitLocker
+     - Blocca il PC quando ti alzi
 
 5b. GIOCHI (modalità Gaming)
    - Libreria Steam, Epic, Riot con copertine
@@ -195,14 +204,19 @@
 7. IMPOSTAZIONI
    - Modalità di Tasso: Gaming o Ufficio (pulsante in alto a sinistra, cambia solo l'aspetto)
    - Temi Gaming: Tasso, Aurora, Lava, Neon, Neon RGB, Oro, Argento, Carbonio, Belva, Ghiaccio,
-     Sabbia
-   - Temi Ufficio: Azzurro, Carta, Perla (chiari), Grafite, Bosco, Prugna, Petrolio, Tortora,
+     Sabbia, Pista
+   - Temi Ufficio: Azzurro, Carta, Perla, Studio (chiari), Grafite, Bosco, Prugna, Petrolio, Tortora,
      Ardesia (scuri)
    - Tasso acceso / spento
    - Torna indietro: l'elenco di tutto quello che Tasso ha cambiato, un pulsante per ogni
      cosa e uno per tutto. Spegnere o riavviare il PC non rimette niente da solo
    - Avvio con Windows
    - Avvisi intelligenti (mentre giochi con il Boost solo temperatura e salute dei dischi)
+
+NOVITÀ DELLA 3.3.5
+   - Correzioni e miglioramenti di stabilità
+   - Due aspetti nuovi: Pista per Gaming e Studio per Ufficio
+   - Tasso Zip 1.3.8 e Tasso PDF 1.1.8 nello stesso installatore
 
 NOVITÀ DELLA 3.3.4
    - Versione di correzioni: Discord ("Invia una prova"), Telecomando ("Stacca" e "Scollega
@@ -303,7 +317,7 @@ NOVITÀ DELLA 3.2
      PC che si scalda, programma che non parte (manca un .dll), PC che si blocca con file
      grandi, audio che gracchia nelle chiamate, schermo nero
    - Più sicurezza dietro le quinte: copie dei giochi e file di Tasso più protetti
-   - Pulizia programmata che aspetta che chiudi il gioco
+   - Pulizia programmata che aspetta che chiudi il gioco (al massimo 4 ore, poi la fa la volta dopo)
    - Backup dei file: avviso se scegli una cartella sbagliata
    - Ufficio: Modalità riunione separata per ogni utente del PC
    - Ufficio: 5 temi scuri nuovi (Grafite, Bosco, Prugna, Petrolio, Tortora); Salvia e Lavanda

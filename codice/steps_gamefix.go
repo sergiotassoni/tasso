@@ -76,7 +76,7 @@ if ($TassoAdmin) {
   Start-ServiceQuick @('AudioEndpointBuilder', 'Audiosrv')
   Start-Sleep -Seconds 2
   $au = @(Get-Service -Name AudioEndpointBuilder, Audiosrv -ErrorAction SilentlyContinue)
-  if ($au.Count -eq 2 -and -not @($au | Where-Object { $_.Status -ne 'Running' }).Count) { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.' }
+  if ($au.Count -eq 2 -and -not @($au | Where-Object { $_.Status -ne 'Running' }).Count) { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.'; [Console]::Out.WriteLine('FAILED') }
   Say 'Riavvio anche il Bluetooth: cuffie e controller Bluetooth si staccano per qualche secondo e poi si ricollegano da soli.'
   [void](Stop-ServiceLimited @('bthserv') 30)
   Start-ServiceQuick @('bthserv')

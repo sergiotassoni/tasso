@@ -83,10 +83,48 @@ func applicaIconeTema() {
 			pPostMessage.Call(h, wmTrayTema, 0, 0)
 		}
 	}
+	cambiata := prima != 0 && prima != uint32(id)
 	go func() {
 		defer guard("icone-collegamenti")
-		aggiornaCollegamenti(id)
+		aggiornaCollegamenti()
+		if w := wv; w != nil && cambiata {
+			rifaiPulsanteBarra(uintptr(w.Window()))
+		}
 	}()
+}
+
+var (
+	clsidTaskbarListT = windows.GUID{Data1: 0x56FDF344, Data2: 0xFD6D, Data3: 0x11D0, Data4: [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
+	iidITaskbarListT  = windows.GUID{Data1: 0x56FDF342, Data2: 0xFD6D, Data3: 0x11D0, Data4: [8]byte{0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90}}
+)
+
+// rifaiPulsanteBarra (3.3.5): la barra di Windows teneva l'icona del tema di prima finché Tasso restava
+// aperto, anche se la finestra aveva già quella nuova. Tolgo e rimetto il pulsante: Windows la rilegge.
+// Con la finestra nascosta (vicino all'orologio) il pulsante non c'è e non va creato.
+func rifaiPulsanteBarra(h uintptr) {
+	if v, _, _ := pIsWindowVisible.Call(h); h == 0 || v == 0 {
+		return
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	if err := windows.CoInitializeEx(0, windows.COINIT_APARTMENTTHREADED); err == nil || err == windows.Errno(1) {
+		defer windows.CoUninitialize()
+	}
+	var tb *comT
+	r, _, _ := pCoCreateInstance.Call(uintptr(unsafe.Pointer(&clsidTaskbarListT)), 0, 1, // CLSCTX_INPROC_SERVER
+		uintptr(unsafe.Pointer(&iidITaskbarListT)), uintptr(unsafe.Pointer(&tb)))
+	if int32(r) < 0 || tb == nil {
+		return
+	}
+	defer comChiama(tb, 2) // Release
+	if !comChiama(tb, 3) { // HrInit
+		return
+	}
+	comChiama(tb, 5, h) // DeleteTab
+	comChiama(tb, 4, h) // AddTab
+	if fg, _, _ := pForegroundWin.Call(); fg == h {
+		comChiama(tb, 6, h) // ActivateTab
+	}
 }
 
 // iconeFinestra: WM_SETICON grande (barra delle applicazioni, Alt+Tab) e piccola (titolo).
@@ -186,8 +224,9 @@ func cartelleCollegamenti() []string {
 	return out
 }
 
-// aggiornaCollegamenti cambia l'icona dei collegamenti che aprono questo Tasso.exe.
-func aggiornaCollegamenti(id uint16) {
+// aggiornaCollegamenti cambia l'icona dei collegamenti che aprono questo Tasso.exe. L'icona si decide
+// quando tocca a lei (3.3.5): con due cambi di tema vicini vince sempre l'ultimo tema, non l'ultimo filo.
+func aggiornaCollegamenti() {
 	exe := exePath
 	if exe == "" {
 		return
@@ -197,6 +236,7 @@ func aggiornaCollegamenti(id uint16) {
 	}
 	collegamMu.Lock()
 	defer collegamMu.Unlock()
+	id := uint16(idIconaAttuale())
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	// G4-8: anche con S_FALSE (già aperto su questo filo) la chiusura va fatta

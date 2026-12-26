@@ -130,3 +130,23 @@ func TestFilmDaFinestraLettereStrane(t *testing.T) {
 		}
 	}
 }
+
+// 3.3.5: Edge mette il nome del profilo e un carattere invisibile.
+func TestV335FilmEdge(t *testing.T) {
+	for titolo, vuoi := range map[string]string{
+		"Netflix - Personale - Microsoft\u200b Edge":                    "Netflix",
+		"Netflix - Profilo 1 - Microsoft\u200b Edge":                    "Netflix",
+		"Netflix e altre 3 pagine - Personale - Microsoft\u200b Edge":   "Netflix",
+		"Netflix - Microsoft Edge":                                      "Netflix",
+		"Netflix - Wikipedia - Personale - Microsoft\u200b Edge":        "",
+		"Netflix - Wikipedia - Microsoft Edge":                          "",
+		"netflix - Cerca con Google - Personale - Microsoft\u200b Edge": "",
+	} {
+		if s, _ := FilmDaFinestra("msedge.exe", titolo); s != vuoi {
+			t.Errorf("%q: %q", titolo, s)
+		}
+	}
+	if s, n := FilmDaFinestra("msedge.exe", "Prime Video: The Boys - Personale - Microsoft\u200b Edge"); s != "Prime Video" || n != "The Boys" {
+		t.Error(s, n)
+	}
+}

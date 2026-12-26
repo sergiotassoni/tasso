@@ -167,7 +167,7 @@ func inviaVoto(faccia, nota string) {
 		done(false, "Troppi messaggi in poco tempo: riprova tra qualche minuto.")
 		return
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || rispostaPagina(resp) {
 		done(false, "La cassetta di Tasso adesso non risponde. Grazie lo stesso: riprova più tardi da Impostazioni.")
 		return
 	}

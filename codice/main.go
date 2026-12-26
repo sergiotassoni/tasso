@@ -27,7 +27,7 @@ import (
 //go:embed ui/index.html
 var indexHTML string
 
-const appVersion = "3.3.4"
+const appVersion = "3.3.5"
 
 var (
 	wv       webview2.WebView
@@ -171,6 +171,7 @@ func main() {
 	}
 	webview2.PanicHook = logPanic
 	loadSettings()
+	modoInterrotto()
 	// Tasso.exe --togli-silenzioso (lo usa il disinstallatore, anche da App e funzionalità):
 	// Tasso toglie le sue cose senza finestra ed esce (uninstall.go).
 	// Prima di PreparaCartella e di qualsiasi uso delle copie dei giochi: anche --togli-silenzioso
@@ -381,6 +382,7 @@ func main() {
 		defer guard("main.go:153")
 		cleanWipeTemp()
 		fixRestoreFreq()
+		togliCopiaSetup()
 	}()
 	if profileIsOn() {
 		go func() {
@@ -407,6 +409,7 @@ func main() {
 	if minimized {
 		pShowWin.Call(uintptr(w.Window()), 6) // SW_MINIMIZE
 	}
+	go normaleQuandoSiVede()
 	apriBentornatoAllAvvio(minimized, autoLevel > 0 || scheduledRun.Load()) // bentornato_apri.go
 	w.Run()
 	// La finestra è chiusa. Le chiusure qui sotto (l'isola, e i defer: traduzione, icona, frequenza
@@ -419,6 +422,7 @@ func main() {
 		scriviAvvio("chiusura ferma dopo la finestra: esco lo stesso")
 		os.Exit(0)
 	}()
+	pulisciAppuntiAllUscita()    // vault.go: una password appena copiata non resta negli appunti
 	stopDock()                   // dock_finestra.go: la barra si chiude con Tasso
 	stopTelecomando()            // telecomando_windows.go: il server della rete di casa si spegne
 	apriDisinstallatoreSeServe() // dopo "Togli Tasso dal PC" con l'installatore (uninstall.go)
@@ -590,7 +594,7 @@ func init() {
 	// protetti dai loro lucchetti (gdMu, acMu, e async per il Boost), quindi possono partire subito.
 	// Anche il cambio di lingua (i18n.go): è veloce e non deve aspettare dietro un lavoro lento,
 	// se no i pulsanti delle lingue restano spenti per qualche secondo.
-	for _, n := range []string{"goCancel", "goIsRunning", "goLive", "goHwWatch", "goGpuDrvCancel", "goAutoClickStop", "goBoostAllOff", "goPronto", "goIconaTema", "goSetLang", "goRiapriLingua"} {
+	for _, n := range []string{"goCancel", "goIsRunning", "goLive", "goHwWatch", "goGpuDrvCancel", "goAutoClickStop", "goBoostAllOff", "goPronto", "goIconaTema", "goSetLang", "goRiapriLingua", "goScrivendo"} {
 		webview2.Subito[n] = true
 	}
 	// Blocco al primo avvio (FIX-BLOCCO-AVVIO): anche queste non devono aspettare dietro una chiamata
@@ -680,6 +684,11 @@ func salvaAlloSpegnimento() {
 		// che riavvia il PC) dalle cadute vere.
 		scriviAvvio("Windows si spegne, si riavvia o chiude la sessione")
 	}
+	salvaPrimaDiChiudere()
+}
+
+// salvaPrimaDiChiudere: impostazioni e memoria delle traduzioni sul disco (spegnimento, o "--chiudi" dell'installatore).
+func salvaPrimaDiChiudere() {
 	for i := 0; i < 40; i++ { // aspetto al massimo 2 secondi che le impostazioni siano libere
 		if setMu.TryLock() {
 			saveSettings()
@@ -689,6 +698,7 @@ func salvaAlloSpegnimento() {
 		time.Sleep(50 * time.Millisecond)
 	}
 	traduce.SalvaAdesso()
+	pulisciAppuntiAllUscita()
 	// Al massimo 1 secondo (i lucchetti del Boost potrebbero essere presi da un lavoro in corso).
 	// Nello stesso secondo anche le ore di gioco non ancora salvate (stopDock dopo w.Run può non
 	// arrivare mai a fine sessione).
@@ -721,7 +731,7 @@ func rimettiAlProssimoAccesso() {
 	// 3.3.3 (AZ8): anche con la Modalità riunione ancora accesa (chiamata in corso chiudendo Tasso, o PC
 	// spento): al prossimo accesso Tasso riparte e la spegne a fine chiamata (officeGuardia)
 	_, errRiun := os.Stat(fileUfficio("riunione"))
-	if auto || (back == "" && !boostDaRimettereAlRiavvio() && errRiun != nil) {
+	if auto || (back == "" && !boostDaRimettereAlRiavvio() && errRiun != nil && !notificheInPausaOtt()) {
 		togliRimettiAlProssimoAccesso() // niente da rimettere: nessun avvio in più al prossimo accesso
 		return
 	}
@@ -863,8 +873,24 @@ func openURL(u string) {
 	// tutti con explorer.exe, cioè come utente normale e mai da amministratore: con ShellExecute qui
 	// dentro Windows sceglierebbe il programma da HKCU\Software\Classes, che un programma qualsiasi
 	// può cambiare.
+	// 3.3.5: un doppio clic apriva due volte la stessa pagina
+	urlMu.Lock()
+	doppio := u == urlUltimo && time.Since(urlQuando) < time.Second
+	if !doppio {
+		urlUltimo, urlQuando = u, time.Now()
+	}
+	urlMu.Unlock()
+	if doppio {
+		return
+	}
 	openPath(explorerExe(), "\""+u+"\"")
 }
+
+var (
+	urlMu     sync.Mutex
+	urlUltimo string
+	urlQuando time.Time
+)
 
 func openPath(p string, args string) bool {
 	verb, _ := windows.UTF16PtrFromString("open")
@@ -968,6 +994,9 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goBentornato", func() map[string]interface{} { return leggiBentornato() })
 	// "Riavvia adesso" / "Spegni adesso" (banner di fine pulizia, o quando il riavvio non è partito).
 	_ = w.Bind("goEndNow", func(kind string) string {
+		if occupatoPerRiavviare() {
+			return trGo("Tasso sta lavorando: riprova quando ha finito.")
+		}
 		if adessoFine(kind != fineSpegni) {
 			return "ok"
 		}
@@ -1099,8 +1128,8 @@ func bindAll(w webview2.WebView) {
 	})
 	_ = w.Bind("goScanFiles", func(extra string, minMB int) string { return async("files", func() { filesScan(extra, minMB) }) })
 	_ = w.Bind("goPickScanFolder", func() string { return async("pickfolder", pickScanFolder) })
-	_ = w.Bind("goRecycle", func(paths []string, kind string) string {
-		return async("recycle", func() { recyclePaths(paths, kind) })
+	_ = w.Bind("goRecycle", func(paths []string, kind string, gruppi [][]string) string {
+		return async("recycle", func() { recyclePaths(paths, kind, gruppi) })
 	})
 	_ = w.Bind("goPickFiles", func() []string { return pickFiles() })
 	_ = w.Bind("goShred", func(paths []string) string { return async("shred", func() { shredFiles(paths) }) })
@@ -1240,6 +1269,7 @@ func bindAll(w webview2.WebView) {
 	_ = w.Bind("goOverlayKey", func(c uint32) string { return setOverlayKey(c) })
 	_ = w.Bind("goTastiRapidi", func() map[string]interface{} { return tastiRapidiInfo() })
 	_ = w.Bind("goAutoClickArm", func() bool { return acArm() })
+	_ = w.Bind("goScrivendo", func(si bool) string { pagScrivendo.Store(si); return "ok" })
 	_ = w.Bind("goSelfUpdate", func() string { return async("update", selfUpdate) })
 	// 3.1 "Aggiorna Tasso da solo": mai mentre un gioco è aperto o c'è una partita col Boost.
 	// Con l'ecosistema, da solo non chiude mai Tasso Zip o Tasso PDF aperti, né Tasso Studio mentre
@@ -1261,6 +1291,9 @@ func bindAll(w webview2.WebView) {
 		}
 		if giocoAperto() {
 			return "game"
+		}
+		if isRunning() {
+			return "run" // 3.3.5: pulizia in corso: la pagina riprova più tardi, senza avviso di errore
 		}
 		if ecoAltriAperti() {
 			return "apps"
@@ -1330,6 +1363,9 @@ func bindAll(w webview2.WebView) {
 	// "ok" solo se il riavvio è davvero programmato (shutdown.exe con riprova, o ExitWindowsEx
 	// dopo il conto alla rovescia di Tasso); altrimenti "no" e la finestra lo dice.
 	_ = w.Bind("goRestart", func() string {
+		if occupatoPerRiavviare() { // 3.3.5: mai a metà di una pulizia, come dal telefono
+			return trGo("Tasso sta lavorando: riprova quando ha finito.")
+		}
 		if pianificaFine(true, 15, trGo("Tasso riavvia il PC tra 15 secondi per completare la manutenzione.")) {
 			return "ok"
 		}

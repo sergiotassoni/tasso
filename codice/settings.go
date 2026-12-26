@@ -99,6 +99,8 @@ type Settings struct {
 	DiscordLastMsg string `json:"discordLastMsg,omitempty"`
 	// Modalità da rimettere quando si chiude il gioco (modalità gioco automatica).
 	ModeBeforeGame string `json:"modeBeforeGame,omitempty"`
+	// 3.3.5: la modalità che lo script sta mettendo adesso: resta scritta solo se il PC si spegne a metà (modoInterrotto).
+	ModoInArrivo string `json:"modoInArrivo,omitempty"`
 	// Modalità messa da Tasso all'apertura del gioco (3.1: salvata, così vale anche dopo uno spegnimento in partita).
 	GameTarget string `json:"gameTarget,omitempty"`
 	// Modalità da rimettere a fine partita dopo "Ottimizza prima di giocare".
@@ -268,6 +270,20 @@ func setPaused(on bool) string {
 		return "ok"
 	}
 	if on {
+		// 3.3.5: prima si salva: se settings.json è occupato o il disco è pieno, alla riapertura Tasso sarebbe di
+		// nuovo acceso, e la pagina non deve dire "spento"
+		if !updateSettings(func(s *Settings) {
+			s.PrevAuto, s.PrevWeekly = a, w
+			s.Autostart, s.Weekly = false, false
+			s.Paused = true
+		}) {
+			rimettiInMemoria(func(s *Settings) {
+				s.PrevAuto, s.PrevWeekly = pa, pw
+				s.Autostart, s.Weekly = a, w
+				s.Paused = false
+			})
+			return trGo(msgSalvaImpossibile)
+		}
 		provaFermaPerSpento() // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
 		autoClickStop()
 		acDisarm()
@@ -279,18 +295,16 @@ func setPaused(on bool) string {
 			}
 		}
 		togliAttivitaVecchieMie(true)
-		updateSettings(func(s *Settings) {
-			s.PrevAuto, s.PrevWeekly = a, w
-			s.Autostart, s.Weekly = false, false
-			s.Paused = true
-		})
 		if !tolte {
 			// Tasso è spento lo stesso, ma la pagina non deve dire che non parte più con Windows.
 			return "ok:" + "Tasso è spento, ma alcune attività pianificate non si sono tolte: puoi cancellarle a mano in Utilità di pianificazione, cartella Tasso."
 		}
 		return "ok"
 	}
-	updateSettings(func(s *Settings) { s.Paused = false })
+	if !updateSettings(func(s *Settings) { s.Paused = false }) {
+		rimettiInMemoria(func(s *Settings) { s.Paused = true })
+		return trGo(msgSalvaImpossibile)
+	}
 	ovPost()
 	var errs []string
 	if pa {
@@ -364,7 +378,7 @@ func togliAttivita(tn string) bool {
 }
 
 var validThemes = map[string]bool{"tasso": true, "aurora": true, "lava": true, "neon": true, "neonrgb": true, "oro": true, "argento": true, "carbonio": true, "belva": true, "ghiaccio": true, "sabbia": true, "ufficio": true, "carta": true, "notte": true, "salvia": true, "lavanda": true, "ardesia": true, "perla": true,
-	"grafite": true, "bosco": true, "prugna": true, "petrolio": true, "tortora": true} // 3.2: salvia e lavanda restano valide (come notte) ma non si scelgono più
+	"grafite": true, "bosco": true, "prugna": true, "petrolio": true, "tortora": true, "pista": true, "studio": true} // 3.2: salvia e lavanda restano valide (come notte) ma non si scelgono più
 
 // Avvisi: cosa l'utente vuole che Tasso gli segnali. Se non impostato, sono tutti attivi.
 var alertKeys = []string{"temp", "disk", "startup", "ram", "health"}
@@ -725,7 +739,7 @@ func fixSettingsDefaults() (cambiato bool) {
 var (
 	settingsUltimoOk    = true
 	settingsErrDetto    bool // la riga nel registro si scrive una volta sola
-	msgSalvaImpossibile = "Non riesco a salvare la scelta: il disco è pieno. Libera spazio e riprova."
+	msgSalvaImpossibile = "Non riesco a salvare la scelta: un altro programma tiene occupato il file di Tasso, oppure il disco è pieno. Riprova tra poco."
 	// P11 (3.3.3): com'era non si è salvato su disco, quindi Tasso non cambia niente.
 	msgNonSalvoComEra = "Non riesco a salvare com'era: non cambio niente. Libera spazio sul disco e riprova."
 )
@@ -737,6 +751,12 @@ func segnaSalvataggio(ok bool) {
 		settingsErrDetto = true
 		scriviAvvio("attenzione: settings.json non si salva (disco pieno o cartella bloccata): le scelte valgono solo fino alla chiusura di Tasso")
 	}
+}
+
+func impostazioniLeggibili(b []byte) bool {
+	var o Settings
+	_, esito := conserva.Leggi(b, &o)
+	return esito != conserva.Illeggibile
 }
 
 // saveSettings scrive le impostazioni. Restituisce true se invece ha ricaricato il file vero
@@ -752,7 +772,14 @@ func saveSettings() bool {
 		}
 		if err == nil {
 			pulito, _ := segreti.TogliInChiaro(old) // la copia non tiene il webhook in chiaro
-			_ = scriviFileApp(settingsPath()+".prima", pulito, 0o644)
+			// 3.3.5: se il file di adesso è rovinato e la copia ".prima" invece è buona, non la perdo
+			copia := settingsPath() + ".prima"
+			if !impostazioniLeggibili(old) {
+				if c, e := leggiFileApp(copia); e == nil && impostazioniLeggibili(c) {
+					copia = settingsPath() + ".rovinato"
+				}
+			}
+			_ = scriviFileApp(copia, pulito, 0o644)
 			// Il file adesso si legge: quello è quello vero. Lo tengo così com'è invece di
 			// sovrascriverlo con le impostazioni di partenza di questa sessione (si perde al massimo
 			// l'ultimo cambio fatto adesso, non tutto il resto).
@@ -797,7 +824,12 @@ func saveSettings() bool {
 			_ = scriviFileApp(settingsPath()+".prima", pulito, 0o644)
 		}
 		ok := true
-		if rinominaApp(tmp, settingsPath()) != nil {
+		err := rinominaApp(tmp, settingsPath())
+		for i := 0; i < 5 && err != nil && settingsUltimoOk; i++ { // 3.3.5: occupato un attimo (antivirus, backup)
+			time.Sleep(150 * time.Millisecond)
+			err = rinominaApp(tmp, settingsPath())
+		}
+		if err != nil {
 			ok = scriviFileApp(settingsPath(), b, 0o644) == nil
 			_ = togliFileApp(tmp)
 		}
@@ -1184,6 +1216,9 @@ func setAutostart(on bool) string {
 	return "ok"
 }
 
+// attivitaMu: chi cambia le attività pianificate, uno alla volta (interruttori della pagina e refreshScheduledTasks).
+var attivitaMu sync.Mutex
+
 // refreshScheduledTasks aggiorna il percorso di Tasso.exe nelle attività pianificate,
 // nel caso il file sia stato spostato.
 func refreshScheduledTasks() {
@@ -1194,6 +1229,9 @@ func refreshScheduledTasks() {
 		defer guard("apri-admin")
 		aperturaAllAvvio()
 	}()
+	// 3.3.5: insieme agli interruttori (bgCall "sched"): uno spento in questi secondi si riaccendeva da solo
+	attivitaMu.Lock()
+	defer attivitaMu.Unlock()
 	setMu.Lock()
 	a, w, p := settings.Autostart, settings.Weekly, settings.Paused
 	setMu.Unlock()

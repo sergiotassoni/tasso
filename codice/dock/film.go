@@ -103,6 +103,9 @@ var nomiEsatti = map[string]string{
 	"paramount+ italia": "Paramount+", "paramountplus.com": "Paramount+",
 }
 
+// i nomi che Edge dà ai profili (un nome scelto da te non si riconosce: "Netflix - Wikipedia" non è Netflix)
+var profiloEdge = regexp.MustCompile(`(?i)^(personale|personal|personnel|perfil personal|persönlich|privat|lavoro|work|trabajo|professionnel|arbeit|geschäftlich|(profilo|profile|perfil|profil|profil) \d+)$`)
+
 // la coda che i browser aggiungono al titolo della scheda
 var codeBrowser = []string{" - google chrome", " - microsoft edge", " — mozilla firefox", " - mozilla firefox",
 	" - brave", " - opera", " - vivaldi"}
@@ -134,7 +137,14 @@ func TitoloHaServizio(titolo string) bool {
 
 // pezziTitolo: il titolo senza la coda del browser, diviso nei suoi pezzi.
 func pezziTitolo(titolo string) []string {
-	t := strings.TrimSpace(titolo)
+	// 3.3.5: Edge scrive "Netflix - Personale - Microsoft\u200b Edge": un carattere invisibile e il nome del profilo
+	t := strings.TrimSpace(strings.ReplaceAll(titolo, "\u200b", ""))
+	if i, _ := maiuscole.UltimoIndice(t, " - microsoft edge"); i >= 0 {
+		t = t[:i]
+		if j := strings.LastIndex(t, " - "); j > 0 && nomiEsatti[strings.ToLower(strings.TrimSpace(reAltrePagine.ReplaceAllString(t[:j], "")))] != "" && profiloEdge.MatchString(t[j+3:]) {
+			t = t[:j]
+		}
+	}
 	// indici cercati sul testo vero, non su quello in minuscolo: alcune lettere ("Ⱥ", "K" Kelvin)
 	// cambiano lunghezza in minuscolo e il taglio andava fuori (collaudo 3.3.2, D2)
 	for _, c := range codeBrowser {

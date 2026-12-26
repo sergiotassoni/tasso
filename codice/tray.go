@@ -204,7 +204,7 @@ func trayChiusuraX() bool {
 	}
 	// fin331-10: con la X il portachiavi si chiude subito (prima restava aperto per altri 5 minuti,
 	// riapribile dall'icona vicino all'orologio senza PIN). In un filo a parte: vaultMu non blocca la finestra.
-	go func() { defer guard("tray.go:vaultChiudi"); vaultChiudiEAvvisa() }()
+	go func() { defer guard("tray.go:vaultChiudi"); vaultChiudiEAvvisa("x") }()
 	pShowWin.Call(uintptr(wv.Window()), 0) // SW_HIDE
 	if !visto {
 		go func() {
@@ -552,8 +552,10 @@ func trayWndProc(hwnd, msg, wp, lp uintptr) uintptr {
 		if wp != 0 {
 			salvaAlloSpegnimento()
 		} else {
-			fineSessione.Store(false)                                               // spegnimento annullato (da un programma o dall'utente)
-			go func() { defer guard("runonce"); togliRimettiAlProssimoAccesso() }() // Tasso resta aperto: rimette da sé
+			fineSessione.Store(false) // spegnimento annullato (da un programma o dall'utente)
+			// 3.3.5: Tasso resta aperto e rimette da sé, ma se poi manca la corrente col Boost acceso serve ancora la
+			// voce del prossimo accesso: la toglie solo se non c'è niente da rimettere
+			go func() { defer guard("runonce"); rimettiAlProssimoAccesso() }()
 		}
 		return 0
 	case msg == wmDestroyMsg:

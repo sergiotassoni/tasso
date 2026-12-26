@@ -562,6 +562,12 @@ Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { 
 	// G8-N5 (lotto L): AudioUSB va via in tutti e due i rami (DeleteKey non toglie una chiave con
 	// sottochiavi: senza, Software\Tasso restava sul PC)
 	_ = registry.DeleteKey(registry.CURRENT_USER, usbAudioKey)
+	for _, l := range []string{"AC", "DC"} {
+		if _, resta := regString(registry.CURRENT_USER, chiaveAlimSospesa, "AlimentazioneDaRimettere"+l); resta {
+			avviso(2, "Windows non mi ha lasciato rimettere la modalità di alimentazione: controllala in Impostazioni > Sistema > Alimentazione, con e senza il caricatore.")
+		}
+		togliAlimSospesa(l)
+	}
 	if piano.eco {
 		// Software\Tasso è anche dell'installatore (Lingua, Modalita, Cartella...: le leggono Zip,
 		// PDF e il disinstallatore): tolgo solo le cose di Tasso.
@@ -852,6 +858,11 @@ func salvaCopieDiSicurezza() (nonSalvate, altrove []string) {
 			rel := filepath.Join("giochi", v.Name())
 			salva(filepath.Join(copie, v.Name()), in(rel), rel, i == 0)
 		}
+	}
+	// 3.3.5: la riserva è nata qui sopra prima di sapere se serviva: vuota va via (os.Remove non
+	// toglie una cartella con qualcosa dentro)
+	if riserva != "" {
+		_ = os.Remove(riserva)
 	}
 	return nonSalvate, altrove
 }

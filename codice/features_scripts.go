@@ -378,7 +378,7 @@ $stop = @('microsoft','adobe','epic','riot','nvidia','intel','google','logitech'
 $tokens = New-Object System.Collections.ArrayList
 # Solo dal nome del programma: le parole del produttore (es. "Epic Games") prenderebbero le cartelle di altri programmi.
 foreach ($src in @($name)) {
-  foreach ($w in ([regex]::Split([string]$src, '[^A-Za-z0-9]+'))) {
+  foreach ($w in ([regex]::Split([string]$src, '[^\p{L}\p{N}]+'))) {
     # G3-4: niente parole di sole cifre (anni e versioni: "2022" prendeva Camtasia 2022, F1 2022...)
     if ($w.Length -ge 4 -and $w -notmatch '^\d+$' -and $stop -notcontains $w.ToLower() -and -not $tokens.Contains($w)) { [void]$tokens.Add($w) }
   }
@@ -512,9 +512,12 @@ foreach ($r in $roots) {
   while ($pila.Count) {
     $c = [string]$pila.Pop()
     # Senza -Force, come prima: niente file e cartelle nascosti o di sistema.
-    foreach ($it in @(Get-ChildItem -LiteralPath $c -ErrorAction SilentlyContinue)) {
-      if ($it.PSIsContainer) {
-        if ([string]$it.LinkType -in @('Junction', 'SymbolicLink')) { continue }
+    # 3.3.5: chiesti a .NET (con Get-ChildItem 4 volte più lento); LinkType solo dove può esserci un collegamento.
+    $voci = @(); try { $voci = @(([IO.DirectoryInfo]$c).GetFileSystemInfos()) } catch { continue }
+    foreach ($it in $voci) {
+      if ([int]$it.Attributes -band 2) { continue }
+      if ($it -is [IO.DirectoryInfo]) {
+        if (([int]$it.Attributes -band 0x400) -and [string]$it.LinkType -in @('Junction', 'SymbolicLink')) { continue }
         if (-not $seen.ContainsKey($it.FullName)) { $seen[$it.FullName] = $true; $dirs.Add($it); $pila.Push($it.FullName) }
         continue
       }
@@ -593,7 +596,7 @@ foreach ($r in @([Environment]::GetFolderPath('Desktop'), [Environment]::GetFold
   Get-ChildItem -LiteralPath $r -Recurse -Filter '*.lnk' -File -ErrorAction SilentlyContinue | ForEach-Object {
     $t = ''
     try { $t = [string]$sh.CreateShortcut($_.FullName).TargetPath } catch {}
-    if ($t -and ($t -match '^[A-Za-z]:\\') -and (Test-Path -LiteralPath $t.Substring(0, 3)) -and -not (Test-Path -LiteralPath $t)) { [void]$broken.Add([ordered]@{ path = $_.FullName; target = $t }) }
+    if ($t -and -not $t.Contains('?') -and ($t -match '^[A-Za-z]:\\') -and (Test-Path -LiteralPath $t.Substring(0, 3)) -and -not (Test-Path -LiteralPath $t)) { [void]$broken.Add([ordered]@{ path = $_.FullName; target = $t }) }
   }
 }
 $o = [ordered]@{ count = $files.Count; large = $large; dups = @($groups); empty = @($empty); broken = @($broken); tagliato = $tagliato }
@@ -655,8 +658,16 @@ function Test-BinPosto([string]$path, [long]$len, [long]$lim) {
 }
 $n = 0; $b = [long]0; $big = 0; $nobin = 0; $pieno = 0
 $spostati = New-Object System.Collections.ArrayList  # solo quelli finiti davvero nel Cestino
-foreach ($p in @($A)) {
+# 3.3.5: di un gruppo di file doppi ne resta sempre almeno uno. Se gli altri non ci sono più (spostati o
+# cancellati dopo l'analisi), questa è l'ultima copia e non si tocca.
+$gruppi = @{}
+foreach ($g in @($A.gruppi)) { if ($g) { $gl = @($g | ForEach-Object { [string]$_ }); foreach ($x in $gl) { $gruppi[$x.ToLowerInvariant()] = $gl } } }
+foreach ($p in @($A.paths)) {
   $p = [string]$p
+  if ($gruppi.ContainsKey($p.ToLowerInvariant())) {
+    $altri = @($gruppi[$p.ToLowerInvariant()] | Where-Object { $_ -ne $p -and (Test-Path -LiteralPath $_ -PathType Leaf) })
+    if (-not $altri.Count) { Say ('È l''ultima copia rimasta, non la tocco: ' + $p); continue }
+  }
   if ($protect.ContainsKey($p.TrimEnd('\').ToLower())) { Say ('Cartella di sistema, la salto: ' + $p); continue }
   try {
     if (Test-Path -LiteralPath $p -PathType Leaf) {

@@ -280,7 +280,7 @@ var titoliFileUndo = map[string]string{
 }
 
 // prefissiFileUndo: i nomi con una parte variabile (versione di Office, nome del componente o del servizio).
-var prefissiFileUndo = [][2]string{{"office accesso ", "Accesso a Office "}, {"outlook ", "Outlook: "}, {"anti cheat ", "Anti-cheat: "}}
+var prefissiFileUndo = [][2]string{{"office accesso ", "Accesso a Office "}, {"outlook ", "Outlook: "}, {"anti cheat ", "Anti-cheat: "}, {"notifiche app ", "Notifiche di Teams e Outlook "}}
 
 // titoloFileUndo: il titolo tradotto; i nomi con una parte variabile ("office accesso 16.0",
 // "outlook TeamsAddin.FastConnect") hanno la prima parte tradotta e il resto com'è.
@@ -325,6 +325,7 @@ func undoChange(kind, id string) {
 		snap = json.RawMessage(fotoConPrimaVera(string(snap)))
 		// C1B-9 (3.3.3): come "Rimetti tutto com'era" (restore.go): prima ferma il Test Boost e spegne il
 		// Boost (programmi riaperti, ricerca riaccesa), poi la foto. Prima del modeMu (ordine dei blocchi).
+		modoScelte.Add(1) // un Boost ancora in attesa non si accende dopo
 		provaFermaPerRimettiTutto()
 		if boostDaRimettere() {
 			boostOff(true)
@@ -367,6 +368,10 @@ func undoChange(kind, id string) {
 				r, riuscito = riunNota, false
 			}
 			msg = trGo(r) + " " + trGo(msg)
+		}
+		// 3.3.5: anche il piano "Prestazioni elevate" aggiunto da Tasso, come "Rimetti tutto com'era"
+		for _, m := range togliPianoCreato() {
+			msg = trGo(msg) + " " + trGo(m)
 		}
 	case "startup":
 		setMu.Lock()

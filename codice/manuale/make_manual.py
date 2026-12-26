@@ -120,7 +120,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Pulisce, ripara e spinge il tuo PC. In un clic.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.4  ·  Windows 10 e 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Versione 3.3.5  ·  Windows 10 e 11  ·  2026')
     c.restoreState()
 
 
@@ -140,7 +140,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.4')
+                      title="Tasso - Manuale d'uso", author='Tasso', subject='Manuale di Tasso 3.3.5')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -269,7 +269,7 @@ UFFICIO = [
     ('Ora, OneDrive, account e sicurezza', [
         ('of_time', "L'ora è sbagliata (e i siti danno errore)", 'Rimette l\'ora giusta da internet. Con l\'ora sbagliata i siti dicono "connessione non privata" e VPN e Office non si collegano.'),
         ('of_onedrive', 'OneDrive non sincronizza', 'Fa il "reset" ufficiale di OneDrive: si riavvia e ricontrolla tutti i file. I file non vengono cancellati, né sul PC né online.'),
-        ('of_onedrive_space', 'Libera spazio con OneDrive', 'I file di OneDrive che non modifichi da 60 giorni restano online e smettono di occupare il disco. Li vedi sempre, si riscaricano quando li apri (serve internet).'),
+        ('of_onedrive_space', 'Libera spazio con OneDrive', 'I file di OneDrive che non modifichi da 60 giorni restano online e smettono di occupare il disco. Li vedi sempre, si riscaricano quando li apri (serve internet). Solo i file sopra 1 MB, al massimo 5.000 alla volta.'),
         ('of_onedrive_conflict', 'In OneDrive ci sono file doppi con il nome del PC', 'Trova le copie che OneDrive crea quando lo stesso file viene cambiato in due posti (es. "Offerta-PCUFFICIO.docx") e te le elenca in un file, così scegli tu quale tenere. Non cancella niente. Controlla e spiega.'),
         ('of_suspicious', 'Controllo dei programmi sospetti', "Fa la scansione veloce dell'antivirus di Windows e cerca i programmi senza firma che partono da soli da cartelle insolite. Ti dice cosa guardare, non cancella niente da solo."),
         ('of_activation', 'Compare la scritta "Attiva Windows"', 'Controlla se Windows è attivato e con che licenza, e ti spiega cosa fare. Tasso non usa e non userà mai programmi pirata per attivare. Controlla e spiega.'),
@@ -338,7 +338,7 @@ def tableS(rows, widths, head_bg=INK, insieme=()):
     ] + [('NOSPLIT', (0, r), (-1, r + 1)) for r in insieme]))
     return [Spacer(1, 4), t, Spacer(1, 10)]
 # Modalità riunione: il testo vero (Prestazioni elevate solo se il PC lo permette)
-RIUNIONE = ('Modalità riunione', 'Premi prima di una chiamata: niente notifiche di Windows, OneDrive e aggiornamenti di Windows in pausa e, se il PC lo permette, alimentazione al massimo (Prestazioni elevate). Tasso scrive cosa è riuscito a cambiare. Con Tasso aperto si spegne da sola 3 minuti dopo la fine della chiamata (al massimo dopo 4 ore) e rimette tutto com\'era. Premi di nuovo per spegnerla subito.')
+RIUNIONE = ('Modalità riunione', 'Premi prima di una chiamata: niente notifiche di Windows, OneDrive e aggiornamenti di Windows in pausa e, se il PC lo permette, alimentazione al massimo (Prestazioni elevate). Tasso scrive cosa è riuscito a cambiare. Con Tasso aperto si spegne da sola 10 minuti dopo la fine della chiamata (al massimo dopo 4 ore) e rimette tutto com\'era. Premi di nuovo per spegnerla subito.')
 
 # Indice
 S += [P('Indice', 'h1'), Spacer(1, 4)]
@@ -417,7 +417,7 @@ S += bullets(['mette la modalità <b>Gaming</b> (piano energetico al massimo, Mo
               'chiude con gentilezza i programmi di sincronizzazione e chat rimasti aperti <b>in sottofondo, senza finestra</b> (come OneDrive, Dropbox, Teams, Zoom). Non chiude mai Discord, OBS e i programmi per lo stream, Spotify, Steam e gli altri launcher, i browser e niente che abbia una finestra aperta. In <b>Cosa chiude il Boost</b> puoi segnare i programmi da lasciare sempre aperti;',
               'dà una priorità più bassa ai programmi noti in sottofondo (sincronizzazione, launcher, aggiornamenti) e toglie loro la memoria che non usano; mette in pausa la <b>Ricerca di Windows</b>. La priorità del gioco non la tocca: Windows la gestisce già bene.'])
 S += [P('Appena acceso, nella carta del Boost vedi <b>cosa ha fatto davvero</b>, con le cifre vere (per esempio «Memoria liberata: 312 MB», «3 programmi in sottofondo rallentati», «Ricerca di Windows in pausa»). Se non c\'era niente da cambiare leggi «Boost attivo: il PC era già sistemato». Finché è acceso vedi da quanti minuti.')]
-S += [P('<b>Test Boost</b>: con il gioco aperto misura 60 secondi senza e 60 secondi con il Boost e ti dice in una frase com\'è andata: «Il Boost aiuta», «Nessuna differenza misurabile» oppure «Con questo gioco il Boost non aiuta: meglio giocare senza». I numeri veri sono in <b>Dettagli</b>.')]
+S += [P('<b>Test Boost</b>: con il gioco aperto fa quattro misure da 45 secondi, due senza e due con il Boost (in tutto circa 4 minuti), e ti dice in una frase com\'è andata: «Il Boost aiuta», «Nessuna differenza misurabile» oppure «Con questo gioco il Boost non aiuta: meglio giocare senza». I numeri veri sono in <b>Dettagli</b>.')]
 S += [P('Con il Boost acceso, <b>dopo due minuti di gioco</b> Tasso misura gli FPS (FPS medi, cali e scatti) con Intel PresentMon, da fuori, senza entrare nel gioco. Il Boost <b>si spegne da solo dopo 30 minuti senza giochi aperti</b>; con <b>Rimetti com\'era</b> lo spegni subito: torna la modalità di prima e si riaprono i programmi chiusi. Con <b>Boost automatico</b> (Impostazioni di Tasso) parte da solo quando apri un gioco.')]
 S += [box('Onestamente', ['Il Boost non promette FPS in più: su tanti PC il gioco va già al massimo. Aiuta soprattutto i PC con tanti programmi aperti. Non aggiunge potenza che il PC non ha: lo prepara e poi rimette tutto com\'era. Con <b>Test Boost</b> lo misuri nel tuo gioco.'], AMBER, AMBER_BG)]
 S += [P('<b>La pagina Giochi</b>', 'h2')]
@@ -434,7 +434,7 @@ S += [P('<b>Traduzione dei giochi (Beta)</b>', 'h2'),
 S += [P('<b>Gli altri strumenti</b>', 'h2')]
 S += bullets(['<b>FPS</b>: li vedi nell\'isola e in Tasso mentre giochi. Tasso li legge da fuori, senza entrare nel gioco.',
               '<b>Pannellino in gioco</b>: una scritta piccola e trasparente in un angolo (CPU, scheda video, temperature, RAM, ora). <b>Ctrl+Maiusc+F12</b> lo mostra o lo nasconde. Si vede nei giochi in finestra o "schermo intero senza bordi".',
-              '<b>Autoclick</b>: clicca da solo ogni tot millisecondi, secondi o minuti. <b>F6</b> lo avvia e lo ferma, <b>Esc</b> lo ferma sempre; si ferma anche se cambia la finestra in primo piano.',
+              '<b>Autoclick</b>: clicca da solo ogni tot millisecondi, secondi o minuti. Prima premi <b>Prepara l\'autoclick</b>, poi <b>Ctrl+F6</b> lo avvia e lo ferma, <b>Esc</b> lo ferma sempre; si ferma anche se cambia la finestra in primo piano.',
               '<b>Ottimizza prima di giocare</b>: <b>Cerca programmi pesanti</b>, scegli tu cosa chiudere, poi <b>Ottimizza e gioca</b>; a fine partita <b>Fine partita: rimetti tutto</b>.',
               '<b>Regolazioni una per una</b>: i comandi gaming, ognuno con cosa fa e se ci sono rischi. Spenti tornano com\'erano prima di Tasso.'])
 S += [box('Autoclick e giochi online', ['Nei giochi online (anche server di Minecraft e giochi di Roblox) l\'autoclick spesso è vietato e può portare al ban. Usalo nei giochi per un giocatore o dove è permesso.'], AMBER, AMBER_BG)]
@@ -459,9 +459,9 @@ S += [P('Ogni pulizia fa anche tutto quello delle pulizie prima. Dalla Media in 
 S += [P('<b>Prima di partire</b>', 'h2')]
 S += bullets(['Tasso ti mostra i passaggi e quanto c\'è da liberare. Salva il lavoro e chiudi i browser: i programmi aperti vengono saltati.',
               '<b>Quando ha finito</b>: scegli <b>Lascia acceso il PC</b>, <b>Riavvia il PC</b> o <b>Spegni il PC</b>. Prima di riavviare o spegnere Tasso avvisa per 60 secondi. Con <b>Aggiorna anche Windows</b> gli aggiornamenti si fanno per ultimi.',
-              'Durante la pulizia vedi la barra, lo spazio liberato, il tempo che manca e i dettagli. <b>Interrompi</b> ferma Tasso alla fine del passaggio in corso.'])
+              'Durante la pulizia vedi la barra, lo spazio liberato, il tempo che manca e i dettagli. <b>Interrompi</b> ferma Tasso subito: il passaggio in corso resta a metà, puoi rifarlo quando vuoi.'])
 S += [P('<b>Pulizia programmata</b>', 'h2'),
-      P('Nella pagina Pulisci: scegli giorno, ora, livello e frequenza (ogni settimana o ogni 2 settimane). Se a quell\'ora il PC è spento, la fa appena lo riaccendi; Tasso si apre ridotto a icona e alla fine si richiude. A batteria i lavori più lunghi li rimanda. Aspetta che chiudi il gioco o la chiamata. Profonda ed Eccezionale aggiornano anche driver e Windows: se serve un riavvio, Tasso non lo fa da solo, te lo dice.')]
+      P('Nella pagina Pulisci: scegli giorno, ora, livello e frequenza (ogni settimana o ogni 2 settimane). Se a quell\'ora il PC è spento, la fa appena lo riaccendi; Tasso si apre ridotto a icona e alla fine si richiude. A batteria i lavori più lunghi li rimanda. Aspetta che chiudi il gioco o la chiamata, al massimo 4 ore: poi la salta e la fa la volta dopo. Profonda ed Eccezionale aggiornano anche driver e Windows: se serve un riavvio, Tasso non lo fa da solo, te lo dice.')]
 S += [box('Voto al PC', ['In circa 25 secondi misura processore, scheda video, memoria RAM, disco e quanto è leggero Windows. Ogni voto va da 1 a 100 (70 è un PC da gioco medio di oggi), poi il voto totale e la fascia: sotto 40 PC lento, 40-59 PC per tutti i giorni, 60-79 buon PC, 80-94 PC veloce, da 95 in su top. Con <b>Misura da solo prima e dopo ogni pulizia</b> vedi cosa è cambiato. Onestamente: una pulizia migliora soprattutto la leggerezza di Windows; la velocità dei componenti cambia poco.'], GREEN, GREEN_BG)]
 S += [P('<b>Un passaggio alla volta</b>: le pulizie e le riparazioni una per una, da avviare quando vuoi (in Gaming con Mostra tutte le funzioni acceso).', 'small')]
 
@@ -583,7 +583,7 @@ faq = [
     ('Rallenta il PC mentre gioco?', 'Pochissimo. Mentre giochi Tasso legge solo i numeri che mostra e non fa pulizie né aggiornamenti. Con il Boost arrivano solo gli avvisi di temperatura e salute dei dischi.'),
     ('Se spengo il PC le impostazioni tornano come prima?', 'No. Restano come le ha messe Tasso. Tornano com\'erano solo se lo chiedi tu da <b>Impostazioni di Tasso &gt; Torna indietro</b> o spegnendo Tasso con "Spegni e rimetti com\'era prima".'),
     ('Come si aggiorna Tasso?', 'Da solo, se è acceso <b>Aggiorna Tasso da solo</b> (prima ti avvisa). Oppure in <b>Impostazioni di Tasso &gt; Aggiornamenti di Tasso</b>: <b>Controlla aggiornamenti</b> e <b>Aggiorna ora</b>. Tasso controlla l\'impronta e la firma del file prima di usarlo. Le impostazioni restano.'),
-    ('Dove salva le sue cose?', 'Nella cartella <b>%LOCALAPPDATA%\\Tasso</b>: impostazioni, registri di ogni pulizia e Portachiavi cifrato. Il programma e i suoi strumenti (per esempio PresentMon) stanno in <b>Programmi\\Tasso</b>; le copie del registro fatte prima delle modifiche in <b>Documenti &gt; Tasso - copie di sicurezza</b>.'),
+    ('Dove salva le sue cose?', 'Nella cartella <b>%LOCALAPPDATA%\\Tasso</b>: impostazioni, registri di ogni pulizia e Portachiavi cifrato. Il programma e i suoi strumenti (per esempio PresentMon) stanno in <b>Programmi\\Tasso</b>; le copie del registro fatte prima delle modifiche nelle cartelle <b>backup-registro</b> e <b>backup</b> dentro %LOCALAPPDATA%\\Tasso. Per tornare indietro usa Impostazioni &gt; Torna indietro.'),
     ('Una pulizia ci mette tanto: è normale?', 'Sì per Profonda ed Eccezionale: aggiornamenti di Windows, riparazione e deframmentazione possono richiedere tempo. Se un passaggio si blocca troppo a lungo, Tasso lo salta e va avanti.'),
     ('Si apre una finestra bianca o un messaggio su WebView2.', 'Manca un componente gratuito di Microsoft: accetta di aprire la pagina ufficiale, installalo, poi riapri Tasso.'),
     ('Posso usare il PC dal telefono?', 'Sì, con <b>Tasso Telecomando</b> (novità della 3.3.2). Lo trovi nel menu a sinistra, in <b>Impostazioni &gt; Telecomando</b>: è spento finché non lo accendi tu e funziona solo con Tasso aperto con i permessi di amministratore. Acceso, Tasso mostra un codice QR: lo inquadri con la fotocamera del telefono (sulla stessa rete Wi-Fi) e vedi lo schermo del PC dal vivo, che tocchi con le dita; ci sono anche mouse, tastiera, telecomando per Netflix e YouTube e i pulsanti di Tasso. Ogni telefono ha la sua chiave: <b>Stacca</b> lo butta fuori subito e cambia il QR (rientra solo inquadrando il QR nuovo o scrivendo il codice a 6 cifre), <b>Scollega tutti</b> butta fuori tutti e cambia il QR. Al massimo 8 dispositivi. Se il PC ha più schermi, in alto sul telefono scegli quale vedere e usare. Non mostrare il QR in diretta o in foto: è come una chiave.'),
@@ -592,7 +592,7 @@ faq = [
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3.4', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.5', 'small')]
 
 # GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
 # subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"os"
 	"time"
 )
 
@@ -12,9 +13,13 @@ func detectProblems() {
 	mode, prof := settings.Mode, settings.Profile
 	setMu.Unlock()
 	lingua := curLang()
+	notif := "" // le notifiche le ha messe in pausa Tasso per la partita (Ottimizza tutto)
+	if _, err := os.Stat(fileNotificheOtt()); err == nil {
+		notif = "1"
+	}
 	// clip: la clip dell'isola usa la registrazione in sottofondo di Windows, che allora non è un problema
 	clip := map[bool]string{true: "1", false: "0"}[dockImp().Fa("clip")]
-	r := runPSArgs(ofHelpers+ofHelpers2+detectScript, map[string]string{"mode": mode, "profile": prof, "clip": clip}, 5*time.Minute, func(m string) { emit("onDetectProgress", m) })
+	r := runPSArgs(ofHelpers+ofHelpers2+detectScript, map[string]string{"mode": mode, "profile": prof, "clip": clip, "notifTasso": notif}, 5*time.Minute, func(m string) { emit("onDetectProgress", m) })
 	res := decodeJSON(r.JSON)
 	if errors.Is(r.Err, errScriptBloccati) {
 		// AppLocker / linguaggio limitato: riprovare non serve, dico il motivo vero
@@ -79,7 +84,7 @@ try {
   $pe = Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings' 'ProxyEnable'
   $ps = [string](Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings' 'ProxyServer')
   if ($pe -eq 1 -and $ps) {
-    $h = ($ps -split ';')[0] -replace '^\w+=', ''; $hp = $h -split ':'
+    $h = (($ps -split ';')[0] -replace '^\w+=', '' -replace '^\w+://', '').TrimEnd('/'); $hp = $h -split ':'
     if ($hp.Count -ge 2 -and -not (Test-Tcp $hp[0] ([int]$hp[1]) 3000)) { F 'of_proxy' 'p' ('È impostato un proxy (' + $h + ') che non risponde: i siti non si aprono.') }
   }
   foreach ($a in @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Up' })) {
@@ -174,7 +179,8 @@ try {
   elseif (@($au | Where-Object { $_.Status -ne 'Running' }).Count) { F 'fix_audio' 'p' 'Il servizio audio di Windows è fermo: niente suono.' }
   # In modalità Gaming, FPS o Film, o in Modalità riunione, le notifiche le mette in pausa Tasso apposta: non è un problema.
   $riun = $false; try { $cart = if ($TassoCartella) { $TassoCartella } else { Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'Tasso' }; $riun = Test-Path -LiteralPath (Join-Path $cart ('lavoro\ufficio\riunione-' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + '.json')) } catch { Salta }
-  if (-not $riun -and @('gaming','fps','film') -notcontains [string]$A.mode -and (Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled') -eq 0) { F 'of_notif' 'p' 'Le notifiche di Windows sono spente: Teams e Outlook non ti avvisano.' }
+  # 3.3.5: anche la pausa di Ottimizza tutto durante la partita (ottimizza_win.go, fileNotificheOtt)
+  if (-not $riun -and -not $A.notifTasso -and @('gaming','fps','film') -notcontains [string]$A.mode -and (Get-RegValue 'HKCU\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled') -eq 0) { F 'of_notif' 'p' 'Le notifiche di Windows sono spente: Teams e Outlook non ti avvisano.' }
 } catch { Salta }
 
 C 'Controllo le periferiche…' 'le periferiche' 1 ''
@@ -247,6 +253,9 @@ try {
 C 'Controllo avvio, servizi e licenza di Windows…' 'avvio, servizi e licenza di Windows' 8 ''
 try {
   $ev = Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-Diagnostics-Performance/Operational'; Id = 100 } -MaxEvents 1 -ErrorAction SilentlyContinue
+  # 3.3.5: solo se è l'ultima accensione davvero (dove Windows non lo scrive più l'evento poteva essere di mesi fa)
+  $lb = $null; try { $lb = (Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).LastBootUpTime } catch {}
+  if ($ev -and ($ev.TimeCreated -lt (Get-Date).AddDays(-14) -or ($lb -and $ev.TimeCreated -lt $lb))) { $ev = $null }
   if ($ev) { $bt = ([xml]$ev.ToXml()).Event.EventData.Data | Where-Object { $_.Name -eq 'BootTime' } | Select-Object -First 1; if ($bt -and [int]$bt.'#text' -gt 120000) { F 'of_slow_boot' 'p' ('L''ultima accensione è durata ' + [int]([int]$bt.'#text' / 1000) + ' secondi (normale: meno di 60).') } }
   # Frasi intere (i pezzi tradotti a parte davano "Il servizio di la ricerca..."). Un servizio disattivato
   # di solito l'ha spento qualcuno apposta (anche l'ufficio): è un Consiglio, e Risolvi spiega come riaccenderlo.

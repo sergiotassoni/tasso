@@ -54,7 +54,6 @@ var (
 	vtgRoundRect   = gdi32.NewProc("RoundRect")
 	vtgCreatePen   = gdi32.NewProc("CreatePen")
 	vtgStockObj    = gdi32.NewProc("GetStockObject")
-	vtgEllipse     = gdi32.NewProc("Ellipse")
 	vtgDrawIcon    = user32.NewProc("DrawIconEx")
 	vtgLoadImage   = user32.NewProc("LoadImageW")
 	vtgModule      = kernel32.NewProc("GetModuleHandleW")

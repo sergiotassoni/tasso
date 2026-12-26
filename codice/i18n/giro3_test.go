@@ -64,9 +64,15 @@ func TestGiro3NovitaUnaSolaAperta(t *testing.T) {
 		return s[i : i+j]
 	}
 	// 3.3.4: in evidenza la 3.3.4; la 3.3.3, la 3.3.2 e la 3.3.1 chiuse sotto
-	n334, n333, n332, n331 := scheda("novita334"), scheda("novita333"), scheda("novita332"), scheda("novita331")
-	if strings.Contains(n334, "<details") {
-		t.Error("la 3.3.4 deve essere aperta")
+	n335, n334, n333, n332, n331 := scheda("novita335"), scheda("novita334"), scheda("novita333"), scheda("novita332"), scheda("novita331")
+	if strings.Contains(n335, "<details") {
+		t.Error("la 3.3.5 deve essere aperta")
+	}
+	if !strings.Contains(n334, "<details><summary><b>Novità della 3.3.4</b>") {
+		t.Error("la 3.3.4 deve esserci, chiusa")
+	}
+	if strings.Index(s, `id="novita335"`) > strings.Index(s, `id="novita334"`) {
+		t.Error("la 3.3.4 deve stare sotto la 3.3.5")
 	}
 	if !strings.Contains(n333, "<details><summary><b>Novità della 3.3.3</b>") {
 		t.Error("la 3.3.3 deve esserci, chiusa")

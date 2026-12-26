@@ -259,8 +259,10 @@ type healthData struct {
 
 // Nomi dei componenti: non cambiano mentre Tasso è aperto, quindi li leggo una volta sola.
 var (
-	hwOnce  sync.Once
-	hwCache struct {
+	hwProntoMu sync.Mutex
+	hwLetto    bool      // hwCache letta davvero
+	hwProvata  time.Time // ultima lettura non riuscita
+	hwCache    struct {
 		CPU struct {
 			Name string `json:"name"`
 		} `json:"cpu"`
@@ -278,7 +280,7 @@ var (
 		} `json:"ram"`
 		Disks []hwDisco `json:"disks"`
 	}
-	hwCacheAt time.Time // quando hwCache è stato letto (solo da loadHwCache, dentro hwOnce)
+	hwCacheAt time.Time // quando hwCache è stato letto (solo da loadHwCache, da hwPronto)
 	// Salute, temperatura e usura dei dischi cambiano: il resoconto per Discord le rilegge se
 	// sono più vecchie di 10 minuti (prima restavano quelle dell'apertura di Tasso, anche per giorni).
 	repDischi   []hwDisco
@@ -304,11 +306,27 @@ func discoEsterno(bus string) bool {
 	return false
 }
 
-func loadHwCache() {
-	if r := runPS(hardwareScript, 2*time.Minute, nil); r.JSON != "" {
-		_ = json.Unmarshal([]byte(r.JSON), &hwCache)
+func loadHwCache() bool {
+	ok := false
+	if d := componentiPC(); d != nil {
+		if b, err := json.Marshal(d); err == nil {
+			ok = json.Unmarshal(b, &hwCache) == nil
+		}
 	}
 	hwCacheAt = time.Now()
+	return ok
+}
+
+// hwPronto: i componenti del PC, letti una volta sola. 3.3.5: se la lettura non riesce si riprova (non più
+// di una volta al minuto): prima il resoconto restava con i nomi generici fino al riavvio di Tasso.
+func hwPronto() {
+	hwProntoMu.Lock()
+	defer hwProntoMu.Unlock()
+	if hwLetto || (!hwProvata.IsZero() && time.Since(hwProvata) < time.Minute) {
+		return
+	}
+	hwLetto = loadHwCache()
+	hwProvata = time.Now()
 }
 
 // dischiPerResoconto: i dischi con salute e temperatura di adesso (al massimo di 10 minuti fa).
@@ -434,7 +452,7 @@ func gb(b float64) string {
 
 // buildReport prepara il messaggio: voto, elenco con spunte verdi (o avvisi) e una scheda per ogni componente.
 func buildReport(note string) map[string]interface{} {
-	hwOnce.Do(loadHwCache)
+	hwPronto()
 	var h healthData
 	h.Score = -1
 	if r := runPS(healthScriptPronto(), 3*time.Minute, nil); r.JSON != "" {
@@ -737,6 +755,9 @@ func sendDiscordStatus(note string) error {
 	}
 	if resp.StatusCode >= 300 {
 		return fmt.Errorf(trGo("Discord ha rifiutato il messaggio (codice %d)"), resp.StatusCode)
+	}
+	if rispostaPagina(resp) { // un filtro della rete, non Discord
+		return fmt.Errorf("Discord non risponde: controlla la connessione")
 	}
 	quando := time.Now().Format(time.RFC3339)
 	updateSettings(func(s *Settings) { s.DiscordLast = quando })

@@ -356,12 +356,6 @@ func bestExeConPunti(dir string) (string, bool) {
 	return best, bestTool
 }
 
-// bestExe: il programma del gioco in una cartella: preferisco quello con un nome simile alla cartella, se no il più grande.
-func bestExe(dir string) string {
-	e, _ := bestExeConPunti(dir)
-	return e
-}
-
 // gameDirExe: il programma del gioco (anche dentro Binaries\Win64 per Unreal). Se nella cartella c'è
 // solo un programma d'appoggio (Config.exe, Launcher.exe...), prima guardo nelle sottocartelle del
 // gioco; se lì non c'è niente di meglio, tengo quello.
@@ -882,6 +876,9 @@ func loadCoverCache() {
 	if st, err := os.Stat(coverCacheFile()); err == nil && st.Size() < 4<<20 {
 		if b, err := leggiFileApp(coverCacheFile()); err == nil {
 			_ = json.Unmarshal(b, &coverCache)
+			if coverCache == nil { // file con scritto solo «null»
+				coverCache = map[string]coverHit{}
+			}
 		}
 	}
 	if sistemaCopertineFuture(coverCache, time.Now()) {

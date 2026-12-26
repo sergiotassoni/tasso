@@ -884,6 +884,11 @@ func leggiStatoFile(p string, protetto, admin bool) (*ottimizza.Stato, bool, err
 	return st, scartate > 0, nil
 }
 
+// ottNonLetto: l'ultima lettura non è riuscita ad aprire il file, che però c'è (vedi caricaOttCon).
+var ottNonLetto atomic.Bool
+
+var errOttNonLetto = errors.New("il file di Ottimizza tutto è occupato da un altro programma")
+
 // caricaOtt legge il file di stato (chiamare con ottMu preso). Da amministratore unisce anche il
 // file dell'utente di un giro fatto senza permessi e poi lo toglie: lo stato vero sta in un posto solo.
 func caricaOtt() *ottimizza.Stato { return caricaOttCon(true) }
@@ -908,6 +913,12 @@ func caricaOttCon(scrivi bool) *ottimizza.Stato {
 	}
 	if err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) && !errors.Is(err, ottimizza.ErrStatoRovinato) {
 		ottRovinato.Store(true) // G5-N3: non si legge (ma non lo sposto): l'avviso resta
+	}
+	// 3.3.5: il file c'è ma adesso non si apre (antivirus, backup): lo stato vero è lì dentro. Non ci si scrive
+	// sopra finché non si legge: se no "Rimetti com'era" dimentica le modifiche fatte prima.
+	// Solo chi poi scrive tocca il segno: la pagina che legge bene durante un giro lo azzererebbe a sua insaputa.
+	if scrivi {
+		ottNonLetto.Store(err != nil && !os.IsNotExist(err) && !errors.Is(err, errPercorsoLink) && !errors.Is(err, ottimizza.ErrStatoRovinato))
 	}
 	if err == nil {
 		ottRovinato.Store(false) // G5-N7: letto bene: l'avviso "file rovinato" non resta acceso per sempre
@@ -1027,6 +1038,9 @@ func leggiFileUnicoOtt(p string) ([]byte, bool) {
 
 // salvaOtt scrive il file di stato. Chiamare con ottMu preso.
 func salvaOtt(st *ottimizza.Stato) error {
+	if ottNonLetto.Load() {
+		return errOttNonLetto
+	}
 	b, err := st.Codifica()
 	if err != nil {
 		return err
@@ -1151,6 +1165,9 @@ func rimettiTuttoOtt(forza bool) ([]ottimizza.Esito, bool) {
 	st := caricaOtt()
 	n := len(st.Attive())
 	ottMu.Unlock()
+	if ottNonLetto.Load() { // 3.3.5: il file c'è ma non si apre: non è "niente da rimettere"
+		return []ottimizza.Esito{{Stato: ottimizza.VoceErrore, Motivo: msgPrivacyNonLeggo}}, false
+	}
 	if n == 0 {
 		return nil, true
 	}
@@ -1158,6 +1175,9 @@ func rimettiTuttoOtt(forza bool) ([]ottimizza.Esito, bool) {
 	ottMu.Lock()
 	defer ottMu.Unlock()
 	st = caricaOtt()
+	if ottNonLetto.Load() {
+		return []ottimizza.Esito{{Stato: ottimizza.VoceErrore, Motivo: msgPrivacyNonLeggo}}, false
+	}
 	es, ok := ottimizza.RimettiTutto(a, st, salvaOtt)
 	// fin331-17: logs\rimetti.txt, una riga per voce (id, stato, motivo)
 	righe := make([]string, 0, len(es))
@@ -1168,11 +1188,15 @@ func rimettiTuttoOtt(forza bool) ([]ottimizza.Esito, bool) {
 	return es, ok
 }
 
-// attiveOtt: quante modifiche di Ottimizza tutto ci sono da rimettere.
+// attiveOtt: quante modifiche di Ottimizza tutto ci sono da rimettere (almeno 1 se il file non si legge).
 func attiveOtt() int {
 	ottMu.Lock()
 	defer ottMu.Unlock()
-	return len(caricaOtt().Attive())
+	n := len(caricaOtt().Attive())
+	if n == 0 && ottNonLetto.Load() {
+		return 1
+	}
+	return n
 }
 
 // fermaGiroOtt: ferma un giro in corso (come "Fermati") e aspetta al massimo 2 minuti che finisca.
@@ -1190,6 +1214,8 @@ func fermaGiroOtt() {
 		time.Sleep(500 * time.Millisecond)
 	}
 }
+
+const msgOttOccupato = "Ottimizza tutto: un altro programma tiene occupato il file con i valori di prima. Alcune impostazioni possono restare come le ha messe Tasso."
 
 // ottSpegniTutto: "Togli Tasso dal PC" (come la Modalità riunione e il blocco del PC): rimette
 // com'erano le modifiche di Ottimizza tutto e la pausa delle notifiche durante il gioco. Non blocca
@@ -1212,8 +1238,15 @@ func ottSpegniTutto() (avvisi []string) {
 	}
 	ottNotificheFine()
 	updateSettings(func(s *Settings) { s.OttNotifGioco = false })
-	if _, ok := rimettiTuttoOtt(true); !ok {
-		if p, _ := fileStatoOtt(); copiaPerDocumentiOtt(p) {
+	_, ok := rimettiTuttoOtt(true)
+	for n := 0; n < 5 && !ok && ottNonLetto.Load(); n++ { // file occupato (antivirus, copia di sicurezza): aspetto
+		time.Sleep(time.Second)
+		_, ok = rimettiTuttoOtt(true)
+	}
+	if !ok {
+		if ottNonLetto.Load() {
+			avvisi = append(avvisi, msgOttOccupato)
+		} else if p, _ := fileStatoOtt(); copiaPerDocumentiOtt(p) {
 			avvisi = append(avvisi, "Ottimizza tutto: alcune impostazioni non sono tornate com'erano (Windows non le lascia rimettere). Tolgo Tasso lo stesso: l'elenco con i valori di prima va con le copie di sicurezza in Documenti.")
 		}
 	}
@@ -1477,8 +1510,8 @@ func msgRestaOtt(es []ottimizza.Esito) []string {
 			modo = true
 		case ottimizza.MsgBoostRimetti:
 			boost = true
-		case msgAspettaOtt:
-			return []string{msgAspettaOtt}
+		case msgAspettaOtt, msgPrivacyNonLeggo:
+			return []string{e.Motivo}
 		default:
 			altro = true
 		}
@@ -1527,8 +1560,23 @@ var ottNotifMu sync.Mutex
 
 // ottNotificheInizio: spegne i fumetti per la partita (se erano accesi).
 func ottNotificheInizio() {
+	// 3.3.5: mai mentre una modalità cambia: il suo script salverebbe i fumetti spenti come "tuoi", e tornando a
+	// Normale resterebbero spenti. E la modalità può essere cambiata da quando la guardia l'ha letta.
+	if !modeMu.TryLock() {
+		return
+	}
+	defer modeMu.Unlock()
+	setMu.Lock()
+	modo, on := settings.Mode, settings.OttNotifGioco && !settings.Paused
+	setMu.Unlock()
+	if !on || modo == "gaming" || modo == "fps" || modo == "film" {
+		return
+	}
 	ottNotifMu.Lock()
 	defer ottNotifMu.Unlock()
+	if chiusuraPartita.Load() {
+		return // Tasso si sta chiudendo e li ha appena riaccesi: nessuno li riaccenderebbe più
+	}
 	if altroUtenteOtt() {
 		return // i fumetti sono dell'utente collegato, non dell'account di Tasso
 	}
@@ -1554,7 +1602,32 @@ func ottNotificheInizio() {
 	}
 	if setDword(registry.CURRENT_USER, chiaveToastOtt, "ToastEnabled", 0) != nil {
 		_ = togliFileApp(f)
+		return
 	}
+	// 3.3.5: PC spento (o corrente mancata) a partita in corso, senza "Avvia con Windows": la voce del prossimo
+	// accesso riapre Tasso, che riaccende le notifiche. A fine partita ottNotificheFine la toglie.
+	go func() { defer guard("runonce-notifiche"); rimettiAlProssimoAccesso() }()
+}
+
+// notificheDiPrima: com'erano i fumetti prima della pausa per una partita ("none" o "1"). false = nessuna pausa.
+func notificheDiPrima() (string, bool) {
+	b, err := leggiFileApp(fileNotificheOtt())
+	if err != nil {
+		return "", false
+	}
+	var s struct {
+		Prima string `json:"prima"`
+	}
+	if json.Unmarshal(b, &s) != nil || (s.Prima != "none" && s.Prima != "1") {
+		return "1", true // file rovinato: accesi, come fa ottNotificheFine
+	}
+	return s.Prima, true
+}
+
+// notificheInPausaOtt: i fumetti sono spenti per una partita e vanno ancora rimessi.
+func notificheInPausaOtt() bool {
+	_, err := os.Stat(fileNotificheOtt())
+	return err == nil
 }
 
 // ottNotificheFine: rimette i fumetti com'erano, solo se sono ancora spenti come li ha messi Tasso.
@@ -1593,6 +1666,9 @@ func ottNotificheFine() {
 		}
 		_ = togliFileApp(f) // in appDir senza seguire giunzioni; nella cartella protetta è os.Remove
 		_ = togliFileApp(f + ".prima")
+		if i == 0 {
+			go func() { defer guard("runonce-notifiche"); rimettiAlProssimoAccesso() }() // se non resta altro toglie la voce
+		}
 	}
 }
 
@@ -1615,6 +1691,9 @@ func ottGuardiaGiochi() {
 // ottGuardiaGiro: un giro di ottGuardiaGiochi (ogni 10 s).
 func ottGuardiaGiro(senza *int) {
 	defer guard("ottimizza:guardia-giochi-giro")
+	if modeMu.TryLock() { // mai mentre una modalità cambia
+		func() { defer modeMu.Unlock(); alimentazioneSospesaOra() }() // 3.3.5 (alimentazione_sospesa.go)
+	}
 	setMu.Lock()
 	on, modo, spento := settings.OttNotifGioco, settings.Mode, settings.Paused
 	setMu.Unlock()

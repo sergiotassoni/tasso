@@ -60,6 +60,7 @@ type Risultato struct {
 	Quando      string       `json:"quando"`
 	Prima       Misura       `json:"prima"`
 	Dopo        *Misura      `json:"dopo,omitempty"`
+	DopoMotivo  string       `json:"dopoMotivo,omitempty"` // 3.3.5: perché manca la misura "dopo"
 	Componenti  []Componente `json:"componenti,omitempty"`
 	Fatte       int          `json:"fatte"`  // cambiate e si rimettono com'erano
 	Pulite      int          `json:"pulite"` // pulizie fatte (non si rimettono)

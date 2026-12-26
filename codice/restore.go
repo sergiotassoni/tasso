@@ -118,7 +118,9 @@ func rimettiHWiNFOMsgs() []string {
 	if rimessi > 0 {
 		m = append(m, "Impostazioni di HWiNFO rimesse com'erano.")
 	}
-	if rimasti > 0 {
+	if hwIniRotto.Load() {
+		m = append(m, "Il file di Tasso con le impostazioni di prima di HWiNFO è rovinato: non le ho potute rimettere. Controllale tu nelle Impostazioni di HWiNFO.")
+	} else if rimasti > 0 {
 		m = append(m, "HWiNFO è aperto: le sue impostazioni le rimetto dopo che lo chiudi (premi di nuovo \"Rimetti tutto com'era\").")
 	}
 	return m
@@ -250,10 +252,11 @@ func restoreOriginalDentro(ottOK, nulla, partito *bool) (msgs []string, ok bool,
 	}
 	defer releaseRun()
 	*partito = true
+	modoScelte.Add(1)
 	profileForget()
 	// Prima del modeMu (ordine dei blocchi: bOpMu poi modeMu): se il Boost ha cambiato qualcosa
 	// (programmi chiusi, scheda video, mouse, modalità) lo rimetto anche qui.
-	provaFermaPerRimettiTutto() // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
+	provaFermaPerRimettiTutto()                 // giro 11 (G11-01): ferma subito il Test Boost, che non riaccende il Boost
 	msgs = append(msgs, rimettiHWiNFOMsgs()...) // C1A-13 (lotto F): impostazioni di HWiNFO dell'utente
 	if boostDaRimettere() {
 		msgs = append(msgs, boostOff(true)...)
@@ -522,6 +525,9 @@ func restoreAndMaybePause(pause bool) string {
 		if paused {
 			if r := setPaused(true); strings.HasPrefix(r, "ok:") {
 				msgs = append(msgs, strings.TrimPrefix(r, "ok:")) // un'attività pianificata non si è tolta: lo dico
+			} else if r != "ok" {
+				paused = false // non salvato: Tasso resta acceso
+				msgs = append(msgs, r)
 			}
 		}
 		// fin331-17: la traccia per il tecnico (logs\rimetti.txt), anche quando non è tornato tutto
@@ -539,10 +545,13 @@ func restoreAndMaybePause(pause bool) string {
 
 const snapshotScript = `
 function Q([string]$scheme, [string]$sub, [string]$set) {
-  $o = powercfg /query $scheme $sub $set 2>$null
-  if ($LASTEXITCODE -ne 0 -or -not $o) { return $null }
-  $hex = @([regex]::Matches(($o -join ' '), '0x[0-9a-fA-F]{8}') | ForEach-Object { $_.Value })
-  if ($hex.Count -ge 2) { return @([Convert]::ToInt64($hex[$hex.Count - 2], 16), [Convert]::ToInt64($hex[$hex.Count - 1], 16)) }
+  # 3.3.5: /qh mostra anche le voci nascoste (il limite del processore su alcuni portatili)
+  foreach ($q in @('/query', '/qh')) {
+    $o = powercfg $q $scheme $sub $set 2>$null
+    if ($LASTEXITCODE -ne 0 -or -not $o) { continue }
+    $hex = @([regex]::Matches(($o -join ' '), '0x[0-9a-fA-F]{8}') | ForEach-Object { $_.Value })
+    if ($hex.Count -ge 2) { return @([Convert]::ToInt64($hex[$hex.Count - 2], 16), [Convert]::ToInt64($hex[$hex.Count - 1], 16)) }
+  }
   return $null
 }
 function RV([string]$path, [string]$name) {
@@ -561,12 +570,14 @@ foreach ($g in @($active, '381b4222-f694-41f0-9685-ff5bb260df2e', '8c5e7fda-e8bf
   if (-not $g -or $seen.ContainsKey($g.ToLower())) { continue }
   $seen[$g.ToLower()] = $true
   $cpu = Q $g 'SUB_PROCESSOR' 'PROCTHROTTLEMAX'
-  if ($cpu -eq $null) { continue }
-  [void]$schemes.Add([ordered]@{ guid = $g; cpu = $cpu; video = (Q $g 'SUB_VIDEO' 'VIDEOIDLE'); sleep = (Q $g 'SUB_SLEEP' 'STANDBYIDLE') })
+  $video = Q $g 'SUB_VIDEO' 'VIDEOIDLE'; $sleep = Q $g 'SUB_SLEEP' 'STANDBYIDLE'
+  if ($cpu -eq $null -and $video -eq $null -and $sleep -eq $null) { continue }  # 3.3.5: un valore che non si legge non fa perdere gli altri
+  [void]$schemes.Add([ordered]@{ guid = $g; cpu = $cpu; video = $video; sleep = $sleep })
 }
 $ps = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power\User\PowerSchemes'
 $ovAc = ''; $ovDc = ''
 try { $pk = Get-Item -LiteralPath $ps -ErrorAction Stop; $ovAc = [string]$pk.GetValue('ActiveOverlayAcPowerScheme', ''); $ovDc = [string]$pk.GetValue('ActiveOverlayDcPowerScheme', '') } catch {}
+$ovAc = Get-OverlayVero 'AC' $ovAc; $ovDc = Get-OverlayVero 'DC' $ovDc
 $cdm = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager'
 $reg = New-Object System.Collections.ArrayList
 $list = @(
@@ -599,7 +610,7 @@ foreach ($s in @($A.schemes)) {
   $g = [string]$s.guid
   if (-not $g) { continue }
   # un piano che non c'è più (cancellato nel frattempo) non ha niente da rimettere
-  powercfg /query $g SUB_PROCESSOR PROCTHROTTLEMAX 2>$null | Out-Null
+  powercfg /query $g 2>$null | Out-Null
   if ($LASTEXITCODE -ne 0) { continue }
   if ($s.cpu)   { PC @('/setacvalueindex', $g, 'SUB_PROCESSOR', 'PROCTHROTTLEMAX', [string]$s.cpu[0]); PC @('/setdcvalueindex', $g, 'SUB_PROCESSOR', 'PROCTHROTTLEMAX', [string]$s.cpu[1]) }
   if ($s.video) { PC @('/setacvalueindex', $g, 'SUB_VIDEO', 'VIDEOIDLE', [string]$s.video[0]); PC @('/setdcvalueindex', $g, 'SUB_VIDEO', 'VIDEOIDLE', [string]$s.video[1]) }
@@ -610,9 +621,12 @@ if ($A.active) {
   if ($LASTEXITCODE -eq 0) { PC @('/setactive', [string]$A.active) }
 }
 # P13 (3.3.3): la modalità si ricorda separata per caricatore e batteria; powercfg cambia quella della
-# fonte di adesso, quindi rimetto quella della fonte di adesso (l'altra resta com'è)
+# fonte di adesso; l'altra la rimette Set-OverlayAltroLato (3.3.5)
 $ov = [string]$A.overlayAc
-if ($A.aBatteria) { $ov = [string]$A.overlayDc }
+$altro = [string]$A.overlayDc; $lato = 'DC'
+if ($A.aBatteria) { $ov = [string]$A.overlayDc; $altro = [string]$A.overlayAc; $lato = 'AC' }
+if (-not $altro) { $altro = '00000000-0000-0000-0000-000000000000' }
+Set-OverlayAltroLato $lato $altro
 if (-not $ov) { $ov = '00000000-0000-0000-0000-000000000000' }
 powercfg /overlaysetactive $ov 2>$null | Out-Null
 if ($bad.p -eq 0) { Say 'Piano energetico, processore, schermo e sospensione: rimessi com''erano.' }

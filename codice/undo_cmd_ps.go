@@ -13,7 +13,9 @@ function New-UndoCmd([string[]]$cmds, [string]$label, [string]$done) {
   if (-not $s) { return '' }
   $f = ''
   try {
-    $head = @('@echo off', 'chcp 65001 >nul', 'net session >nul 2>&1', 'if errorlevel 1 (', '  set "TASSO_UNDO=%~f0"', '  powershell.exe -NoProfile -Command "Start-Process -FilePath $env:TASSO_UNDO -Verb RunAs"', '  exit /b', ')')
+    # 3.3.5: prima chiedeva a "net session", che senza il servizio Server dice no anche da amministratore e il
+    # file si riapriva senza fine. fltmc non dipende da servizi, e comunque si riapre una volta sola.
+    $head = @('@echo off', 'chcp 65001 >nul', 'fltmc >nul 2>&1', 'if not errorlevel 1 goto admin', 'if "%~1"=="elevato" goto admin', 'set "TASSO_UNDO=%~f0"', 'powershell.exe -NoProfile -Command "Start-Process -FilePath $env:TASSO_UNDO -ArgumentList elevato -Verb RunAs"', 'exit /b', ':admin')
     [IO.File]::WriteAllLines($s, [string[]]($head + $cmds + @(('echo ' + $done), 'pause')), (New-Object Text.UTF8Encoding $false))
     $f = Save-TassoCopy $s ($label + '_' + (Get-Date -Format 'yyyyMMdd_HHmmss') + '.cmd')
     # C3B-N5 (3.3.3): l'impronta SHA-256 del file va in Programmi\Tasso\lavoro\undo (scrivono solo gli

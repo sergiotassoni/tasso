@@ -219,8 +219,26 @@ func startTelecomando() {
 	// non basta più); il primo avvio (spento, elenco vuoto, chiave nuova: sorpresa S-02) si fa qui, una volta sola
 	on := false
 	if elevato() {
-		if err := telMigraSeServe(); err != nil {
+		err := telMigraSeServe()
+		if err != nil {
 			telRegistro("primo avvio nella cartella protetta non riuscito: " + err.Error())
+		}
+		if telOccupato(err) { // 3.3.5: un antivirus tiene un file: riprovo finché si libera (al massimo 10 minuti)
+			go func() {
+				defer guard("telecomando:riprova")
+				for i := 0; i < 60; i++ {
+					time.Sleep(10 * time.Second)
+					if err := telMigraSeServe(); telOccupato(err) {
+						continue
+					}
+					if telAccesoSalvato() {
+						telAccendi()
+					}
+					emitRaw("onTel", telInfo())
+					return
+				}
+			}()
+			return
 		}
 		on = telAccesoSalvato()
 	}
@@ -228,6 +246,7 @@ func startTelecomando() {
 		go func() {
 			defer guard("telecomando:avvio")
 			telAccendi()
+			emitRaw("onTel", telInfo()) // la pagina può essere già aperta (Tasso della pulizia programmata)
 		}()
 	}
 }

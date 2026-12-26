@@ -396,7 +396,8 @@ func scanLibraryQuiet() {
 
 // collectLibrary: cerca tutti i giochi del PC (launcher, Programmi installati, cartelle, aggiunti a mano).
 func collectLibrary() []gameEntry {
-	deadline := time.Now().Add(12 * time.Second)
+	// 3.3.5: 25 secondi invece di 12: con un disco lento mancavano dei giochi
+	deadline := time.Now().Add(25 * time.Second)
 	un := readUninstall()
 	all := append(append(scanSteam(), scanEpic()...), scanRiot()...)
 	all = append(all, scanGOG(un)...)

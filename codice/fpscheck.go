@@ -767,7 +767,8 @@ func fpsSetGpu() string {
 	if s.GpuPrev == nil {
 		s.GpuPrev = map[string]string{}
 	}
-	if _, saved := s.GpuPrev[last.path]; !saved {
+	_, saved := s.GpuPrev[last.path]
+	if !saved {
 		switch {
 		case known:
 			s.GpuPrev[last.path] = orig
@@ -777,7 +778,11 @@ func fpsSetGpu() string {
 			s.GpuPrev[last.path] = "0"
 		}
 	}
-	saveBoost()
+	if !saveBoost() && !saved { // 3.3.5: senza sapere com'era non cambio niente (disco pieno, file occupato)
+		delete(s.GpuPrev, last.path)
+		bMu.Unlock()
+		return "Non riesco a salvare com'era prima (il disco potrebbe essere pieno), quindi non cambio niente."
+	}
 	bMu.Unlock()
 	if !had {
 		old = ""

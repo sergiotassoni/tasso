@@ -31,7 +31,7 @@ import (
 // tutti e due. I nomi dei prodotti di altre marche (SecurityCenter2) li chiedo solo se servono per
 // il messaggio: niente elenco degli antivirus a ogni controllo (vedi salute_wsc.go).
 const sicurezzaLetturaScript = `
-$o = [ordered]@{ def = $null; fwLetto = $false; spenti = @(); svcLetto = $false; svc = $false; nomeAV = ''; nomeFW = '' }
+$o = [ordered]@{ def = $null; fwLetto = $false; spenti = @(); svcLetto = $false; svc = $false; avLetti = $false; nomeAV = ''; nomeFW = '' }
 try {
   $mp = Get-MpComputerStatus -ErrorAction Stop
   $g = -1
@@ -48,6 +48,7 @@ $defPrinc = $o.def -and ([string]$o.def.modo -eq '' -or [string]$o.def.modo -eq 
 if ($TassoWscAV -ne 'ok' -and -not $defPrinc) {
   try {
     $p = @(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -OperationTimeoutSec 15 -ErrorAction Stop | Where-Object { [string]$_.displayName -notmatch 'Defender' })
+    $o.avLetti = $true
     $on = @($p | Where-Object { ([int]$_.productState -band 0x1000) -ne 0 })
     if ($on.Count) { $o.nomeAV = [string]$on[0].displayName } elseif ($p.Count) { $o.nomeAV = [string]$p[0].displayName }
   } catch {}
@@ -70,6 +71,7 @@ type letturaSicurezza struct {
 	Spenti   json.RawMessage `json:"spenti"` // ConvertTo-Json: un solo profilo spento arriva come stringa, non come elenco
 	SvcLetto bool            `json:"svcLetto"`
 	Svc      bool            `json:"svc"`
+	AVLetti  bool            `json:"avLetti"`
 	NomeAV   string          `json:"nomeAV"`
 	NomeFW   string          `json:"nomeFW"`
 }
@@ -109,6 +111,7 @@ func leggiSicurezza() sicurezza.Dati {
 		d.Defender = sicurezza.Defender{Letto: true, Modo: l.Def.Modo, Servizio: l.Def.Servizio, Antivirus: l.Def.AV, TempoReale: l.Def.RT, GiorniFirme: l.Def.Giorni}
 	}
 	d.Firewall = sicurezza.Firewall{Letto: l.FwLetto, Spenti: elencoStringhe(l.Spenti), ServizioLetto: l.SvcLetto, ServizioAcceso: l.Svc}
+	d.AltriAVLetti = l.AVLetti
 	d.NomeAV, d.NomeFW = sicurezza.PulisciNome(l.NomeAV), sicurezza.PulisciNome(l.NomeFW)
 	return d
 }

@@ -58,7 +58,6 @@ var (
 	vtpEnumWindows    = user32.NewProc("EnumWindows")
 	vtpCurThread      = kernel32.NewProc("GetCurrentThreadId")
 	vtpDwmAttr        = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmGetWindowAttribute")
-	vtpClipSeq        = user32.NewProc("GetClipboardSequenceNumber")
 	vtEnumCB          = windows.NewCallback(vtEnumProc)
 	vtEnumMu          sync.Mutex
 	vtEnumOut         []uintptr
@@ -500,7 +499,9 @@ type vtSegreto struct {
 	user, pw []uint16 // con lo zero finale
 	passi    []autotipo.Passo
 	tasti    bool
+	propria  bool // sequenza dei tasti scritta dall'utente
 	site     string
+	inCampo  func() bool // la tastiera è in un campo password (nil = non si controlla)
 }
 
 func (s *vtSegreto) cancella() {
@@ -537,7 +538,7 @@ func vtPrendi(id string) (*vtSegreto, string) {
 	if e.User == "" {
 		passi = autotipo.SenzaUtente(passi)
 	}
-	return &vtSegreto{user: vtU16(e.User), pw: vtU16(e.Pw), passi: passi, tasti: e.Keys, site: e.Site}, ""
+	return &vtSegreto{user: vtU16(e.User), pw: vtU16(e.Pw), passi: passi, tasti: e.Keys, propria: autotipo.Propria(e.Seq), site: e.Site}, ""
 }
 
 // ---------------- tastiera ----------------
@@ -565,6 +566,12 @@ func vtSend(in []vtKbd) bool {
 func vtTastoVK(vk uint16) bool {
 	sc, _, _ := vtpMapVK.Call(uintptr(vk), 0)
 	return vtSend([]vtKbd{{typ: 1, vk: vk, scan: uint16(sc)}, {typ: 1, vk: vk, scan: uint16(sc), flags: 2}})
+}
+
+// vtSelezionaTutto: Ctrl+A nel campo, così quello che scrivo prende il posto di quello che c'era
+// (3.3.5: prima il nome utente si attaccava a quello già scritto).
+func vtSelezionaTutto() bool {
+	return vtSend([]vtKbd{{typ: 1, vk: 0x11}, {typ: 1, vk: 'A'}, {typ: 1, vk: 'A', flags: 2}, {typ: 1, vk: 0x11, flags: 2}})
 }
 
 func vtUnit(u uint16) bool {
@@ -628,6 +635,17 @@ func vtScrivi(target uintptr, passi []autotipo.Passo, s *vtSegreto) string {
 		case autotipo.Utente:
 			m = unita(s.user)
 		case autotipo.Password:
+			if s.inCampo != nil { // 3.3.5: mai la password in chiaro nel campo del nome utente
+				dentro := false
+				for i := 0; i < 12 && !dentro; i++ {
+					if dentro = s.inCampo(); !dentro {
+						time.Sleep(50 * time.Millisecond)
+					}
+				}
+				if !dentro {
+					return msgVtNonPassword
+				}
+			}
 			m = unita(s.pw)
 		case autotipo.Testo:
 			t := vtU16(p.Testo)
@@ -710,6 +728,7 @@ func vtMostraTasso(evento string, dati map[string]interface{}) {
 // Prima prova a riempire i campi con UI Automation; se non si può, scrive i tasti.
 func vtRiempi(u *uia, el comObj, top uintptr, s *vtSegreto) (string, bool) {
 	isPw := el != 0 && elIsPassword(el)
+	browser := autotipo.Browser[vtContesto(nil, top).Exe]
 	invio := autotipo.HaInvio(s.passi)
 	controlla := func() string {
 		if vtFg() != top {
@@ -723,21 +742,52 @@ func vtRiempi(u *uia, el comObj, top uintptr, s *vtSegreto) (string, bool) {
 	if m := controlla(); m != "" {
 		return m, false
 	}
-	soloUtente := false
+	// 3.3.5: account senza nome utente e campo che non è quello della password: la password non va
+	// MAI scritta lì (finirebbe in chiaro nel campo dell'email, e poi Invio). Vado al campo della
+	// password; se non lo trovo non scrivo niente, a meno che l'utente abbia dato una sua sequenza
+	// (o la finestra sia di un programma che non mostra i suoi campi a Windows).
+	if !isPw && len(s.user) <= 1 && len(s.pw) > 1 {
+		pw := u.passwordVicina(el, top, browser)
+		if pw == 0 {
+			if !s.propria && (browser || el != 0) {
+				return msgVtSenzaUtente, false
+			}
+		} else {
+			defer pw.release()
+			pw.call(3) // SetFocus
+			for i := 0; i < 10 && !elHasFocus(pw); i++ {
+				time.Sleep(50 * time.Millisecond)
+			}
+			if vtFg() != top {
+				return errVtCambiata, false
+			}
+			if !elHasFocus(pw) {
+				return msgVtSenzaUtente, false
+			}
+			el, isPw = pw, true
+		}
+	}
+	soloUtente, scritto := false, false
 	if el != 0 && !s.tasti && !elReadOnly(el) {
 		fatto := false
 		if isPw {
 			fatto = len(s.pw) > 1 && elSetValue(el, s.pw)
-		} else if len(s.user) > 1 && elSetValue(el, s.user) && elValue(el) == windows.UTF16ToString(s.user) {
+		} else if scritto = len(s.user) > 1 && elSetValue(el, s.user); scritto && vtValoreArrivato(el, windows.UTF16ToString(s.user)) {
 			fatto = true
-			root := u.fromHandle(top)
-			pw := u.findPassword(root)
-			root.release()
+			pw := u.passwordVicina(el, top, browser)
 			if pw != 0 && len(s.pw) > 1 && !elReadOnly(pw) {
 				if !elSetValue(pw, s.pw) {
 					// il campo password non accetta: lo scrivo a tasti partendo da lì
 					pw.call(3) // SetFocus
-					time.Sleep(120 * time.Millisecond)
+					for i := 0; i < 10 && !elHasFocus(pw); i++ {
+						time.Sleep(50 * time.Millisecond)
+					}
+					if vtFg() != top || !elHasFocus(pw) || !vtAspettaModificatori() {
+						pw.release()
+						return msgVtNonPassword, false
+					}
+					vtSelezionaTutto()
+					time.Sleep(60 * time.Millisecond)
 					if m := vtScrivi(top, autotipo.DalPassword(s.passi), s); m != "" {
 						pw.release()
 						return m, false
@@ -772,7 +822,63 @@ func vtRiempi(u *uia, el comObj, top uintptr, s *vtSegreto) (string, bool) {
 	if isPw {
 		passi = autotipo.DalPassword(passi)
 	}
+	if el != 0 && !elReadOnly(el) && len(passi) > 0 && (isPw || scritto || strings.TrimSpace(elValue(el)) != "") &&
+		(passi[0].Tipo == autotipo.Utente || passi[0].Tipo == autotipo.Password) {
+		if !vtAspettaModificatori() {
+			return "Lascia i tasti Ctrl, Alt, Maiusc e Windows e riprova.", false
+		}
+		if m := controlla(); m != "" {
+			return m, false
+		}
+		vtSelezionaTutto()
+		time.Sleep(60 * time.Millisecond)
+	}
+	if browser && !s.propria {
+		s.inCampo = func() bool {
+			f := u.focused()
+			if f == 0 {
+				return false
+			}
+			defer f.release()
+			return elIsPassword(f)
+		}
+	}
 	return vtScrivi(top, passi, s), false
+}
+
+// vtValoreArrivato: il campo ha il testo appena messo. Chrome accetta subito ma mostra il valore nuovo un
+// attimo dopo: senza aspettare il nome utente veniva riscritto a tasti accanto al primo ("nomenome").
+func vtValoreArrivato(el comObj, testo string) bool {
+	for i := 0; i < 16; i++ {
+		if elValue(el) == testo {
+			return true
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return false
+}
+
+const (
+	msgVtSenzaUtente = "Questo account non ha un nome utente e qui non vedo il campo della password: non ho scritto niente. Clicca nel campo della password e riprova. Se la password si vede in chiaro, nascondila prima."
+	msgVtNonPassword = "Il cursore non è arrivato nel campo della password: non l'ho scritta. Clicca in quel campo e riprova."
+	msgVtSenzaCampo  = "Clicca prima nel campo del nome utente o della password, poi riprova: non ho scritto niente."
+)
+
+// vtNonSiScrive: controlli di Windows dove i tasti farebbero altro (pulsanti, caselle, elenchi di file,
+// menu, alberi, schede): lì una password con Invio può aprire o scegliere cose a caso.
+var vtNonSiScrive = map[int32]bool{50000: true, 50002: true, 50005: true, 50007: true, 50008: true, 50009: true,
+	50010: true, 50011: true, 50013: true, 50015: true, 50019: true, 50023: true, 50024: true, 50029: true}
+
+// vtPostoSbagliato (3.3.5): nel browser si scrive solo dentro un campo della pagina. Con il cursore
+// altrove (barra degli indirizzi, pagina senza un campo scelto) i tasti finivano dove capitava.
+func vtPostoSbagliato(u *uia, e comObj, top uintptr) bool {
+	if !autotipo.Browser[vtContesto(nil, top).Exe] {
+		// negli altri programmi molti campi non si dichiarano: rifiuto solo dove di sicuro non si scrive
+		return e != 0 && vtNonSiScrive[elType(e)]
+	}
+	const comboBox, numero = 50003, 50016 // i campi con l'elenco dei suggerimenti e quelli solo numeri
+	t := elType(e)
+	return e == 0 || (t != uiaControlEdit && t != comboBox && t != numero) || !u.insideDocument(e)
 }
 
 func vtFatto(msg string) {
@@ -1076,11 +1182,55 @@ func (st *vtStato) scriviPw(top uintptr, pw []uint16) int {
 		if !autotipo.CampoRegistrazione(elName(e), elAutoID(e), "", 2) {
 			continue // "password attuale"
 		}
+		if st.ctx.Host != "" && st.el != 0 && !st.nelMioDocumento(e) {
+			continue // 3.3.5: campo di un riquadro, forse di un altro sito
+		}
 		if elSetValue(e, pw) {
 			n++
 		}
 	}
 	return n
+}
+
+// nelMioDocumento: il campo sta nello stesso documento (pagina o riquadro) del campo scelto.
+func (st *vtStato) nelMioDocumento(e comObj) bool {
+	d := st.u.documentoDi(st.el)
+	defer d.release()
+	return st.u.stessaPagina(e, d, true)
+}
+
+// cambioPassword: nella pagina c'è anche il campo "password attuale".
+func (st *vtStato) cambioPassword() bool {
+	campi := st.u.passwords(st.top)
+	defer releaseAll(campi)
+	if len(campi) < 2 {
+		return false
+	}
+	for _, e := range campi {
+		if !autotipo.CampoRegistrazione(elName(e), elAutoID(e), "", 2) {
+			return true
+		}
+	}
+	return false
+}
+
+// voceDaCambiare (pura): fra gli account del sito, quello a cui cambiare la password ("" = voce nuova).
+// Con lo stesso nome utente è lui; in una pagina "cambia password" senza nome utente, se l'account
+// è uno solo, è per forza quello.
+func voceDaCambiare(voci []vtVoce, utente string, cambio bool) string {
+	id := ""
+	for _, v := range voci {
+		if utente != "" && strings.EqualFold(strings.TrimSpace(v.User), utente) {
+			if id != "" {
+				return "" // due uguali: non scelgo io
+			}
+			id = v.ID
+		}
+	}
+	if id == "" && cambio && utente == "" && len(voci) == 1 {
+		id = voci[0].ID
+	}
+	return id
 }
 
 // genera: "Usa e salva" la password creata nella finestrella su una pagina di registrazione.
@@ -1101,18 +1251,13 @@ func (st *vtStato) genera(pw []uint16) {
 		vtFatto(errVtCambiata)
 		return
 	}
-	if st.scriviPw(st.top, pw) == 0 {
-		// il campo non accetta: lo scrivo a tasti nel campo che ha la tastiera
-		if st.el == 0 || !elHasFocus(st.el) {
-			vtFatto("Non riesco a scrivere nel campo password: la password non è stata salvata.")
-			return
-		}
-		s := &vtSegreto{pw: pw, passi: []autotipo.Passo{{Tipo: autotipo.Password}}}
-		if m := vtScrivi(st.top, s.passi, s); m != "" {
-			vtFatto(m)
-			return
-		}
-	}
+	st.generaAdesso(pw)
+}
+
+// generaAdesso: genera, dopo i controlli su finestra, portachiavi e sito.
+func (st *vtStato) generaAdesso(pw []uint16) {
+	// 3.3.5: prima la salvo, poi la scrivo nella pagina. Al contrario, con il disco pieno la password
+	// restava solo nella pagina e nessuno la conosceva.
 	nome := autotipo.NomeDaSito(st.ctx.Host)
 	web := st.ctx.Host
 	if web == "" {
@@ -1121,17 +1266,60 @@ func (st *vtStato) genera(pw []uint16) {
 			nome = strings.TrimSuffix(st.ctx.Exe, ".exe")
 		}
 	}
-	e := vaultEntry{Site: nome, User: st.u.findUser(st.top), Pw: windows.UTF16ToString(pw), Web: web}
-	r := vaultSalva(e)
-	e.Pw = ""
-	switch r {
-	case "ok":
-		vtFatto(trGo("Password sicura creata, scritta e salvata nel portachiavi:") + " " + nome)
-	case "locked":
-		vtFatto("Il portachiavi si è chiuso: la password è scritta nella pagina ma non è stata salvata.")
-	default:
-		vtFatto(r)
+	utente := st.u.findUser(st.top)
+	voci, _ := vtVoci(st.ctx)
+	e := vaultEntry{Site: nome, User: utente, Web: web}
+	vecchia, cambiata := vaultEntry{}, false
+	if id := voceDaCambiare(voci, utente, st.cambioPassword()); id != "" {
+		if vecchia, cambiata = vaultVoce(id); cambiata {
+			e = vecchia
+			nome = vecchia.Site
+		}
 	}
+	e.cambiaPassword(windows.UTF16ToString(pw))
+	id, r := vaultSalvaID(e)
+	e = vaultEntry{}
+	if r != "ok" {
+		if r == "locked" {
+			r = "Il portachiavi si è chiuso: non ho scritto niente. Riaprilo e riprova."
+		}
+		vtFatto(r)
+		return
+	}
+	annulla := func() {
+		if cambiata {
+			r = vaultRimetti(vecchia)
+		} else {
+			r = vaultDelete(id)
+		}
+	}
+	nonSalvata := func(msg string) {
+		annulla()
+		if r != "ok" { // non ha potuto rimettere la voce: nel portachiavi c'è già quella nuova
+			msg = "Non sono riuscito a scrivere la password nella pagina, ma nel portachiavi c'è già quella nuova. Quella di prima la trovi in Modifica."
+			if !cambiata {
+				msg = "Non sono riuscito a scrivere la password nella pagina. Nel portachiavi è rimasta la voce nuova: se non ti serve, eliminala."
+			}
+		}
+		vtFatto(msg)
+	}
+	if st.scriviPw(st.top, pw) == 0 {
+		// il campo non accetta: lo scrivo a tasti nel campo che ha la tastiera
+		if st.el == 0 || !elHasFocus(st.el) {
+			nonSalvata("Non riesco a scrivere nel campo password: la password non è stata salvata.")
+			return
+		}
+		s := &vtSegreto{pw: pw, passi: []autotipo.Passo{{Tipo: autotipo.Password}}}
+		if m := vtScrivi(st.top, s.passi, s); m != "" {
+			nonSalvata(m)
+			return
+		}
+	}
+	if cambiata {
+		vtFatto(trGo("Password nuova scritta e salvata nel portachiavi al posto di quella di prima (la ritrovi in Modifica):") + " " + nome)
+		return
+	}
+	vtFatto(trGo("Password sicura creata, scritta e salvata nel portachiavi:") + " " + nome)
 }
 
 // riempiPw: la password creata nella finestra Salva va anche nei campi password del sito.
@@ -1195,6 +1383,7 @@ func (st *vtStato) tasto() {
 	ctx := vtContesto(st.u, top)
 	st.top, st.ctx, st.valido = top, ctx, true
 	st.isPw = e != 0 && elIsPassword(e)
+	sbagliato := vtPostoSbagliato(st.u, e, top)
 	if e != 0 && (elType(e) != uiaControlEdit || !vtStessoProgramma(elPid(e), top)) {
 		e.release()
 		st.el = 0
@@ -1208,6 +1397,10 @@ func (st *vtStato) tasto() {
 	}
 	voci, locked := vtVoci(ctx)
 	if !locked && len(voci) == 1 {
+		if sbagliato {
+			vtFatto(msgVtSenzaCampo)
+			return
+		}
 		s, msg := vtPrendi(voci[0].ID)
 		if s == nil {
 			vtFatto(msg)
@@ -1224,6 +1417,7 @@ func (st *vtStato) tasto() {
 // compila: pulsante "Compila" nell'elenco (target 0 = l'ultima finestra usata, se è del sito giusto).
 func (st *vtStato) compila(id string, target uintptr) {
 	if !vtFirstOK() {
+		vtDoppioScorda()
 		emit("onVaultFill", map[string]interface{}{"first": true, "id": id})
 		return
 	}
@@ -1273,6 +1467,11 @@ func (st *vtStato) compila(id string, target uintptr) {
 	}
 	e := st.u.focused()
 	st.lascia()
+	if vtPostoSbagliato(st.u, e, target) {
+		e.release()
+		vtFatto(msgVtSenzaCampo)
+		return
+	}
 	if e != 0 && (elType(e) != uiaControlEdit || !vtStessoProgramma(elPid(e), target)) {
 		e.release()
 		e = 0
@@ -1309,6 +1508,7 @@ func (st *vtStato) chiedi(id string, voce autotipo.Voce, ultima uintptr) {
 			add(h, false)
 		}
 	}
+	vtDoppioScorda()
 	emitRaw("onVaultFill", map[string]interface{}{"ask": true, "id": id, "windows": list})
 }
 
@@ -1344,6 +1544,29 @@ func startVaultFill() {
 	})
 }
 
+var (
+	vtDoppioMu sync.Mutex
+	vtDoppioID string
+	vtDoppioAt time.Time
+)
+
+// vtDoppio: doppio clic su "Compila": una compilazione sola (la seconda scriverebbe nella pagina dopo l'accesso).
+func vtDoppio(id string) bool {
+	vtDoppioMu.Lock()
+	defer vtDoppioMu.Unlock()
+	d := id == vtDoppioID && time.Since(vtDoppioAt) < 2*time.Second
+	vtDoppioID, vtDoppioAt = id, time.Now()
+	return d
+}
+
+// vtDoppioScorda: non ha compilato, ha fatto una domanda ("Prima di compilare", "Dove compilo?"): il prossimo
+// Compila vale, anche subito.
+func vtDoppioScorda() {
+	vtDoppioMu.Lock()
+	vtDoppioID = ""
+	vtDoppioMu.Unlock()
+}
+
 func bindVaultFill(w webview2.WebView) {
 	if vaultExists() {
 		startVaultFill()
@@ -1353,6 +1576,9 @@ func bindVaultFill(w webview2.WebView) {
 	_ = w.Bind("goVaultFillAccept", func() string { return vaultFillAccept() })
 	_ = w.Bind("goVaultFillKey", func(c uint32) string { return vaultFillKey(c) })
 	_ = w.Bind("goVaultFill", func(id string) string {
+		if vtDoppio(id) {
+			return "ok"
+		}
 		if !vtInvia(vtRichiesta{tipo: vrCompila, id: id}) {
 			return msgNonCompilo // G8-N9
 		}
@@ -1375,13 +1601,6 @@ func copySecretFor(txt string, d time.Duration) string {
 	if !ok {
 		return "Non riesco a usare gli appunti."
 	}
-	go func() {
-		defer guard("vault_compila.go:copySecretFor")
-		time.Sleep(d)
-		// Il numero degli appunti cambia a ogni copia: se è ancora quello, c'è ancora il nostro testo.
-		if r, _, _ := vtpClipSeq.Call(); uint32(r) == seq {
-			clearClipboard()
-		}
-	}()
+	pulisciAppuntiDopo(seq, d)
 	return "ok"
 }

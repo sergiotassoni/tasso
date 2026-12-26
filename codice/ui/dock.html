@@ -122,7 +122,6 @@ body.vert #piccola .t .nn{text-align:center}
 body.vert #piccola{min-width:0}
 body.vert #piccola .giorno{margin:0;font-size:12px}
 body.vert #piccola .avvisiP{flex-direction:column}
-#piccola .copm{width:22px;height:22px;border-radius:6px;object-fit:cover;flex:none}
 .ondem{display:flex;gap:2px;align-items:flex-end;height:14px;flex:none}
 .ondem i{width:3px;height:14px;border-radius:2px;background:var(--om,#1ED760);transform-origin:bottom;animation:ondam 1s ease-in-out infinite}
 .ondem i:nth-child(2){animation-delay:.18s}.ondem i:nth-child(3){animation-delay:.36s}.ondem i:nth-child(4){animation-delay:.54s}
@@ -174,8 +173,6 @@ body.vert #piccola .avvisiP{flex-direction:column}
 .apps .a.persa{opacity:.45}
 .apps .div{width:1px;height:40px;background:rgba(127,127,127,.3);align-self:center;margin:0 4px 18px;flex:none}
 .apps .piu{border:1.5px dashed rgba(127,127,127,.55);font-size:22px;color:var(--muted)}
-.apps .calcIco{background:linear-gradient(160deg,#5B6475,#2E3340);color:#fff}
-.apps .calcIco svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .copertina{border-radius:12px;flex:none;object-fit:cover;background:conic-gradient(from 210deg,#FF6A88,#FFB86B,#6BE4FF,#9A7BFF,#FF6A88);position:relative;display:block}
 .av.conlogo{background:var(--tileb);box-shadow:0 0 0 2px var(--cav)}
 .av.conlogo img{width:72%;height:72%;object-fit:contain;display:block}
@@ -642,10 +639,6 @@ body.chiaro .comandi .play{background:var(--a1);color:var(--ink)}
 .cursore input{flex:1 1 auto;min-width:0;width:0;accent-color:var(--a1);height:4px}
 .cursore{overflow:hidden}
 .cursore .p{flex:none;font-family:var(--mono);font-size:12px;color:var(--muted);width:32px;text-align:right}
-.appfila{display:grid;grid-template-columns:repeat(5,1fr);gap:4px}
-.appfila button{display:flex;flex-direction:column;align-items:center;gap:5px;font-size:12px;color:var(--muted);padding:6px 0;border-radius:12px}
-.appfila button:hover{background:var(--tileb);color:var(--text)}
-.appfila img{width:34px;height:34px;border-radius:10px}
 .sw{width:40px;height:22px;border-radius:12px;background:rgba(127,127,127,.35);position:relative;flex:none;transition:background .15s}
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
 .sw.on{background:var(--a1)}
@@ -1133,6 +1126,16 @@ body.chiaro .tv .tvx,body.chiaro .tv .tvbx{stroke:#C92A2A}
 .tv.f-musica .tvp{animation:tvNota 2s ease-out infinite}
 /* fin331-07 A3: a isola chiusa la faccia "Balla" e le onde si muovono per circa 8 s (quando arriva o cambia il brano), poi stanno ferme */
 #piccola .tv.f-musica{animation-iteration-count:8}#piccola .tv.f-musica .tvp{animation-iteration-count:4}#piccola .ondem i{animation-iteration-count:8}
+/* 3.3.5: lo stesso per tutte le altre facce: a isola chiusa si muovono per circa 10 s quando arrivano, poi stanno ferme.
+   Prima (annoiato, download, batteria, disco...) andavano avanti per ore e il processore restava occupato a PC fermo */
+#piccola :is(.tv.f-errore .tvx,.tv.f-fps .tvp,.tv.f-indiretta .tvp){animation-iteration-count:8}
+#piccola :is(.tv.f-caldo .tvp,.tv.f-scarica .tvp,.tv.f-triste .tvlac,.tv.f-festa .tvcor){animation-iteration-count:6}
+#piccola :is(.tv.f-disco .tvp,.tv.f-batteria .tvbat){animation-iteration-count:10}
+#piccola :is(.tv.f-annoiato .tvo){animation-iteration-count:2}
+#piccola :is(.tv.f-notte .tve){animation-iteration-count:3}
+#piccola :is(.tv.f-occhiali .tvp){animation-iteration-count:4}
+#piccola :is(.tv.f-arrabbiato .tvp){animation-iteration-count:16}
+#piccola :is(.tv.f-affaticato .tvp){animation-iteration-count:30}
 /* P30 (A3-01): a isola APERTA il Tasso balla "a colpi": 3 dondolii e una nota, poi riparte dal timer giro() ogni 4-7 s
    (classe balla su #grande). Prima ballava senza fine: la pagina rifaceva stile e impaginazione a ogni fotogramma */
 #grande .tv.f-musica,#grande .tv.f-musica .tvp{animation:none}
@@ -1465,7 +1468,9 @@ const TEMI = {
   prugna:{bg:'#302838',panel:'#393042',line:'#51465B',text:'#EFE9F2',muted:'#B9ADC2',a1:'#CDA8E6',a2:'#E7B9A0',a3:'#9ED0C2',a4:'#ECC872',ink:'#22122E',red:'#F59AA0'},
   petrolio:{bg:'#203135',panel:'#293B3F',line:'#3F5358',text:'#E4EEF0',muted:'#A2B8BD',a1:'#74C9CB',a2:'#E6BC92',a3:'#BDB1F0',a4:'#E9C46F',ink:'#06201F',red:'#F2958A'},
   tortora:{bg:'#3A3430',panel:'#453D38',line:'#5D534C',text:'#F2ECE6',muted:'#C4B8AC',a1:'#F1BAA3',a2:'#A9CBB8',a3:'#B6C1EC',a4:'#EDCB7A',ink:'#2B130A',red:'#F59A90'},
-  ardesia:{bg:'#161D2B',panel:'#1E2636',line:'#2E3A54',text:'#E6ECF5',muted:'#9AA6BF',a1:'#7FA8E8',a2:'#8FD3C1',a3:'#C3A6FF',a4:'#F0C36D',ink:'#0F1420',red:'#F08A80'}
+  ardesia:{bg:'#161D2B',panel:'#1E2636',line:'#2E3A54',text:'#E6ECF5',muted:'#9AA6BF',a1:'#7FA8E8',a2:'#8FD3C1',a3:'#C3A6FF',a4:'#F0C36D',ink:'#0F1420',red:'#F08A80'},
+  pista:{bg:'#111214',panel:'#1C1E22',line:'#34373E',text:'#F6F6F3',muted:'#A6A9B0',a1:'#FFD60A',a2:'#FF4B3E',a3:'#5BC0FF',a4:'#FF9F1C',ink:'#171400',red:'#FF5A4F'},
+  studio:{bg:'#FFFFFF',panel:'#F4F7F5',line:'#D5DFDA',text:'#14231F',muted:'#53655F',a1:'#0F6B55',a2:'#8A6116',a3:'#2C5C94',a4:'#8F5A00',ink:'#FFFFFF',red:'#B3312A'}
 };
 const hexRgb = (h) => [0, 2, 4].map(i => parseInt(String(h).replace('#', '').substr(i, 2), 16));
 const lum = (h) => { const f = (x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }; const c = hexRgb(h); return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
@@ -1536,6 +1541,7 @@ function segnaLette(){
 // sw331-02: i dati di Go si preparano in un filo a parte e possono arrivare un attimo dopo un avviso nuovo
 // o un "Segna lette": per 4 secondi vince quello che la pagina sa già (niente puntino che va e viene)
 let AV_GIRO = -1, AV_GIRO_T = 0;
+let AV_RICHIEDI = 0;
 function unisciAvvisi(nv){
   const ora = Date.now();
   // Go manda un contatore "giro" che sale a ogni cambio della lista: una lista con un giro più basso è vecchia e si scarta
@@ -1546,6 +1552,8 @@ function unisciAvvisi(nv){
   for (const k in AV_TOLTI) if (ora - AV_TOLTI[k] > 4000) delete AV_TOLTI[k];
   const ids = {}; l.forEach(a => { ids[a.id] = 1; });
   const tenuti = (AV.lista || []).filter(a => a && AV_ARRIVI[a.id] && !ids[a.id]);
+  // 3.3.5: tenuto solo per 4 secondi (la lista poteva essere partita prima): poi si richiede, se no una chiamata già risposta restava
+  if (tenuti.length) { clearTimeout(AV_RICHIEDI); AV_RICHIEDI = setTimeout(chiediDati, 4200); }
   let fuori = tenuti.concat(l).filter(a => !AV_TOLTI[a.id]);
   if (ora - AV_LETTE < 4000) fuori = fuori.map(a => a.letto || !AV_LETTE_IDS[a.id] ? a : Object.assign({}, a, {letto: true}));
   return Object.assign({}, nv, {lista: fuori});
@@ -1572,8 +1580,8 @@ function temaInUso(){
   let id = b.tema;
   if (!id) {
     // sw331-06: "Come Tasso" accetta gli stessi temi della finestra e delle icone (index.html, icotema.TemaInUso)
-    const UFF_OK = ['ufficio', 'carta', 'perla', 'grafite', 'bosco', 'prugna', 'petrolio', 'tortora', 'ardesia', 'salvia', 'lavanda'];
-    const GIO_OK = ['tasso', 'aurora', 'lava', 'neon', 'neonrgb', 'oro', 'argento', 'carbonio', 'belva', 'ghiaccio', 'sabbia', 'notte'];
+    const UFF_OK = ['ufficio', 'carta', 'perla', 'grafite', 'bosco', 'prugna', 'petrolio', 'tortora', 'ardesia', 'studio', 'salvia', 'lavanda'];
+    const GIO_OK = ['tasso', 'aurora', 'lava', 'neon', 'neonrgb', 'oro', 'argento', 'carbonio', 'belva', 'ghiaccio', 'sabbia', 'pista', 'notte'];
     id = UFF ? (BOOT.temaUfficio || 'ufficio') : (BOOT.temaTasso || 'tasso');
     if ((UFF ? UFF_OK : GIO_OK).indexOf(id) < 0) id = UFF ? 'ufficio' : 'tasso';
   }
@@ -1764,8 +1772,17 @@ function morph(el, html){
 }
 function morphFigli(a, b){
   const na = Array.from(a.childNodes), nb = Array.from(b.childNodes);
+  const ch = (n) => n && n.nodeType === 1 ? n.dataset.k || '' : '';
   for (let i = 0; i < nb.length; i++) {
-    const x = na[i], y = nb[i];
+    const y = nb[i];
+    // 3.3.5: una riga aggiunta o tolta sopra non rifà quelle sotto (il campo che stai scrivendo, il cursore del volume):
+    // le righe con un nome (data-k) si ritrovano per nome, non per posto
+    if (ch(y) && ch(na[i]) !== ch(y)) {
+      const j = na.findIndex((n, q) => q > i && ch(n) === ch(y) && n.nodeName === y.nodeName);
+      if (j > 0 && !na.slice(i, j).some(n => ch(n) && nb.some((m, q) => q > i && ch(m) === ch(n)))) na.splice(i, j - i).forEach(n => a.removeChild(n));
+      else if (j < 0 && ch(na[i]) && nb.some((m, q) => q > i && ch(m) === ch(na[i]))) { const n = y.cloneNode(true); a.insertBefore(n, na[i]); na.splice(i, 0, n); continue; }
+    }
+    const x = na[i];
     if (!x) { a.appendChild(y.cloneNode(true)); continue; }
     if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName || (x.nodeType === 1 && (x.dataset.k || '') !== (y.dataset.k || ''))) { a.replaceChild(y.cloneNode(true), x); continue; }
     if (x.nodeType === 3) { if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue; continue; }
@@ -2198,6 +2215,10 @@ function sbirciaEvento(ev){
 }
 
 /* ---------- l'isola allargata: un messaggio o il brano nuovo ---------- */
+// 3.3.5: SB_VISTO = l'avviso che l'isola allargata sta mostrando, SB_NUOVO = l'ultimo arrivato. Quando quello mostrato
+// non c'è più l'isola si stringe subito, invece di restare larga fino a 25 secondi con "Nessuna notifica nuova".
+let SB_VISTO = '', SB_NUOVO = '', SB_CHIUSA = 0;
+function sbirciaFinita(){ if (Date.now() - SB_CHIUSA < 1500) return; SB_CHIUSA = Date.now(); call('goDockChiudi'); }
 function disegnaSbircia(){
   if (COSA === 'ev' && EV) {
     // 3.3.1: le facce come in facciaTasso (pulizia fermata = nessuna faccia, "Salvo la clip…" = nessun errore, foto = Flash,
@@ -2211,10 +2232,13 @@ function disegnaSbircia(){
   let h = '';
   const n = avvisiNuovi();
   if (COSA === 'musica' && MUS.titolo) {
-    h = copertina(MUS, 46) + '<div class="tt"><div class="t1"><b>' + esc(MUS.titolo) + '</b></div><div class="t2">' + esc([MUS.artista, daMus(MUS)].filter(Boolean).join(' · ')) + '</div>' + barraTempo(MUS) + '</div>' + comandi(MUS);
+    SB_VISTO = 'musica'; h = copertina(MUS, 46) + '<div class="tt"><div class="t1"><b>' + esc(MUS.titolo) + '</b></div><div class="t2">' + esc([MUS.artista, daMus(MUS)].filter(Boolean).join(' · ')) + '</div>' + barraTempo(MUS) + '</div>' + comandi(MUS);
+  } else if (SB_VISTO === 'musica' && COSA === 'musica') { sbirciaFinita(); return; // 3.3.5: musica finita durante l'avviso del brano
   } else if (n.length) {
     // fin331-12: una chiamata che squilla resta davanti anche se intanto arriva un messaggio
     const a = n.find(x => squillaOra(x, 25)) || n[0], c = sfondoApp(a);
+    if (SB_VISTO && SB_VISTO !== 'musica' && SB_VISTO !== a.id && STATO === 'avviso' && a.id !== SB_NUOVO) { sbirciaFinita(); return; } // la chiamata è stata risposta altrove: non si ripresenta un messaggio vecchio
+    SB_VISTO = a.id;
     // fin331-12: con OBS o simili accesi (a.diretta, da Go) solo il nome dell'app: chi scrive o chiama non va in diretta
     const tit = a.diretta ? '' : a.titolo, chT = a.chiamata && squillaOra(a);
     // 3.3.1 (gra331-02): il nome dell'app tradotto (Collegamento al telefono = Phone Link) e una volta sola
@@ -2225,6 +2249,7 @@ function disegnaSbircia(){
     /* il Tasso fa l'occhiolino accanto al messaggio; data-k con l'id: l'occhiolino riparte a ogni messaggio nuovo (gra331-02) */
     if (fa('tassoVivo')) h += tassoVivo(a.chiamata ? 'chiama' : 'msg', 'tvSb tv').replace('data-k="tv-', 'data-k="tv-' + esc(a.id) + '-');
   } else {
+    if (STATO === 'avviso' && SB_VISTO) { sbirciaFinita(); return; } // 3.3.5: quello che mostrava non c'è più (chiamata risposta altrove)
     h = '<span class="av" style="background:var(--tileb)">' + lin('campana', '') + '</span><div class="tt"><div class="t1"><b>' + esc(_t('Nessuna notifica nuova')) + '</b></div></div>';
   }
   morph($('#sbircia'), h);
@@ -2325,7 +2350,7 @@ function iconaMia(m, cls){
 }
 function coloreNome(s){ let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) % 360; return 'hsl(' + h + ',62%,38%)'; }
 // la campanella dice anche quante notifiche nuove ci sono (per l'Assistente vocale, non solo il pallino rosso)
-const nomeCampana = (n) => n && n.length ? _t('Notifiche, {0} nuove').replace('{0}', n.length) : _t('Notifiche');
+const nomeCampana = (n) => n && n.length === 1 ? _t('Notifiche, 1 nuova') : n && n.length ? _t('Notifiche, {0} nuove').replace('{0}', n.length) : _t('Notifiche');
 function testaIsola(){
   const n = avvisiNuovi();
   let chip = '';
@@ -2590,7 +2615,7 @@ const STRUMENTI = {
     if (VOLERR) h += '<div class="nota">' + esc(_t('Windows non ha dato i volumi delle app.')) + '</div>';
     else if (!VOLUMI) h += '<div class="nota">…</div>';
     else if (!VOLUMI.length) h += '<div class="nota">' + esc(_t('Nessun programma sta suonando.')) + '</div>';
-    else VOLUMI.slice(0, 8).forEach((v, i) => { const p = Math.round(v.vol * 100); h += '<div class="vol" data-voli="' + i + '"><div class="t1">' + esc(v.nome) + (v.gioco ? '<small>' + esc(_t('GIOCO')) + '</small>' : '') + '</div><input type="range" min="0" max="100" step="1" value="' + p + '" data-vol="' + i + '" aria-label="' + esc(_t('Volume') + ' ' + v.nome) + '"><span class="p">' + (v.muto ? esc(_t('muto')) : p + PCT) + '</span></div>'; });
+    else VOLUMI.slice(0, 8).forEach((v, i, tt) => { const p = Math.round(v.vol * 100); h += '<div class="vol" data-k="vol-' + esc(v.nome) + '-' + tt.slice(0, i).filter(z => z.nome === v.nome).length + '" data-voli="' + i + '"><div class="t1">' + esc(v.nome) + (v.gioco ? '<small>' + esc(_t('GIOCO')) + '</small>' : '') + '</div><input type="range" min="0" max="100" step="1" value="' + p + '" data-vol="' + i + '" aria-label="' + esc(_t('Volume') + ' ' + v.nome) + '"><span class="p">' + (v.muto ? esc(_t('muto')) : p + PCT) + '</span></div>'; });
     return h + '</div>';
   },
   // Cuffie o casse: l'uscita audio di Windows con un clic (quella accesa è evidenziata)
@@ -2643,8 +2668,8 @@ const STRUMENTI = {
   promemoria: () => {
     const l = IMP.promemoria || [];
     let h = '<div class="sez">' + esc(_t('Promemoria')) + '</div><div class="blocco">';
-    l.forEach(x => { h += '<div class="opz">' + lin('campanella', 'ico') + '<div class="tt"><div class="t1">' + esc(x.testo) + '</div><div class="t2">' + esc(oraDi(x.ora) + (new Date(x.ora * 1000).toDateString() !== new Date().toDateString() ? ' · ' + giornoDi(x.ora) : '')) + '</div></div><button class="x" data-memotogli="' + x.id + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
-    if (l.length < 20) h += '<div class="opz campo"><input type="text" id="memoTesto" autocomplete="off" maxlength="120" placeholder="' + esc(_t('Cosa ricordarti?')) + '" aria-label="' + esc(_t('Cosa ricordarti?')) + '"><input type="time" id="memoOra" aria-label="' + esc(_t('Ora')) + '"><button class="btn acc" data-memo="1">' + esc(_t('Aggiungi')) + '</button></div>';
+    l.forEach(x => { h += '<div class="opz" data-k="memo-' + esc(x.id) + '">' + lin('campanella', 'ico') + '<div class="tt"><div class="t1">' + esc(x.testo) + '</div><div class="t2">' + esc(oraDi(x.ora) + (new Date(x.ora * 1000).toDateString() !== new Date().toDateString() ? ' · ' + giornoDi(x.ora) : '')) + '</div></div><button class="x" data-memotogli="' + x.id + '" aria-label="' + esc(_t('Togli')) + '" title="' + esc(_t('Togli')) + '">' + lin('x', '') + '</button></div>'; });
+    if (l.length < 20) h += '<div class="opz campo" data-k="memoCampo"><input type="text" id="memoTesto" autocomplete="off" maxlength="120" placeholder="' + esc(_t('Cosa ricordarti?')) + '" aria-label="' + esc(_t('Cosa ricordarti?')) + '"><input type="time" id="memoOra" aria-label="' + esc(_t('Ora')) + '"><button class="btn acc" data-memo="1">' + esc(_t('Aggiungi')) + '</button></div>';
     return h + '</div>';
   },
   appunti: () => {
@@ -3670,16 +3695,31 @@ function apriVista(v){
   }
 }
 async function salvaImp(f){
-  const im = JSON.parse(JSON.stringify(IMP)), prima = JSON.stringify([barra().colore, IMP.profili]); f(im); IMP = im;
+  const era = IMP, im = JSON.parse(JSON.stringify(IMP)), prima = JSON.stringify([barra().colore, IMP.profili]); f(im); IMP = im;
   // il colore mandato da Go (profilo del gioco) resta, se non cambi proprio il colore o i profili: niente lampi
   if (JSON.stringify([barra().colore, IMP.profili]) !== prima) COLORE_ORA = null;
   applicaTema(); disegnaTutto(); misura();
-  const r = await call('goDockImposta', JSON.stringify(im)); if (r && r !== 'ok') msg(r);
+  const r = await call('goDockImposta', JSON.stringify(im)); 
+  // 3.3.5: non salvata: la scelta torna com'era e lo dico
+  if (r !== 'ok') { if (IMP === im) { IMP = era; applicaTema(); disegnaTutto(); misura(); } msg(r || _t('Non sono riuscito a salvare.')); }
 }
+// 3.3.5: il secondo clic di un doppio clic non preme il pulsante comparso in quel momento nello stesso punto (una
+// domanda, una pagina nuova). Se il pulsante è ancora quello (volume, più, meno, frecce) il clic vale.
+{ let primo = null;
+  const cosa = (e) => { const t = e.target.closest && e.target.closest('button,a,label,summary,input,select,[role="button"],[role="switch"],[role="tab"]'); return t && t.tagName === 'INPUT' && t.labels && t.labels[0] || t; };
+  const firma = (t) => t ? [t.tagName, t.id, t.textContent, ...[...t.attributes].filter(a => /^(data-|aria-label$)/.test(a.name)).map(a => a.value)].join('|') : '';
+  window.addEventListener('click', (e) => {
+    const t = cosa(e);
+    if (e.detail > 1 && primo && t && t !== primo.t && Math.abs(e.clientX - primo.x) < 7 && Math.abs(e.clientY - primo.y) < 7 && firma(t) !== primo.f) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (e.detail > 0) primo = {t, f: firma(t), x: e.clientX, y: e.clientY};
+  }, true); }
 $('#isola').addEventListener('click', (e) => {
   if (Date.now() - NOCLIC < 500) return;
   const t = e.target.closest('button,[data-apri]'); if (!t) return;
   const d = t.dataset;
+  // 3.3.5: il secondo clic di un doppio clic non rifà la stessa cosa al contrario (Boost acceso e rispento, cronometro
+  // partito e fermato) e non toglie anche la riga che ha preso il posto di quella appena tolta
+  if (e.detail > 1 && (d.az || d.togliMia !== undefined || d.memotogli || d.togli || d.pann || d.crono || d.mic || d.sordo)) return;
   if (d.modo) { scegliModo(d.modo); return; }
   if (d.scheda) { SCHEDA[UFF ? 'u' : 'g'] = d.scheda; disegnaGrande(); misura(); const c = $('#grande .corpo'); if (c) { c.scrollTop = 0; c.classList.remove('entra'); void c.offsetWidth; c.classList.add('entra'); } return; }
   if (d.giropt !== undefined) { const w = t.closest('.giostra'), r = w && w.querySelector('.gratisG'); if (r) { giroUltimo = Date.now(); const max = r.scrollWidth - r.clientWidth; r.scrollTo({left: Math.min(max, (+d.giropt) * giroPasso(r)), behavior: pocoMoto() ? 'auto' : 'smooth'}); } return; }
@@ -3712,11 +3752,11 @@ $('#isola').addEventListener('click', (e) => {
   if (d.libgioco) { LIB_DA = 'lib'; LIB_SC = ($('#grande .corpo') || {}).scrollTop || 0; LIBG = d.libgioco; apriVista('libgioco'); return; }
   if (d.boostgioca) { const id = d.boostgioca;
     if (BG && !BG.fine) { if (BG.id !== id) msg(_t('Un attimo, sto ancora finendo.')); return; }
-    BG = {id, passi: [], fine: false}; disegnaGrande(); misura();
+    const mio = BG = {id, passi: [], fine: false}; disegnaGrande(); misura(); // 3.3.5: "mio": riprovando, l'attesa della volta prima non tocca questa
     // ogni risposta che non è "ok" (anche vuota o "busy") rimette i tasti e lo dice
-    call('goDockAzione', 'boostGioca', id).then(r => { if (r !== 'ok' && BG && BG.id === id) { BG = null; disegnaGrande(); misura(); msg(r === 'busy' ? _t('Un attimo, sto ancora finendo.') : r ? r : _t('Tasso non ha risposto: riprova.')); } });
+    call('goDockAzione', 'boostGioca', id).then(r => { if (r !== 'ok' && BG === mio) { BG = null; disegnaGrande(); misura(); msg(r === 'busy' ? _t('Un attimo, sto ancora finendo.') : r ? r : _t('Tasso non ha risposto: riprova.')); } });
     // Go non manda più niente (errore interno): dopo 90 s si dice il vero e si può riprovare
-    setTimeout(() => { if (BG && BG.id === id && !BG.fine) { BG.fine = true; BG.errore = _t('Tasso non ha risposto: riprova.'); disegnaGrande(); misura(); } }, 90000);
+    setTimeout(() => { if (BG === mio && !BG.fine) { BG.fine = true; BG.errore = _t('Tasso non ha risposto: riprova.'); disegnaGrande(); misura(); } }, 90000);
     return; }
   if (d.apriapp) { azione('apriApp', d.apriapp); return; }
   if (d.ene !== undefined) { const [v, r, m] = d.ene.split('|'); if (m !== '') cambiaEnergia(v, r === '1', Number(m)); return; }
@@ -3755,7 +3795,7 @@ $('#isola').addEventListener('click', (e) => {
     azione('promemoria', JSON.stringify({testo: tx.trim(), ora: Math.floor(q.getTime() / 1000)})).finally(() => { memoInvio = false; }).then(r => {
       // correzioni-5 (island-A ⚪): col disco pieno il promemoria c'è lo stesso (fino al riavvio) e azione() lo ha
       // già detto: i campi si svuotano anche qui, se no un secondo "Aggiungi" ne crea uno uguale
-      const discoPieno = r === _t('Non riesco a salvare la scelta: il disco è pieno. Libera spazio e riprova.');
+      const discoPieno = r === _t('Non riesco a salvare la scelta: un altro programma tiene occupato il file di Tasso, oppure il disco è pieno. Riprova tra poco.');
       if (r !== 'ok' && !discoPieno) return;
       for (const id of ['#memoTesto', '#memoOra']) { const c = $(id); if (c) { c.value = ''; c.blur(); } }
       if (r === 'ok') msg('Promemoria aggiunto');
@@ -3774,7 +3814,7 @@ $('#isola').addEventListener('click', (e) => {
   if (d.copiatr !== undefined) { const t = AP_VISTI[+d.copiatr], tr = TRAD[t]; if (tr && tr.testo) azione('copia', tr.testo).then(r => { if (r === 'ok') msg('Copiato'); }); return; }
   if (d.calc) { tastoCalc(d.calc); disegnaGrande(); return; }
   if (d.cerca) { const n = (($('#cittaIn') || {}).value || '').trim(); if (n.length < 2) { msg('Scrivi almeno 2 lettere della città.'); return; } call('goDockCitta', n).then(r => { CITTE = r && r.lista ? r.lista : (r && r.errore ? {errore: _t('Non trovo la città adesso.')} : []); disegnaGrande(); misura(); }); return; }
-  if (d.citta !== undefined) { const c = (CITTE || [])[+d.citta]; if (!c) return; CITTE = null; METEO = null; meteoT = 0; meteoN++; meteoAttendi = true; salvaImp(im => { im.widget = (im.widget || []).map(w => w.tipo === 'meteo' ? {tipo:'meteo', citta: c.nome, lat: c.lat, lon: c.lon} : w); }).finally(() => { meteoAttendi = false; caricaMeteo(); }); return; }
+  if (d.citta !== undefined) { const c = (CITTE || [])[+d.citta]; if (!c) return; CITTE = null; METEO = null; meteoT = 0; meteoN++; meteoAttendi = true; salvaImp(im => { const nuovo = {tipo:'meteo', citta: c.nome, lat: c.lat, lon: c.lon}, l = im.widget || []; im.widget = l.some(w => w.tipo === 'meteo') ? l.map(w => w.tipo === 'meteo' ? nuovo : w) : l.concat([nuovo]); /* 3.3.5: Meteo in un pannello tuo senza lo strumento acceso: la città si salva lo stesso */ }).finally(() => { meteoAttendi = false; caricaMeteo(); }); return; }
   if (d.tassoFila) { const id = d.tassoFila; const rimetti = tassoTolto(id);
     if (rimetti && MIE.length >= postiMie()) { msg('L\'isola è piena: togli un\'app per fare posto.'); return; }
     salvaImp(im => { const l = (im.tassoTolti || []).filter(x => x !== id); if (!rimetti) l.push(id); im.tassoTolti = l; }); return; }
@@ -3837,6 +3877,7 @@ $('#isola').addEventListener('input', (e) => {
   const t = e.target;
   ultimoTasto = Date.now();
   if (t.dataset.vol !== undefined) { const s = t.parentNode.querySelector('.p'); if (s) s.textContent = t.value + PCT; }
+  else if (t.id === 'mirMis') { const s = $('#mirMisV'); if (s) s.textContent = t.value + ' px'; } // 3.3.5: il numero segue il dito
   else if (t.id === 'noteTa') {
     clearTimeout(noteT);
     noteT = setTimeout(() => { IMP.note = t.value; call('goDockImposta', JSON.stringify(IMP)).then(r => { if (r && r !== 'ok') msg(r); }); }, 700);
@@ -4291,6 +4332,7 @@ function disegnaTutto(){
   colori();
   if (STATO === 'aperto') disegnaGrande();
   else if (STATO === 'avviso') disegnaSbircia();
+  if (STATO !== 'avviso') SB_VISTO = '';
   disegnaPiccola();
 }
 function spingi(k, v, volte){ const a = STORIA[k], x = typeof v === 'number' && isFinite(v) && v > 0 ? v : null; for (let i = 0; i < (volte || 1); i++) a.push(x); while (a.length > 60) a.shift(); }
@@ -4431,7 +4473,7 @@ window.dock = {
     // la pagina fa lo stesso subito (prima per qualche secondo c'erano due card uguali, sw331-02 e sw331-10)
     const doppio = (x) => x && x.id !== a.id && x.app === a.app && x.nomeApp === a.nomeApp && (x.titolo || '') === (a.titolo || '') && (x.testo || '') === (a.testo || '') && Math.abs((x.ora || 0) - (a.ora || 0)) <= 1800;
     AV.lista = [a].concat((AV.lista || []).filter(x => x && x.id !== a.id && !doppio(x)));
-    AV_ARRIVI[a.id] = Date.now();
+    AV_ARRIVI[a.id] = Date.now(); SB_NUOVO = a.id;
     disegnaTutto(); misura();
     if (nuovo && Date.now() / 1000 - (a.ora || 0) < 120) serpeMessaggio(a);
   },
@@ -4491,7 +4533,7 @@ setInterval(() => {
   // anche le uscite: cuffie staccate o accese mentre l'isola è aperta (caricaUscite segna USCT)
   if ((s.indexOf('uscita') >= 0 || vert()) && !USCCARICA && Date.now() - USCT > 5000) caricaUscite();
   // si rilegge ogni 5 s; dopo un errore (cuffie staccate, Windows lento) si riprova, così il microfono torna da solo
-  if (s.indexOf('micro') >= 0 && (typeof MIC === 'boolean' || MIC === 'errore') && !MICCARICA) {
+  if ((s.indexOf('micro') >= 0 || s.indexOf('eroeRiunione') >= 0 || s.indexOf('eroeDiscord') >= 0 || vert()) && (typeof MIC === 'boolean' || MIC === 'errore') && !MICCARICA) {
     MICCARICA = true;
     call('goDockMicro', 'stato').then(r => {
       const ok = r && r.errore === undefined && r.muto !== undefined;

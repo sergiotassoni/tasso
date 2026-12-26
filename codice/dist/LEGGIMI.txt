@@ -1,4 +1,4 @@
-TASSO 3.3.4
+TASSO 3.3.5
 Pulisce, ripara e spinge il tuo PC. In un clic.
 =================================================
 
@@ -22,7 +22,7 @@ Aggiornamenti di Tasso e premi "Aggiorna ora". Oppure scarica Tasso.zip
 SERVE
 - Windows 10 o Windows 11 a 64 bit.
 - Microsoft Edge WebView2: è già dentro Windows 11 e quasi tutti i Windows 10.
-  Se manca, Tasso apre da solo la pagina ufficiale Microsoft per installarlo.
+  Se manca, Tasso te lo dice: premi OK e si apre la pagina ufficiale Microsoft per installarlo.
 
 SPEGNERE TASSO
 In basso a sinistra c'è il pulsante "Tasso è acceso". Cliccalo per spegnerlo:
@@ -41,6 +41,13 @@ DOVE SALVA LE SUE COSE
 Il manuale completo, con le spiegazioni passo passo, è nel file Manuale_Tasso.pdf.
 L'elenco rapido delle funzioni è nel file INDICE.txt e dentro Tasso,
 alla voce "Info e indice".
+
+------------------------------------------------------------
+NOVITÀ DELLA 3.3.5
+------------------------------------------------------------
+- Correzioni e miglioramenti di stabilità.
+- Due aspetti nuovi: Pista per Gaming e Studio per Ufficio.
+- Tasso Zip 1.3.8 e Tasso PDF 1.1.8 nello stesso installatore.
 
 ------------------------------------------------------------
 NOVITÀ DELLA 3.3.4

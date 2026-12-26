@@ -10,6 +10,14 @@ import (
 )
 
 // richiesta fatta da un indirizzo della rete di casa, con il cookie k (se c'è)
+// qrOra: il QR di adesso, come lo mostra la pagina Telecomando (3.3.5: quello già usato vale solo per lo stesso telefono).
+func (p *prova) qrOra() string {
+	p.s.CodiceVisibile(true)
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	return p.s.chiave
+}
+
 func (p *prova) daIP(t *testing.T, metodo, u, ip, k string) *httptest.ResponseRecorder {
 	t.Helper()
 	var body *strings.Reader
@@ -62,7 +70,7 @@ func TestLottoGStessaRete(t *testing.T) {
 	if w := p.daIP(t, "GET", "/?k="+p.qr, "10.9.9.9", ""); w.Code != http.StatusForbidden {
 		t.Fatalf("da un'altra rete privata: %d", w.Code)
 	}
-	if w := p.daIP(t, "GET", "/?k="+p.qr, "192.168.1.50", ""); w.Code != http.StatusOK {
+	if w := p.daIP(t, "GET", "/?k="+p.qrOra(), "192.168.1.50", ""); w.Code != http.StatusOK {
 		t.Fatalf("dalla rete di casa: %d", w.Code)
 	}
 }
@@ -104,7 +112,7 @@ func TestLottoGScadenza30Giorni(t *testing.T) {
 		}
 	}
 	// col QR si rientra
-	if w := p.daIP(t, "GET", "/?k="+p.qr, "192.168.1.50", ""); w.Code != 200 {
+	if w := p.daIP(t, "GET", "/?k="+p.qrOra(), "192.168.1.50", ""); w.Code != 200 {
 		t.Fatalf("rientro col QR: %d", w.Code)
 	}
 }
@@ -254,3 +262,34 @@ func (a indFinto) String() string  { return string(a) }
 
 func (c *connFinta) RemoteAddr() net.Addr { return indFinto(c.ip) }
 func (c *connFinta) Close() error         { c.chiusa = true; return c.Conn.Close() }
+
+// 3.3.4: per 2 minuti il QR appena usato vale solo per il telefono che l'ha usato; un secondo telefono
+// con lo stesso QR resta fuori (senza bruciare i tentativi) ed entra col QR nuovo.
+func TestQRUsatoSoloStessoTelefono(t *testing.T) {
+	p := nuovoProva(t)
+	p.s.mu.Lock()
+	qr := p.s.chiave
+	p.s.qrVistoAt = time.Now()
+	p.s.mu.Unlock()
+	if w := p.daIP(t, "GET", "/?k="+qr, "192.168.1.50", ""); w.Code != http.StatusOK {
+		t.Fatalf("primo telefono: %d", w.Code)
+	}
+	if w := p.daIP(t, "GET", "/?k="+qr, "192.168.1.50", ""); w.Code != http.StatusOK {
+		t.Fatalf("stesso telefono, seconda apertura: %d", w.Code)
+	}
+	prima := len(p.s.Dispositivi())
+	for i := 0; i < 8; i++ {
+		if w := p.daIP(t, "GET", "/?k="+qr, "192.168.1.51", ""); w.Code == http.StatusOK {
+			t.Fatal("un secondo telefono entra col QR già usato")
+		}
+	}
+	if n := len(p.s.Dispositivi()); n != prima || p.s.lim.Bloccato("192.168.1.51") {
+		t.Fatalf("dispositivi %d (prima %d), bloccato %v", n, prima, p.s.lim.Bloccato("192.168.1.51"))
+	}
+	p.s.mu.Lock()
+	nuovo := p.s.chiave
+	p.s.mu.Unlock()
+	if w := p.daIP(t, "GET", "/?k="+nuovo, "192.168.1.51", ""); w.Code != http.StatusOK {
+		t.Fatalf("secondo telefono col QR nuovo: %d", w.Code)
+	}
+}

@@ -120,7 +120,7 @@ def cover(c, doc):
     c.drawCentredString(W / 2, H / 2 - 57 * mm, 'Cleans, repairs and boosts your PC. In one click.')
     c.setFont('Pop', 9)
     c.setFillColor(colors.HexColor('#8B91A7'))
-    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.4  ·  Windows 10 and 11  ·  2026')
+    c.drawCentredString(W / 2, 18 * mm, 'Version 3.3.5  ·  Windows 10 and 11  ·  2026')
     c.restoreState()
 
 
@@ -140,7 +140,7 @@ def page(c, doc):
 
 
 doc = BaseDocTemplate(OUT, pagesize=A4, leftMargin=M, rightMargin=M, topMargin=18 * mm, bottomMargin=17 * mm,
-                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.4 manual')
+                      title="Tasso - User manual", author='Tasso', subject='Tasso 3.3.5 manual')
 frame = Frame(M, 17 * mm, W - 2 * M, H - 35 * mm, id='f', leftPadding=0, rightPadding=0, topPadding=0, bottomPadding=0)
 doc.addPageTemplates([PageTemplate(id='cover', frames=[frame], onPage=cover), PageTemplate(id='body', frames=[frame], onPage=page)])
 
@@ -269,7 +269,7 @@ UFFICIO = [
     ('Time, OneDrive, accounts & security', [
         ('of_time', 'The time is wrong (and websites show errors)', 'Sets the correct time from the internet. With the wrong time, websites say "connection is not private" and VPN and Office can\'t connect.'),
         ('of_onedrive', "OneDrive isn't syncing", 'Does the official OneDrive "reset": it restarts and checks all your files again. No files are deleted, either on the PC or online.'),
-        ('of_onedrive_space', 'Free up space with OneDrive', "OneDrive files you haven't changed in 60 days stay online and stop taking up disk space. You can still see them, and they download again when you open them (needs internet)."),
+        ('of_onedrive_space', 'Free up space with OneDrive', "OneDrive files you haven't changed in 60 days stay online and stop taking up disk space. You can still see them, and they download again when you open them (needs internet). Only files over 1 MB, up to 5,000 at a time."),
         ('of_onedrive_conflict', "OneDrive has duplicate files with the PC's name", 'Finds the copies OneDrive creates when the same file is changed in two places (e.g. "Offer-OFFICEPC.docx") and lists them in a file, so you choose which one to keep. It doesn\'t delete anything. Checks and explains.'),
         ('of_suspicious', 'Check for suspicious programs', 'Runs a quick scan with the Windows antivirus and looks for unsigned programs that start by themselves from unusual folders. It tells you what to look at and never deletes anything by itself.'),
         ('of_activation', 'The "Activate Windows" message shows up', "Checks if Windows is activated and with what license, and explains what to do. Tasso doesn't and never will use pirate programs to activate. Checks and explains."),
@@ -340,7 +340,7 @@ def tableS(rows, widths, head_bg=INK, insieme=()):
 
 
 # Meeting mode: the true text (High performance only if the PC allows it)
-RIUNIONE = ('Meeting mode', 'Press it before a call: no Windows notifications, OneDrive and Windows updates paused and, if the PC allows it, full power (High performance). Tasso writes what it managed to change. With Tasso open it turns itself off 3 minutes after the call ends (after 4 hours at most) and puts everything back. Press again to turn it off right away.')
+RIUNIONE = ('Meeting mode', 'Press it before a call: no Windows notifications, OneDrive and Windows updates paused and, if the PC allows it, full power (High performance). Tasso writes what it managed to change. With Tasso open it turns itself off 10 minutes after the call ends (after 4 hours at most) and puts everything back. Press again to turn it off right away.')
 
 # Contents
 S += [P('Contents', 'h1'), Spacer(1, 4)]
@@ -419,7 +419,7 @@ S += bullets(['switches to <b>Gaming</b> mode (power plan at maximum, Windows Ga
               'gently closes sync and chat programs left open <b>in the background, with no window</b> (such as OneDrive, Dropbox, Teams, Zoom). It never closes Discord, OBS and streaming programs, Spotify, Steam and other launchers, browsers or anything with an open window. In <b>What the Boost closes</b> you can mark programs to always leave open;',
               'gives a lower priority to known background programs (sync, launchers, updaters) and takes back the memory they don\'t use; pauses <b>Windows Search</b>. It does not touch the game\'s priority: Windows already handles it well.'])
 S += [P('Right after you turn it on, the Boost card shows <b>what it really did</b>, with the real figures (for example "Memory freed: 312 MB", "3 background programs slowed down", "Windows Search paused"). If there was nothing to change you read "Boost on: the PC was already set up". While it is on you see for how many minutes.')]
-S += [P('<b>Test Boost</b>: with the game open it measures 60 seconds without and 60 seconds with the Boost and tells you in one sentence how it went: "Boost helps", "No measurable difference" or "With this game the Boost doesn\'t help: better to play without it". The real numbers are under <b>Details</b>.')]
+S += [P('<b>Test Boost</b>: with the game open it takes four 45-second measurements, two without and two with the Boost (about 4 minutes in all), and tells you in one sentence how it went: "Boost helps", "No measurable difference" or "With this game the Boost doesn\'t help: better to play without it". The real numbers are under <b>Details</b>.')]
 S += [P('With Boost on, <b>after two minutes of play</b> Tasso measures FPS (average FPS, drops and stutters) with Intel PresentMon, from outside, without going inside the game. Boost <b>turns itself off after 30 minutes with no games open</b>; <b>Put it back</b> turns it off right away: the previous mode comes back and the closed programs reopen. With <b>Auto Boost</b> (Tasso settings) it starts by itself when you open a game.')]
 S += [box('Honestly', ['Boost does not promise more FPS: on many PCs the game already runs at its best. It helps mostly on PCs with many programs open. It does not add power your PC doesn\'t have: it gets it ready and then puts everything back. With <b>Test Boost</b> you measure it in your own game.'], AMBER, AMBER_BG)]
 S += [P('<b>The Games page</b>', 'h2')]
@@ -436,14 +436,14 @@ S += [P('<b>Game translation (Beta)</b>', 'h2'),
 S += [P('<b>Other tools</b>', 'h2')]
 S += bullets(['<b>FPS</b>: you see them in the island and in Tasso while you play. Tasso reads them from outside, without going inside the game.',
               '<b>In-game overlay</b>: small, transparent text in a corner (CPU, graphics card, temperatures, RAM, time). <b>Ctrl+Shift+F12</b> shows or hides it. It shows in windowed or "borderless fullscreen" games.',
-              '<b>Autoclicker</b>: clicks for you every so many milliseconds, seconds or minutes. <b>F6</b> starts and stops it, <b>Esc</b> always stops it; it also stops if the window in front changes.',
+              '<b>Autoclicker</b>: clicks for you every so many milliseconds, seconds or minutes. First press <b>Get autoclick ready</b>, then <b>Ctrl+F6</b> starts and stops it, <b>Esc</b> always stops it; it also stops if the window in front changes.',
               '<b>Optimize before playing</b>: <b>Find heavy programs</b>, choose what to close, then <b>Optimize and play</b>; when you finish, <b>Match over: put everything back</b>.',
               '<b>Settings one by one</b>: the gaming commands, each with what it does and whether there are risks. Turned off, they go back to how they were before Tasso.'])
 S += [box('Autoclicker and online games', ['In online games (including Minecraft servers and Roblox games) autoclickers are often forbidden and can get you banned. Use it in single-player games or where it is allowed.'], AMBER, AMBER_BG)]
 
 # 4 Optimize everything
 S += chapter(4, 'Optimize everything', 'one button')
-S += steps(['<b>First measurement</b>: Tasso measures the PC (in Gaming with its own test scene, in Office the PC start-up time and the opening of everyday programs) and runs the full PC score. It takes about 1-2 minutes. Close games and the browser and save your open work: the measurement comes out fairer.',
+S += steps(['<b>First measurement</b>: Tasso measures the PC (in Gaming with its own test scene, in Office the PC start-up time) and runs the full PC score. It takes about 1-2 minutes. Close games and the browser and save your open work: the measurement comes out fairer.',
             'Tasso <b>sets up Windows</b> for gaming (Gaming) or for work (Office), only with safe settings you can undo. It shows them one by one, including the ones already fine.',
             '<b>Before and after</b>: it runs the same tests again, so you see the real difference, and gives you the <b>card</b> with the result, to copy or save as an image.'])
 S += [P('Every change can be undone, one at a time or all together. Startup apps are only suggested: you decide which to remove. The test scene only compares before and after: it is not the FPS of your games.', 'p')]
@@ -461,9 +461,9 @@ S += [P('Each cleanup also does everything in the ones before it. From Medium up
 S += [P('<b>Before starting</b>', 'h2')]
 S += bullets(['Tasso shows the steps and how much there is to free up. Save your work and close the browsers: open programs are skipped.',
               '<b>When it\'s done</b>: choose <b>Leave the PC on</b>, <b>Restart the PC</b> or <b>Shut down the PC</b>. Before restarting or shutting down, Tasso warns you for 60 seconds. With <b>Update Windows too</b>, updates are done last.',
-              'During the cleanup you see the bar, the space freed, the time left and the details. <b>Stop</b> halts Tasso at the end of the current step.'])
+              'During the cleanup you see the bar, the space freed, the time left and the details. <b>Stop</b> halts Tasso right away: the current step is left half done, and you can run it again whenever you want.'])
 S += [P('<b>Scheduled cleanup</b>', 'h2'),
-      P('On the Clean up page: choose day, time, level and frequency (every week or every 2 weeks). If the PC is off at that time, it runs as soon as you turn it back on; Tasso opens minimized and closes again at the end. On battery it postpones the longest jobs. It waits until you close the game or end the call. Deep and Extreme also update drivers and Windows: if a restart is needed, Tasso doesn\'t do it by itself, it tells you.')]
+      P('On the Clean up page: choose day, time, level and frequency (every week or every 2 weeks). If the PC is off at that time, it runs as soon as you turn it back on; Tasso opens minimized and closes again at the end. On battery it postpones the longest jobs. It waits until you close the game or end the call, for 4 hours at most: after that it skips it and runs it next time. Deep and Extreme also update drivers and Windows: if a restart is needed, Tasso doesn\'t do it by itself, it tells you.')]
 S += [box('PC score', ['In about 25 seconds it measures processor, graphics card, RAM, disk and how light Windows is. Each score goes from 1 to 100 (70 is an average gaming PC of today), then the total score and the band: under 40 slow PC, 40-59 everyday PC, 60-79 good PC, 80-94 fast PC, 95 and up top. With <b>Measure automatically before and after every cleanup</b> you see what changed. Honestly: a cleanup mostly improves how light Windows is; component speed barely changes.'], GREEN, GREEN_BG)]
 S += [P('<b>One step at a time</b>: cleanups and repairs one by one, to start whenever you want (in Gaming with Show all features on).', 'small')]
 
@@ -587,7 +587,7 @@ faq = [
     ('Does it slow down the PC while I play?', 'Very little. While you play, Tasso only reads the numbers it shows and does no cleanups or updates. With Boost, only temperature and drive health alerts arrive.'),
     ('If I turn off the PC, do the settings go back?', 'No. They stay as Tasso set them. They go back only if you ask, from <b>Tasso settings &gt; Undo</b> or by turning Tasso off with "Turn off and restore everything as it was".'),
     ('How does Tasso update?', 'By itself, if <b>Update Tasso automatically</b> is on (it warns you first). Or in <b>Tasso settings &gt; Tasso updates</b>: <b>Check for updates</b> and <b>Update now</b>. Tasso checks the file\'s fingerprint and signature before using it. Your settings stay.'),
-    ('Where does it save its stuff?', 'In the <b>%LOCALAPPDATA%\\Tasso</b> folder: settings, logs of every cleanup and the encrypted Vault. The program and its tools (for example PresentMon) are in <b>Program Files\\Tasso</b>; the registry copies made before changes are in <b>Documents &gt; Tasso - copie di sicurezza</b>.'),
+    ('Where does it save its stuff?', 'In the <b>%LOCALAPPDATA%\\Tasso</b> folder: settings, logs of every cleanup and the encrypted Vault. The program and its tools (for example PresentMon) are in <b>Program Files\\Tasso</b>; the registry copies made before changes are in the <b>backup-registro</b> and <b>backup</b> folders inside %LOCALAPPDATA%\\Tasso. To go back, use Settings &gt; Undo.'),
     ('A cleanup takes a long time: is that normal?', 'Yes for Deep and Extreme: Windows updates, repair and defragmentation can take time. If a step hangs too long, Tasso skips it and moves on.'),
     ('A white window or a message about WebView2 appears.', 'A free Microsoft component is missing: agree to open the official page, install it, then reopen Tasso.'),
     ('Can I use the PC from my phone?', 'Yes, with <b>Tasso Remote</b> (new in 3.3.2). You find it in the menu on the left, under <b>Settings &gt; Remote</b>: it is off until you turn it on and it only works with Tasso open with administrator permissions. When it is on, Tasso shows a QR code: scan it with your phone camera (on the same Wi-Fi network) and you see the PC screen live, and you touch it with your fingers; there are also a mouse, a keyboard, a remote for Netflix and YouTube and Tasso\'s buttons. Every phone has its own key: <b>Disconnect</b> logs it out at once and changes the QR code (it can only come back by scanning the new QR code or typing the 6-digit code), <b>Disconnect all</b> logs everyone out and changes the QR code. At most 8 devices. If the PC has several screens, at the top of the phone you choose which one to see and use. Don\'t show the QR code live or in photos: it is like a key.'),
@@ -596,7 +596,7 @@ faq = [
 ]
 for q, a in faq:
     S += [KeepTogether([P('<b>%s</b>' % q, 'p'), P(a, 'p'), Spacer(1, 2)])]
-S += [Spacer(1, 10), P('Tasso 3.3.4', 'small')]
+S += [Spacer(1, 10), P('Tasso 3.3.5', 'small')]
 
 # GR-04 (3.3.2): prima di ogni titolo h2 almeno 30 mm liberi, se no si va alla pagina dopo (con una tabella
 # subito sotto keepWithNext da solo non basta: il titolo restava l'ultima riga della pagina).

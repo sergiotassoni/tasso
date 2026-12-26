@@ -192,8 +192,8 @@ Say 'Nei giochi controlla anche che nelle opzioni video la frequenza sia la più
 `)},
 	{ID: "fix_game_gpuswitch", Name: "Il portatile usa la scheda video sbagliata", Desc: "Sui portatili con due schede video (Intel o AMD integrata più NVIDIA o AMD dedicata) controlla quale usano i giochi, se lo schermo è collegato a quella giusta e se il PC risparmia energia. Ti dice come fissare la scheda potente per ogni gioco.", Level: 0, Minutes: 0.1, Timeout: time.Minute, Script: ofs2(`
 $v = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | Where-Object { $_.Name -notmatch 'Basic Display|Microsoft Remote|Virtual|Parsec|Meta' })
-$dedicated = @($v | Where-Object { $_.Name -match 'NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Arc(\(TM\))? [AB]\d' })
-$integrated = @($v | Where-Object { $_.Name -match 'Intel\(R\) (UHD|HD|Iris)|Intel.*Graphics|Radeon\(TM\) Graphics|Radeon Graphics|Radeon Vega' -and $_.Name -notmatch 'Arc(\(TM\))? [AB]\d' })
+$dedicated = @($v | Where-Object { $_.Name -match 'NVIDIA|GeForce|RTX|GTX|Radeon RX|Radeon Pro|Arc(\(TM\))? [AB]\d' -and $_.Name -notmatch 'Radeon(\(TM\))? RX Vega \d{1,2} Graphics' })
+$integrated = @($v | Where-Object { $_.Name -match 'Intel\(R\) (UHD|HD|Iris)|Intel.*Graphics|Radeon\(TM\) Graphics|Radeon Graphics|Radeon Vega|Radeon(\(TM\))? \d{3}M\b|Radeon(\(TM\))? RX Vega \d{1,2} Graphics|Radeon\(TM\) Vega' -and $_.Name -notmatch 'Arc(\(TM\))? [AB]\d' })
 foreach ($g in $v) { Say ('Scheda video trovata: ' + $g.Name + $(if ($g.Status -ne 'OK') { ' (stato: ' + $g.Status + ')' } else { '' })) }
 if (-not $dedicated.Count) { Say 'Non trovo una scheda video dedicata (NVIDIA o AMD). Se il portatile ne ha una, forse è spenta o senza driver: aggiorna i driver da Risolvi un problema > "Driver di tutto il PC" o dal sito del produttore.'; return }
 if (-not $integrated.Count) { Say 'C''è solo la scheda video potente: i giochi usano già quella.'; return }
@@ -297,7 +297,7 @@ if ($TassoAdmin) {
   # 3.3.3 (G6-7): con un tempo massimo, poi rileggo lo stato
   [void](Restart-ServiceLimited @('Audiosrv') 30)
   $au = Get-Service -Name Audiosrv -ErrorAction SilentlyContinue
-  if ($au -and [string]$au.Status -eq 'Running') { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.' }
+  if ($au -and [string]$au.Status -eq 'Running') { Say 'Servizio audio di Windows: attivo.' } else { Say 'ATTENZIONE: il servizio audio non è partito. Prova a riavviare il PC.'; [Console]::Out.WriteLine('FAILED') }
 } else { Say 'L''audio di Windows lo può riavviare solo un amministratore: prova a staccare e riattaccare il dispositivo, o riavvia il PC.' }
 $usb = Get-PowerValue '2a737441-1930-4402-8d77-b2bebba308a3' '48e6b7a6-50f5-4782-a5d4-53bb8f07e226'
 if ($usb.Count -eq 2 -and $usb[0] -ne 0) {
