@@ -10,7 +10,7 @@ Alla prima apertura scegli come lo vuoi: **🎮 Gaming** (tutto Tasso, con i tuo
 
 ## 📥 Scarica
 
-👉 **[Scarica Tasso dal sito](https://sergiotassoni.github.io/tasso/#scarica)** (oppure dalla pagina delle [versioni su GitHub](https://github.com/sergiotassoni/tasso/releases))
+👉 **[Scarica Tasso dal sito](https://tassopc.com/#scarica)** (oppure dalla pagina delle [versioni su GitHub](https://github.com/sergiotassoni/tasso/releases))
 
 Non serve un account.
 
@@ -22,7 +22,7 @@ Non serve un account.
 
 Per gli uffici: `TassoSetup.exe /S` installa senza finestre e `"Disinstalla Tasso.exe" /S` lo toglie.
 
-Sito: https://sergiotassoni.github.io/tasso/
+Sito: https://tassopc.com/
 
 ## Codice sorgente
 
@@ -78,7 +78,7 @@ Il codice è nella cartella [`codice`](codice), con licenza [GPL-3.0](LICENSE).
 
 Tasso is a free program for **Windows 10 and 11** (64-bit). Current version: **3.3.5**. It installs with a single file, **TassoSetup.exe**, which can also add **Tasso Zip 1.3.8** and **Tasso PDF 1.1.8**. It speaks **English, Italian, Spanish, French and German**: pick the language in the installer or in Settings.
 
-👉 **[Download Tasso from the website](https://sergiotassoni.github.io/tasso/en/#scarica)** (or from the [releases page on GitHub](https://github.com/sergiotassoni/tasso/releases))
+👉 **[Download Tasso from the website](https://tassopc.com/en/#scarica)** (or from the [releases page on GitHub](https://github.com/sergiotassoni/tasso/releases))
 
 1. Open **TassoSetup.exe**. Windows asks for permission: check that the publisher is **Open Source Developer Sergio Tassoni** and click **Yes**. Tasso needs administrator rights to clean and repair.
 2. Choose the language and the programs (Tasso Gaming, Tasso Ufficio, Tasso Zip, Tasso PDF) and click **Install**.
@@ -96,7 +96,7 @@ For offices: `TassoSetup.exe /S` installs with no windows and `"Disinstalla Tass
 
 **New in 3.3:** Tasso Island on the edge of the screen; a better in-game translator (Beta), off until you choose it; free games and deals; processor temperature from HWiNFO, LibreHardwareMonitor or OpenHardwareMonitor; Tasso Zip 1.3.3 and Tasso PDF 1.1.3 in the same installer. The first time you open Tasso, it asks you once whether it should open straight away, without the Windows prompt every time (you can change it in Settings). The Discord bot (the `!stato` command) is gone: the Discord report with your channel's webhook stays, in Settings.
 
-Website: https://sergiotassoni.github.io/tasso/en/
+Website: https://tassopc.com/en/
 
 ## Source code
 
